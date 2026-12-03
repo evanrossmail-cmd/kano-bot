@@ -18,6 +18,8 @@ struct TranscriptBubble: View {
         return NSColor(Color(hex24:rgb))
     }
     @State private var exchange:Chat?
+    @State private var showRequestDetails = false
+    @State private var showCallTranscript = false
     private struct ExchangeResponse:Decodable { let chat:Chat }
     private var ownerMessage:Bool { line.body.role == "user" && line.body.from?.string("kind") != "agent" }
     private var ownerSections:[String] {
@@ -51,24 +53,42 @@ struct TranscriptBubble: View {
     var body:some View {
         if line.body.card == "request", let team = line.body.teamChatId {
             let recipient = model.workspace?.agents.first { $0.id == line.body.toAgentId }
-            VStack(alignment:.trailing,spacing:5) {
-                Button {
-                    Task {
-                        do { let result:ExchangeResponse = try await model.request("chats/" + team + "?limit=1"); exchange = result.chat }
-                        catch { model.report(error) }
-                    }
-                } label:{
-                    HStack(spacing:5) {
-                        Text("Messaged")
-                        if let recipient { CharacterPortrait(agent:recipient,size:18,still:true) }
-                        Text(recipient?.name.uppercased() ?? "agent")
-                        Image(systemName:"chevron.right").font(.caption2)
-                    }
-                }.buttonStyle(.plain).help("View their conversation")
-                DisclosureGroup(line.body.status?.capitalized ?? "Details") {
-                    Text([line.body.summary,line.body.answer].compactMap{$0}.joined(separator:"\n\n")).textSelection(.enabled)
+            let details = [line.body.summary, line.body.answer].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            VStack(alignment:.center,spacing:6) {
+                HStack(spacing:8) {
+                    Button {
+                        Task {
+                            do { let result:ExchangeResponse = try await model.request("chats/" + team + "?limit=1"); exchange = result.chat }
+                            catch { model.report(error) }
+                        }
+                    } label:{
+                        HStack(spacing:5) {
+                            Text("Messaged")
+                            if let recipient { CharacterPortrait(agent:recipient,size:16,still:true) }
+                            Text(recipient?.name.uppercased() ?? "agent")
+                            Image(systemName:"chevron.right").font(.system(size:9,weight:.medium))
+                        }.padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help("View their conversation")
+                    Text("·").opacity(0.6)
+                    Button { showRequestDetails.toggle() } label: {
+                        HStack(spacing:4) {
+                            Image(systemName:showRequestDetails ? "chevron.down" : "chevron.right").font(.system(size:9,weight:.medium))
+                            Text(line.body.status?.capitalized ?? "Details")
+                        }.padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
-            }.font(.caption).foregroundStyle(.secondary).frame(maxWidth:680,alignment:.trailing).frame(maxWidth:.infinity,alignment:.trailing)
+                if showRequestDetails, !details.isEmpty {
+                    Text(details)
+                        .font(.system(size:12,design:.monospaced))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .frame(maxWidth:560,alignment:.leading)
+                        .background(Color.surface(0xFBFBFA,0x1A1A1A))
+                        .border(Color.primary.opacity(0.12))
+                }
+            }.font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.center)
              .sheet(item:$exchange) { thread in
                 VStack {
                     HStack {
@@ -80,6 +100,57 @@ struct TranscriptBubble: View {
                     Button("Close chat") { exchange = nil }.keyboardShortcut(.cancelAction).padding(.bottom)
                 }.frame(minWidth:450,minHeight:380).background(Color.canvas)
              }
+        } else if line.kind == "event" || line.kind == "notice" {
+            let label = line.body.text ?? line.body.title ?? line.body.label ?? line.body.detail ?? line.kind.capitalized
+            VStack(alignment:.center,spacing:6) {
+                Text(label)
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+                    .frame(maxWidth:560)
+                if let detail = line.body.detail, line.body.title != nil, detail != label {
+                    Text(detail)
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                        .frame(maxWidth:560)
+                }
+                if let origin = line.body.origin {
+                    Button {
+                        model.requestedItem = origin.string("id")
+                        model.destination = origin.string("section").capitalized
+                    } label: {
+                        Text("Back to " + origin.string("section").capitalized + " ↗")
+                            .padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                if let need = line.body.need {
+                    Button {
+                        model.destination = need == "composio" ? "Connected apps" : "Settings"
+                    } label: {
+                        Text("Open settings")
+                            .padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                if let call = line.body.call {
+                    let entries = call["transcript"].elements
+                    Button { showCallTranscript.toggle() } label: {
+                        HStack(spacing:4) {
+                            Image(systemName:showCallTranscript ? "chevron.down" : "chevron.right").font(.system(size:9,weight:.medium))
+                            Text("Call transcript")
+                        }.padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if showCallTranscript, !entries.isEmpty {
+                        VStack(alignment:.leading,spacing:4) {
+                            ForEach(Array(entries.enumerated()),id:\.offset) { _, entry in
+                                Text(entry.string("role").capitalized + " · " + entry.string("text")).textSelection(.enabled)
+                            }
+                        }
+                        .padding(10)
+                        .frame(maxWidth:560,alignment:.leading)
+                        .background(Color.surface(0xFBFBFA,0x1A1A1A))
+                        .border(Color.primary.opacity(0.12))
+                    }
+                }
+            }.font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary).padding(.vertical,2).frame(maxWidth:.infinity,alignment:.center)
         } else {
                         let sections = ownerSections
                         VStack(alignment: .leading, spacing: 7) {
@@ -256,20 +327,46 @@ struct TranscriptSteps:View {
     let rows:[Line]
     let focused:Int?
     @State private var expanded = false
+    private var title:String {
+        let active = rows.first { ["running","awaiting-approval"].contains($0.body.status ?? "") }
+        return active?.body.label ?? (String(rows.count) + (rows.count == 1 ? " step" : " steps") + (rows.first?.body.label.map { " · " + $0 } ?? ""))
+    }
     var body:some View {
-        DisclosureGroup(isExpanded:$expanded) {
-            ForEach(rows) { row in
-                VStack(alignment:.leading,spacing:3) {
-                    Text(row.body.label ?? row.body.text ?? "").bold()
-                    if let status = row.body.status { Text(status.replacingOccurrences(of:"-",with:" ").capitalized).font(.caption) }
-                    if let preview = row.body.preview { Text(preview).font(.caption.monospaced()) }
-                    if let summary = row.body.summary { Text(summary) }
-                }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+        VStack(alignment:.center,spacing:6) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing:5) {
+                    Image(systemName:expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size:9,weight:.medium))
+                    Text(title)
+                        .font(.system(size:12,design:.monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal,8)
+                .padding(.vertical,3)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if expanded {
+                VStack(alignment:.leading,spacing:8) {
+                    ForEach(rows) { row in
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(row.body.label ?? row.body.text ?? "").font(.system(size:12,weight:.medium,design:.monospaced))
+                            if let status = row.body.status { Text(status.replacingOccurrences(of:"-",with:" ").capitalized).font(.caption) }
+                            if let preview = row.body.preview { Text(preview).font(.caption.monospaced()) }
+                            if let summary = row.body.summary { Text(summary).font(.caption) }
+                        }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .padding(10)
+                .frame(maxWidth:560,alignment:.leading)
+                .background(Color.surface(0xFBFBFA,0x1A1A1A))
+                .border(Color.primary.opacity(0.12))
             }
-        } label: {
-            let active = rows.first { ["running","awaiting-approval"].contains($0.body.status ?? "") }
-            Text(active?.body.label ?? (String(rows.count) + (rows.count == 1 ? " step" : " steps") + (rows.first?.body.label.map { " · " + $0 } ?? ""))).font(.system(size:12,design:.monospaced))
-        }.onChange(of:focused,initial:true) { _,seq in if rows.contains(where:{$0.seq == seq}) { expanded = true } }
+        }
+        .frame(maxWidth:.infinity,alignment:.center)
+        .onChange(of:focused,initial:true) { _,seq in if rows.contains(where:{$0.seq == seq}) { expanded = true } }
     }
 }
 struct TranscriptBottom:PreferenceKey {

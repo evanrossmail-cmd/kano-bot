@@ -12,7 +12,7 @@
 .older { align-self: center; font-size: 13px; color: var(--color-text-secondary); padding: 4px 12px; border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-resting); }
 .older:hover { background: var(--color-bg-secondary-hover); }
 .divider { align-self: center; padding: 12px 0 2px; font-size: 12.5px; line-height: 16px; color: var(--color-text-tertiary); }
-.system-event { align-self: center; max-width: 560px; text-align: center; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); padding: 2px 12px; display: inline-flex; align-items: center; gap: 5px; }
+.system-event { align-self: center; max-width: 560px; text-align: center; font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); padding: 2px 12px; display: inline-flex; align-items: center; gap: 5px; }
 .system-event--btn { border-radius: var(--radius-full); }
 .system-event--btn:hover:not(:disabled) { background: var(--color-bg-hover); }
 .call-event { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; }
@@ -82,14 +82,14 @@
 .md img { max-width: 100%; border-radius: 0; }
 
 /* tool steps: collapsed by default, detail on demand */
-.steps { display: flex; flex-direction: column; align-items: flex-start; }
+.steps { display: flex; flex-direction: column; align-items: center; align-self: center; max-width: 100%; }
 .steps__toggle { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 8px; border-radius: var(--radius-xs); font-size: 13px; line-height: 18px; color: var(--color-text-tertiary); }
 .steps__toggle > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps__toggle:hover { background: var(--color-bg-hover); color: var(--color-text-secondary); }
 .steps__failed { color: var(--color-danger-text); flex-shrink: 0; }
 .steps__chev { transition: transform 160ms var(--ease-out); flex-shrink: 0; }
 .steps.is-open .steps__chev { transform: rotate(180deg); }
-.steps__list { margin: 6px 0 4px 14px; padding: 0 0 0 14px; border-left: 1px solid var(--color-border-secondary); display: flex; flex-direction: column; gap: 7px; max-width: 100%; }
+.steps__list { margin: 6px auto 4px; padding: 0 0 0 14px; border-left: 1px solid var(--color-border-secondary); display: flex; flex-direction: column; gap: 7px; width: min(560px, 100%); max-width: 100%; color: var(--color-text-secondary); }
 .step { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 13px; line-height: 18px; min-width: 0; }
 .step__dot { position: absolute; left: -17.5px; top: 6px; width: 6px; height: 6px; border-radius: 0; background: var(--color-success); box-shadow: 0 0 0 2px var(--color-bg-chrome); }
 .step.is-error .step__dot, .step.is-denied .step__dot { background: var(--color-danger); }
@@ -205,10 +205,11 @@
 .brief-board dd {margin:4px 0 0;font-size:16px;font-weight:600}
 .transcript__col,.composer,.composer__error,.mentions,.composer-note { max-width:none; width:100%; }
 :root[data-theme='dark'] .bubble.is-agent { background:#202020; }
-.exchange-note { max-width:600px; font-size:13px; color:var(--color-text-secondary); }
-.exchange-note > button { display:inline-flex; align-items:center; gap:5px; padding:6px 9px; border-radius:0; }
-.exchange-note > button:hover { background:var(--surface-raised); }
-.exchange-note > div:not(.modal-layer) { padding:10px 12px; background:var(--surface-raised); border-radius:0; }
+.card-row:has(.exchange-note) { display:flex; justify-content:center; }
+.exchange-note { max-width:min(560px, 100%); margin:0 auto; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:4px 8px; font-size:12.5px; color:var(--color-text-tertiary); }
+.exchange-note > button { display:inline-flex; align-items:center; gap:5px; padding:4px 8px; border-radius:0; color:var(--color-text-tertiary); }
+.exchange-note > button:hover { background:var(--surface-raised); color:var(--color-text-secondary); }
+.exchange-note > div:not(.modal-layer) { flex-basis:100%; text-align:left; padding:10px 12px; background:var(--surface-raised); color:var(--color-text-secondary); border-radius:0; }
 
 .composer.has-files { border-radius:0; }
 .composer.has-files .composer__row { display:grid; grid-template-columns:32px 1fr auto auto; gap:0 8px; }

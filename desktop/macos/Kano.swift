@@ -405,7 +405,7 @@ struct ChatView: View {
             let watched = streamingSequence
             ScrollViewReader { reader in ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if !loaded { ProgressView("Loading the conversation…") }
+                    if !loaded { ProgressView("Loading the conversation…").foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.center) }
                     if loaded && missing {
                         VStack(spacing:10) {
                             Text("This conversation is no longer available.").font(.headline)
@@ -422,14 +422,20 @@ struct ChatView: View {
                         }.frame(maxWidth:.infinity,minHeight:max(200,viewport.height - 36)).padding(.horizontal,10)
                     }
                     if let first = lines.first, first.seq > 1, earlier {
-                        Button("Show earlier messages") { loading = true; Task {
+                        Button { loading = true; Task {
                             defer { loading = false }
                             do {
                                 let old:[Line] = try await model.request("chats/\(chat.id)/rows?before=\(first.seq)")
                                 earlier = old.count >= 120
                                 lines.insert(contentsOf:old,at:0); reader.scrollTo(first.id,anchor:.top)
                             } catch { model.report(error) }
-                        } }.disabled(loading)
+                        } } label: {
+                            Text("Show earlier messages")
+                                .font(.system(size:12,design:.monospaced))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal,8).padding(.vertical,4)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(loading).frame(maxWidth:.infinity,alignment:.center)
                     }
                     ForEach(TranscriptEntry.entries(lines)) { item in
                         VStack(alignment:.leading,spacing:8) {
