@@ -31,6 +31,7 @@ import { Async, Badge, Button, ConfirmButton, Empty, Field, Notice, Page, Sectio
 import { api, qs } from '../lib/api';
 import { ago, fullDate } from '../lib/format';
 import { useAction, useLoad } from '../lib/hooks';
+import { stripFrontmatter } from '../lib/vault-markdown';
 import { useStore } from '../store';
 
 type BrainTab = 'overview' | 'memories' | 'knowledge' | 'projects' | 'connections' | 'activity' | 'settings';
@@ -38,14 +39,16 @@ type MemoryScope = 'global' | 'agent' | 'project' | 'conversation' | 'core';
 type EpistemicType = 'user_explicit' | 'verified_external' | 'agent_observed' | 'inferred' | 'unconfirmed';
 
 interface HindsightHealth {
-  state: 'running' | 'starting' | 'stopped' | 'error' | 'disabled' | 'external' | 'uninstalled';
+  state: 'running' | 'starting' | 'stopped' | 'degraded' | 'unavailable' | 'error' | 'disabled' | 'external' | 'uninstalled';
   mode: 'local' | 'remote' | 'cloud' | 'disabled';
-  baseUrl: string;
+  url?: string;
+  baseUrl?: string;
   installed: boolean;
   pid: number | null;
   detail: string | null;
-  queuePending: number;
-  queueFailed: number;
+  queueDepth?: number;
+  queuePending?: number;
+  queueFailed?: number;
 }
 
 interface MemoryRecord {
@@ -65,7 +68,7 @@ interface MemoryRecord {
   entities: string[];
   syncState: string;
   sourceVaultPath: string | null;
-  recallCount: number;
+  recallCount?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -75,8 +78,8 @@ interface LibrarianProposal {
   kind: string;
   title: string;
   summary: string;
-  severity: 'low' | 'medium' | 'high';
-  status: 'pending' | 'approved' | 'rejected';
+  severity: 'info' | 'warn' | 'action' | 'low' | 'medium' | 'high';
+  status: 'pending' | 'approved' | 'rejected' | 'applied';
   scope: string;
   createdAt: number;
 }
@@ -95,7 +98,15 @@ interface OverviewPayload {
   recentDocs: { path: string; title: string; folder: string; note_type: string; updated_at: number; excerpt: string }[];
   projects: { id: string; name: string; slug: string; summary: string; status: string; vault_folder: string; updated_at: number }[];
   pendingProposals: LibrarianProposal[];
-  librarian: { running: boolean; lastRunAt: number | null; lastSummary: string | null; pendingCount: number; intervalMinutes: number; eventDriven: boolean };
+  librarian: {
+    running: boolean;
+    lastRun?: { ranAt: number; proposalsCreated: number } | null;
+    lastRunAt?: number | null;
+    lastSummary?: string | null;
+    pendingCount: number;
+    intervalMinutes: number;
+    eventDriven: boolean;
+  };
   vault: { path: string; external: boolean; folders: string[] };
 }
 
@@ -193,8 +204,8 @@ const EPISTEMIC_LABELS: Record<EpistemicType, string> = {
 
 function healthTone(state: HindsightHealth['state']): 'ok' | 'warn' | 'error' | 'neutral' {
   if (state === 'running' || state === 'external') return 'ok';
-  if (state === 'starting' || state === 'uninstalled') return 'warn';
-  if (state === 'error') return 'error';
+  if (state === 'starting' || state === 'degraded' || state === 'uninstalled') return 'warn';
+  if (state === 'error' || state === 'unavailable') return 'error';
   return 'neutral';
 }
 
@@ -319,8 +330,14 @@ function OverviewTab({
   const runLibrarian = () =>
     act.run(async () => {
       setError(null);
-      const r = await api.post<{ summary: string }>('/brain/librarian/run', {});
-      notify(r.summary || 'Librarian pass complete', 'info');
+      const r = await api.post<{ message?: string; summary?: string | { proposalsCreated?: number; scannedMemories?: number; scannedDocs?: number } }>('/brain/librarian/run', {});
+      const msg = r.message
+        || (typeof r.summary === 'string'
+          ? r.summary
+          : r.summary
+            ? `Librarian scanned ${r.summary.scannedMemories ?? 0} memories and ${r.summary.scannedDocs ?? 0} notes (${r.summary.proposalsCreated ?? 0} proposals)`
+            : 'Librarian pass complete');
+      notify(msg, 'info');
       overview.reload();
     }, (m) => setError(m));
 
@@ -350,15 +367,20 @@ function OverviewTab({
 
   return (
     <Async state={overview} loadingLabel="Loading Second Brain overview…">
-      {(data) => (
+      {(data) => {
+        const engineUrl = data.health.baseUrl || data.health.url;
+        const queuePending = data.health.queuePending ?? data.health.queueDepth ?? 0;
+        const queueFailed = data.health.queueFailed ?? 0;
+        const lastRunAt = data.librarian.lastRunAt ?? data.librarian.lastRun?.ranAt ?? null;
+        return (
         <>
           <div className="brain-engine-bar">
             <div className="brain-engine-bar__info">
               <Badge tone={healthTone(data.health.state)}>Hindsight: {data.health.state}</Badge>
               <span className="muted">mode: {data.health.mode}</span>
-              {data.health.baseUrl && <code>{data.health.baseUrl}</code>}
-              {data.health.queuePending > 0 && <Badge tone="warn">{data.health.queuePending} queued</Badge>}
-              {data.health.queueFailed > 0 && <Badge tone="error">{data.health.queueFailed} failed</Badge>}
+              {engineUrl && <code>{engineUrl}</code>}
+              {queuePending > 0 && <Badge tone="warn">{queuePending} queued</Badge>}
+              {queueFailed > 0 && <Badge tone="error">{queueFailed} failed</Badge>}
               {data.health.detail && <span className="muted">{data.health.detail}</span>}
             </div>
             <div className="brain-engine-bar__actions">
@@ -392,7 +414,7 @@ function OverviewTab({
             <div className="brain-stat">
               <span className="brain-stat__label">Librarian Queue</span>
               <span className="brain-stat__val">{data.counts.pendingProposals}</span>
-              <span className="brain-stat__sub">{data.librarian.lastRunAt ? `Last run ${ago(data.librarian.lastRunAt)}` : 'Not run yet'}</span>
+              <span className="brain-stat__sub">{lastRunAt ? `Last run ${ago(lastRunAt)}` : 'Not run yet'}</span>
             </div>
           </div>
 
@@ -424,7 +446,7 @@ function OverviewTab({
                   <div key={p.id} className="brain-mem-card">
                     <div className="brain-mem-card__top">
                       <div className="brain-mem-card__badges">
-                        <Badge tone={p.severity === 'high' ? 'error' : p.severity === 'medium' ? 'warn' : 'neutral'}>{p.kind.replace(/_/g, ' ')}</Badge>
+                        <Badge tone={p.severity === 'high' || p.severity === 'action' ? 'error' : p.severity === 'medium' || p.severity === 'warn' ? 'warn' : 'neutral'}>{p.kind.replace(/_/g, ' ')}</Badge>
                         <b>{p.title}</b>
                       </div>
                       <span className="muted">{ago(p.createdAt)}</span>
@@ -496,7 +518,8 @@ function OverviewTab({
             </Section>
           )}
         </>
-      )}
+        );
+      }}
     </Async>
   );
 }
@@ -549,14 +572,23 @@ function MemoriesTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
       void act.run(async () => {
         setError(null);
         const r = await api.get<any>(`/brain/memories/search${qs({ q: clean, scope, agentId: agentFilter, projectId: projectFilter, limit: 20 })}`);
-        setRecallResults(r);
+        setRecallResults({
+          results: Array.isArray(r?.results) ? r.results : Array.isArray(r?.items) ? r.items : [],
+          degraded: Boolean(r?.degraded),
+          provider: r?.provider ?? 'sqlite',
+        });
         setReflectResult(null);
       }, (m) => setError(m));
     } else if (searchMode === 'reflect') {
       void act.run(async () => {
         setError(null);
         const r = await api.post<any>('/brain/memories/reflect', { query: clean, agentId: agentFilter || undefined, projectId: projectFilter || undefined });
-        setReflectResult(r);
+        setReflectResult({
+          answer: r?.answer ?? r?.text ?? '',
+          basedOn: Array.isArray(r?.basedOn) ? r.basedOn : [],
+          degraded: Boolean(r?.degraded),
+          provider: r?.provider ?? 'sqlite',
+        });
         setRecallResults(null);
       }, (m) => setError(m));
     }
@@ -814,8 +846,9 @@ function MemoriesTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
 
                   <div className="brain-mem-card__meta">
                     <span>bank: <code>{m.bankId}</code></span>
-                    <span>importance: {m.importance}/5</span>
-                    <span>recalls: {m.recallCount}</span>
+                    <span>importance: {m.importance}/3</span>
+                    <span>confidence: {Math.round((m.confidence ?? 0.8) * 100)}%</span>
+                    {m.recallCount != null && <span>recalls: {m.recallCount}</span>}
                     {m.tags.length > 0 && <span>tags: {m.tags.map((t) => `#${t}`).join(' ')}</span>}
                     {m.sourceVaultPath && (
                       <button type="button" className="brain-wikilink" onClick={() => onOpenVault(m.sourceVaultPath!)}>
@@ -854,11 +887,26 @@ function MemoriesTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
 
 // ---------- 3. Knowledge Vault Tab ----------
 
-function stripFrontmatter(md: string): string {
-  if (!md.startsWith('---')) return md;
-  const end = md.indexOf('\n---', 3);
-  if (end < 0) return md;
-  return md.slice(end + 4).trimStart();
+interface VaultNoteVersion {
+  id: string;
+  summary?: string;
+  reason?: string;
+  actor: string;
+  createdAt: number;
+  size?: number;
+}
+
+interface VaultNotePayload extends Partial<VaultNote> {
+  note?: VaultNote;
+  related?: { path: string; title: string; reason?: string }[];
+  versions?: VaultNoteVersion[];
+}
+
+function unwrapVaultNote(payload: VaultNotePayload | null | undefined): VaultNote | null {
+  if (!payload) return null;
+  if (payload.note && typeof payload.note.content === 'string') return payload.note;
+  if (typeof payload.content === 'string' && payload.path) return payload as VaultNote;
+  return null;
 }
 
 function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | null; onConsumedPath: () => void }) {
@@ -867,6 +915,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
   const [selectedPath, setSelectedPath] = useState<string | null>(initialPath);
   const [mode, setMode] = useState<'preview' | 'edit'>('preview');
   const [draft, setDraft] = useState('');
+  const [draftPath, setDraftPath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -879,7 +928,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
   const act = useAction();
 
   const vault = useLoad(
-    () => api.get<{ root: string; external: boolean; folders: string[]; notes: VaultNoteMeta[] }>(`/brain/vault${qs({ folder })}`),
+    () => api.get<{ root?: string; vaultPath?: string; external: boolean; folders: string[]; notes: VaultNoteMeta[] }>(`/brain/vault${qs({ folder })}`),
     [folder],
     ['brain', 'vault'],
   );
@@ -889,22 +938,28 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
       ? api.get<{ results: { path: string; title: string; excerpt: string; score: number }[] }>(`/brain/vault/search${qs({ q: search.trim(), limit: 30 })}`)
       : Promise.resolve({ results: [] })),
     [search],
-    ['vault'],
+    ['brain', 'vault'],
   );
 
   const noteState = useLoad(
     () => (selectedPath
-      ? api.get<{ note: VaultNote; related: { path: string; title: string; reason: string }[]; versions: { id: string; reason: string; actor: string; createdAt: number; size: number }[] }>(
-          `/brain/vault/note${qs({ path: selectedPath })}`,
-        )
+      ? api.get<VaultNotePayload>(`/brain/vault/note${qs({ path: selectedPath })}`)
       : Promise.resolve(null)),
     [selectedPath],
-    ['vault'],
+    ['brain', 'vault'],
   );
+
+  const activeNote = useMemo(
+    () => (noteState.error ? null : unwrapVaultNote(noteState.data)),
+    [noteState.data, noteState.error],
+  );
+  const noteVersions = noteState.data?.versions ?? [];
+  const noteRelated = noteState.data?.related ?? [];
 
   useEffect(() => {
     if (initialPath) {
       setSelectedPath(initialPath);
+      setShowVersions(false);
       onConsumedPath();
     }
   }, [initialPath, onConsumedPath]);
@@ -916,14 +971,20 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
   }, [selectedPath, vault.data]);
 
   useEffect(() => {
-    if (noteState.data?.note) {
-      setDraft(noteState.data.note.content);
+    if (!activeNote) return;
+    if (activeNote.path !== draftPath) {
+      setDraft(activeNote.content);
+      setDraftPath(activeNote.path);
       setDirty(false);
+    } else if (!dirty) {
+      setDraft(activeNote.content);
     }
-  }, [noteState.data?.note?.path, noteState.data?.note?.updatedAt]);
+  }, [activeNote, draftPath, dirty]);
 
-  const resolveWikilink = (target: string) => {
-    const clean = target.split('|')[0].split('#')[0].trim().toLowerCase();
+  const resolveWikilink = async (target: string) => {
+    const rawTarget = target.split('|')[0].split('#')[0].trim();
+    const clean = rawTarget.toLowerCase();
+    if (!clean) return;
     const notes = vault.data?.notes ?? [];
     const hit = notes.find(
       (n) =>
@@ -931,14 +992,27 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
         n.path.toLowerCase() === `${clean}.md` ||
         n.title.toLowerCase() === clean ||
         n.path.replace(/\.md$/i, '').split('/').pop()?.toLowerCase() === clean ||
-        n.aliases.some((a) => a.toLowerCase() === clean),
+        (n.aliases ?? []).some((a) => a.toLowerCase() === clean),
     );
     if (hit) {
       setSelectedPath(hit.path);
+      setShowVersions(false);
       setMode('preview');
-    } else {
-      notify(`Note "${target}" not found yet — create it with New note`, 'info');
+      return;
     }
+    try {
+      const res = await api.get<VaultNotePayload>(`/brain/vault/note${qs({ path: rawTarget, resolve: '1' })}`);
+      const resolved = unwrapVaultNote(res);
+      if (resolved?.path) {
+        setSelectedPath(resolved.path);
+        setShowVersions(false);
+        setMode('preview');
+        return;
+      }
+    } catch {
+      // Fall through to missing-note notice below
+    }
+    notify(`Note "${rawTarget}" not found yet — create it with New note`, 'info');
   };
 
   const saveNote = () => {
@@ -953,9 +1027,8 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
     }, (m) => setError(m));
   };
 
-  const createNote = (e: FormEvent) => {
-    e.preventDefault();
-    const clean = newPath.trim();
+  const createNoteAt = (rawPath: string) => {
+    const clean = rawPath.trim();
     if (!clean) return;
     const finalPath = clean.endsWith('.md') ? clean : `${clean}.md`;
     const title = finalPath.split('/').pop()!.replace(/\.md$/i, '').replace(/[-_]+/g, ' ');
@@ -965,9 +1038,16 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
       await api.put('/brain/vault/note', { path: finalPath, content: template, reason: 'Created note' });
       setCreating(false);
       setSelectedPath(finalPath);
+      setShowVersions(false);
       setMode('edit');
       vault.reload();
+      noteState.reload();
     }, (m) => setError(m));
+  };
+
+  const createNote = (e: FormEvent) => {
+    e.preventDefault();
+    createNoteAt(newPath);
   };
 
   const deleteNote = () => {
@@ -977,6 +1057,9 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
       await api.del(`/brain/vault/note${qs({ path: selectedPath })}`);
       notify(`Deleted ${selectedPath}`, 'info');
       setSelectedPath(null);
+      setDraftPath(null);
+      setDraft('');
+      setDirty(false);
       vault.reload();
     }, (m) => setError(m));
   };
@@ -987,6 +1070,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
       await api.post('/brain/vault/restore', { path: selectedPath, versionId });
       notify('Version restored', 'info');
       setShowVersions(false);
+      setDirty(false);
       noteState.reload();
       vault.reload();
     }, (m) => setError(m));
@@ -1046,11 +1130,17 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
 
   return (
     <Async state={vault} loadingLabel="Loading Knowledge Vault…">
-      {(v) => (
+      {(v) => {
+        const vaultRoot = v.root || v.vaultPath || '~/.kanobot/vault';
+        const noteTags = activeNote?.tags ?? [];
+        const noteWikilinks = activeNote?.wikilinks ?? [];
+        const noteBacklinks = activeNote?.backlinks ?? [];
+        const previewBody = stripFrontmatter(draft);
+        return (
         <>
           <div className="brain-path-bar">
             <Badge tone={v.external ? 'ok' : 'neutral'}>{v.external ? 'External Obsidian Vault' : 'Managed Obsidian Vault'}</Badge>
-            <code title={v.root}>{v.root}</code>
+            <code title={vaultRoot}>{vaultRoot}</code>
             <Button size="sm" icon={<Plus size={13} />} onClick={() => setCreating((c) => !c)}>New note</Button>
             <Button size="sm" variant="ghost" icon={<Upload size={13} />} onClick={() => setImporting((i) => !i)}>Import</Button>
             <Button size="sm" variant="ghost" icon={<Download size={13} />} busy={act.busy} onClick={exportVault}>Export</Button>
@@ -1123,26 +1213,46 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
             </div>
 
             <div className="brain-vault-editor">
-              {!selectedPath || !noteState.data?.note ? (
+              {!selectedPath ? (
                 <Empty icon={<FileText size={26} />} title="Select a note">
                   Choose a Markdown document on the left or create a new note.
+                </Empty>
+              ) : noteState.error ? (
+                <Notice
+                  tone="error"
+                  action={
+                    <div className="brain-mem-card__actions">
+                      {noteState.error.toLowerCase().includes('not found') && (
+                        <Button size="sm" variant="primary" busy={act.busy} onClick={() => createNoteAt(selectedPath)}>
+                          Create {selectedPath}
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => noteState.reload()}>Retry</Button>
+                    </div>
+                  }
+                >
+                  Could not open <code>{selectedPath}</code>: {noteState.error}
+                </Notice>
+              ) : !activeNote || (noteState.loading && draftPath !== selectedPath) ? (
+                <Empty icon={<FileText size={26} />} title="Loading note…">
+                  Reading <code>{selectedPath}</code> from the Knowledge Vault.
                 </Empty>
               ) : (
                 <>
                   <div className="brain-mem-card__top">
                     <div>
-                      <b>{noteState.data.note.title}</b>
+                      <b>{activeNote.title}</b>
                       <div className="brain-mem-card__meta">
-                        <code>{noteState.data.note.path}</code>
-                        {noteState.data.note.wordCount != null && <span>{noteState.data.note.wordCount} words</span>}
-                        <span>updated {ago(noteState.data.note.updatedAt)}</span>
+                        <code>{activeNote.path}</code>
+                        {activeNote.wordCount != null && <span>{activeNote.wordCount} words</span>}
+                        <span>updated {ago(activeNote.updatedAt)}</span>
                       </div>
                     </div>
                     <div className="brain-mem-card__actions">
                       <Button size="sm" variant={mode === 'preview' ? 'primary' : 'ghost'} icon={<Eye size={13} />} onClick={() => setMode('preview')}>Preview</Button>
                       <Button size="sm" variant={mode === 'edit' ? 'primary' : 'ghost'} icon={<Pencil size={13} />} onClick={() => setMode('edit')}>Edit</Button>
                       <Button size="sm" variant="ghost" icon={<History size={13} />} onClick={() => setShowVersions((s) => !s)}>
-                        Versions ({noteState.data.versions.length})
+                        Versions ({noteVersions.length})
                       </Button>
                       {dirty && <Button size="sm" variant="primary" busy={act.busy} onClick={saveNote}>Save</Button>}
                       <ConfirmButton size="sm" variant="ghost" confirm="Delete note" busy={act.busy} onConfirm={deleteNote}>
@@ -1151,23 +1261,23 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
                     </div>
                   </div>
 
-                  {noteState.data.note.tags.length > 0 && (
+                  {noteTags.length > 0 && (
                     <div className="brain-wikilinks-row">
-                      {noteState.data.note.tags.map((t) => <Badge key={t}>#{t}</Badge>)}
+                      {noteTags.map((t) => <Badge key={t}>#{t}</Badge>)}
                     </div>
                   )}
 
                   {showVersions && (
                     <div className="brain-card">
                       <h3>Version history</h3>
-                      {noteState.data.versions.length === 0 ? (
+                      {noteVersions.length === 0 ? (
                         <p className="muted">No previous versions recorded yet.</p>
                       ) : (
                         <ul className="brain-list">
-                          {noteState.data.versions.map((ver) => (
+                          {noteVersions.map((ver) => (
                             <li key={ver.id} className="brain-list__item brain-list__item--static">
                               <div className="brain-mem-card__top">
-                                <span><b>{ver.actor}</b> · {ver.reason || 'Edit'} · {fullDate(ver.createdAt)}</span>
+                                <span><b>{ver.actor}</b> · {ver.summary || ver.reason || 'Edit'} · {fullDate(ver.createdAt)}</span>
                                 <Button size="sm" busy={act.busy} onClick={() => void restoreVersion(ver.id)}>Restore</Button>
                               </div>
                             </li>
@@ -1179,7 +1289,11 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
 
                   {mode === 'preview' ? (
                     <div className="brain-vault-preview">
-                      <Markdown text={stripFrontmatter(draft)} />
+                      {previewBody.trim() ? (
+                        <Markdown text={draft} obsidian onWikilink={(target) => void resolveWikilink(target)} />
+                      ) : (
+                        <p className="muted">This note has no body content yet. Click Edit to start writing.</p>
+                      )}
                     </div>
                   ) : (
                     <>
@@ -1191,39 +1305,39 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
                       />
                       <div className="brain-composer__row">
                         <Button variant="primary" busy={act.busy} disabled={!dirty} onClick={saveNote}>Save changes</Button>
-                        {dirty && <Button variant="ghost" onClick={() => { setDraft(noteState.data!.note.content); setDirty(false); }}>Discard</Button>}
+                        {dirty && <Button variant="ghost" onClick={() => { setDraft(activeNote.content); setDirty(false); }}>Discard</Button>}
                       </div>
                     </>
                   )}
 
-                  {(noteState.data.note.wikilinks.length > 0 || noteState.data.note.backlinks.length > 0 || noteState.data.related.length > 0) && (
+                  {(noteWikilinks.length > 0 || noteBacklinks.length > 0 || noteRelated.length > 0) && (
                     <div className="brain-two-col">
-                      {noteState.data.note.wikilinks.length > 0 && (
+                      {noteWikilinks.length > 0 && (
                         <div className="brain-card">
                           <h3>Outgoing [[WikiLinks]]</h3>
                           <div className="brain-wikilinks-row">
-                            {noteState.data.note.wikilinks.map((w) => (
-                              <button key={w} type="button" className="brain-wikilink" onClick={() => resolveWikilink(w)}>[[{w}]]</button>
+                            {noteWikilinks.map((w) => (
+                              <button key={w} type="button" className="brain-wikilink" onClick={() => void resolveWikilink(w)}>[[{w}]]</button>
                             ))}
                           </div>
                         </div>
                       )}
-                      {noteState.data.note.backlinks.length > 0 && (
+                      {noteBacklinks.length > 0 && (
                         <div className="brain-card">
                           <h3>Backlinks</h3>
                           <div className="brain-wikilinks-row">
-                            {noteState.data.note.backlinks.map((b) => (
-                              <button key={b} type="button" className="brain-wikilink" onClick={() => setSelectedPath(b)}>{b}</button>
+                            {noteBacklinks.map((b) => (
+                              <button key={b} type="button" className="brain-wikilink" onClick={() => { setSelectedPath(b); setShowVersions(false); }}>{b}</button>
                             ))}
                           </div>
                         </div>
                       )}
-                      {noteState.data.related.length > 0 && (
+                      {noteRelated.length > 0 && (
                         <div className="brain-card">
                           <h3>Related notes</h3>
                           <div className="brain-wikilinks-row">
-                            {noteState.data.related.map((r) => (
-                              <button key={r.path} type="button" className="brain-wikilink" onClick={() => setSelectedPath(r.path)}>{r.title}</button>
+                            {noteRelated.map((r) => (
+                              <button key={r.path} type="button" className="brain-wikilink" onClick={() => { setSelectedPath(r.path); setShowVersions(false); }}>{r.title}</button>
                             ))}
                           </div>
                         </div>
@@ -1235,7 +1349,8 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
             </div>
           </div>
         </>
-      )}
+        );
+      }}
     </Async>
   );
 }
@@ -1687,7 +1802,7 @@ function BrainSettingsTab() {
               <div className="brain-engine-bar">
                 <div className="brain-engine-bar__info">
                   <Badge tone={healthTone(data.health.state)}>{data.health.state}</Badge>
-                  <code>{data.health.baseUrl}</code>
+                  {(data.health.baseUrl || data.health.url) && <code>{data.health.baseUrl || data.health.url}</code>}
                   {data.health.pid && <span className="muted">PID {data.health.pid}</span>}
                   {data.health.detail && <span className="muted">{data.health.detail}</span>}
                 </div>
@@ -1700,8 +1815,8 @@ function BrainSettingsTab() {
                   <Button size="sm" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/restart', {}).then(() => { notify('Engine restarted', 'info'); state.reload(); }), setError)}>
                     Restart
                   </Button>
-                  <Button size="sm" variant="ghost" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/flush', {}).then((r: any) => { notify(`Flushed ${r.flushed ?? 0} queued items`, 'info'); state.reload(); }), setError)}>
-                    Flush queue ({data.health.queuePending})
+                  <Button size="sm" variant="ghost" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/flush', {}).then((r: any) => { notify(`Flushed ${r.processed ?? r.flushed ?? 0} queued items`, 'info'); state.reload(); }), setError)}>
+                    Flush queue ({data.health.queuePending ?? data.health.queueDepth ?? 0})
                   </Button>
                   <Button size="sm" variant="ghost" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/migrate', { force: true }).then(() => { notify('Legacy migration & Core Memory sync complete', 'info'); state.reload(); }), setError)}>
                     Run migration

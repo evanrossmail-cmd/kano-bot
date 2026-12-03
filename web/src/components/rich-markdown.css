@@ -6,3 +6,5 @@
 .md .hljs-string,.md .hljs-regexp { color: light-dark(#783673,#e7a6d8); }
 .md .hljs-title,.md .hljs-number,.md .hljs-literal { color: light-dark(#8b4b14,#efbd82); }
 .md .hljs-comment { color: light-dark(#666,#aaa); }
+.md a.md-wikilink { padding: 0 4px; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: color-mix(in srgb, currentColor 7%, transparent); text-decoration: none; border-radius: 0; }
+.md a.md-wikilink:hover { background: color-mix(in srgb, currentColor 16%, transparent); text-decoration: underline; }

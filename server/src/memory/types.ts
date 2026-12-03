@@ -48,6 +48,7 @@ export interface HindsightRuntimeStatus {
   state: 'running' | 'starting' | 'stopped' | 'degraded' | 'unavailable' | 'disabled' | 'external';
   installed: boolean;
   url: string;
+  baseUrl?: string;
   version: string | null;
   detail: string;
   pid: number | null;
@@ -55,6 +56,8 @@ export interface HindsightRuntimeStatus {
   lastHealthAt: number | null;
   restarts: number;
   queueDepth: number;
+  queuePending?: number;
+  queueFailed?: number;
 }
 
 export interface MemoryPolicy {
@@ -258,7 +261,7 @@ export interface LibrarianProposal {
 
 export interface MemoryActivityEvent {
   id: string;
-  kind: 'retain' | 'recall' | 'reflect' | 'correct' | 'forget' | 'vault_write' | 'vault_index' | 'librarian' | 'migrate' | 'sync';
+  kind: 'retain' | 'recall' | 'reflect' | 'correct' | 'forget' | 'vault_write' | 'vault_index' | 'librarian' | 'migrate' | 'sync' | 'flag';
   actor: string;
   scope: string | null;
   agentId: string | null;

@@ -168,7 +168,22 @@ export function logMemoryActivity(input: {
 export function listMemoryActivity(f: { kind?: string; agentId?: string; projectId?: string; limit?: number } = {}): MemoryActivityEvent[] {
   const where: string[] = [];
   const args: unknown[] = [];
-  if (f.kind) { where.push('kind=?'); args.push(f.kind); }
+  if (f.kind) {
+    const aliasMap: Record<string, string[]> = {
+      update: ['correct', 'update'],
+      delete: ['forget', 'delete'],
+      vault: ['vault_write', 'vault_index', 'vault'],
+      flag: ['flag', 'flagged'],
+    };
+    const kinds = aliasMap[f.kind];
+    if (kinds) {
+      where.push(`kind IN (${kinds.map(() => '?').join(',')})`);
+      args.push(...kinds);
+    } else {
+      where.push('kind=?');
+      args.push(f.kind);
+    }
+  }
   if (f.agentId) { where.push('agent_id=?'); args.push(f.agentId); }
   if (f.projectId) { where.push('project_id=?'); args.push(f.projectId); }
   const limit = Math.max(1, Math.min(200, f.limit ?? 80));
@@ -1235,6 +1250,15 @@ export function flagAttribution(id: string, reason: string): MemoryAttribution |
   if (r.memory_id) {
     db.prepare("UPDATE memory_records SET status='conflicted', updated_at=? WHERE id=?").run(now(), r.memory_id);
   }
+  logMemoryActivity({
+    kind: 'flag',
+    actor: 'owner',
+    scope: r.scope ?? null,
+    agentId: r.agent_id ?? null,
+    chatId: r.chat_id ?? null,
+    summary: `Flagged memory attribution: ${reason.slice(0, 120)}`,
+    detail: { attributionId: id, memoryId: r.memory_id ?? null, vaultPath: r.vault_path ?? null },
+  });
   hub.emit({ type: 'changed', what: 'brain' });
   return {
     id: r.id,
@@ -1338,7 +1362,7 @@ export function getOverviewSummary() {
     scope: r.scope,
     createdAt: Number(r.created_at),
   }));
-  const recentDocs = db.prepare('SELECT path, title, folder, note_type, updated_at, excerpt FROM vault_index ORDER BY updated_at DESC LIMIT 8').all() as any[];
+  const recentDocs = db.prepare('SELECT path, title, folder, note_type, COALESCE(mtime_ms, updated_at) AS updated_at, excerpt FROM vault_index ORDER BY COALESCE(mtime_ms, updated_at) DESC LIMIT 8').all() as any[];
   const projects = db.prepare('SELECT id, name, slug, summary, status, vault_folder, created_at, updated_at FROM projects ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 12').all() as any[];
   const counts = {
     memories: Number((db.prepare("SELECT COUNT(*) AS n FROM memory_records WHERE deleted_at IS NULL AND status != 'deleted'").get() as any)?.n ?? 0),

@@ -72,6 +72,7 @@ import {
   readVaultAttachment,
   readVaultNote,
   relatedVaultNotes,
+  resolveVaultNotePath,
   restartVaultWatcher,
   restoreVaultVersion,
   saveVaultAttachment,
@@ -88,8 +89,27 @@ brainApi.use('*', requireOwner);
 // ---------- Overview & Health ----------
 
 brainApi.get('/brain/overview', (c) => {
+  const summary = getOverviewSummary();
+  let recentDocs = summary.recentDocs;
+  let docCount = summary.counts.documents;
+  if (docCount === 0) {
+    const diskNotes = listVaultNotes();
+    if (diskNotes.length > 0) {
+      docCount = diskNotes.length;
+      recentDocs = diskNotes.slice(0, 8).map((n) => ({
+        path: n.path,
+        title: n.title,
+        folder: n.folder,
+        note_type: n.noteType ?? n.kind ?? 'note',
+        updated_at: n.updatedAt,
+        excerpt: n.summary,
+      }));
+    }
+  }
   return c.json({
-    ...getOverviewSummary(),
+    ...summary,
+    counts: { ...summary.counts, documents: docCount },
+    recentDocs,
     librarian: getLibrarianStatus(),
     vault: {
       path: vaultRoot(),
@@ -131,7 +151,7 @@ brainApi.get('/brain/memories/search', async (c) => {
     scopes: scope ? [scope] : undefined,
     limit,
   });
-  return c.json({ query: q, ...res });
+  return c.json({ query: q, ...res, results: res.items });
 });
 
 brainApi.post('/brain/memories/reflect', async (c) => {
@@ -145,7 +165,7 @@ brainApi.post('/brain/memories/reflect', async (c) => {
     projectId: typeof b.projectId === 'string' ? b.projectId : undefined,
     context: typeof b.context === 'string' ? b.context : undefined,
   });
-  return c.json(res);
+  return c.json({ ...res, answer: res.text });
 });
 
 brainApi.post('/brain/memories', async (c) => {
@@ -549,12 +569,51 @@ brainApi.delete('/brain/entities/:id', (c) => {
 
 // ---------- Obsidian-Compatible Knowledge Vault ----------
 
+function formatVaultVersionMeta<T extends { content?: string; summary: string }>(v: T) {
+  const { content: _c, ...meta } = v;
+  return { ...meta, reason: meta.summary };
+}
+
+function vaultNotePayload(note: NonNullable<ReturnType<typeof readVaultNote>>) {
+  return {
+    ...note,
+    note,
+    related: relatedVaultNotes(note.path),
+    versions: listVaultVersions(note.path).map(formatVaultVersionMeta),
+  };
+}
+
+function attachmentMimeType(filename: string): string {
+  const ext = filename.toLowerCase().split('.').pop() ?? '';
+  switch (ext) {
+    case 'png': return 'image/png';
+    case 'jpg':
+    case 'jpeg': return 'image/jpeg';
+    case 'gif': return 'image/gif';
+    case 'webp': return 'image/webp';
+    case 'avif': return 'image/avif';
+    case 'svg': return 'image/svg+xml';
+    case 'pdf': return 'application/pdf';
+    case 'txt':
+    case 'md':
+    case 'markdown': return 'text/plain; charset=utf-8';
+    case 'json': return 'application/json; charset=utf-8';
+    case 'mp3': return 'audio/mpeg';
+    case 'wav': return 'audio/wav';
+    case 'mp4': return 'video/mp4';
+    case 'webm': return 'video/webm';
+    default: return 'application/octet-stream';
+  }
+}
+
 brainApi.get('/brain/vault', (c) => {
   const folder = c.req.query('folder') || undefined;
   const tag = c.req.query('tag') || undefined;
   const projectId = c.req.query('projectId') || undefined;
+  const root = vaultRoot();
   return c.json({
-    vaultPath: vaultRoot(),
+    root,
+    vaultPath: root,
     external: isExternalVault(),
     folders: listVaultFolders(),
     notes: listVaultNotes({ folder, tag, projectId }),
@@ -571,14 +630,16 @@ brainApi.get('/brain/vault/search', (c) => {
 brainApi.get('/brain/vault/note', (c) => {
   const rel = c.req.query('path') ?? '';
   if (!rel) return bad(c, 'Provide a note path.');
+  const resolveFlag = c.req.query('resolve') === '1' || c.req.query('resolve') === 'true';
   try {
-    const note = readVaultNote(rel);
+    let note = readVaultNote(rel);
+    if (!note && resolveFlag) {
+      const target = rel.split('|')[0].split('#')[0].trim();
+      const resolved = target ? resolveVaultNotePath(target) : null;
+      if (resolved) note = readVaultNote(resolved);
+    }
     if (!note) return notFound(c);
-    return c.json({
-      ...note,
-      related: relatedVaultNotes(rel),
-      versions: listVaultVersions(rel).map(({ content: _c, ...meta }) => meta),
-    });
+    return c.json(vaultNotePayload(note));
   } catch (e: any) {
     return bad(c, e.message);
   }
@@ -588,7 +649,7 @@ brainApi.get('/brain/vault/versions', (c) => {
   const rel = c.req.query('path') ?? '';
   if (!rel) return bad(c, 'Provide a note path.');
   try {
-    return c.json({ versions: listVaultVersions(rel) });
+    return c.json({ versions: listVaultVersions(rel).map((v) => ({ ...v, reason: v.summary })) });
   } catch (e: any) {
     return bad(c, e.message);
   }
@@ -601,7 +662,7 @@ brainApi.post('/brain/vault/restore', async (c) => {
   if (!rel || !versionId) return bad(c, 'Provide path and versionId.');
   try {
     const restored = restoreVaultVersion(rel, versionId, OWNER);
-    return restored ? c.json(restored) : notFound(c);
+    return restored ? c.json(vaultNotePayload(restored)) : notFound(c);
   } catch (e: any) {
     return bad(c, e.message);
   }
@@ -615,7 +676,7 @@ brainApi.put('/brain/vault/note', async (c) => {
   try {
     const note = writeVaultNote(rel, content, OWNER, { reason: str(b.reason, 160) || undefined });
     markIndexDirty();
-    return c.json({ ...note, related: relatedVaultNotes(note.path), versions: listVaultVersions(note.path).map(({ content: _c, ...m }) => m) });
+    return c.json(vaultNotePayload(note));
   } catch (e: any) {
     return bad(c, e.message);
   }
@@ -637,7 +698,7 @@ brainApi.post('/brain/vault/reindex', async (c) => {
   const res = rebuildBrainIndex();
   const synced = await syncVaultIndex({ syncHindsight: true });
   hub.emit({ type: 'changed', what: 'brain' });
-  return c.json({ ok: true, ...res, ...synced, vaultPath: vaultRoot(), notes: listVaultNotes().length });
+  return c.json({ ok: true, ...res, ...synced, vaultPath: vaultRoot(), root: vaultRoot(), notes: listVaultNotes().length });
 });
 
 brainApi.get('/brain/vault/export', (c) => {
@@ -670,9 +731,17 @@ brainApi.post('/brain/vault/attachments', async (c) => {
 
 brainApi.get('/brain/vault/attachments/:name', (c) => {
   try {
-    const file = readVaultAttachment(c.req.param('name'));
+    const name = c.req.param('name');
+    const file = readVaultAttachment(name);
     if (!file) return notFound(c);
-    return new Response(new Uint8Array(file.data), { headers: { 'content-type': 'application/octet-stream' } });
+    const mime = attachmentMimeType(file.path);
+    const headers: Record<string, string> = {
+      'content-type': mime,
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'private, max-age=300',
+    };
+    if (mime === 'image/svg+xml') headers['content-security-policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
+    return new Response(new Uint8Array(file.data), { headers });
   } catch (e: any) {
     return bad(c, e.message);
   }
@@ -690,7 +759,8 @@ brainApi.get('/brain/librarian', (c) => {
 
 brainApi.post('/brain/librarian/run', async (c) => {
   const summary = await runLibrarianPass('manual');
-  return c.json({ ok: true, summary, proposals: listProposals({ status: 'pending' }) });
+  const message = `Librarian pass complete: ${summary.proposalsCreated} new proposal(s) (${summary.duplicatesFound} duplicates, ${summary.contradictionsFound} conflicts, ${summary.staleFound} stale)`;
+  return c.json({ ok: true, summary, message, proposals: listProposals({ status: 'pending' }) });
 });
 
 brainApi.post('/brain/librarian/proposals/:id/approve', async (c) => {
@@ -843,7 +913,7 @@ brainApi.post('/brain/hindsight/restart', async (c) => {
 
 brainApi.post('/brain/hindsight/flush', async (c) => {
   const res = await flushMemoryQueue();
-  return c.json({ ok: true, ...res });
+  return c.json({ ok: true, ...res, flushed: res.processed });
 });
 
 brainApi.post('/brain/migrate', async (c) => {

@@ -137,18 +137,28 @@ class HindsightService {
 
   status(): HindsightRuntimeStatus {
     const settings = getHindsightSettings();
+    const url = activeHindsightUrl(settings);
+    const depth = queueDepth();
+    let failed = 0;
+    try {
+      const r = db.prepare('SELECT COUNT(*) AS n FROM memory_queue WHERE attempts >= 10').get() as { n: number } | undefined;
+      failed = Number(r?.n ?? 0);
+    } catch { /* ignore */ }
     return {
       mode: settings.mode,
       state: this.state,
       installed: hindsightInstalled(),
-      url: activeHindsightUrl(settings),
+      url,
+      baseUrl: url,
       version: this.version,
       detail: this.detail,
       pid: this.child?.pid ?? null,
       startedAt: this.startedAt,
       lastHealthAt: this.lastHealthAt,
       restarts: this.restarts,
-      queueDepth: queueDepth(),
+      queueDepth: depth,
+      queuePending: Math.max(0, depth - failed),
+      queueFailed: failed,
     };
   }
 

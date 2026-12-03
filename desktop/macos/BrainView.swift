@@ -20,6 +20,11 @@ private extension Value {
         return 0
     }
 
+    func doubleValue(_ key: String) -> Double? {
+        if case .number(let n) = self[key] { return n }
+        return nil
+    }
+
     func boolValue(_ key: String) -> Bool {
         if case .bool(let b) = self[key] { return b }
         return false
@@ -43,11 +48,15 @@ private func brainColorFor(_ type: String) -> Color {
 }
 
 private func stripFrontmatter(_ md: String) -> String {
-    guard md.hasPrefix("---") else { return md }
-    if let range = md.range(of: "\n---", range: md.index(md.startIndex, offsetBy: 3)..<md.endIndex) {
-        return String(md[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let regex = try? NSRegularExpression(pattern: #"^---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)"#, options: []) else {
+        return md
     }
-    return md
+    let range = NSRange(md.startIndex..., in: md)
+    guard let match = regex.firstMatch(in: md, options: [], range: range),
+          let swiftRange = Range(match.range, in: md) else {
+        return md
+    }
+    return String(md[swiftRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 private struct BrainGraphCanvas: View {
@@ -181,8 +190,12 @@ struct BrainView: View {
     @State private var vault: Value?
     @State private var vaultFolder = ""
     @State private var vaultSearch = ""
+    @State private var vaultSearchHits: [Value] = []
     @State private var selectedVaultPath: String?
     @State private var vaultNoteData: Value?
+    @State private var vaultNoteLoading = false
+    @State private var vaultNoteError = ""
+    @State private var noteLoadSeq = 0
     @State private var vaultMode = "preview"
     @State private var draftContent = ""
     @State private var vaultDirty = false
@@ -277,6 +290,8 @@ struct BrainView: View {
                 vault = v
                 if selectedVaultPath == nil, let first = v["notes"].elements.first {
                     await openVaultNote(first.string("path"))
+                } else if let cur = selectedVaultPath, vaultNoteData == nil && !vaultNoteLoading && vaultNoteError.isEmpty {
+                    await openVaultNote(cur)
                 }
             case "projects":
                 let r: Value = try await model.request("brain/projects")
@@ -318,22 +333,74 @@ struct BrainView: View {
         }
     }
 
-    private func openVaultNote(_ path: String) async {
+    private func unwrapVaultNote(_ res: Value) -> Value {
+        res["note"].isNullValue ? res : res["note"]
+    }
+
+    private func openVaultNote(_ path: String, resolve: Bool = false, silent: Bool = false) async {
+        let rawTarget = resolve ? (path.split(separator: "|").first.map(String.init) ?? path).split(separator: "#").first.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? path : path
+        guard !rawTarget.isEmpty else { return }
+        noteLoadSeq += 1
+        let seq = noteLoadSeq
+        if !resolve && !silent {
+            selectedVaultPath = rawTarget
+            vaultNoteLoading = true
+            vaultNoteError = ""
+            showVersions = false
+        }
         do {
             var c = URLComponents()
-            c.queryItems = [URLQueryItem(name: "path", value: path)]
+            var items = [URLQueryItem(name: "path", value: rawTarget)]
+            if resolve { items.append(URLQueryItem(name: "resolve", value: "1")) }
+            c.queryItems = items
             let res: Value = try await model.request("brain/vault/note?" + (c.percentEncodedQuery ?? ""))
-            selectedVaultPath = path
+            guard seq == noteLoadSeq else { return }
+            let note = unwrapVaultNote(res)
+            let canonicalPath = note.string("path").isEmpty ? rawTarget : note.string("path")
+            selectedVaultPath = canonicalPath
             vaultNoteData = res
-            draftContent = res["note"].string("content")
-            vaultDirty = false
-            showVersions = false
+            if !silent || !vaultDirty {
+                draftContent = note.string("content")
+                vaultDirty = false
+            }
+            if !silent { showVersions = false }
+            vaultNoteLoading = false
+            vaultNoteError = ""
         } catch {
-            if !(error is AuthExpiredError) { loadError = formatError(error) }
+            guard seq == noteLoadSeq else { return }
+            if error is AuthExpiredError { return }
+            vaultNoteLoading = false
+            if resolve {
+                notice = "Note \"\(rawTarget)\" not found yet — create it with + New note"
+            } else if !silent {
+                vaultNoteData = nil
+                vaultNoteError = formatError(error)
+            }
+        }
+    }
+
+    private func createVaultNote(at rawPath: String) {
+        let clean = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        let finalPath = clean.hasSuffix(".md") ? clean : clean + ".md"
+        let title = URL(fileURLWithPath: finalPath).deletingPathExtension().lastPathComponent
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: "_", with: " ")
+        let tpl = "---\ntitle: \(title)\ntype: note\ntags: []\nepistemic: user_explicit\n---\n\n# \(title)\n\n"
+        runAction("Created \(finalPath)") {
+            let _: Value = try await model.request("brain/vault/note", ["path": finalPath, "content": tpl, "reason": "Created note"], method: "PUT")
+            creatingNote = false
+            vaultMode = "edit"
+            selectedVaultPath = finalPath
+            vaultNoteError = ""
+            await loadActiveTab()
+            await openVaultNote(finalPath)
         }
     }
 
     private func jumpToVault(_ path: String) {
+        selectedVaultPath = path
+        vaultNoteError = ""
         tab = "knowledge"
         Task { await openVaultNote(path) }
     }
@@ -348,7 +415,14 @@ struct BrainView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Refresh") { Task { await loadActiveTab() } }.buttonStyle(RoomControlStyle()).disabled(busy)
+                    Button("Refresh") {
+                        Task {
+                            await loadActiveTab()
+                            if tab == "knowledge", !vaultDirty, let cur = selectedVaultPath {
+                                await openVaultNote(cur, silent: true)
+                            }
+                        }
+                    }.buttonStyle(RoomControlStyle()).disabled(busy)
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -383,11 +457,31 @@ struct BrainView: View {
                 case "activity": activitySection
                 default: settingsSection
                 }
-            }.padding(20)
+            }
+            .padding(20)
+            .background(TranscriptScrollAnchor())
         }
         .background(Color.canvas)
         .task(id: tab) { await loadActiveTab() }
-        .onChange(of: model.brainTick) { _, _ in Task { await loadActiveTab() } }
+        .task(id: vaultSearch) {
+            let q = vaultSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard tab == "knowledge", q.count >= 2 else { vaultSearchHits = []; return }
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            var c = URLComponents()
+            c.queryItems = [URLQueryItem(name: "q", value: q), URLQueryItem(name: "limit", value: "30")]
+            if let r: Value = try? await model.request("brain/vault/search?" + (c.percentEncodedQuery ?? "")) {
+                vaultSearchHits = r["results"].elements
+            }
+        }
+        .onChange(of: model.brainTick) { _, _ in
+            Task {
+                await loadActiveTab()
+                if tab == "knowledge", !vaultDirty, let cur = selectedVaultPath {
+                    await openVaultNote(cur, silent: true)
+                }
+            }
+        }
         .onChange(of: memScope) { _, _ in if tab == "memories" { Task { await loadActiveTab() } } }
         .onChange(of: memEpistemic) { _, _ in if tab == "memories" { Task { await loadActiveTab() } } }
         .onChange(of: vaultFolder) { _, _ in if tab == "knowledge" { Task { await loadActiveTab() } } }
@@ -401,6 +495,8 @@ struct BrainView: View {
             let health = ov["health"]
             let counts = ov["counts"]
             let stateStr = health.string("state")
+            let engineUrl = health.string("baseUrl").isEmpty ? health.string("url") : health.string("baseUrl")
+            let queuePending = health["queuePending"].isNullValue ? health.intValue("queueDepth") : health.intValue("queuePending")
 
             HStack(spacing: 10) {
                 Text("HINDSIGHT: \(stateStr.uppercased())")
@@ -408,8 +504,14 @@ struct BrainView: View {
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Color.primary.opacity(0.10))
                 Text("mode: \(health.string("mode"))").font(.caption).foregroundStyle(.secondary)
-                if !health.string("baseUrl").isEmpty {
-                    Text(health.string("baseUrl")).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                if !engineUrl.isEmpty {
+                    Text(engineUrl).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                }
+                if queuePending > 0 {
+                    Text("\(queuePending) queued")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.08))
                 }
                 Spacer()
                 if !health.boolValue("installed") && health.string("mode") == "local" {
@@ -427,8 +529,10 @@ struct BrainView: View {
                     }
                 }.buttonStyle(RoomControlStyle()).disabled(busy)
                 Button("Run Librarian") {
-                    runAction("Librarian pass complete") {
-                        let _: Value = try await model.request("brain/librarian/run", [:])
+                    runAction {
+                        let res: Value = try await model.request("brain/librarian/run", [:])
+                        let msg = res.string("message")
+                        notice = msg.isEmpty ? "Librarian pass complete" : msg
                         await loadActiveTab()
                     }
                 }.buttonStyle(RoomControlStyle()).disabled(busy)
@@ -591,7 +695,9 @@ struct BrainView: View {
                     Spacer()
                     Button("Clear") { reflectAnswer = "" }.buttonStyle(RoomControlStyle())
                 }
-                Text(reflectAnswer).font(.system(size: 13)).textSelection(.enabled)
+                RichMessage(source: reflectAnswer, accent: .controlAccentColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10).background(Color.canvas).border(softEdge)
             }.padding(12).detailSurface()
         }
 
@@ -604,7 +710,16 @@ struct BrainView: View {
                 }
                 ForEach(recallHits, id: \.brainKey) { h in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(h.string("scope")) · \(h.string("epistemicType"))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Text("\(h.string("scope")) · \(h.string("epistemicType"))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            if let score = h.doubleValue("score") {
+                                Text(String(format: "score %.2f", score)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            }
+                            let vp = h.string("vaultPath")
+                            if !vp.isEmpty {
+                                Button(vp) { jumpToVault(vp) }.buttonStyle(RoomControlStyle())
+                            }
+                        }
                         Text(h.string("content")).font(.system(size: 13)).textSelection(.enabled)
                     }.padding(10).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
                 }
@@ -644,8 +759,14 @@ struct BrainView: View {
                         }
                     } else {
                         Text(m.string("content")).font(.system(size: 13)).textSelection(.enabled)
+                        let confPct = Int(((m.doubleValue("confidence") ?? 0.8) * 100).rounded())
+                        let srcPath = m.string("sourceVaultPath")
                         HStack(spacing: 8) {
-                            Text("bank: \(m.string("bankId")) · recalls: \(m.intValue("recallCount"))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            Text("bank: \(m.string("bankId")) · importance: \(m.intValue("importance"))/3 · confidence: \(confPct)%")
+                                .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            if !srcPath.isEmpty {
+                                Button(srcPath) { jumpToVault(srcPath) }.buttonStyle(RoomControlStyle())
+                            }
                             Spacer()
                             Button("Edit") {
                                 editingMemId = mid
@@ -679,13 +800,15 @@ struct BrainView: View {
                 var c = URLComponents()
                 c.queryItems = [URLQueryItem(name: "q", value: q), URLQueryItem(name: "limit", value: "20")]
                 let r: Value = try await model.request("brain/memories/search?" + (c.percentEncodedQuery ?? ""))
-                recallHits = r["results"].elements
+                let primary = r["results"].elements
+                recallHits = primary.isEmpty ? r["items"].elements : primary
                 reflectAnswer = ""
             }
         } else if memMode == "reflect" {
             runAction {
                 let r: Value = try await model.request("brain/memories/reflect", ["query": q])
-                reflectAnswer = r.string("answer")
+                let ans = r.string("answer")
+                reflectAnswer = ans.isEmpty ? r.string("text") : ans
                 recallHits = []
             }
         } else {
@@ -698,13 +821,21 @@ struct BrainView: View {
     @ViewBuilder private var knowledgeSection: some View {
         let notes = vault?["notes"].elements ?? []
         let folders = vault?["folders"].elements.map(\.display) ?? []
-        let root = vault?.string("root") ?? "~/.kanobot/vault"
-        let filteredNotes = vaultSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? notes
-            : notes.filter {
-                $0.string("title").localizedCaseInsensitiveContains(vaultSearch) ||
-                $0.string("path").localizedCaseInsensitiveContains(vaultSearch)
+        let rawRoot = vault?.string("root") ?? ""
+        let rawVaultPath = vault?.string("vaultPath") ?? ""
+        let root = !rawRoot.isEmpty ? rawRoot : (!rawVaultPath.isEmpty ? rawVaultPath : "~/.kanobot/vault")
+        let trimmedSearch = vaultSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filteredNotes: [Value] = {
+            if trimmedSearch.isEmpty { return notes }
+            if trimmedSearch.count >= 2 && !vaultSearchHits.isEmpty {
+                let byPath = Dictionary(notes.map { ($0.string("path"), $0) }, uniquingKeysWith: { first, _ in first })
+                return vaultSearchHits.map { hit in byPath[hit.string("path")] ?? hit }
             }
+            return notes.filter {
+                $0.string("title").localizedCaseInsensitiveContains(trimmedSearch) ||
+                $0.string("path").localizedCaseInsensitiveContains(trimmedSearch)
+            }
+        }()
 
         HStack(spacing: 8) {
             Text(root).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
@@ -722,32 +853,21 @@ struct BrainView: View {
             HStack(spacing: 8) {
                 TextField("Folder/Note-Name.md", text: $newNotePath).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
                 Button("Create") {
-                    let clean = newNotePath.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !clean.isEmpty else { return }
-                    let finalPath = clean.hasSuffix(".md") ? clean : clean + ".md"
-                    let title = URL(fileURLWithPath: finalPath).deletingPathExtension().lastPathComponent
-                    let tpl = "---\ntitle: \(title)\ntype: note\ntags: []\nepistemic: user_explicit\n---\n\n# \(title)\n\n"
-                    runAction("Created \(finalPath)") {
-                        let _: Value = try await model.request("brain/vault/note", ["path": finalPath, "content": tpl, "reason": "Created note"], method: "PUT")
-                        creatingNote = false
-                        vaultMode = "edit"
-                        await loadActiveTab()
-                        await openVaultNote(finalPath)
-                    }
+                    createVaultNote(at: newNotePath)
                 }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
             }.padding(10).detailSurface()
         }
 
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Filter vault notes…", text: $vaultSearch).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
+                TextField("Search vault notes…", text: $vaultSearch).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
                 SquareChoices(label: "Folder", selection: $vaultFolder, options: [("", "All folders")] + folders.map { ($0, $0) })
                 ForEach(filteredNotes, id: \.brainKey) { n in
                     let p = n.string("path")
                     let sel = selectedVaultPath == p
                     Button { Task { await openVaultNote(p) } } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(n.string("title")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                            Text(n.string("title").isEmpty ? p : n.string("title")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                             Text(p).font(.system(size: 10, design: .monospaced)).foregroundStyle(sel ? Color.canvas.opacity(0.8) : .secondary).lineLimit(1)
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(7)
                             .background(sel ? Color.primary : Color.canvas)
@@ -755,16 +875,44 @@ struct BrainView: View {
                             .border(softEdge)
                     }.buttonStyle(.plain)
                 }
+                if filteredNotes.isEmpty {
+                    Text("No notes found.").font(.caption).foregroundStyle(.secondary).padding(6)
+                }
             }.frame(width: 240).padding(10).detailSurface()
 
             VStack(alignment: .leading, spacing: 10) {
-                if let nd = vaultNoteData, let selPath = selectedVaultPath {
-                    let note = nd["note"]
+                if vaultNoteLoading && vaultNoteData == nil {
+                    Text("Loading note…").font(.caption).foregroundStyle(.secondary).padding(20)
+                } else if !vaultNoteError.isEmpty, let selPath = selectedVaultPath {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Could not open \(selPath)").font(.headline)
+                        Text(vaultNoteError).font(.caption).foregroundStyle(.red)
+                        HStack(spacing: 8) {
+                            if vaultNoteError.localizedCaseInsensitiveContains("not found") {
+                                Button("Create \(selPath)") { createVaultNote(at: selPath) }
+                                    .buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                            }
+                            Button("Retry") { Task { await openVaultNote(selPath) } }
+                                .buttonStyle(RoomControlStyle()).disabled(busy)
+                        }
+                    }.padding(12)
+                } else if let nd = vaultNoteData, let selPath = selectedVaultPath {
+                    let note = unwrapVaultNote(nd)
                     let versions = nd["versions"].elements
+                    let related = nd["related"].elements
+                    let tags = note["tags"].elements.map(\.display).filter { !$0.isEmpty }
+                    let wordCount = note.intValue("wordCount")
+                    let noteTitle = note.string("title").isEmpty ? URL(fileURLWithPath: selPath).deletingPathExtension().lastPathComponent : note.string("title")
+
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(note.string("title")).font(.headline)
-                            Text(selPath).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                            Text(noteTitle).font(.headline)
+                            HStack(spacing: 8) {
+                                Text(selPath).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                                if wordCount > 0 {
+                                    Text("· \(wordCount) words").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                                }
+                            }
                         }
                         Spacer()
                         SquareSegments(label: "View mode", selection: $vaultMode, options: [("preview", "Preview"), ("edit", "Edit")])
@@ -774,6 +922,7 @@ struct BrainView: View {
                                 runAction("Saved \(selPath)") {
                                     let _: Value = try await model.request("brain/vault/note", ["path": selPath, "content": draftContent, "reason": "Edited in macOS app"], method: "PUT")
                                     vaultDirty = false
+                                    await loadActiveTab()
                                     await openVaultNote(selPath)
                                 }
                             }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
@@ -784,43 +933,95 @@ struct BrainView: View {
                                 let _: Value = try await model.request("brain/vault/note?" + (c.percentEncodedQuery ?? ""), method: "DELETE")
                                 selectedVaultPath = nil
                                 vaultNoteData = nil
+                                draftContent = ""
+                                vaultDirty = false
                                 await loadActiveTab()
                             }
                         }.buttonStyle(RoomControlStyle()).disabled(busy)
                     }
 
+                    if !tags.isEmpty {
+                        FlowLayout(spacing: 4) {
+                            ForEach(tags, id: \.self) { t in
+                                Text("#\(t)")
+                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Color.canvas).border(softEdge)
+                            }
+                        }
+                    }
+
                     if showVersions {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("VERSION HISTORY").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
-                            ForEach(versions, id: \.brainKey) { ver in
-                                HStack {
-                                    Text("\(ver.string("actor")) · \(ver.string("reason"))").font(.caption)
-                                    Spacer()
-                                    Button("Restore") {
-                                        runAction("Restored version") {
-                                            let _: Value = try await model.request("brain/vault/restore", ["path": selPath, "versionId": ver.string("id")])
-                                            await openVaultNote(selPath)
-                                        }
-                                    }.buttonStyle(RoomControlStyle()).disabled(busy)
+                            if versions.isEmpty {
+                                Text("No previous versions recorded yet.").font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                ForEach(versions, id: \.brainKey) { ver in
+                                    let verSummary = ver.string("summary")
+                                    let verReason = !verSummary.isEmpty ? verSummary : (ver.string("reason").isEmpty ? "Edit" : ver.string("reason"))
+                                    HStack {
+                                        Text("\(ver.string("actor")) · \(verReason)").font(.caption)
+                                        Spacer()
+                                        Button("Restore") {
+                                            runAction("Restored version") {
+                                                let _: Value = try await model.request("brain/vault/restore", ["path": selPath, "versionId": ver.string("id")])
+                                                vaultDirty = false
+                                                await loadActiveTab()
+                                                await openVaultNote(selPath)
+                                            }
+                                        }.buttonStyle(RoomControlStyle()).disabled(busy)
+                                    }
                                 }
                             }
                         }.padding(8).background(Color.canvas).border(softEdge)
                     }
 
                     if vaultMode == "preview" {
-                        Text(stripFrontmatter(draftContent))
-                            .font(.system(size: 13)).lineSpacing(4).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, minHeight: 340, alignment: .topLeading)
-                            .padding(12).background(Color.canvas).border(softEdge)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if stripFrontmatter(draftContent).isEmpty {
+                                Text("This note has no body content yet. Switch to Edit to start writing.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                RichMessage(
+                                    source: draftContent,
+                                    accent: .controlAccentColor,
+                                    obsidian: true,
+                                    attachmentBase: model.base,
+                                    onWikilink: { target in
+                                        Task { await openVaultNote(target, resolve: true) }
+                                    }
+                                )
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 340, alignment: .topLeading)
+                        .padding(14).background(Color.canvas).border(softEdge)
                     } else {
                         TextEditor(text: Binding(get: { draftContent }, set: { draftContent = $0; vaultDirty = true }))
                             .font(.system(size: 12, design: .monospaced))
+                            .scrollContentBackground(.hidden)
                             .frame(minHeight: 380).padding(6).background(Color.canvas).border(softEdge)
+                        HStack(spacing: 8) {
+                            Button("Save changes") {
+                                runAction("Saved \(selPath)") {
+                                    let _: Value = try await model.request("brain/vault/note", ["path": selPath, "content": draftContent, "reason": "Edited in macOS app"], method: "PUT")
+                                    vaultDirty = false
+                                    await loadActiveTab()
+                                    await openVaultNote(selPath)
+                                }
+                            }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || !vaultDirty)
+                            if vaultDirty {
+                                Button("Discard") {
+                                    draftContent = note.string("content")
+                                    vaultDirty = false
+                                }.buttonStyle(RoomControlStyle())
+                            }
+                        }
                     }
 
                     let wikilinks = note["wikilinks"].elements.map(\.display)
                     let backlinks = note["backlinks"].elements.map(\.display)
-                    if !wikilinks.isEmpty || !backlinks.isEmpty {
+                    if !wikilinks.isEmpty || !backlinks.isEmpty || !related.isEmpty {
                         HStack(alignment: .top, spacing: 12) {
                             if !wikilinks.isEmpty {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -828,10 +1029,7 @@ struct BrainView: View {
                                     FlowLayout(spacing: 4) {
                                         ForEach(wikilinks, id: \.self) { wl in
                                             Button("[[\(wl)]]") {
-                                                let low = wl.lowercased()
-                                                if let hit = notes.first(where: { $0.string("title").lowercased() == low || $0.string("path").lowercased().hasSuffix(low + ".md") }) {
-                                                    Task { await openVaultNote(hit.string("path")) }
-                                                }
+                                                Task { await openVaultNote(wl, resolve: true) }
                                             }.buttonStyle(RoomControlStyle())
                                         }
                                     }
@@ -843,6 +1041,18 @@ struct BrainView: View {
                                     FlowLayout(spacing: 4) {
                                         ForEach(backlinks, id: \.self) { bl in
                                             Button(bl) { Task { await openVaultNote(bl) } }.buttonStyle(RoomControlStyle())
+                                        }
+                                    }
+                                }
+                            }
+                            if !related.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("RELATED NOTES").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                                    FlowLayout(spacing: 4) {
+                                        ForEach(related, id: \.brainKey) { r in
+                                            Button(r.string("title").isEmpty ? r.string("path") : r.string("title")) {
+                                                Task { await openVaultNote(r.string("path")) }
+                                            }.buttonStyle(RoomControlStyle())
                                         }
                                     }
                                 }
@@ -960,6 +1170,21 @@ struct BrainView: View {
                                 Text(m.string("content")).font(.system(size: 12)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.canvas).border(softEdge)
                             }
                         }
+
+                        let projDocs = d["documents"].elements
+                        if !projDocs.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("PROJECT VAULT NOTES (\(projDocs.count))").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                                FlowLayout(spacing: 4) {
+                                    ForEach(projDocs, id: \.brainKey) { doc in
+                                        let dp = doc.string("path")
+                                        Button(doc.string("title").isEmpty ? dp : doc.string("title")) {
+                                            jumpToVault(dp)
+                                        }.buttonStyle(RoomControlStyle())
+                                    }
+                                }
+                            }
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(12).detailSurface()
                 }
             }
@@ -1040,13 +1265,16 @@ struct BrainView: View {
     @ViewBuilder private var settingsSection: some View {
         if let bs = brainSettings {
             let health = bs["health"]
+            let qPending = health["queuePending"].isNullValue ? health.intValue("queueDepth") : health.intValue("queuePending")
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("HINDSIGHT MEMORY ENGINE").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Flush queue (\(health.intValue("queuePending")))") {
-                        runAction("Flushed memory queue") {
-                            let _: Value = try await model.request("brain/hindsight/flush", [:])
+                    Button("Flush queue (\(qPending))") {
+                        runAction {
+                            let res: Value = try await model.request("brain/hindsight/flush", [:])
+                            let n = res["processed"].isNullValue ? res.intValue("flushed") : res.intValue("processed")
+                            notice = "Flushed \(n) queued items"
                             await loadActiveTab()
                         }
                     }.buttonStyle(RoomControlStyle()).disabled(busy)

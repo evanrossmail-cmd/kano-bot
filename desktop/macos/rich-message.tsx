@@ -1,8 +1,26 @@
 import { createRoot } from 'react-dom/client';
 import { Markdown } from '../../web/src/components/Markdown';
 
-const root = createRoot(document.getElementById('message')!);
-Object.assign(window,{showMessage:(source:string) => root.render(<Markdown text={source}/>)});
-new ResizeObserver(() => {
-  (window as any).webkit.messageHandlers.height.postMessage(document.getElementById('message')!.offsetHeight);
-}).observe(document.getElementById('message')!);
+interface ShowOptions {
+  obsidian?: boolean;
+  attachmentBase?: string;
+}
+
+const el = document.getElementById('message')!;
+const root = createRoot(el);
+const postHeight = () => {
+  (window as any).webkit?.messageHandlers?.height?.postMessage(el.offsetHeight);
+};
+Object.assign(window, {
+  showMessage: (source: string, opts?: ShowOptions) => {
+    root.render(
+      <Markdown
+        text={source}
+        obsidian={Boolean(opts?.obsidian)}
+        attachmentBase={opts?.attachmentBase}
+      />,
+    );
+    requestAnimationFrame(() => requestAnimationFrame(postHeight));
+  },
+});
+new ResizeObserver(postHeight).observe(el);

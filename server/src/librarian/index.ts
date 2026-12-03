@@ -166,6 +166,10 @@ export function getLibrarianStatus() {
   return {
     running,
     lastRun: lastRunSummary,
+    lastRunAt: lastRunSummary?.ranAt ?? null,
+    lastSummary: lastRunSummary
+      ? `${lastRunSummary.proposalsCreated} proposal(s) (${lastRunSummary.duplicatesFound} duplicates, ${lastRunSummary.contradictionsFound} conflicts, ${lastRunSummary.staleFound} stale)`
+      : null,
     pendingCount: Number((db.prepare("SELECT COUNT(*) AS n FROM librarian_proposals WHERE status='pending'").get() as any)?.n ?? 0),
     intervalMinutes: getHindsightSettings().librarianIntervalMinutes,
     eventDriven: getHindsightSettings().librarianEventDriven,
