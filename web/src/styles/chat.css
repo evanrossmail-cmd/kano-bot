@@ -36,7 +36,7 @@
 .msg:hover .msg__side, .msg__side:focus-within { opacity: 1; }
 @media (hover: none) { .msg__side { opacity: 0.75; } }
 .msg__time { font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; user-select: none; }
-.bubble { max-width: min(600px, 100%); min-width: 0; padding: 9px 14px; border-radius: var(--radius-bubble); font-size: var(--text-message); line-height: 1.5; letter-spacing: 0.1px; box-shadow: var(--bubble-ring); overflow-wrap: anywhere; }
+.bubble { max-width: min(680px, 100%); min-width: 0; padding: 9px 14px; border-radius: var(--radius-bubble); font-size: var(--text-message); line-height: 1.5; letter-spacing: 0.1px; box-shadow: var(--bubble-ring); overflow-wrap: anywhere; }
 /* Messages are the softest raised things on screen: a hairline and a contact shadow, no more. */
 .bubble.is-agent { background: var(--color-bubble-agent); color: var(--color-ink); border-bottom-left-radius: 0; }
 .bubble.is-user { background: #e2e3e4; color: var(--color-ink); border-bottom-right-radius: 0; box-shadow: none; }
@@ -203,8 +203,7 @@
 .brief-board dl {display:flex;gap:14px;flex-wrap:wrap;border-top:1px solid var(--edge-soft);padding-top:10px;margin:12px 0 0}
 .brief-board dt {font-size:12px;color:var(--color-text-secondary)}
 .brief-board dd {margin:4px 0 0;font-size:16px;font-weight:600}
-.transcript__col,.composer,.composer__error,.mentions { max-width:940px; }
-.composer-note { max-width:980px; }
+.transcript__col,.composer,.composer__error,.mentions,.composer-note { max-width:none; width:100%; }
 :root[data-theme='dark'] .bubble.is-agent { background:#202020; }
 .exchange-note { max-width:600px; font-size:13px; color:var(--color-text-secondary); }
 .exchange-note > button { display:inline-flex; align-items:center; gap:5px; padding:6px 9px; border-radius:0; }

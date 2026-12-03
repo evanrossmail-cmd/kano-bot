@@ -573,6 +573,7 @@ struct SlashPaletteView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .foregroundStyle(selected ? Color.canvas : Color.primary)
                             .background(selected ? Color.primary : Color.clear)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1) }
@@ -583,8 +584,8 @@ struct SlashPaletteView: View {
         }
         .background(Color.floating)
         .border(Color.primary.opacity(0.85))
-        .frame(maxWidth: 940)
-        .padding(.horizontal)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
     }
 }
 
@@ -729,8 +730,8 @@ struct BtwPopoutView: View {
         }
         .background(Color.floating)
         .border(Color.primary.opacity(0.85))
-        .frame(maxWidth: 940)
-        .padding(.horizontal)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
         .onAppear {
             focused = true
             let q = initialQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -811,8 +812,8 @@ struct AutomationBarView: View {
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(Color.floating)
                 .border(Color.primary.opacity(0.35))
-                .frame(maxWidth: 940)
-                .padding(.horizontal)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
             }
         }
         .task(id: "\(chatId):\(model.slashTick)") { await load() }
@@ -834,6 +835,7 @@ struct ComposerModeStrip: View {
                 .foregroundStyle(active ? Color.canvas : Color.secondary)
                 .background(active ? Color.primary : Color.floating)
                 .border(active ? Color.primary : Color.primary.opacity(0.25))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -845,8 +847,8 @@ struct ComposerModeStrip: View {
             chip(orchestratorOn ? "Orchestrator: ON" : "Orchestrator", active: orchestratorOn, action: onToggleOrchestrator)
             Spacer()
         }
-        .frame(maxWidth: 940)
-        .padding(.horizontal)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
         .padding(.top, 4)
     }
 }

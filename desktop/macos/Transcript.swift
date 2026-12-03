@@ -68,7 +68,7 @@ struct TranscriptBubble: View {
                 DisclosureGroup(line.body.status?.capitalized ?? "Details") {
                     Text([line.body.summary,line.body.answer].compactMap{$0}.joined(separator:"\n\n")).textSelection(.enabled)
                 }
-            }.font(.caption).foregroundStyle(.secondary).frame(maxWidth:600,alignment:.trailing)
+            }.font(.caption).foregroundStyle(.secondary).frame(maxWidth:680,alignment:.trailing).frame(maxWidth:.infinity,alignment:.trailing)
              .sheet(item:$exchange) { thread in
                 VStack {
                     HStack {
@@ -183,7 +183,7 @@ struct TranscriptBubble: View {
                                      do { let _:Receipt = try await model.request("chats/\(chat.id)/rows/\(line.seq)/react",["emoji":emoji]) } catch { model.report(error) }
                                  } } }
                          })
-                         .frame(maxWidth:600,alignment:ownerMessage ? .trailing : .leading)
+                         .frame(maxWidth:680,alignment:ownerMessage ? .trailing : .leading)
                          .frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
         }
     }

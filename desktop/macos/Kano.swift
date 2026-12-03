@@ -381,7 +381,11 @@ struct ChatView: View {
         }
     }
     @ViewBuilder var starters:some View {
-        ForEach(["What can you help me with?","What do you remember about me?","Start my LifeOS review.", "Check the weather for today."],id:\.self) { text in Button(text) { draft = text; composing = true }.buttonStyle(.plain).padding(7).background(Color.floating).border(Color.primary.opacity(0.22)) }
+        ForEach(["What can you help me with?","What do you remember about me?","Start my LifeOS review.", "Check the weather for today."],id:\.self) { text in
+            Button { draft = text; composing = true } label: {
+                Text(text).padding(7).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
     }
     @ViewBuilder var header:some View {
             if !compact, let agent {
@@ -392,7 +396,7 @@ struct ChatView: View {
                         Text((["group","team"].contains(chat.kind) ? chat.title : agent.name).uppercased())
                             .font(.system(size:15,weight:.regular)).lineLimit(1).truncationMode(.tail)
                     }.padding(.leading,10).padding(.trailing,15).padding(.vertical,7)
-                     .background(Color.floating).border(Color.primary.opacity(0.22))
+                     .background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Open " + agent.name + " workspace").padding(.vertical, 10)
 
             }
@@ -432,10 +436,10 @@ struct ChatView: View {
                             if item.divider { Text(Date(timeIntervalSince1970:item.first.createdAt/1000).formatted(date:.abbreviated,time:.shortened)).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary).frame(maxWidth:.infinity) }
                             if item.steps.isEmpty { TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat) }
                             else { TranscriptSteps(rows:item.steps,focused:focusedSequence) }
-                        }.id(item.id)
+                        }.frame(maxWidth:.infinity,alignment:.leading).id(item.id)
                     }
                     Color.clear.frame(height:1).id("transcript-bottom")
-                }.frame(maxWidth:940,alignment:.leading).padding(.horizontal,16).padding(.vertical,12).frame(maxWidth:.infinity).background(TranscriptScrollAnchor()).background { GeometryReader { geo in Color.clear.preference(key:TranscriptBottom.self,value:geo.frame(in:.global).maxY) } }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,12).background(TranscriptScrollAnchor()).background { GeometryReader { geo in Color.clear.preference(key:TranscriptBottom.self,value:geo.frame(in:.global).maxY) } }
             }.defaultScrollAnchor(.bottom)
                 .onPreferenceChange(TranscriptBottom.self) { end in if viewport.height > 0 { away = end > viewport.maxY + 85 } }
                 .onChange(of:lines.last?.updatedSeq) { _,_ in if !away, model.searchChat != chat.id { reader.scrollTo("transcript-bottom",anchor:.bottom) } }
@@ -524,7 +528,7 @@ struct ChatView: View {
             .font(.system(size:14,design:.monospaced))
     }
     private var attachButton:some View {
-                Button { importing = true } label: { Image(systemName:"plus").frame(width:32,height:32).background(Color.canvas.opacity(0.7),in:RoundedRectangle(cornerRadius:0)) }.help("Attach files").disabled(busy || attachments.count >= 8)
+                Button { importing = true } label: { Image(systemName:"plus").frame(width:32,height:32).background(Color.canvas.opacity(0.7),in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.help("Attach files").disabled(busy || attachments.count >= 8)
     }
     @ViewBuilder var composer:some View {
         VStack(alignment:.leading,spacing:6) {
@@ -551,15 +555,15 @@ struct ChatView: View {
                             else { try await dictation.start() }
                         } catch { model.report(error) }
                     }
-                } label: { Image(systemName: dictation.recording ? "stop.circle.fill" : "mic").frame(width:32,height:32) }.help("Dictate a message").disabled(recordingAction || busy)
-                if running && !canSend { Button { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/stop",[:]); await fetchSnapshot() } catch { model.report(error) } } } label:{ Image(systemName:"stop.fill").frame(width:32,height:32) }.help("Stop") }
+                } label: { Image(systemName: dictation.recording ? "stop.circle.fill" : "mic").frame(width:32,height:32).contentShape(Rectangle()) }.help("Dictate a message").disabled(recordingAction || busy)
+                if running && !canSend { Button { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/stop",[:]); await fetchSnapshot() } catch { model.report(error) } } } label:{ Image(systemName:"stop.fill").frame(width:32,height:32).contentShape(Rectangle()) }.help("Stop") }
                 else if let agent, ["main","chat"].contains(chat.kind), !canSend {
-                    Button { calling = true } label: { Image(systemName:"waveform").frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)) }.help("Call " + agent.name).disabled(dictation.recording || recordingAction)
-                } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)) }.buttonStyle(.plain).accessibilityLabel("Send").keyboardShortcut(.return, modifiers:.command).disabled(busy || dictation.recording || recordingAction || !canSend) }
+                    Button { calling = true } label: { Image(systemName:"waveform").frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.help("Call " + agent.name).disabled(dictation.recording || recordingAction)
+                } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Send").keyboardShortcut(.return, modifiers:.command).disabled(busy || dictation.recording || recordingAction || !canSend) }
             }
         }.fixedSize(horizontal:false,vertical:true).layoutPriority(1).buttonStyle(.plain).textFieldStyle(.plain).padding(.horizontal,8).padding(.vertical,7).background(Color.floating).border(Color.primary.opacity(0.22))
              .overlay { Rectangle().strokeBorder(Color.primary.opacity(composing ? 0.85 : 0.3),lineWidth:1).allowsHitTesting(false) }
-             .frame(maxWidth: 940).padding(.horizontal).padding(.bottom, 12).padding(.top, 6)
+             .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 6)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -1024,16 +1028,18 @@ struct Root: View {
                                     .padding(8).background(Color.floating).border(Color.primary.opacity(0.22)).onAppear { searching = true }
                             } else { Spacer() }
                             Button { searchExpanded.toggle(); if !searchExpanded { search = "" } } label: {
-                                Image(systemName:searchExpanded ? "xmark" : "magnifyingglass").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22))
-                            }.buttonStyle(.plain).accessibilityLabel("Search conversations")
-                            Button { creating = true } label: { Image(systemName: "plus").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)) }.buttonStyle(.plain).help("New agent")
+                                Image(systemName:searchExpanded ? "xmark" : "magnifyingglass").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
+                            }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityLabel("Search conversations")
+                            Button { creating = true } label: {
+                                Image(systemName: "plus").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
+                            }.buttonStyle(.plain).contentShape(Rectangle()).help("New agent")
                         }
                         ScrollView {
                             if search.count >= 2 { SearchMatches(query:search) }
                             ForEach([true,false], id: \.self) { pinned in
                                 VStack(alignment: .leading) {
                                     HStack { Text(pinned ? "# Pinned" : "# Agents and conversations").accessibilityLabel(pinned ? "Pinned" : "Agents and conversations").font(.system(size:12,weight:.medium)).foregroundStyle(.secondary); Spacer()
-                                        if !pinned { Button { group = true } label: { Image(systemName:"plus") }.help("New group chat").buttonStyle(.plain) }
+                                        if !pinned { Button { group = true } label: { Image(systemName:"plus").frame(width:24,height:24).contentShape(Rectangle()) }.help("New group chat").buttonStyle(.plain).contentShape(Rectangle()) }
                                     }
                                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: pinned ? (width < 230 ? 2 : 3) : 1)) {
                                         ForEach((pinned ? space.agents : space.agents.sorted { ($0.lastActivityAt ?? 0) > ($1.lastActivityAt ?? 0) }).filter { ($0.pinned || $0.isMain) == pinned && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { agent in
@@ -1048,8 +1054,19 @@ struct Root: View {
                         }
                         HStack {
                             ForEach(Array(zip(sections, ["newspaper","target","clock.arrow.circlepath","flask","brain.head.profile"])), id: \.0) { section, icon in
-                                Button { selection = section; sidebarOpen = false } label: { Image(systemName: icon).font(.system(size:18)).frame(maxWidth:.infinity,minHeight:44) }
-                                .buttonStyle(.plain).foregroundStyle(selection == section ? Color.sidebar : Color.primary).background(selection == section ? Color.primary : Color.floating).border(Color.primary.opacity(0.22)).help(section).accessibilityLabel(section)
+                                Button { selection = section; sidebarOpen = false } label: {
+                                    Image(systemName: icon)
+                                        .font(.system(size:18))
+                                        .frame(maxWidth:.infinity,minHeight:44)
+                                        .foregroundStyle(selection == section ? Color.sidebar : Color.primary)
+                                        .background(selection == section ? Color.primary : Color.floating)
+                                        .border(Color.primary.opacity(0.22))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .contentShape(Rectangle())
+                                .help(section)
+                                .accessibilityLabel(section)
                             }
                         }
                         Divider()
@@ -1058,10 +1075,14 @@ struct Root: View {
                                 HStack {
                                     Text(space.owner.name.split(separator:" ").prefix(2).compactMap(\.first).map(String.init).joined()).frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22))
                                     Text(space.owner.name).fontWeight(.medium); Spacer(); Image(systemName:"gearshape")
-                                }
-                            }.help("Settings")
-                            Button { settingsSection = "Connected apps"; showingSettings = true; sidebarOpen = false } label: { Image(systemName:"square.grid.2x2").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)) }.help("Connected apps")
-                            Button { Task { do { let _:Receipt = try await model.request("pause",["paused":!model.paused]); await model.connect() } catch { model.report(error) } } } label:{ Image(systemName:model.paused ? "play" : "pause").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)) }.help(model.paused ? "Resume agents" : "Pause agents")
+                                }.frame(maxWidth:.infinity,minHeight:34).contentShape(Rectangle())
+                            }.contentShape(Rectangle()).help("Settings")
+                            Button { settingsSection = "Connected apps"; showingSettings = true; sidebarOpen = false } label: {
+                                Image(systemName:"square.grid.2x2").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
+                            }.contentShape(Rectangle()).help("Connected apps")
+                            Button { Task { do { let _:Receipt = try await model.request("pause",["paused":!model.paused]); await model.connect() } catch { model.report(error) } } } label:{
+                                Image(systemName:model.paused ? "play" : "pause").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
+                            }.contentShape(Rectangle()).help(model.paused ? "Resume agents" : "Pause agents")
                         }.buttonStyle(.plain)
                     }.sheet(isPresented:$group) { if let owner = space.agents.first(where:{$0.isMain}) { NewGroup(owner:owner) } }.sheet(item:$attentionAgent) { AttentionView(agent:$0) }.sheet(item:$editingAgent) { AgentEditor(agent:$0,initial:agentEditorTab) }
                     .padding(12).frame(width:width).frame(maxHeight:.infinity).background(Color.sidebar)

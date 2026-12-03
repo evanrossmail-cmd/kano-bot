@@ -111,7 +111,7 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 
 /* Rising composer slash palette */
 .composer-area { position: relative; }
-.slash-palette { margin: 0 auto 8px; max-width: var(--chat-width, 820px); width: 100%; background: var(--surface-raised); border: 1px solid var(--color-ink); border-radius: 0; font-family: var(--font-mono); }
+.slash-palette { margin: 0 auto 8px; max-width: none; width: 100%; background: var(--surface-raised); border: 1px solid var(--color-ink); border-radius: 0; font-family: var(--font-mono); }
 .slash-palette__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--edge-strong); font-size: 11px; letter-spacing: 0.06em; color: var(--color-text-secondary); }
 .slash-palette__hint { font-size: 11px; color: var(--color-text-tertiary); margin-left: auto; }
 .slash-palette__list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; }
@@ -126,7 +126,7 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 .slash-palette__cat { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; padding: 2px 5px; border: 1px solid var(--edge-strong); color: var(--color-text-tertiary); }
 
 /* Temporary floating inline /btw side chat pop-out */
-.btw-popout { margin: 0 auto 8px; max-width: var(--chat-width, 820px); width: 100%; background: var(--surface-raised); border: 1px solid var(--color-ink); border-radius: 0; font-family: var(--font-mono); display: flex; flex-direction: column; }
+.btw-popout { margin: 0 auto 8px; max-width: none; width: 100%; background: var(--surface-raised); border: 1px solid var(--color-ink); border-radius: 0; font-family: var(--font-mono); display: flex; flex-direction: column; }
 .btw-popout__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--edge-strong); background: var(--surface-base); }
 .btw-popout__title { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; flex-wrap: wrap; }
 .btw-popout__meta { font-size: 11px; color: var(--color-text-tertiary); }
@@ -152,13 +152,13 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 .btw-popout__send:disabled { opacity: 0.4; cursor: default; }
 
 /* Active /goal, /loop, /swarm live bar */
-.automation-bar { margin: 0 auto 8px; max-width: var(--chat-width, 820px); width: 100%; border: 1px solid var(--edge-strong); background: var(--surface-raised); padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; font-family: var(--font-mono); font-size: 12px; }
+.automation-bar { margin: 0 auto 8px; max-width: none; width: 100%; border: 1px solid var(--edge-strong); background: var(--surface-raised); padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; font-family: var(--font-mono); font-size: 12px; }
 .automation-bar__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .automation-bar__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); }
 .automation-bar__text b { color: var(--color-text-primary); }
 
 /* Composer quick mode chips */
-.composer__modes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 2px 6px; margin: 0 auto; max-width: var(--chat-width, 820px); width: 100%; }
+.composer__modes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 2px 6px; margin: 0 auto; max-width: none; width: 100%; }
 .composer__mode-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; min-height: 24px; font-size: 11px; font-family: var(--font-mono); border: 1px solid var(--edge-strong); background: var(--surface-raised); color: var(--color-text-secondary); border-radius: 0; cursor: pointer; }
 .composer__mode-btn:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
 .composer__mode-btn.is-on { background: var(--color-ink); color: var(--surface-base); border-color: var(--color-ink); font-weight: 600; }
