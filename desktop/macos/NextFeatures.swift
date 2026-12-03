@@ -138,6 +138,7 @@ enum SlashCatalog {
     static let fallback: [SlashCommandDTO] = [
         SlashCommandDTO(name: "goal", usage: "/goal <desired outcome>", description: "Work non-stop in execute-verify iterations until verified complete", category: "execution", insertsOnly: nil),
         SlashCommandDTO(name: "btw", usage: "/btw <question>", description: "Temporary floating side chat using current context (not saved to chat)", category: "chat", insertsOnly: true),
+        SlashCommandDTO(name: "orchestrator", usage: "/orchestrator [on|off|status|reset]", description: "Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat", category: "chat", insertsOnly: nil),
         SlashCommandDTO(name: "grill-me", usage: "/grill-me [topic]", description: "Interview you one sharp question at a time before acting", category: "workflow", insertsOnly: nil),
         SlashCommandDTO(name: "loop", usage: "/loop [5m|30s|3x] <task>", description: "Repeat a prompt on an interval or fixed count until stopped", category: "execution", insertsOnly: nil),
         SlashCommandDTO(name: "swarm", usage: "/swarm <task>", description: "Split task across parallel workers + verifier and synthesize results", category: "execution", insertsOnly: nil),
@@ -146,7 +147,7 @@ enum SlashCatalog {
         SlashCommandDTO(name: "recall", usage: "/recall <query>", description: "Search Second Brain memories and Knowledge Vault inline", category: "memory", insertsOnly: nil),
         SlashCommandDTO(name: "vault", usage: "/vault [new Title | body] or <query>", description: "Search or create a Knowledge Vault note", category: "memory", insertsOnly: nil),
         SlashCommandDTO(name: "private", usage: "/private [on|off]", description: "Toggle Private Chat mode (pauses auto memory retention)", category: "memory", insertsOnly: nil),
-        SlashCommandDTO(name: "model", usage: "/model [orchestrator|provider/model|reset]", description: "Switch chat model or toggle Two-Model Orchestrator mode", category: "chat", insertsOnly: nil),
+        SlashCommandDTO(name: "model", usage: "/model [provider/model|reset]", description: "Switch chat model override (use /orchestrator for Two-Model mode)", category: "chat", insertsOnly: nil),
         SlashCommandDTO(name: "summarize", usage: "/summarize", description: "Summarize this conversation concisely", category: "chat", insertsOnly: nil),
         SlashCommandDTO(name: "clear", usage: "/clear", description: "Start a fresh context window in this chat", category: "chat", insertsOnly: nil),
     ]
@@ -444,7 +445,7 @@ struct OrchestratorSettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Two-Model Orchestrator").font(.headline)
-                        Text("Antigravity-style Planner + Executor pairing: a strong frontier model plans and diagnoses errors while a fast model executes routine tool calls. Also toggleable per chat via /model orchestrator.")
+                        Text("Antigravity-style Planner + Executor pairing: a strong frontier model plans and diagnoses errors while a fast model executes routine tool calls. Also toggleable per chat via /orchestrator.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -847,39 +848,6 @@ struct AutomationBarView: View {
             }
         }
         .task(id: "\(chatId):\(model.slashTick)") { await load() }
-    }
-}
-
-struct ComposerModeStrip: View {
-    let orchestratorOn: Bool
-    let btwOpen: Bool
-    let onSlash: () -> Void
-    let onBtw: () -> Void
-    let onToggleOrchestrator: () -> Void
-
-    private func chip(_ label: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 11, weight: active ? .bold : .regular, design: .monospaced))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .foregroundStyle(active ? Color.canvas : Color.secondary)
-                .background(active ? Color.primary : Color.floating)
-                .border(active ? Color.primary : Color.primary.opacity(0.25))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            chip("/ Commands", active: false, action: onSlash)
-            chip("/btw", active: btwOpen, action: onBtw)
-            chip(orchestratorOn ? "Orchestrator: ON" : "Orchestrator", active: orchestratorOn, action: onToggleOrchestrator)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
     }
 }
 

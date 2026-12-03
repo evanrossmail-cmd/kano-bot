@@ -259,6 +259,7 @@ struct ChatView: View {
     @State private var away = false
     @State private var focusedSequence:Int?
     @State private var slashCommands: [SlashCommandDTO] = SlashCatalog.fallback
+    @State private var serverSupportsOrchestratorSlash = true
     @State private var slashSelectedIndex = 0
     @State private var slashDismissed = false
     @State private var btwOpen = false
@@ -282,7 +283,7 @@ struct ChatView: View {
             slashDismissed = false
             return
         }
-        if cmd.name == "clear" || cmd.name == "summarize" {
+        if cmd.name == "clear" || cmd.name == "summarize" || cmd.name == "orchestrator" {
             draft = "/" + cmd.name
             slashDismissed = true
             Task { await send() }
@@ -292,15 +293,29 @@ struct ChatView: View {
         slashDismissed = false
         composing = true
     }
-    private func toggleOrchestrator() {
-        let nextMode = orchestratorActive ? "default" : "orchestrator"
-        Task {
-            do {
+    private func applyLegacyOrchestrator(_ arg: String) async {
+        let lower = arg.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let nextMode: String?
+        if lower == "reset" || lower == "inherit" || lower == "default" {
+            nextMode = nil
+        } else if lower == "on" || lower == "enable" || lower == "true" {
+            nextMode = "orchestrator"
+        } else if lower == "off" || lower == "disable" || lower == "false" {
+            nextMode = "default"
+        } else {
+            nextMode = orchestratorActive ? "default" : "orchestrator"
+        }
+        do {
+            if let nextMode {
                 let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": ["mode": nextMode]], method: "PATCH")
-                model.scheduleBootstrapRefresh()
-            } catch {
-                model.report(error)
+            } else {
+                let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": NSNull()], method: "PATCH")
             }
+            draft = ""; attachments = []; slashDismissed = false
+            model.scheduleBootstrapRefresh()
+            await fetchSnapshot()
+        } catch {
+            model.report(error)
         }
     }
 
@@ -362,6 +377,13 @@ struct ChatView: View {
             slashDismissed = false
             btwInitialQuestion = q
             btwOpen = true
+            return
+        }
+        if attachments.isEmpty && (trimmed.lowercased() == "/orchestrator" || trimmed.lowercased().hasPrefix("/orchestrator ")) && !serverSupportsOrchestratorSlash {
+            let arg = trimmed.count > 13 ? String(trimmed.dropFirst(13)) : ""
+            busy = true
+            defer { busy = false; composing = true }
+            await applyLegacyOrchestrator(arg)
             return
         }
         busy = true
@@ -595,20 +617,6 @@ struct ChatView: View {
                             onClose: { slashDismissed = true }
                         )
                     }
-                    ComposerModeStrip(
-                        orchestratorOn: orchestratorActive,
-                        btwOpen: btwOpen,
-                        onSlash: {
-                            slashDismissed = false
-                            draft = "/"
-                            composing = true
-                        },
-                        onBtw: {
-                            if btwOpen { btwOpen = false; btwInitialQuestion = "" }
-                            else { btwInitialQuestion = ""; btwOpen = true }
-                        },
-                        onToggleOrchestrator: toggleOrchestrator
-                    )
                 }
                 composer
             }
@@ -632,7 +640,18 @@ struct ChatView: View {
         .task {
             struct SlashResp: Decodable { let commands: [SlashCommandDTO] }
             if let resp: SlashResp = try? await model.request("slash/commands"), !resp.commands.isEmpty {
-                slashCommands = resp.commands
+                let hasOrchestrator = resp.commands.contains { $0.name == "orchestrator" }
+                serverSupportsOrchestratorSlash = hasOrchestrator
+                if hasOrchestrator {
+                    slashCommands = resp.commands
+                } else {
+                    var merged = resp.commands
+                    if let orchCmd = SlashCatalog.fallback.first(where: { $0.name == "orchestrator" }) {
+                        let insertIdx = merged.firstIndex(where: { $0.name == "btw" }).map { $0 + 1 } ?? 0
+                        merged.insert(orchCmd, at: insertIdx)
+                    }
+                    slashCommands = merged
+                }
             }
         }
         .background(Color.canvas).navigationTitle(chat.title)

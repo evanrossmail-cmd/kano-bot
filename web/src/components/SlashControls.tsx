@@ -9,6 +9,7 @@ import { Badge, Button, IconButton, Spinner } from './ui';
 export const FALLBACK_SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until verified complete', category: 'execution' },
   { name: 'btw', usage: '/btw <question>', description: 'Temporary floating side chat using current context (not saved to chat)', category: 'chat', insertsOnly: true },
+  { name: 'orchestrator', usage: '/orchestrator [on|off|status|reset]', description: 'Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat', category: 'chat' },
   { name: 'grill-me', usage: '/grill-me [topic]', description: 'Interview you one sharp question at a time before acting', category: 'workflow' },
   { name: 'loop', usage: '/loop [5m|30s|3x] <task>', description: 'Repeat a prompt on an interval or fixed count until stopped', category: 'execution' },
   { name: 'swarm', usage: '/swarm <task>', description: 'Split task across parallel workers + verifier and synthesize results', category: 'execution' },
@@ -17,7 +18,7 @@ export const FALLBACK_SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'recall', usage: '/recall <query>', description: 'Search Second Brain memories and Knowledge Vault inline', category: 'memory' },
   { name: 'vault', usage: '/vault [new Title | body] or <query>', description: 'Search or create a Knowledge Vault note', category: 'memory' },
   { name: 'private', usage: '/private [on|off]', description: 'Toggle Private Chat mode (pauses auto memory retention)', category: 'memory' },
-  { name: 'model', usage: '/model [orchestrator|provider/model|reset]', description: 'Switch chat model or toggle Two-Model Orchestrator mode', category: 'chat' },
+  { name: 'model', usage: '/model [provider/model|reset]', description: 'Switch chat model override (use /orchestrator for Two-Model mode)', category: 'chat' },
   { name: 'summarize', usage: '/summarize', description: 'Summarize this conversation concisely', category: 'chat' },
   { name: 'clear', usage: '/clear', description: 'Start a fresh context window in this chat', category: 'chat' },
 ];

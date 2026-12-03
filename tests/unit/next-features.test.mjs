@@ -218,11 +218,36 @@ test('Track 2: Slash Command parsing, loop args, and direct command execution', 
   assert.ok(privOff && privOff.handled);
   assert.equal(memPolicies.isChatPrivate(mainChat.id), false);
 
+  // /orchestrator slash command toggles, sets on/off, reports status, and resets
+  assert.ok(slash.SLASH_COMMANDS.some((c) => c.name === 'orchestrator'), 'SLASH_COMMANDS includes orchestrator');
+  const orchToggleOn = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator');
+  assert.ok(orchToggleOn && orchToggleOn.handled && orchToggleOn.command === 'orchestrator');
+  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'orchestrator');
+  const orchStatus = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator status');
+  assert.ok(orchStatus && orchStatus.handled && /ON/.test(orchStatus.notice ?? ''));
+  const orchToggleOff = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator');
+  assert.ok(orchToggleOff && orchToggleOff.handled);
+  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'default');
+  const orchOn = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator on');
+  assert.ok(orchOn && orchOn.handled);
+  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'orchestrator');
+  const orchReset = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator reset');
+  assert.ok(orchReset && orchReset.handled);
+  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride, null);
+
+  // /orchestrator toggles OFF cleanly when inherited from agent/global default
+  orchestrator.setDefaultOrchestrator({ enabled: true });
+  const orchInheritedOff = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator');
+  assert.ok(orchInheritedOff && orchInheritedOff.handled);
+  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'default');
+  await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator reset');
+  orchestrator.setDefaultOrchestrator({ enabled: false });
+
   // /model orchestrator & /model reset updates chat modelOverride
-  const modOrch = await slash.executeSlashCommand(mainChat, '/model orchestrator');
+  const modOrch = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/model orchestrator');
   assert.ok(modOrch && modOrch.handled);
   assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'orchestrator');
-  const modReset = await slash.executeSlashCommand(mainChat, '/model reset');
+  const modReset = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/model reset');
   assert.ok(modReset && modReset.handled);
   assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride, null);
 

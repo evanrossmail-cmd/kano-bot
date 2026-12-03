@@ -499,7 +499,7 @@ function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; c
       setBtwOpen(true);
       return;
     }
-    if (cmd.name === 'summarize' || cmd.name === 'clear') {
+    if (cmd.name === 'summarize' || cmd.name === 'clear' || cmd.name === 'orchestrator') {
       setDraft(chat.id, `/${cmd.name}`);
       setSlashDismissed(true);
       void sendOverride(`/${cmd.name}`);
@@ -561,7 +561,6 @@ function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; c
   const showStop = runningCount > 0 && !canSend;
   const inCall = useVoice((v) => isCallActive(v) && v.agentId === agent.id);
   const canCall = !shared && (chat.kind === 'main' || chat.kind === 'chat');
-  const orchOn = chat.modelOverride?.mode === 'orchestrator' || (agent.orchestratorEnabled && chat.modelOverride?.mode !== 'default');
 
   return (
     <div className="composer-area">
@@ -590,18 +589,6 @@ function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; c
           {chat.kind === 'group' && <button type="button" className="mention" onClick={() => mention('all')}>@all</button>}
         </div>
       )}
-      <div className="composer__modes">
-        <button type="button" className="composer__mode-btn" onClick={() => { setDraft(chat.id, '/'); setSlashDismissed(false); input.current?.focus(); }} title="Open slash commands">/ Commands</button>
-        <button type="button" className={`composer__mode-btn${btwOpen ? ' is-on' : ''}`} onClick={() => { setBtwInitial(undefined); setBtwOpen((v) => !v); }} title="Temporary floating side chat (/btw)">/btw</button>
-        <button
-          type="button"
-          className={`composer__mode-btn${orchOn ? ' is-on' : ''}`}
-          onClick={() => void sendOverride('/model orchestrator')}
-          title="Toggle Two-Model Orchestrator (Planner + Executor) for this chat"
-        >
-          {orchOn ? 'Orchestrator: ON' : 'Orchestrator'}
-        </button>
-      </div>
       <div className={files.length ? "composer has-files" : "composer"}>
         {files.length > 0 && (
           <div className="composer__files">

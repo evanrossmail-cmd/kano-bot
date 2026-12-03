@@ -158,10 +158,6 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 .automation-bar__text b { color: var(--color-text-primary); }
 
 /* Composer quick mode chips */
-.composer__modes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 2px 6px; margin: 0 auto; max-width: none; width: 100%; }
-.composer__mode-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; min-height: 24px; font-size: 11px; font-family: var(--font-mono); border: 1px solid var(--edge-strong); background: var(--surface-raised); color: var(--color-text-secondary); border-radius: 0; cursor: pointer; }
-.composer__mode-btn:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
-.composer__mode-btn.is-on { background: var(--color-ink); color: var(--surface-base); border-color: var(--color-ink); font-weight: 600; }
 
 /* Event-driven routines */
 .event-routine-list { display: flex; flex-direction: column; gap: 12px; }

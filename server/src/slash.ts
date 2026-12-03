@@ -8,7 +8,7 @@ import { newId, token } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { recallMemories, retainMemory } from './memory/orchestrator.js';
 import { isChatPrivate, setChatPrivacy } from './memory/policies.js';
-import { runEphemeralHermesTurn } from './orchestrator.js';
+import { effectiveOrchestrator, runEphemeralHermesTurn } from './orchestrator.js';
 import { pauseState } from './policy.js';
 import { getRunRow, startRun, stopRun, whenDone } from './runs.js';
 import { createGoal, updateGoal } from './tasks.js';
@@ -18,6 +18,7 @@ import { searchVaultNotes, writeVaultNote } from './vault-notes.js';
 export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until the desired outcome is verified complete', category: 'execution' },
   { name: 'btw', usage: '/btw <question>', description: 'Ask a quick side question in a temporary floating pop-out using this chat\'s context', category: 'chat', insertsOnly: true },
+  { name: 'orchestrator', usage: '/orchestrator [on|off|status|reset]', description: 'Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat', category: 'chat' },
   { name: 'grill-me', usage: '/grill-me [topic]', description: 'Interview you one sharp question at a time to clarify requirements before acting', category: 'workflow' },
   { name: 'loop', usage: '/loop [5m|30s|3x] <task>', description: 'Repeat a prompt on a schedule or fixed count until stopped', category: 'execution' },
   { name: 'swarm', usage: '/swarm <task>', description: 'Split a complex task across parallel worker agents + verifier and synthesize results', category: 'execution' },
@@ -615,14 +616,58 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       appendRow(chat.id, 'event', { type: 'event', event: 'memory', text: msg });
       return { handled: true, command: 'private', notice: msg };
     }
+    case 'orchestrator': {
+      const arg = parsed.args.trim().toLowerCase();
+      const cfg = effectiveOrchestrator(agent.id);
+      const cur = chat.modelOverride ?? {};
+      const isCurrentlyOn = cur.mode === 'orchestrator' || (cur.mode !== 'default' && cfg.enabled);
+
+      if (arg === 'status') {
+        const source = cur.mode ? 'chat override' : 'agent/global default';
+        const msg = `Two-Model Orchestrator is currently ${isCurrentlyOn ? 'ON' : 'OFF'} for this chat (${source}). Use /orchestrator to toggle, or /orchestrator on|off|reset.`;
+        appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
+        return { handled: true, command: 'orchestrator', notice: msg };
+      }
+
+      if (arg === 'reset' || arg === 'inherit' || arg === 'default') {
+        const { mode: _ignored, ...rest } = cur;
+        updateChat(chat.id, { modelOverride: Object.keys(rest).length ? rest : null });
+        const msg = `Orchestrator reset to ${agent.name}'s default (${cfg.enabled ? 'ON' : 'OFF'}).`;
+        appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
+        return { handled: true, command: 'orchestrator', notice: msg };
+      }
+
+      let nextOn: boolean;
+      if (!arg || arg === 'toggle') {
+        nextOn = !isCurrentlyOn;
+      } else if (arg === 'on' || arg === 'enable' || arg === 'true') {
+        nextOn = true;
+      } else if (arg === 'off' || arg === 'disable' || arg === 'false') {
+        nextOn = false;
+      } else {
+        const msg = 'Usage: /orchestrator [on|off|status|reset]';
+        appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
+        return { handled: true, command: 'orchestrator', notice: msg };
+      }
+
+      const nextMode = nextOn ? 'orchestrator' : 'default';
+      updateChat(chat.id, { modelOverride: { ...cur, mode: nextMode } });
+      const msg = nextOn
+        ? 'Two-Model Orchestrator mode ENABLED for this chat (Planner + Executor).'
+        : 'Two-Model Orchestrator mode DISABLED for this chat (standard single model).';
+      appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
+      return { handled: true, command: 'orchestrator', notice: msg };
+    }
     case 'model': {
       const arg = parsed.args.trim();
       if (!arg) {
         const cur = chat.modelOverride;
-        const label = cur?.mode === 'orchestrator'
+        const cfg = effectiveOrchestrator(agent.id);
+        const orchOn = cur?.mode === 'orchestrator' || (cur?.mode !== 'default' && cfg.enabled);
+        const label = orchOn
           ? 'Orchestrator (Two-Model Planner + Executor)'
           : cur?.model ? `${cur.provider ? `${cur.provider}/` : ''}${cur.model}` : `${agent.provider}/${agent.model} (agent default)`;
-        const msg = `Current chat model: ${label}. Use /model orchestrator, /model <provider/model>, or /model reset.`;
+        const msg = `Current chat model: ${label}. Use /orchestrator, /model <provider/model>, or /model reset.`;
         appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
         return { handled: true, command: 'model', notice: msg };
       }
@@ -633,8 +678,10 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
         return { handled: true, command: 'model', notice: msg };
       }
       if (/^orchestrator$/i.test(arg)) {
+        const cfg = effectiveOrchestrator(agent.id);
         const cur = chat.modelOverride ?? {};
-        const nextMode = cur.mode === 'orchestrator' ? 'default' : 'orchestrator';
+        const isCurrentlyOn = cur.mode === 'orchestrator' || (cur.mode !== 'default' && cfg.enabled);
+        const nextMode = isCurrentlyOn ? 'default' : 'orchestrator';
         updateChat(chat.id, { modelOverride: { ...cur, mode: nextMode } });
         const msg = nextMode === 'orchestrator'
           ? 'Two-Model Orchestrator mode ENABLED for this chat (Planner + Executor).'

@@ -40,7 +40,7 @@ export function OrchestratorSettings() {
     <>
       <Section
         title="Two-Model Orchestrator"
-        hint="Antigravity-style Planner + Executor pairing: a strong frontier model plans and diagnoses errors, while a fast model executes routine tool calls inside the same chat. You can also toggle it per chat with /model orchestrator."
+        hint="Antigravity-style Planner + Executor pairing: a strong frontier model plans and diagnoses errors, while a fast model executes routine tool calls inside the same chat. You can also toggle it per chat with /orchestrator."
       >
         {error && <Notice tone="error">{error}</Notice>}
         {saved && <Notice tone="info">{saved}</Notice>}
