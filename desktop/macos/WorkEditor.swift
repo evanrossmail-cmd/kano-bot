@@ -9,6 +9,7 @@ struct WorkEditor: View {
     @State private var title:String
     @State private var detail:String
     @State private var schedule:String
+    @State private var continuity:Bool
     @State private var agent:String
     @State private var approaches = ["",""]
     @State private var projects:[Value] = []
@@ -22,6 +23,7 @@ struct WorkEditor: View {
         _title = State(initialValue:existing?.title ?? existing?.name ?? "")
         _detail = State(initialValue:existing?.detail ?? existing?.prompt ?? existing?.goal ?? "")
         _schedule = State(initialValue:existing?.schedule ?? "0 8 * * *")
+        _continuity = State(initialValue:existing?.continuity ?? false)
         _agent = State(initialValue:existing?.agentId ?? owner)
     }
     func save() async {
@@ -30,7 +32,7 @@ struct WorkEditor: View {
         let fields:[String:Any]
         switch section {
         case "Goals": fields = ["title":title,"detail":detail,"agentId":agent,"kind":kind]
-        case "Routines": fields = ["name":title,"prompt":detail,"schedule":schedule,"agentId":agent]
+        case "Routines": fields = ["name":title,"prompt":detail,"schedule":schedule,"agentId":agent,"continuity":continuity]
         default: fields = ["title":title,"goal":detail,"agentId":agent,"projectId":project,"checkCommand":check,"approaches":approaches.enumerated().map { ["label":["A","B","C","D"][$0.offset],"approach":$0.element] }]
         }
         do {
@@ -44,7 +46,12 @@ struct WorkEditor: View {
             TextField(section == "Routines" ? "What should run?" : "Outcome",text:$detail,axis:.vertical)
             SquareChoices(label:"Responsible agent",selection:$agent,options:model.agentChoices()).disabled(existing != nil && section == "Routines")
             if section == "Goals" { SquareChoices(label:"Kind",selection:$kind,options:[("personal","Personal"),("work","Work")]) }
-            if section == "Routines" { TextField("Schedule (" + model.timezoneIdentifier + ")",text:$schedule) }
+            if section == "Routines" {
+                TextField("Schedule (" + model.timezoneIdentifier + ")",text:$schedule)
+                Toggle("Continuity", isOn: $continuity)
+                Text("Each run sees this schedule's previous output so the agent avoids repeating what it already covered.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if section == "Experiments" {
                 SquareChoices(label:"Project",selection:$project,options:projects.map { ($0.identifier,$0.string("name")) })
                 if projects.isEmpty { Text("Add a project with a git repository under Settings → Related.").foregroundStyle(.secondary) }

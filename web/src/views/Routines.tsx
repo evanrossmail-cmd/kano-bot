@@ -190,7 +190,7 @@ export function Routines({ onBack }: { onBack?: () => void }) {
 
 function RoutineForm({ routine: r, onDone }: { routine?: Routine; onDone: () => void }) {
   const agents = useStore((s) => s.agents), tz = useStore((s) => s.config?.timezone ?? 'Europe/London');
-  const [f, setF] = useState({ agentId: r?.agentId ?? '', name: r?.name ?? '', schedule: r?.schedule ?? '0 8 * * *', prompt: r?.prompt ?? '' });
+  const [f, setF] = useState({ agentId: r?.agentId ?? '', name: r?.name ?? '', schedule: r?.schedule ?? '0 8 * * *', prompt: r?.prompt ?? '', continuity: r?.continuity ?? false });
   const act = useAction();
   const [error, setError] = useState('');
   const submit = (e: FormEvent) => {
@@ -217,6 +217,9 @@ function RoutineForm({ routine: r, onDone }: { routine?: Routine; onDone: () => 
       </Field>
       <Field label="What to do" hint="Include any conditions in the request. The agent uses only its existing authorised apps and tools.">
         <textarea className="text-input text-area" value={f.prompt} onChange={(e) => setF({ ...f, prompt: e.target.value })} rows={3} maxLength={5000} required />
+      </Field>
+      <Field label="Continuity" hint="Each run sees this schedule's previous output so the agent avoids repeating what it already covered.">
+        <Toggle checked={f.continuity} onChange={(v) => setF({ ...f, continuity: v })} label={f.continuity ? 'Continuity on' : 'Continuity off'} />
       </Field>
       {error && <Notice tone="error">{error}</Notice>}
       <Button type="submit" busy={act.busy} variant="primary">{r ? 'Save routine' : 'Create routine'}</Button>
@@ -401,7 +404,7 @@ function RoutineEntry({ routine: r, tz, reload }: { routine: Routine; tz: string
     <article className={`routine-entry ${r.execution ? 'is-live' : ''}`}>
       <header>
         {agent && <AgentAvatar agent={agent} size={42} />}
-        <div><h3>{r.name}</h3><span className="room-meta">{agent?.name ?? 'Removed agent'} · {r.scheduleDisplay || r.schedule}</span></div>
+        <div><h3>{r.name}</h3><span className="room-meta">{agent?.name ?? 'Removed agent'} · {r.scheduleDisplay || r.schedule}{r.continuity ? ' · Continuity' : ''}</span></div>
         <Badge tone={r.execution ? 'agent' : failed(r) ? 'error' : 'neutral'}>{st}</Badge>
         <Toggle label={`Enable ${r.name}`} checked={r.enabled} disabled={act.busy} onChange={(v) => act.run(async () => { await api.patch(`/routines/${r.id}${q}`, { enabled: v }); reload(); })} />
       </header>
@@ -428,6 +431,17 @@ function RoutineEntry({ routine: r, tz, reload }: { routine: Routine; tz: string
           <dl className="kv">
             <dt>Next scheduled</dt><dd>{r.nextRunAt ? fmtInTz(r.nextRunAt, tz) : 'Not scheduled'}</dd>
             <dt>Schedule timezone</dt><dd>{r.timezone}</dd>
+            <dt>Continuity</dt>
+            <dd>
+              <Toggle
+                label={`Continuity for ${r.name}`}
+                checked={!!r.continuity}
+                disabled={act.busy}
+                onChange={(v) => act.run(async () => { await api.patch(`/routines/${r.id}${q}`, { continuity: v }); reload(); })}
+              />
+              {' '}
+              {r.continuity ? 'On — each run sees the previous output to avoid repeating work.' : 'Off — each run starts fresh.'}
+            </dd>
             <dt>Conditions</dt><dd>Conditions are evaluated from the request above; there is no separate trigger rule.</dd>
             <dt>Permissions</dt><dd>Uses {agent?.name}’s existing tool and app grants. Any required approvals still apply.</dd>
           </dl>

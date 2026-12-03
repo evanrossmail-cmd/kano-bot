@@ -192,7 +192,7 @@ export interface Task {
 export interface Routine {
   id: string; agentId: string; name: string; prompt: string; schedule: string; scheduleDisplay: string; timezone: string;
   enabled: boolean; state: string; nextRunAt: number | null; lastRunAt: number | null; lastStatus: string | null; lastError: string | null;
-  catchUp: boolean | null;
+  catchUp: boolean | null; continuity: boolean;
   execution?: { id:string; status:string; startedAt:number|null; progressAt:number|null } | null;
 }
 export interface RoutineRun { id: string; routineId: string; startedAt: number; finishedAt: number | null; status: string; summary: string }

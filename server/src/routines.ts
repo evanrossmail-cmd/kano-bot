@@ -6,11 +6,40 @@ import { appendRow, createChat, listChats } from './chats.js';
 import { config } from './config.js';
 import { db, now } from './db.js';
 import { HermesError, hermesClient, profileDir } from './hermes/client.js';
+import { hermes, hermesInstalled } from './hermes/cli.js';
 import { OWNER, recordChange, type Actor } from './history.js';
 import { hub } from './lib/hub.js';
 import { log } from './lib/log.js';
 import { notify } from './notifications.js';
 import type { Agent, Chat, Routine, RoutineRun } from './types.js';
+
+const JOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/** Detect whether a Hermes cron job has run-to-run continuity enabled (`context_from` includes `"self"`). */
+export function hasContinuity(job: { id?: unknown; continuity?: unknown; context_from?: unknown } | null | undefined): boolean {
+  if (!job) return false;
+  if (job.continuity === true) return true;
+  const raw = job.context_from;
+  const refs = Array.isArray(raw) ? raw : typeof raw === 'string' && raw.trim() ? [raw] : [];
+  const id = job.id != null ? String(job.id) : '';
+  return refs.some((r) => {
+    const s = String(r ?? '').trim();
+    return s.toLowerCase() === 'self' || (id !== '' && s === id);
+  });
+}
+
+/** Add or remove `"self"` in a job's `context_from` list while leaving other upstream job refs untouched. */
+export function applyContinuityRefs(contextFrom: unknown, jobId: string | undefined, enabled: boolean): string[] | null {
+  const raw = Array.isArray(contextFrom) ? contextFrom : typeof contextFrom === 'string' && contextFrom.trim() ? [contextFrom] : [];
+  const refs = raw.map((r) => String(r ?? '').trim()).filter(Boolean);
+  const isSelf = (r: string) => r.toLowerCase() === 'self' || (!!jobId && r === jobId);
+  if (enabled) {
+    if (!refs.some(isSelf)) refs.push('self');
+    return refs;
+  }
+  const filtered = refs.filter((r) => !isSelf(r));
+  return filtered.length ? filtered : null;
+}
 
 /**
  * Routines are Hermes cron jobs. Hermes owns the schedule, the timezone
@@ -30,6 +59,7 @@ const toRoutine = (agent: Agent, j: any): Routine => ({
   nextRunAt: j.next_run_at ? Date.parse(j.next_run_at) || null : null, lastRunAt: j.last_run_at ? Date.parse(j.last_run_at) || null : null,
   execution: j.live_execution ? { id:String(j.live_execution.id), status:String(j.live_execution.status), startedAt:Date.parse(j.live_execution.started_at || j.live_execution.claimed_at) || null, progressAt:Date.parse(j.live_execution.progress_at) || null } : null,
   lastStatus: j.last_status ?? null, lastError: j.last_error ?? null, catchUp: typeof j.catch_up === 'boolean' ? j.catch_up : null,
+  continuity: hasContinuity(j),
 });
 
 export async function listRoutines(agentId?: string): Promise<{ routines: Routine[]; errors: { agentId: string; error: string }[] }> {
@@ -58,17 +88,74 @@ function surfaceLiveRoutines(agent:Agent, routines:Routine[]) {
 
 const changed = (agentId: string) => hub.emit({ type: 'changed', what: 'routines', agentId });
 
-export async function createRoutine(agent: Agent, r: { name: string; prompt: string; schedule: string; paused?: boolean }, actor: Actor = OWNER): Promise<Routine> {
-  const job = await hermesClient(agent.profile).createJob({ name: r.name.trim().slice(0, 120), prompt: r.prompt.slice(0, 5000), schedule: r.schedule.trim(), deliver: 'local', ...(r.paused ? { paused: true } : {}) });
+/**
+ * Fallback writer for environments without the Hermes CLI binary (e.g. isolated unit tests).
+ * Updates `context_from` inside `<profileDir>/cron/jobs.json` atomically.
+ */
+export function writeContinuityToJobsFile(profile: string, id: string, enabled: boolean): boolean {
+  if (!JOB_ID_RE.test(id)) throw new Error('Invalid routine ID.');
+  const file = path.join(profileDir(profile), 'cron', 'jobs.json');
+  if (!fs.existsSync(file)) throw new Error(`Routine ${id} not found.`);
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const list: any[] = Array.isArray(raw) ? raw : Array.isArray(raw?.jobs) ? raw.jobs : [];
+  const job = list.find((j) => String(j?.id) === id);
+  if (!job) throw new Error(`Routine ${id} not found.`);
+  const nextRefs = applyContinuityRefs(job.context_from, id, enabled);
+  if (nextRefs) job.context_from = nextRefs;
+  else delete job.context_from;
+  const tmp = `${file}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmp, JSON.stringify(raw, null, 2), 'utf8');
+  fs.renameSync(tmp, file);
+  return enabled;
+}
+
+/**
+ * Toggle Hermes's native run-to-run continuity (`context_from: ["self"]`).
+ * Hermes's gateway HTTP `/api/jobs` PATCH whitelist does not expose `context_from`,
+ * so we delegate to Hermes's own `hermes -p <profile> cron edit <id> --[no-]continuity`
+ * CLI which acquires `.jobs.lock`, preserves other `context_from` refs, and notifies
+ * the scheduler.
+ */
+export async function setRoutineContinuity(agent: Agent, id: string, enabled: boolean) {
+  if (!JOB_ID_RE.test(id)) throw new Error('Invalid routine ID.');
+  if (hermesInstalled()) {
+    const res = await hermes(['cron', 'edit', id, enabled ? '--continuity' : '--no-continuity'], {
+      profile: agent.profile,
+      timeoutMs: 30_000,
+    });
+    if (res.code !== 0) {
+      const detail = (res.stderr || res.stdout || '').trim();
+      throw new Error(detail || `Failed to ${enabled ? 'enable' : 'disable'} continuity for routine ${id}.`);
+    }
+  } else {
+    writeContinuityToJobsFile(agent.profile, id, enabled);
+  }
+  changed(agent.id);
+}
+
+export async function createRoutine(agent: Agent, r: { name: string; prompt: string; schedule: string; paused?: boolean; continuity?: boolean }, actor: Actor = OWNER): Promise<Routine> {
+  let job = await hermesClient(agent.profile).createJob({ name: r.name.trim().slice(0, 120), prompt: r.prompt.slice(0, 5000), schedule: r.schedule.trim(), deliver: 'local', ...(r.paused ? { paused: true } : {}) });
+  if (r.continuity) {
+    await setRoutineContinuity(agent, String(job.id), true);
+    try { job = await hermesClient(agent.profile).job(String(job.id)); } catch { job = { ...job, context_from: ['self'] }; }
+  }
   const routine = toRoutine(agent, job);
-  recordChange({ actor, targetType: 'routine', targetId: routine.id, targetLabel: routine.name, action: 'create', reason: `Scheduled: ${routine.scheduleDisplay || routine.schedule}`, after: JSON.stringify({ name: r.name, prompt: r.prompt, schedule: r.schedule }), restorable: false, restoreNote: 'Delete the routine from Tasks to remove it.' });
+  recordChange({ actor, targetType: 'routine', targetId: routine.id, targetLabel: routine.name, action: 'create', reason: `Scheduled: ${routine.scheduleDisplay || routine.schedule}${routine.continuity ? ' (continuity on)' : ''}`, after: JSON.stringify({ name: r.name, prompt: r.prompt, schedule: r.schedule, continuity: routine.continuity }), restorable: false, restoreNote: 'Delete the routine from Tasks to remove it.' });
   changed(agent.id);
   return routine;
 }
-export async function updateRoutine(agent: Agent, id: string, p: { name?: string; prompt?: string; schedule?: string }): Promise<Routine> {
-  const job = await hermesClient(agent.profile).updateJob(id, p);
+export async function updateRoutine(agent: Agent, id: string, p: { name?: string; prompt?: string; schedule?: string; continuity?: boolean }): Promise<Routine> {
+  const { continuity, ...apiPatch } = p;
+  let job: any = null;
+  if (Object.keys(apiPatch).length) {
+    job = await hermesClient(agent.profile).updateJob(id, apiPatch);
+  }
+  if (typeof continuity === 'boolean') {
+    await setRoutineContinuity(agent, id, continuity);
+    try { job = await hermesClient(agent.profile).job(id); } catch { job = job ? { ...job, continuity } : { id, continuity }; }
+  }
   changed(agent.id);
-  return toRoutine(agent, job);
+  return toRoutine(agent, job ?? await hermesClient(agent.profile).job(id));
 }
 export async function setRoutineEnabled(agent: Agent, id: string, enabled: boolean) {
   await (enabled ? hermesClient(agent.profile).resumeJob(id) : hermesClient(agent.profile).pauseJob(id));

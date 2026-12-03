@@ -60,7 +60,7 @@ struct Item: Decodable, Identifiable {
     let title, name, detail, prompt, summary, goal, status, scheduleDisplay, agentId, url, source, schedule: String?
     let limits:Value?; let checkCommand,baseBranch,baseCommit,mergeNote:String?
     let kind:String?
-    let saved, enabled: Bool?
+    let saved, enabled, continuity: Bool?
     let nextRunAt:Double?; let lastError:String?; let execution:Value?
     struct Step: Decodable, Identifiable { let id, text: String; let done: Bool; let evidence, suggestedBy:String? }
     struct Variant: Decodable, Identifiable {
@@ -758,11 +758,15 @@ struct WorkList: View {
                 let tzLabel = model.timezoneIdentifier.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? model.timezoneIdentifier
                 Text("Next run · " + Date(timeIntervalSince1970:at/1000).formatted(Date.FormatStyle(date:.abbreviated,time:.shortened,locale:Locale(identifier:"en_GB"),timeZone:tz)) + " " + tzLabel)
             }
+            if item.continuity == true {
+                Text("Continuity · On (sees previous run’s output)").font(.caption).foregroundStyle(.secondary)
+            }
             if let execution = item.execution { Label(execution.string("status"),systemImage:"clock") }
             if let error = item.lastError { Text(error).foregroundStyle(.red) }
             HStack {
                 Button("Edit") { edit = item; editor = true }; action("Run now","routines/\(item.id)/run?agentId=\(agent)")
                 action(item.enabled == true ? "Pause" : "Resume","routines/\(item.id)?agentId=\(agent)",["enabled": item.enabled != true],method:"PATCH")
+                action(item.continuity == true ? "Continuity: On" : "Continuity: Off","routines/\(item.id)?agentId=\(agent)",["continuity": item.continuity != true],method:"PATCH")
             }
         } else if section == "Feed" {
             HStack {

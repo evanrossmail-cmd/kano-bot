@@ -58,7 +58,7 @@ workApi.post('/routines', async (c) => {
   const agent = getAgent(str(b.agentId, 40));
   if (!agent) return bad(c, 'Choose which agent runs this routine.');
   if (!str(b.name).trim() || !str(b.prompt).trim() || !str(b.schedule).trim()) return bad(c, 'A routine needs a name, a schedule and what to do.');
-  try { return c.json(await createRoutine(agent, { name: str(b.name, 80), prompt: str(b.prompt, 8000), schedule: str(b.schedule, 120), paused: !!b.paused }), 201); } catch (e) { return fail(c, e, 400); }
+  try { return c.json(await createRoutine(agent, { name: str(b.name, 80), prompt: str(b.prompt, 8000), schedule: str(b.schedule, 120), paused: !!b.paused, continuity: !!b.continuity }), 201); } catch (e) { return fail(c, e, 400); }
 });
 const routineAgent = (c: any) => getAgent(c.req.query('agentId') ?? '');
 workApi.patch('/routines/:id', async (c) => {
@@ -67,7 +67,12 @@ workApi.patch('/routines/:id', async (c) => {
   const b = await body(c);
   try {
     if (typeof b.enabled === 'boolean') await setRoutineEnabled(agent, c.req.param('id'), b.enabled);
-    const p = { ...(typeof b.name === 'string' ? { name: b.name.slice(0, 80) } : {}), ...(typeof b.prompt === 'string' ? { prompt: b.prompt.slice(0, 8000) } : {}), ...(typeof b.schedule === 'string' ? { schedule: b.schedule.slice(0, 120) } : {}) };
+    const p = {
+      ...(typeof b.name === 'string' ? { name: b.name.slice(0, 80) } : {}),
+      ...(typeof b.prompt === 'string' ? { prompt: b.prompt.slice(0, 8000) } : {}),
+      ...(typeof b.schedule === 'string' ? { schedule: b.schedule.slice(0, 120) } : {}),
+      ...(typeof b.continuity === 'boolean' ? { continuity: b.continuity } : {}),
+    };
     if (Object.keys(p).length) await updateRoutine(agent, c.req.param('id'), p);
     return c.json(await listRoutines(agent.id));
   } catch (e) { return fail(c, e, 400); }
