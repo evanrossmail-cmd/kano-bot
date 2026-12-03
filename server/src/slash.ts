@@ -11,6 +11,7 @@ import { isChatPrivate, setChatPrivacy } from './memory/policies.js';
 import { effectiveOrchestrator, runEphemeralHermesTurn } from './orchestrator.js';
 import { pauseState } from './policy.js';
 import { getRunRow, startRun, stopRun, whenDone } from './runs.js';
+import { backupAgentSkills, getAgentCuratorSnapshot, runAgentCurator, setAgentCuratorPaused } from './curator.js';
 import { createGoal, updateGoal } from './tasks.js';
 import type { BtwResponse, Chat, GoalRun, LoopRun, RunRecord, SlashCommandDef, SwarmRun, SwarmWorker } from './types.js';
 import { searchVaultNotes, writeVaultNote } from './vault-notes.js';
@@ -19,6 +20,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until the desired outcome is verified complete', category: 'execution' },
   { name: 'btw', usage: '/btw <question>', description: 'Ask a quick side question in a temporary floating pop-out using this chat\'s context', category: 'chat', insertsOnly: true },
   { name: 'orchestrator', usage: '/orchestrator [on|off|status|reset]', description: 'Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat', category: 'chat' },
+  { name: 'curator', usage: '/curator [status|dry-run|run|consolidate|pause|resume|backup]', description: 'Inspect or run Hermes Skill Curator maintenance for this agent', category: 'workflow' },
   { name: 'grill-me', usage: '/grill-me [topic]', description: 'Interview you one sharp question at a time to clarify requirements before acting', category: 'workflow' },
   { name: 'loop', usage: '/loop [5m|30s|3x] <task>', description: 'Repeat a prompt on a schedule or fixed count until stopped', category: 'execution' },
   { name: 'swarm', usage: '/swarm <task>', description: 'Split a complex task across parallel worker agents + verifier and synthesize results', category: 'execution' },
@@ -657,6 +659,49 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
         : 'Two-Model Orchestrator mode DISABLED for this chat (standard single model).';
       appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
       return { handled: true, command: 'orchestrator', notice: msg };
+    }
+    case 'curator': {
+      const sub = parsed.args.trim().toLowerCase();
+      if (!sub || sub === 'status') {
+        const snap = getAgentCuratorSnapshot(agent);
+        const statusLabel = !snap.config.enabled ? 'DISABLED' : snap.state.paused ? 'PAUSED' : 'ENABLED';
+        const lines = [
+          `Curator for ${agent.name}: ${statusLabel} (runs: ${snap.state.runCount}, interval: ${snap.config.intervalHours}h, consolidation: ${snap.config.consolidate ? 'on' : 'off'})`,
+          `Skills: ${snap.counts.managed} managed (${snap.counts.stale} stale), ${snap.counts.unmanaged} unmanaged, ${snap.counts.pinned} pinned, ${snap.counts.locked} locked, ${snap.counts.archived} archived · ${snap.backups.length} snapshot(s)`,
+          snap.state.lastRunSummary ? `Last run: ${snap.state.lastRunSummary}` : 'No curator runs recorded yet.',
+          'Use /curator dry-run | run | consolidate | pause | resume | backup, or open Settings → Curator.',
+        ];
+        const msg = lines.join('\n');
+        appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
+        return { handled: true, command: 'curator', notice: msg };
+      }
+      if (sub === 'pause' || sub === 'resume') {
+        const res = await setAgentCuratorPaused(agent, sub === 'pause');
+        const msg = `Curator (${agent.name}): ${res.output}`;
+        appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
+        return { handled: true, command: 'curator', notice: msg };
+      }
+      if (sub === 'dry-run' || sub === 'dryrun' || sub === 'preview') {
+        const res = await runAgentCurator(agent, { dryRun: true });
+        const msg = `Curator dry-run (${agent.name}):\n${res.output}`;
+        appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
+        return { handled: true, command: 'curator', notice: msg };
+      }
+      if (sub === 'run' || sub === 'consolidate') {
+        const res = await runAgentCurator(agent, { dryRun: false, consolidate: sub === 'consolidate' });
+        const msg = `Curator ${sub === 'consolidate' ? 'run + consolidate' : 'run'} (${agent.name}):\n${res.output}`;
+        appendRow(chat.id, 'notice', { type: 'notice', tone: res.ok ? 'info' : 'error', text: msg });
+        return { handled: true, command: 'curator', notice: msg };
+      }
+      if (sub === 'backup' || sub === 'snapshot') {
+        const res = await backupAgentSkills(agent, 'slash-command');
+        const msg = `Curator snapshot (${agent.name}): ${res.output}`;
+        appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
+        return { handled: true, command: 'curator', notice: msg };
+      }
+      const msg = 'Usage: /curator [status|dry-run|run|consolidate|pause|resume|backup]';
+      appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
+      return { handled: true, command: 'curator', notice: msg };
     }
     case 'model': {
       const arg = parsed.args.trim();

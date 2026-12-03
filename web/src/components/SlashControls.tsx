@@ -10,6 +10,7 @@ export const FALLBACK_SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until verified complete', category: 'execution' },
   { name: 'btw', usage: '/btw <question>', description: 'Temporary floating side chat using current context (not saved to chat)', category: 'chat', insertsOnly: true },
   { name: 'orchestrator', usage: '/orchestrator [on|off|status|reset]', description: 'Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat', category: 'chat' },
+  { name: 'curator', usage: '/curator [status|dry-run|run|consolidate|pause|resume|backup]', description: 'Inspect or run Hermes Skill Curator maintenance for this agent', category: 'workflow' },
   { name: 'grill-me', usage: '/grill-me [topic]', description: 'Interview you one sharp question at a time before acting', category: 'workflow' },
   { name: 'loop', usage: '/loop [5m|30s|3x] <task>', description: 'Repeat a prompt on an interval or fixed count until stopped', category: 'execution' },
   { name: 'swarm', usage: '/swarm <task>', description: 'Split task across parallel workers + verifier and synthesize results', category: 'execution' },

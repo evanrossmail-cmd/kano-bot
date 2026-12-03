@@ -4,7 +4,7 @@ import type { Agent, Approval, Chat, ComputerState, Limits, LiveState, Notificat
 import { api, errorText } from './lib/api';
 
 export type View = 'agent' | 'feed' | 'goals' | 'routines' | 'experiments' | 'brain' | 'settings';
-export type SettingsTab = 'permissions' | 'orchestrator' | 'apps' | 'computer' | 'vault' | 'usage' | 'history' | 'account' | 'platform' | 'runtime' | 'memory' | 'related';
+export type SettingsTab = 'permissions' | 'orchestrator' | 'curator' | 'apps' | 'computer' | 'vault' | 'usage' | 'history' | 'account' | 'platform' | 'runtime' | 'memory' | 'related';
 
 /**
  * Workspace tabs. Every agent has its own strip in the right-hand panel:

@@ -6,6 +6,7 @@ import { Knowledge } from '../Knowledge';
 import { AccountSettings } from './Account';
 import { ComputerSettings } from './Computer';
 import { ConnectedAppsSettings } from './ConnectedApps';
+import { CuratorSettings } from './Curator';
 import { OrchestratorSettings } from './Orchestrator';
 import { PermissionsSettings } from './Permissions';
 import { PlatformSettings } from './Platform';
@@ -17,6 +18,7 @@ const GROUPS: { title: string; tabs: { id: SettingsTab; label: string; blurb: st
   { title: 'Autonomy & Models', tabs: [
     { id: 'permissions', label: 'Permissions & Autonomy', blurb: 'Always-allow presets, tool toggles, pause and limits' },
     { id: 'orchestrator', label: 'Orchestrator', blurb: 'Two-model Planner + Executor routing' },
+    { id: 'curator', label: 'Curator', blurb: 'Background skill maintenance, pruning, consolidation and rollback' },
   ] },
   { title: 'Tools & Access', tabs: [
     { id: 'apps', label: 'Connected apps', blurb: 'Apps your agents can use on your behalf' },
@@ -60,6 +62,7 @@ export function Settings({ onBack, narrow }: { onBack?: () => void; narrow: bool
         <div className="settings__body">
           {cur?.id === 'permissions' && <PermissionsSettings />}
           {cur?.id === 'orchestrator' && <OrchestratorSettings />}
+          {cur?.id === 'curator' && <CuratorSettings />}
           {cur?.id === 'apps' && <ConnectedAppsSettings />}
           {cur?.id === 'vault' && <VaultSettings />}
           {cur?.id === 'computer' && <ComputerSettings />}

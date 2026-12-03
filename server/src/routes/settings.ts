@@ -28,9 +28,25 @@ import { addFact, forgetFact, getFact, honchoHealth, listFacts, memoryStatus, re
 import { containsSecret } from '../memory/scrub.js';
 import { addChatNote } from '../notes.js';
 import { orchestratorState, setAgentOrchestrator, setDefaultOrchestrator } from '../orchestrator.js';
+import {
+  adoptAllUnmanagedSkills,
+  backupAgentSkills,
+  getAgentCuratorSnapshot,
+  getCuratorOverview,
+  isValidBackupId,
+  isValidLedgerEntryId,
+  isValidSkillName,
+  rollbackAgentCurator,
+  runAgentCurator,
+  runAgentSkillAction,
+  setAgentCuratorPaused,
+  updateAgentCuratorConfig,
+  updateAllCuratorConfig,
+  VALID_SKILL_ACTIONS,
+} from '../curator.js';
 import { autonomyState, pauseState, setAgentAutonomy, setGlobalAutonomy } from '../policy.js';
 import { activeRuns, limits } from '../runs.js';
-import type { CardBody, RuntimeStatus } from '../types.js';
+import type { CardBody, CuratorSkillAction, RuntimeStatus } from '../types.js';
 import { deleteBudget, listBudgets, saveBudget, usageReport } from '../usage.js';
 import { applyServerUpdate, getUpdateStatus } from '../updater.js';
 import { createSecret, deleteEnvKey, deleteSecret, listEnvKeys, listSecrets, setEnvKey, setSecretGrants, updateSecret } from '../vault.js';
@@ -499,5 +515,86 @@ settingsApi.put('/orchestrator/:id', async (c) => {
     setAgentOrchestrator(a.id, b);
   }
   return c.json(orchestratorState(listAgents().map((x) => x.id)));
+});
+
+// ---------- skill curator (Hermes built-in background skill maintenance) ----------
+settingsApi.get('/curator', (c) => {
+  const agentId = c.req.query('agentId') || null;
+  return c.json(getCuratorOverview(listAgents(), agentId));
+});
+settingsApi.get('/curator/:id', (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  return c.json(getAgentCuratorSnapshot(a));
+});
+settingsApi.put('/curator/:id/config', async (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  const b = await body(c);
+  const patch = {
+    ...(typeof b.enabled === 'boolean' ? { enabled: b.enabled } : {}),
+    ...(b.intervalHours !== undefined ? { intervalHours: Number(b.intervalHours) } : {}),
+    ...(b.minIdleHours !== undefined ? { minIdleHours: Number(b.minIdleHours) } : {}),
+    ...(b.staleAfterDays !== undefined ? { staleAfterDays: Number(b.staleAfterDays) } : {}),
+    ...(b.archiveAfterDays !== undefined ? { archiveAfterDays: Number(b.archiveAfterDays) } : {}),
+    ...(typeof b.consolidate === 'boolean' ? { consolidate: b.consolidate } : {}),
+    ...(typeof b.pruneBuiltins === 'boolean' ? { pruneBuiltins: b.pruneBuiltins } : {}),
+    ...(typeof b.backupEnabled === 'boolean' ? { backupEnabled: b.backupEnabled } : {}),
+    ...(b.backupKeep !== undefined ? { backupKeep: Number(b.backupKeep) } : {}),
+  };
+  if (b.applyToAll === true) {
+    const all = listAgents();
+    updateAllCuratorConfig(all, patch);
+    return c.json(getCuratorOverview(all, a.id));
+  }
+  return c.json(updateAgentCuratorConfig(a, patch));
+});
+settingsApi.put('/curator/:id/paused', async (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  const b = await body(c);
+  if (typeof b.paused !== 'boolean') return bad(c, 'Specify paused as true or false.');
+  try { return c.json(await setAgentCuratorPaused(a, b.paused)); } catch (e) { return fail(c, e, 502); }
+});
+settingsApi.post('/curator/:id/run', async (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  const b = await body(c);
+  try {
+    return c.json(await runAgentCurator(a, { dryRun: b.dryRun === true, consolidate: b.consolidate === true }));
+  } catch (e) { return fail(c, e, 409); }
+});
+settingsApi.post('/curator/:id/backup', async (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  const b = await body(c);
+  try { return c.json(await backupAgentSkills(a, typeof b.reason === 'string' ? b.reason : undefined)); }
+  catch (e) { return fail(c, e, 409); }
+});
+settingsApi.post('/curator/:id/rollback', async (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  const b = await body(c);
+  const backupId = typeof b.backupId === 'string' ? b.backupId.trim() : '';
+  const entryId = typeof b.entryId === 'string' ? b.entryId.trim() : '';
+  if (entryId && !isValidLedgerEntryId(entryId)) return bad(c, 'Invalid ledger entry id.');
+  if (backupId && !isValidBackupId(backupId)) return bad(c, 'Invalid backup snapshot id.');
+  if (!backupId && !entryId) return bad(c, 'Specify a backupId or entryId to roll back.');
+  try { return c.json(await rollbackAgentCurator(a, entryId ? { entryId } : { backupId })); }
+  catch (e) { return fail(c, e, 409); }
+});
+settingsApi.post('/curator/:id/adopt-all', async (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  try { return c.json(await adoptAllUnmanagedSkills(a)); } catch (e) { return fail(c, e, 409); }
+});
+settingsApi.post('/curator/:id/skills/:skill/:action', async (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  const skill = c.req.param('skill');
+  const action = c.req.param('action') as CuratorSkillAction;
+  if (!isValidSkillName(skill)) return bad(c, 'Invalid skill name.');
+  if (!VALID_SKILL_ACTIONS.includes(action)) return bad(c, `Unsupported action: ${action}`);
+  try { return c.json(await runAgentSkillAction(a, skill, action)); } catch (e) { return fail(c, e, 409); }
 });
 

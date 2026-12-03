@@ -416,7 +416,7 @@ export type ServerEvent =
   | { type: 'chat'; chat: Chat }
   | { type: 'chats'; agentId: string }
   | { type: 'computer'; state: ComputerState }
-  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'orchestrator'; agentId?: string; chatId?: string }
+  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'orchestrator' | 'curator'; agentId?: string; chatId?: string }
   | { type: 'pause'; paused: boolean; reason: string | null }
   | { type: 'ping' };
 
@@ -662,3 +662,120 @@ export interface EventRoutineRun {
   createdAt: number;
 }
 
+// ---------- skill curator (Hermes built-in background skill maintenance) ----------
+export interface CuratorConfig {
+  enabled: boolean;
+  intervalHours: number;
+  minIdleHours: number;
+  staleAfterDays: number;
+  archiveAfterDays: number;
+  consolidate: boolean;
+  pruneBuiltins: boolean;
+  backupEnabled: boolean;
+  backupKeep: number;
+}
+
+export interface CuratorState {
+  lastRunAt: string | null;
+  lastRunDurationSeconds: number | null;
+  lastRunSummary: string | null;
+  lastReportPath: string | null;
+  paused: boolean;
+  runCount: number;
+}
+
+export type CuratorSkillProvenance = 'agent' | 'bundled' | 'hub' | 'external';
+export type CuratorSkillLifecycle = 'active' | 'stale' | 'archived';
+export type CuratorSkillAction = 'pin' | 'unpin' | 'lock' | 'unlock' | 'adopt' | 'archive' | 'restore';
+
+export interface CuratorSkillInfo {
+  name: string;
+  provenance: CuratorSkillProvenance;
+  managed: boolean;
+  unmanaged: boolean;
+  state: CuratorSkillLifecycle;
+  pinned: boolean;
+  locked: boolean;
+  useCount: number;
+  viewCount: number;
+  patchCount: number;
+  activityCount: number;
+  lastActivityAt: string | null;
+  createdAt: string | null;
+  archivedAt: string | null;
+}
+
+export interface CuratorBackupInfo {
+  id: string;
+  reason: string;
+  createdAt: string | null;
+  archiveBytes: number;
+  skillFiles: number;
+}
+
+export interface CuratorLedgerEntry {
+  id: string;
+  ts: string;
+  actor: string;
+  action: string;
+  skill: string;
+  detail: string | null;
+}
+
+export interface CuratorCounts {
+  total: number;
+  managed: number;
+  active: number;
+  stale: number;
+  archived: number;
+  pinned: number;
+  locked: number;
+  unmanaged: number;
+  bundled: number;
+  hub: number;
+}
+
+export interface CuratorAgentSummary {
+  agentId: string;
+  name: string;
+  profile: string;
+  enabled: boolean;
+  paused: boolean;
+  consolidate: boolean;
+  runCount: number;
+  lastRunAt: string | null;
+  lastRunSummary: string | null;
+  managedCount: number;
+  staleCount: number;
+  pinnedCount: number;
+  lockedCount: number;
+  unmanagedCount: number;
+  archivedCount: number;
+  backupCount: number;
+}
+
+export interface CuratorAgentSnapshot {
+  agentId: string;
+  name: string;
+  profile: string;
+  hermesInstalled: boolean;
+  config: CuratorConfig;
+  state: CuratorState;
+  counts: CuratorCounts;
+  skills: CuratorSkillInfo[];
+  backups: CuratorBackupInfo[];
+  ledger: CuratorLedgerEntry[];
+  lastReport: string | null;
+}
+
+export interface CuratorOverview {
+  hermesInstalled: boolean;
+  agents: CuratorAgentSummary[];
+  selected: CuratorAgentSnapshot | null;
+}
+
+export interface CuratorActionResult {
+  ok: boolean;
+  output: string;
+  snapshot: CuratorAgentSnapshot;
+}
