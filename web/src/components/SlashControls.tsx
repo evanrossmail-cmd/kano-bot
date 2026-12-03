@@ -30,7 +30,26 @@ export function filterSlashCommands(commands: SlashCommandDef[], draft: string):
   if (spaceIdx > 0) return [];
   const q = trimmed.slice(1).toLowerCase();
   if (!q) return commands;
-  return commands.filter((c) => c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q));
+
+  const prefixMatches = commands.filter((c) => {
+    const name = c.name.toLowerCase();
+    if (name.startsWith(q)) return true;
+    if (q.length >= 2) {
+      return name.split('-').slice(1).some((part) => part.startsWith(q));
+    }
+    return false;
+  });
+  if (prefixMatches.length > 0) return prefixMatches;
+
+  if (q.length < 2) return [];
+  const nameContains = commands.filter((c) => c.name.toLowerCase().includes(q));
+  const seen = new Set(nameContains.map((c) => c.name));
+  const wordMatches = commands.filter((c) => {
+    if (seen.has(c.name)) return false;
+    const words = `${c.category} ${c.description}`.toLowerCase().split(/[^a-z0-9]+/);
+    return words.some((w) => w.startsWith(q));
+  });
+  return [...nameContains, ...wordMatches];
 }
 
 export function SlashPalette({
@@ -46,6 +65,15 @@ export function SlashPalette({
   onSelect: (cmd: SlashCommandDef) => void;
   onClose: () => void;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const item = list.children[selectedIndex] as HTMLElement | undefined;
+    item?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex, commands]);
+
   if (!commands.length) return null;
   return (
     <div className="slash-palette" role="dialog" aria-label="Slash commands">
@@ -54,7 +82,7 @@ export function SlashPalette({
         <span className="slash-palette__hint">↑↓ navigate · Tab complete · Enter run · Esc close</span>
         <IconButton label="Close slash commands" plain onClick={onClose}><X size={12} /></IconButton>
       </div>
-      <div className="slash-palette__list">
+      <div className="slash-palette__list" ref={listRef}>
         {commands.map((cmd, i) => (
           <button
             key={cmd.name}

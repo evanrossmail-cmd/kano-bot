@@ -493,12 +493,13 @@ struct ChatView: View {
                     .onKeyPress(keys:[.upArrow, .downArrow, .tab, .escape, .return],phases:.down) { key in
                         let matches = filteredSlashCommands
                         if !matches.isEmpty {
+                            let current = min(slashSelectedIndex, matches.count - 1)
                             if key.key == .upArrow {
-                                slashSelectedIndex = (slashSelectedIndex - 1 + matches.count) % matches.count
+                                slashSelectedIndex = (current - 1 + matches.count) % matches.count
                                 return .handled
                             }
                             if key.key == .downArrow {
-                                slashSelectedIndex = (slashSelectedIndex + 1) % matches.count
+                                slashSelectedIndex = (current + 1) % matches.count
                                 return .handled
                             }
                             if key.key == .escape {
@@ -625,7 +626,7 @@ struct ChatView: View {
         }
         .onChange(of:draft) { _,text in
             model.drafts[chat.id] = text.isEmpty ? nil : text
-            if slashDismissed && !text.hasPrefix("/") { slashDismissed = false }
+            if slashDismissed && !text.trimmingCharacters(in: .whitespaces).hasPrefix("/") { slashDismissed = false }
             slashSelectedIndex = 0
         }
         .task {

@@ -157,9 +157,28 @@ enum SlashCatalog {
         if trimmed.contains(" ") { return [] }
         let q = trimmed.dropFirst().lowercased()
         if q.isEmpty { return commands }
-        return commands.filter {
-            $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q)
+
+        // 1. Direct command name prefix matches (and hyphen-segment prefix for 2+ chars, e.g. /me -> /grill-me)
+        let prefixMatches = commands.filter { cmd in
+            let name = cmd.name.lowercased()
+            if name.hasPrefix(q) { return true }
+            if q.count >= 2 {
+                return name.split(separator: "-").dropFirst().contains { $0.hasPrefix(q) }
+            }
+            return false
         }
+        if !prefixMatches.isEmpty { return prefixMatches }
+
+        // 2. For 2+ character queries with no direct prefix match, fall back to name substring and whole-word prefix in category/description
+        guard q.count >= 2 else { return [] }
+        let nameContains = commands.filter { $0.name.lowercased().contains(q) }
+        let seen = Set(nameContains.map(\.name))
+        let wordMatches = commands.filter { cmd in
+            if seen.contains(cmd.name) { return false }
+            let haystack = (cmd.category + " " + cmd.description).lowercased()
+            return haystack.split { !$0.isLetter && !$0.isNumber }.contains { $0.hasPrefix(q) }
+        }
+        return nameContains + wordMatches
     }
 }
 
@@ -549,38 +568,49 @@ struct SlashPaletteView: View {
             .background(Color.canvas)
             .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.22)).frame(height: 1) }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(commands.enumerated()), id: \.element.id) { idx, cmd in
-                        let selected = idx == selectedIndex
-                        Button { onSelect(cmd) } label: {
-                            HStack(spacing: 10) {
-                                Text("/" + cmd.name)
-                                    .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                                    .frame(minWidth: 92, alignment: .leading)
-                                Text(cmd.description)
-                                    .font(.system(size: 12, design: .monospaced))
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .foregroundStyle(selected ? Color.canvas.opacity(0.9) : Color.secondary)
-                                Spacer(minLength: 6)
-                                Text(cmd.category.uppercased())
-                                    .font(.system(size: 9.5, design: .monospaced))
-                                    .padding(.horizontal, 5).padding(.vertical, 2)
-                                    .border(selected ? Color.canvas.opacity(0.6) : Color.primary.opacity(0.25))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(commands.enumerated()), id: \.element.id) { idx, cmd in
+                            let selected = idx == selectedIndex
+                            Button { onSelect(cmd) } label: {
+                                HStack(spacing: 10) {
+                                    Text("/" + cmd.name)
+                                        .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                                        .frame(minWidth: 92, alignment: .leading)
+                                    Text(cmd.description)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                        .foregroundStyle(selected ? Color.canvas.opacity(0.9) : Color.secondary)
+                                    Spacer(minLength: 6)
+                                    Text(cmd.category.uppercased())
+                                        .font(.system(size: 9.5, design: .monospaced))
+                                        .padding(.horizontal, 5).padding(.vertical, 2)
+                                        .border(selected ? Color.canvas.opacity(0.6) : Color.primary.opacity(0.25))
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .foregroundStyle(selected ? Color.canvas : Color.primary)
+                                .background(selected ? Color.primary : Color.clear)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 7)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .foregroundStyle(selected ? Color.canvas : Color.primary)
-                            .background(selected ? Color.primary : Color.clear)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1) }
+                            .id(cmd.id)
                         }
-                        .buttonStyle(.plain)
-                        .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1) }
                     }
                 }
+                .frame(maxHeight: min(CGFloat(commands.count) * 34, 240))
+                .onChange(of: selectedIndex) { _, idx in
+                    guard commands.indices.contains(idx) else { return }
+                    proxy.scrollTo(commands[idx].id)
+                }
+                .onChange(of: commands.map(\.id)) { _, ids in
+                    guard let target = ids.indices.contains(selectedIndex) ? ids[selectedIndex] : ids.first else { return }
+                    proxy.scrollTo(target)
+                }
             }
-            .frame(maxHeight: 240)
         }
         .background(Color.floating)
         .border(Color.primary.opacity(0.85))
