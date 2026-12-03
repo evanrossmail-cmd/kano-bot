@@ -1,0 +1,132 @@
+import crypto from 'node:crypto';
+import type { Context, MiddlewareHandler } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { config } from './config.js';
+import { db, now } from './db.js';
+import { sha256, token } from './lib/ids.js';
+
+/**
+ * Kano Bot has one owner. The passphrase is the sign-in that always works; it is
+ * kept only as a scrypt hash (Node's built-in crypto; nothing home-grown). The
+ * owner may also link "Sign in with Google" (identity.ts). Either way, signing
+ * in to Kano Bot is completely separate from any connected app account.
+ *
+ * - The first-run setup that creates the owner is only accepted from this
+ *   machine itself (loopback), so the install cannot be claimed over a network.
+ * - Sessions are random tokens stored hashed, sent as an HttpOnly, SameSite
+ *   cookie, marked Secure when the app is served over HTTPS.
+ * - Repeated wrong passphrases are slowed down.
+ */
+const COOKIE = 'kano_session';
+const TTL_MS = 30 * 24 * 3600 * 1000;
+const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
+
+function hashPassphrase(pass: string): string {
+  const salt = crypto.randomBytes(16);
+  const key = crypto.scryptSync(pass.normalize('NFKC'), salt, 32, SCRYPT);
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64')}$${key.toString('base64')}`;
+}
+function verifyPassphrase(pass: string, stored: string): boolean {
+  const [alg, N, r, p, salt, key] = stored.split('$');
+  if (alg !== 'scrypt' || !salt || !key) return false;
+  const want = Buffer.from(key, 'base64');
+  const got = crypto.scryptSync(pass.normalize('NFKC'), Buffer.from(salt, 'base64'), want.length, { N: +N, r: +r, p: +p, maxmem: 128 * 1024 * 1024 });
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+
+export const ownerExists = () => !!db.prepare('SELECT 1 FROM owner WHERE id=1').get();
+export const ownerName = (): string | null => (db.prepare('SELECT name FROM owner WHERE id=1').get() as any)?.name ?? null;
+
+export function createOwner(name: string, passphrase: string) {
+  if (ownerExists()) throw new Error('An owner already exists.');
+  if (passphrase.length < 10) throw new Error('Use a passphrase of at least 10 characters.');
+  db.prepare('INSERT INTO owner(id,name,pass_hash,created_at) VALUES (1,?,?,?)').run(name.trim().slice(0, 60) || 'Owner', hashPassphrase(passphrase), now());
+}
+export function changePassphrase(current: string, next: string) {
+  const o = db.prepare('SELECT pass_hash FROM owner WHERE id=1').get() as any;
+  if (!o || !verifyPassphrase(current, o.pass_hash)) throw new Error('The current passphrase is wrong.');
+  if (next.length < 10) throw new Error('Use a passphrase of at least 10 characters.');
+  db.prepare('UPDATE owner SET pass_hash=? WHERE id=1').run(hashPassphrase(next));
+  db.prepare('DELETE FROM auth_sessions').run();
+}
+
+const attempts = { count: 0, lockedUntil: 0 };
+export function checkPassphrase(pass: string): { ok: boolean; retryAfterSec?: number } {
+  if (Date.now() < attempts.lockedUntil) return { ok: false, retryAfterSec: Math.ceil((attempts.lockedUntil - Date.now()) / 1000) };
+  const o = db.prepare('SELECT pass_hash FROM owner WHERE id=1').get() as any;
+  if (o && verifyPassphrase(pass, o.pass_hash)) { attempts.count = 0; return { ok: true }; }
+  attempts.count++;
+  if (attempts.count >= 5) attempts.lockedUntil = Date.now() + Math.min(300_000, 2000 * 2 ** (attempts.count - 5));
+  return { ok: false };
+}
+
+const isHttps = (c: Context) => (c.req.header('x-forwarded-proto') ?? new URL(c.req.url).protocol.replace(':', '')) === 'https';
+
+export function createSession(c: Context, label = '') {
+  const t = token();
+  db.prepare('INSERT INTO auth_sessions(token_hash,label,created_at,last_seen_at,expires_at) VALUES (?,?,?,?,?)').run(sha256(t), label.slice(0, 120), now(), now(), now() + TTL_MS);
+  db.prepare('DELETE FROM auth_sessions WHERE expires_at<?').run(now());
+  setCookie(c, COOKIE, t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: TTL_MS / 1000, secure: isHttps(c) });
+}
+export function destroySession(c: Context) {
+  const t = getCookie(c, COOKIE);
+  if (t) db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(sha256(t));
+  deleteCookie(c, COOKIE, { path: '/' });
+}
+function validToken(t: string | undefined): boolean {
+  if (!t) return false;
+  const hash = sha256(t);
+  const ts = now();
+  const r = db.prepare('SELECT last_seen_at FROM auth_sessions WHERE token_hash=? AND expires_at>?').get(hash, ts) as { last_seen_at: number } | undefined;
+  if (!r) return false;
+  if (ts - r.last_seen_at >= 60_000) db.prepare('UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=?').run(ts, hash);
+  return true;
+}
+/** The signed-in session behind this request, as the hash it is stored under; null when not signed in. */
+export function currentSessionHash(c: Context): string | null {
+  const t = getCookie(c, COOKIE);
+  return validToken(t) ? sha256(t!) : null;
+}
+/**
+ * Staying signed in: a session that is still being used is renewed once it is past
+ * half its life, so a browser you use regularly is not signed out every 30 days.
+ */
+function renewIfAgeing(c: Context) {
+  const t = getCookie(c, COOKIE);
+  if (!t) return;
+  const r = db.prepare('SELECT expires_at FROM auth_sessions WHERE token_hash=?').get(sha256(t)) as { expires_at: number } | undefined;
+  if (!r || r.expires_at - now() > TTL_MS / 2) return;
+  db.prepare('UPDATE auth_sessions SET expires_at=? WHERE token_hash=?').run(now() + TTL_MS, sha256(t));
+  setCookie(c, COOKIE, t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: TTL_MS / 1000, secure: isHttps(c) });
+}
+export function ownerFromCookieHeader(cookieHeader: string | undefined): boolean {
+  const m = cookieHeader?.split(/;\s*/).find((p) => p.startsWith(`${COOKIE}=`));
+  if (!m) return false;
+  try { return validToken(decodeURIComponent(m.slice(COOKIE.length + 1))); } catch { return false; }
+}
+
+/** True when the TCP connection comes from this machine. Reverse proxies (Tailscale Serve) connect from loopback too, so forwarded headers are checked as well. */
+export function isLoopback(c: Context): boolean {
+  const addr = (c.env as any)?.incoming?.socket?.remoteAddress as string | undefined;
+  const local = !!addr && (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1');
+  return local && !c.req.header('x-forwarded-for') && !c.req.header('tailscale-user-login');
+}
+
+/** Reject state-changing requests that a different website caused the browser to send. */
+export const sameOriginGuard: MiddlewareHandler = async (c, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) return next();
+  const origin = c.req.header('origin');
+  if (origin) {
+    let host = '';
+    try { host = new URL(origin).host; } catch { /* malformed */ }
+    const expected = c.req.header('x-forwarded-host') ?? c.req.header('host');
+    if (host !== expected && origin !== config.devOrigin) return c.json({ error: 'cross-site request refused' }, 403);
+  }
+  return next();
+};
+
+export const requireOwner: MiddlewareHandler = async (c, next) => {
+  if (!validToken(getCookie(c, COOKIE))) return c.json({ error: 'unauthenticated' }, 401);
+  renewIfAgeing(c);
+  await next();
+};

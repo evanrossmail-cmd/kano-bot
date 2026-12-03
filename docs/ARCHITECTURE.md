@@ -1,0 +1,311 @@
+# Kano Bot: architecture
+
+Kano Bot is the app around the agents. **Hermes Agent is the runtime for every
+agent**: Kano Bot has no model loop of its own. This note explains how a request
+travels, who owns each kind of state, and where the safety checks sit.
+
+## The four layers
+
+```
+Browser (Mac or iPhone)             web/        React, one page, no server-side rendering
+   │  same-origin HTTPS or loopback; session cookie; SSE for live updates;
+   │  two WebSockets (computer screen, terminal)
+   ▼
+Kano server (Node, Hono, SQLite)    server/     presentation data, policy, vault, cards
+   │  REST + SSE to the gateway, one bearer key per agent       ▲
+   ▼                                                            │ loopback, one token per agent
+Hermes gateway  (one process, pinned v0.23.1, unmodified)  ── kano-bridge plugin
+   │  one Hermes profile per agent: SOUL.md, config.yaml, state.db, cron, skills, memory
+   ▼
+Model providers · web tools · Honcho · (through Kano tools) the agents' computer, connected apps
+```
+
+The agents' computer is a Linux virtual machine on this Mac by default, or Orgo's
+cloud computer if you choose it. Connected apps run on a connection platform
+(Composio) that Kano Bot uses behind its own screens.
+
+Kano Bot starts and supervises its own Hermes gateway under `~/.kanobot`. It never
+reads or writes `~/.hermes`.
+
+## One request, end to end
+
+Typing "What is the weather in London?" to an agent:
+
+1. **UI → backend.** `POST /api/chats/:id/messages`. The server checks the session
+   cookie and the request's origin, then calls `sendMessage()` → `startRun()`
+   (`server/src/runs.ts`). `startRun()` is the only way work begins: chat, voice,
+   routines, cards, agent-to-agent requests, experiments and the feed all call it,
+   so they share the same identity, task record, limits and permission checks.
+2. **Backend → Hermes.** The run is queued (one run per Hermes session at a time,
+   and a global concurrency limit), then started with `POST /p/<profile>/v1/runs`
+   on the gateway, with an idempotency key and the chat's session key. The agent's
+   profile, provider and model are Hermes's own; Kano only names the session.
+3. **Hermes → tools.** Hermes runs its loop. Before **every** tool call (its own
+   tools included) the kano-bridge plugin's `pre_tool_call` hook asks the Kano
+   server for a decision (`POST /bridge/policy`): allow, block, or escalate to
+   Hermes's human-approval gate. If the server cannot be reached the call is
+   blocked. Kano's own tools (cards, documents, tasks, memory, other agents, the
+   computer, connected apps) are registered by the same plugin and executed by
+   `POST /bridge/tool`, which checks the permission a second time at execution.
+4. **Hermes → backend → UI.** The server reads the run's event stream
+   (`/v1/runs/{id}/events`, resumable by sequence number) and turns events into
+   timeline rows: tool started/finished, message deltas, approval requests, the
+   final answer and token usage. Rows go to the browser over SSE. The activity
+   bubble beside the avatar is produced from these tool events and nothing else.
+
+The trace is inspectable in the app: **Chat options → Show runtime trace** reads the
+session, transcript and run ids straight from Hermes.
+
+## Who owns what
+
+| State | Authoritative owner | Kano Bot's role |
+|---|---|---|
+| Conversation context, transcripts, tool calls and results | Hermes `state.db`, per profile | Timeline rows written only from Hermes run events, linked by session and run id |
+| Persona (SOUL.md), model, effort, tool groups, skills | The Hermes profile's files | Edits them through the Hermes CLI and files; shows what is read back |
+| Schedules and their runs | Hermes cron, per profile | Lists and controls through the jobs API; shows each run's result once |
+| Explicit facts about you | Kano's fact ledger (scope, basis, provenance) | Renders them into each agent's Hermes memory files; sends them to Honcho when it is on |
+| Derived long-term context | Honcho (when on) | Shows Honcho's conclusions read-only, with delete |
+| Approvals | Hermes's approval gate holds the run | Renders the card, binds the answer to a hash of the exact payload, keeps standing rules |
+| Secrets | macOS Keychain (service `kanobot`) | Stores only the item's name; serves provider keys to Hermes through its command-helper secret source |
+| Agents list (with pins and order), chats list, cards, tasks, goals, feed, links, change history, usage ledger, budgets | Kano's SQLite database | — |
+| Which workspace tabs each agent has open, the selected tab, panel width, theme | Kano's SQLite database, per install | So the layout follows you between the Mac and the iPhone |
+
+There is deliberately no second copy of a conversation that could disagree with
+Hermes, and no second scheduler or memory store competing with it.
+
+### Agents, chats and sessions
+
+- An **agent** is a Hermes profile (`kano<name>`), created once and never renamed.
+- A **chat** is a Hermes session (`kano-<chatId>`). Every agent has a permanent
+  Main chat plus any number of named chats; a new chat is not a new agent.
+- In a **team chat** (one agent asked another) and a **group chat** (several
+  agents, routed by @mention) each participant has its own session
+  (`kano-<chatId>-<agentId>`) in its own profile, so memory and permissions never
+  blend. Other participants are told what was said at the start of their next turn.
+- **Temporary helpers** are Hermes's own delegation (subagents inside one run).
+  **Persistent agents** talk through `ask_agent`, which starts a normal run for the
+  other agent. Depth, requests per task, run time and concurrency are capped
+  (Settings → Permissions → Limits) and loops are refused.
+
+## How Hermes is used, and how little it is changed
+
+Hermes is installed unmodified at one pinned commit (`scripts/hermes-pin.env`). The
+adapter uses only supported surfaces:
+
+| Surface | Used for |
+|---|---|
+| Gateway HTTP API (`/v1/runs`, run events, approval, stop, `/api/sessions`, `/api/jobs`, `/v1/capabilities`, `/v1/toolsets`, `/v1/skills`, `/api/model/options`, `/health/detailed`) | Runs, transcripts, routines, diagnostics, model lists |
+| Profiles and the `hermes` CLI | Creating and configuring an agent, skills, plugin install, sign-in |
+| Plugin API (tools + `pre_tool_call` + post-tool event) | `hermes-plugin/kano-bridge`, the only code that runs inside Hermes |
+| Command-helper secret source | Provider keys from the Keychain (`scripts/kano-secret-helper.sh`) |
+| Gateway control socket (`rescan-profiles`, `reload-plugins`) | Making a new or changed agent usable immediately |
+
+The control-socket verbs are the least documented of these; if a Hermes upgrade
+removes them the adapter falls back to waiting for Hermes's own 30-second rescan
+(`server/src/hermes/gateway.ts`). Everything Hermes-specific is in
+`server/src/hermes/` and `hermes-plugin/`.
+
+## Permissions
+
+- **Default.** Reading and internal work run freely. New external sends, changes
+  or deletions in connected apps, purchases, credential use and wider access ask
+  first. Hermes's own dangerous-command detection also asks.
+- **Bound to the payload.** An approval covers one exact action: the server hashes
+  the tool and its arguments, the card shows them, and the approval is single use.
+  If the agent changes the arguments it must ask again. Email is stricter still:
+  only you can send, from the card, and the send carries the hash of the text you
+  reviewed; a draft edited after that is refused, and a repeated send returns the
+  first result instead of sending twice.
+- **Standing rules** (always allow / always ask / never) are scoped to a tool and
+  optionally an agent and argument values. They apply to Hermes's built-in tools too.
+- **Global pause** blocks new tool calls and holds queued work.
+- **Untrusted content.** Web pages, documents, emails and tool results are data.
+  Nothing in them can grant a permission: permissions change only through owner
+  actions on authenticated routes.
+- **Cards.** The server chooses the card type and validates every action. The UI
+  renders fixed components; it never runs model-written markup or code. Saved pages
+  are shown in a sandboxed frame with scripts disabled.
+- **Connected apps and the computer** go through the same gate: see their sections
+  below.
+
+## The interface
+
+Three columns, after the Grokbot clone (see `UPSTREAM.md`), with Kano Bot's own
+colours and characters:
+
+- **Sidebar.** Agents as avatar tiles: the main agent and pinned agents first, in
+  the order you set, then the rest. Below them, shared conversations (group chats
+  and agent-to-agent threads). Feed, Goals, Routines and Experiments sit in a
+  small block at the bottom, above your account.
+- **Conversation.** For an agent, always its permanent Main chat, with the
+  composer at the bottom. A pill floating at the top shows who you are talking to
+  and what they are doing right now; clicking it opens or closes the workspace.
+- **Workspace panel.** Belongs to one agent and holds browser-style tabs: a fixed
+  Main tab (the agent's home: other chats, schedule, computer, voice), any of the
+  agent's other chats, Computer, Terminal, Documents, Tasks, and single documents.
+  A chat in a tab is a different Hermes session from Main, so the two can be used
+  side by side without sharing messages. Closing a chat's tab keeps the chat.
+
+Below about 1180px the panel slides over the conversation as a drawer; on a phone
+it takes the whole screen. Related and History are pages inside Settings.
+
+### Depth
+
+Every surface belongs to one of a few levels, defined once in
+`web/src/styles/tokens.css` and used by every component. One rule holds in both
+themes: the nearer a surface is to you, the lighter it is, and light comes from
+above.
+
+| Level | Token | What sits there |
+|---|---|---|
+| Base | `--surface-base` | The conversation canvas: deepest and quietest |
+| Side | `--surface-side` | The sidebar |
+| Panel | `--surface-panel`, `--surface-panel-body` | The workspace's frame, and its content (which the selected tab joins) |
+| Raised | `--surface-raised` | Cards, agent messages, buttons, the selected agent tile |
+| Float | `--surface-float` | The pill, the composer, menus, dialogs |
+| Well | `--surface-well` | Fields and code: a tint cut into whatever they sit on |
+
+Each level has one shadow recipe, which is its whole edge treatment (a hairline,
+a faint highlight along the top, and the shadow it casts): `--shadow-resting` for
+passive information, `--shadow-raised` for things you can act on,
+`--shadow-float`, `--shadow-overlay` for menus and dialogs, `--shadow-well`, and
+`--shadow-pressed`. The sidebar and the workspace panel also cast a soft shadow
+towards the conversation between them (`--cast-side`, `--cast-panel`). In the dark
+theme a shadow alone barely shows, so depth is carried mainly by the surface
+getting lighter and warmer as it comes forward. Components choose a level and its
+recipe; they do not define shadows of their own. Hover brightens a surface or
+deepens its shadow, a press settles it by half a pixel without changing its size,
+and all motion is switched off under the system's reduced-motion setting.
+
+## Connected apps
+
+Connecting Gmail, Calendar and similar apps needs something to run each app's
+official sign-in, keep the resulting tokens and carry out actions. Kano Bot uses
+**Composio** for that, as built-in infrastructure: one developer key for the whole
+installation, entered once under Settings → Platform and kept in the Keychain (a
+`COMPOSIO_API_KEY` environment variable is also honoured when the server is run by
+hand). Composio is never presented as an app to connect.
+
+What you see is Kano Bot's own **Connected apps** screen: the list of supported
+apps (read live from the platform; there is no built-in fake list), a Connect
+button that opens the app's own sign-in page, each connection's health and
+granted permissions, and which agents may use it. In chat, app results and
+requests arrive as Kano Bot cards.
+
+What Kano Bot adds on top, on its own server:
+
+- **Per-agent access.** A connection can be used only by agents you selected for
+  it. The check is made when the tool runs, not just when it is listed.
+- **Approval.** Tools that only read run freely. Anything else (send, create,
+  change, delete) goes through the same approval gate as every other action, bound
+  to the exact arguments. Email is stricter: only you send, from the card.
+
+Three sign-ins stay separate and none unlocks another: your passphrase for Kano
+Bot, each agent's model provider (held by Hermes), and each connected app account
+(held by the platform).
+
+## Where agents can act
+
+| Target | What it is | Notes |
+|---|---|---|
+| The agents' computer (default) | One machine shared by your agents; each active agent has its own desktop, folder and browser profile on it | Set up only by you, never silently; a limit on desktops queues work instead of starting another machine |
+| A folder on this Mac | Hermes's terminal and file tools, working directory set to the agent's workspace | Off by default; needs an explicit confirmation per agent |
+| Nowhere | Chat, web and connected apps only | |
+
+### Two backends, one interface
+
+`server/src/computers/provider.ts` defines what a computer backend must do: report
+whether it can be used, create, start and stop one machine, hand out desktops, take
+a screenshot, move the pointer, type, press keys, run a command, open a page, and
+give the server a byte stream to a desktop's VNC server. Everything else is shared
+and identical for both backends: leasing a desktop to an agent, input ownership,
+the queue, Take control, the screen relay, the Computer tab and the agent tools
+(`computer_screenshot`, `computer_click`, `computer_type`, `computer_key`,
+`computer_scroll`, `computer_drag`, `computer_open_url`, `computer_shell`,
+`computer_fill_secret`), which reach agents through Hermes like every other tool.
+
+| | Linux computer on this Mac (default) | Orgo cloud computer (optional) |
+|---|---|---|
+| What it is | A Debian 13 virtual machine run by Lima on Apple's Virtualization framework, native arm64 | A VM hosted by Orgo |
+| Cost | None | Billed by Orgo while awake |
+| Needs | Lima (`brew install lima`) | An Orgo key under Settings → Platform |
+| Desktops | Xfce on a TigerVNC X display per agent, 2 by default (up to 4) | Orgo screens, up to 4 |
+| How the server reaches it | `limactl shell` for commands; VNC on a loopback port | Orgo's HTTPS API and websocket |
+| "Sleep" | Shuts down; files kept, open windows closed; restarts in seconds | Suspends |
+
+Chat, voice, connected apps and everything else work with neither set up.
+
+### The local computer: what is kept apart, and what is not
+
+- **From your Mac.** It is a separate machine. No Mac folder is mounted into it,
+  your SSH keys and agent are not shared with it, and the only ports forwarded are
+  the desktops' VNC ports, to `127.0.0.1` on the Mac (15901 to 15908). Kano Bot
+  runs it with a private Lima home (`~/.kanobot/vm`), apart from any other Lima
+  machines.
+- **Between agents.** Each agent has its own Linux user (uid 3000 to 3999) with a
+  private home, its own browser profile and its own desktop. One agent's user
+  cannot read another's files or connect to another's desktop. These are separate
+  accounts on **one** machine, not separate machines: a kernel or privilege flaw
+  inside the VM would cross them.
+- **Privilege and network.** Agent users have no sudo. A firewall inside the
+  machine (nftables, by user id) blocks them from private address ranges, which
+  covers this Mac (reachable from the VM's own administrator account at
+  192.168.5.2) and the rest of your home network. They do have the internet.
+- **The desktop password.** Each desktop gets a fresh VNC password when it starts.
+  The readable copy is root-only inside the VM; the server reads it at connect
+  time and never stores it or sends it to the browser.
+
+With Orgo, by contrast, desktops are screens under one root account: tidy, not a
+security boundary.
+
+Local execution (the second row of the table above) runs as your macOS user; file
+tools are kept to the workspace folder and outside paths are refused, but a shell
+command is not a sandbox. Agents are never given control of this Mac's own desktop.
+
+**Take control.** Input ownership of a desktop is exclusive and decided on the
+server: the screen relay drops keyboard, pointer and clipboard messages unless you
+hold control, and an agent's computer actions wait until you hand back. Two runs
+of the same agent cannot drive its desktop at once either; the second waits. The
+browser never receives the VNC password.
+
+## Secrets
+
+Values live only in the macOS Keychain. They are injected at the point of use:
+provider keys into Hermes's environment for the profile that may use them, a site
+password into the computer's fill-in tool. They are not placed in prompts,
+transcripts, memory, links or logs (logs also scrub registered values and
+key-shaped strings). Known exposures, stated plainly:
+
+- A password typed into a web page on the agents' computer is on that page, and
+  can appear in a screenshot if the page shows it.
+- A site you sign in to keeps its session in that computer's browser profile.
+- Each agent's loopback bridge token and gateway key are in its Hermes profile's
+  `.env` (mode 600). They only open the loopback bridge for that one profile.
+- Model providers see whatever is sent to them and keep it under their own terms.
+
+Hermes's default of adopting logins from other tools on the same Mac (Claude
+Code, Codex and others) is switched off in the root config and in every profile
+(`auth.adopt_external_logins: false`). An agent uses only a credential added for
+Kano Bot; without one it shows the setup flow.
+
+## Access
+
+One owner, one passphrase (scrypt). First-run setup is accepted only from the Mac
+itself. The server listens on 127.0.0.1; remote access is by Tailscale Serve,
+which adds HTTPS and limits reach to your own devices (see `OPERATIONS.md`).
+State-changing requests must be same-origin, the session cookie is HttpOnly and
+SameSite, and the terminal and screen WebSockets check both. There is no
+development login outside test mode.
+
+## Test mode
+
+`KANO_TEST_MODE=1` (used only by the automated tests) swaps three things and labels
+the app on every screen: a scripted stand-in model instead of a provider, a plain
+file instead of the Keychain, and a local outbox instead of a mailbox. Hermes
+itself is the real pinned install in every test.
+
+## Upgrading Hermes
+
+See `OPERATIONS.md`. In short: change both lines of `scripts/hermes-pin.env`, run
+`scripts/install-hermes.sh`, run all three test suites, restart. Settings → Runtime
+shows the installed version and whether it matches the pin.

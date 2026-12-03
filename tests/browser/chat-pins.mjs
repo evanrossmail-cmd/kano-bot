@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { Kano } from '../integration/harness.mjs';
+
+const k = new Kano({port:18878,hermesPort:18678,modelPort:18879});
+let browser;
+try {
+  await k.start();
+  const { agents } = await k.setup();
+  await k.post('/onboarding/done');
+  const owner = agents[0];
+  const other = await k.post('/agents',{name:'Scout',role:'Research'});
+  const create = args => k.post(`/agents/${owner.id}/chats`,args);
+  const specialist = await create({title:'Planning'});
+  const group = await create({kind:'group',title:'Team plan',memberIds:[other.id]});
+  browser = await chromium.launch({channel:'chrome',headless:true});
+  const ctx = await browser.newContext({viewport:{width:1400,height:900}});
+  await ctx.addCookies([{name:'kano_session',value:k.cookie.split('=')[1],url:k.base}]);
+  const p = await ctx.newPage();
+  await p.goto(k.base);
+  await p.getByLabel('Options for Team plan').click();
+  await p.locator('.action-panel').getByRole('button', {name:'Pin conversation',exact:true}).click();
+  const pins = p.getByRole('list',{name:'Pinned agents and conversations'});
+  await pins.getByText('Team plan').click();
+  await p.locator(`.convo-pane [data-chat-id="${group.id}"]`).waitFor();
+  await p.locator('.atile__main').first().click();
+  await p.locator('.pill').click();
+  await p.getByLabel('Open a tab').click();
+  await p.locator('.action-panel').getByRole('button', {name:'Planning'}).click();
+  const tab = p.locator(`[data-tab="chat:${specialist.id}"]`);
+  await tab.click({button:'right'});
+  await p.locator('.action-panel').getByRole('button', {name:'Pin conversation',exact:true}).click();
+  await pins.getByLabel('Options for Planning').click();
+  await p.locator('.action-panel').getByRole('button', {name:'Move up'}).click();
+  await k.patch(`/chats/${specialist.id}`,{title:'Renamed'});
+  await tab.getByRole('button',{name:'Close Renamed'}).click();
+  await pins.getByText('Renamed').click();
+  await p.locator(`.wpanel [data-session="${specialist.hermesSessionId}"]`).waitFor();
+  await k.restart();
+  await p.reload();
+  await pins.getByText('Renamed').waitFor();
+  assert.deepEqual(await pins.locator('.atile--chat .atile__name').allTextContents(),['Renamed','Team plan']);
+  assert.equal((await k.get('/agents')).find(a=>a.id===owner.id).pinned,owner.pinned);
+  await pins.getByText('Team plan').click();
+  await p.locator('.convo-pane').getByLabel('Conversation options').click();
+  await p.getByRole('button',{name:'Unpin conversation'}).click();
+  await pins.getByText('Team plan').waitFor({state:'detached'});
+  await k.patch(`/chats/${specialist.id}`,{archived:true});
+  await pins.getByText('Renamed').waitFor({state:'detached'});
+  await pins.getByText(owner.name, {exact:true}).waitFor();
+  console.log('PASS group and specialist pinning, order, rename, exact session, tab close, reload, restart, archive, independent agent pins');
+} finally {
+  await browser?.close();
+  await k.destroy();
+}

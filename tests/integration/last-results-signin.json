@@ -1,0 +1,110 @@
+{
+  "at": "2026-12-01T17:31:21.644Z",
+  "node": "v22.23.1",
+  "passed": 17,
+  "failed": 0,
+  "results": [
+    {
+      "name": "setup: a new account gets the welcome guide and can sign in with its passphrase",
+      "ok": true,
+      "ms": 954,
+      "evidence": "owner created; bootstrap.onboarding = \"new\""
+    },
+    {
+      "name": "sign-in: Google is not offered until it has been set up and an account linked",
+      "ok": true,
+      "ms": 88,
+      "evidence": "start -> /?signin=unavailable; wrong passphrase -> 403; redirect URI http://127.0.0.1:18827/api/auth/google/callback"
+    },
+    {
+      "name": "sign-in: linking asks for the passphrase and asks Google for identity only",
+      "ok": true,
+      "ms": 87,
+      "evidence": "scope \"openid email profile\", PKCE S256, state and nonce"
+    },
+    {
+      "name": "sign-in: a link cannot be finished by a browser that is not signed in",
+      "ok": true,
+      "ms": 52,
+      "evidence": "callback without a session -> /?settings=account&signin=not-signed-in"
+    },
+    {
+      "name": "sign-in: a native account links through the system browser",
+      "ok": true,
+      "ms": 52,
+      "evidence": ""
+    },
+    {
+      "name": "sign-in: the owner links a Google account, and can then sign in with it",
+      "ok": true,
+      "ms": 60,
+      "evidence": "linked alex@example.com; a fresh browser signed in through the provider and reached /api/agents"
+    },
+    {
+      "name": "sign-in: native handoff requires its verifier and is one use",
+      "ok": true,
+      "ms": 13,
+      "evidence": ""
+    },
+    {
+      "name": "sign-in: a different Google account is refused, and creates nothing",
+      "ok": true,
+      "ms": 13,
+      "evidence": "an unlinked account -> /?signin=not-linked, no session; same email would not have helped: matching is by provider subject id"
+    },
+    {
+      "name": "sign-in: a callback is refused without the browser that started it, and cannot be replayed",
+      "ok": true,
+      "ms": 16,
+      "evidence": "other browser -> expired; replay -> expired; cancel at the provider -> cancelled, no session"
+    },
+    {
+      "name": "connect: nothing is offered until the platform key is added; then the real catalogue appears",
+      "ok": true,
+      "ms": 153,
+      "evidence": "Gmail, Google Calendar, Notion, GitHub, X (Twitter); X marked \"needs its own developer app\"; no connections after sign-in"
+    },
+    {
+      "name": "connect: from Settings, Gmail connects after the platform confirms it, and no agent is given access",
+      "ok": true,
+      "ms": 24,
+      "evidence": "connected under account id usr_k_roormEC6rZmiSX; 0 agents have access"
+    },
+    {
+      "name": "connect: a callback naming someone else's account, or an unfinished sign-in, connects nothing",
+      "ok": true,
+      "ms": 42,
+      "evidence": "forged account id -> failed; \"success\" with nothing finished -> pending; cancelled -> failed; Notion not connected"
+    },
+    {
+      "name": "connect: a callback reaching a browser that is not signed in changes nothing until the owner is back",
+      "ok": true,
+      "ms": 24,
+      "evidence": "anonymous callback left the attempt pending; anonymous settle -> 401; the owner's settle confirmed it"
+    },
+    {
+      "name": "connect: an agent asks with a chat card; connecting gives that agent access and it carries on",
+      "ok": true,
+      "ms": 3988,
+      "evidence": "card -> connect -> access for Kano only -> run run_SDmMP84aXG5F resumed the task"
+    },
+    {
+      "name": "connect: a granted agent uses the app through Hermes; another agent cannot",
+      "ok": true,
+      "ms": 791,
+      "evidence": "main agent: tool ran at the platform under the owner id; Scout: refused before leaving Kano Bot"
+    },
+    {
+      "name": "secrets: the platform key and the Google client secret exist only in the secret store",
+      "ok": true,
+      "ms": 2878,
+      "evidence": "neither secret is in the database, logs, Hermes files or the web bundle (test mode keeps them in its own secrets file; a real install uses the Keychain)"
+    },
+    {
+      "name": "upgrade: an account from before this version keeps its data, gets a backup first, and is shown the guide",
+      "ok": true,
+      "ms": 3531,
+      "evidence": "backup kano-db-before-signin-20261201-173116.db (14 rows, old shape); passphrase works; agents and chats intact; guide shown once"
+    }
+  ]
+}

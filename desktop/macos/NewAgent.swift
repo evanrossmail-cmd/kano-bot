@@ -1,0 +1,74 @@
+import SwiftUI
+
+struct CharacterPicker:View {
+    static let shapes = ["orb","pebble","drop","bloom","shield","spark","cloud","gem","leaf","tile","moon","peak"]
+    static let colours = ["ink","coral","amber","moss","teal","sky","indigo","plum","rose","clay","slate"]
+    @Binding var shape:String
+    @Binding var colour:String
+    @Environment(\.colorScheme) var scheme
+    func portrait(_ shape:String,_ colour:String,size:CGFloat) -> some View {
+        let base = shape + "-" + colour + (scheme == .dark ? "-dark" : "-light")
+        return ZStack {
+            CharacterPortrait.layer(base).resizable().interpolation(.none)
+            CharacterPortrait.layer(base + "-eyes").resizable().interpolation(.none)
+                .blendMode(scheme == .dark ? .destinationOut : .normal)
+        }.compositingGroup().frame(width:size,height:size)
+    }
+    var body:some View {
+        HStack {
+            portrait(shape,colour,size:72)
+            VStack(alignment:.leading,spacing:8) {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:2),count:6),spacing:3) {
+                    ForEach(Self.shapes,id:\.self) { item in
+                        Button { shape = item } label:{ portrait(item,colour,size:36).background(item == shape ? Color.primary.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:0)) }
+                            .buttonStyle(.plain).help(item.capitalized).accessibilityLabel(item.capitalized)
+                            .accessibilityAddTraits(item == shape ? .isSelected : [])
+                    }
+                }
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:24,maximum:26),spacing:3)],alignment:.leading,spacing:4) {
+                    ForEach(Self.colours,id:\.self) { item in
+                        Button { colour = item } label:{ portrait("orb",item,size:24).overlay { if item == colour { Rectangle().stroke(Color.primary,lineWidth:1) } } }
+                            .buttonStyle(.plain).help(item.capitalized).accessibilityLabel(item.capitalized)
+                            .accessibilityAddTraits(item == colour ? .isSelected : [])
+                    }
+                }
+            }
+        }.frame(maxWidth:390)
+    }
+}
+struct NewNativeAgent:View {
+    @EnvironmentObject var model:Model
+    @Environment(\.dismiss) var dismiss
+    @State private var name = ""
+    @State private var role = ""
+    @State private var purpose = ""
+    @State private var error = ""
+    @State private var shape:String
+    @State private var colour:String
+    @State private var pinned = false
+    @State private var busy = false
+    let created:(Agent) -> Void
+    init(count:Int,created:@escaping (Agent) -> Void) {
+        self.created = created
+        _shape = State(initialValue:CharacterPicker.shapes[count % CharacterPicker.shapes.count])
+        _colour = State(initialValue:CharacterPicker.colours[(count+1) % CharacterPicker.colours.count])
+    }
+    func create() async {
+        busy = true; defer { busy = false }
+        do {
+            let agent:Agent = try await model.request("agents",["name":name.trimmingCharacters(in:.whitespacesAndNewlines),"role":role,"description":purpose,"avatarShape":shape,"avatarColor":colour,"pinned":pinned])
+            await model.connect(); created(agent)
+        } catch { self.error = error.localizedDescription }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            Text("New agent").font(.title2.bold())
+            CharacterPicker(shape:$shape,colour:$colour)
+            TextField("Name",text:$name); TextField("Role",text:$role)
+            TextField("What it is for",text:$purpose,axis:.vertical).lineLimit(2...4)
+            Toggle("Pin to the top of the sidebar",isOn:$pinned)
+            if !error.isEmpty { Text(error) }
+            HStack { Button("Cancel") { dismiss() }; Spacer(); Button("Create agent") { Task { await create() } }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
+        }.padding(24).frame(width:420).disabled(busy)
+    }
+}

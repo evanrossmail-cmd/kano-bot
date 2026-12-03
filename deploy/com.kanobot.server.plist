@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Kano Bot server, as a per-user launchd agent. It runs while you are logged in
+  on the Mac mini (it needs your login Keychain), starts at login, and is
+  restarted if it crashes. Installed by scripts/kano-service.sh, which replaces
+  __REPO__ and __HOME__.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.kanobot.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO__/scripts/kano-run.sh</string>
+  </array>
+  <key>WorkingDirectory</key><string>__REPO__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>KANO_HOME</key><string>__HOME__/.kanobot</string>
+    <!-- The app writes its own size-limited log files; do not duplicate them into launchd's file. -->
+    <key>KANO_LOG_STDOUT</key><string>0</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>ExitTimeOut</key><integer>45</integer>
+  <key>ProcessType</key><string>Standard</string>
+  <key>StandardOutPath</key><string>__HOME__/.kanobot/logs/launchd.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/.kanobot/logs/launchd.log</string>
+</dict>
+</plist>

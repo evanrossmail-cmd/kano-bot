@@ -1,0 +1,664 @@
+// Shared API contract between the Kano server and the web app (the web app imports these as types only).
+
+export const AVATAR_SHAPES = ['orb', 'pebble', 'drop', 'bloom', 'shield', 'spark', 'cloud', 'gem', 'leaf', 'tile', 'moon', 'peak'] as const;
+export type AvatarShape = (typeof AVATAR_SHAPES)[number];
+export const AGENT_COLORS = ['ink', 'coral', 'amber', 'moss', 'teal', 'sky', 'indigo', 'plum', 'rose', 'clay', 'slate'] as const;
+export type AgentColor = (typeof AGENT_COLORS)[number];
+
+export interface Owner { name: string }
+
+export type ExecTarget = 'remote' | 'local' | 'host' | 'none';
+export type Effort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
+export interface Agent {
+  id: string;
+  /** Hermes profile name. Never changes after creation. */
+  profile: string;
+  name: string;
+  role: string;
+  description: string;
+  avatarShape: AvatarShape;
+  avatarColor: AgentColor;
+  isMain: boolean;
+  pinned: boolean;
+  sort: number;
+  provider: string;
+  model: string;
+  effort: Effort;
+  /** Where shell and file work runs: the Orgo computer, a scoped local folder, or nowhere. */
+  execTarget: ExecTarget;
+  voice: string;
+  voiceSpeed: number;
+  voiceLanguage: string;
+  status: 'ready' | 'needs_model' | 'provisioning' | 'error';
+  statusDetail: string | null;
+  /** The chat that was open the last time this agent was selected. */
+  activeChatId: string | null;
+  unread: number;
+  lastPreview: string | null;
+  lastActivityAt: number;
+  createdAt: number;
+  autonomyMode?: AutonomyMode;
+  orchestratorEnabled?: boolean;
+}
+
+export type ChatKind = 'main' | 'chat' | 'team' | 'routine' | 'experiment' | 'group';
+export type RunState = 'queued' | 'running' | 'waiting' | 'paused' | 'completed' | 'failed' | 'cancelled';
+
+export interface Chat {
+  pinPosition?: number | null;
+  id: string;
+  agentId: string;
+  kind: ChatKind;
+  title: string;
+  /** For team chats: the agent on the other side. */
+  peerAgentId: string | null;
+  /** For group chats: member agent ids. */
+  memberIds: string[];
+  hermesSessionId: string;
+  archived: boolean;
+  unread: number;
+  lastPreview: string | null;
+  lastActivityAt: number;
+  createdAt: number;
+  modelOverride: { provider?: string; model?: string; effort?: Effort; mode?: 'default' | 'orchestrator' } | null;
+  isPrivate?: boolean;
+  projectId?: string | null;
+}
+
+export type RowKind = 'message' | 'tool' | 'card' | 'event' | 'notice';
+
+export interface Row {
+  chatId: string;
+  seq: number;
+  updatedSeq: number;
+  kind: RowKind;
+  body: RowBody;
+  createdAt: number;
+}
+
+export type RowBody = MessageBody | ToolBody | CardBody | EventBody | NoticeBody;
+
+export interface Attachment { id: string; name: string; mime: string; size: number }
+export interface Reaction { emoji: string; by: 'owner' | string }
+
+export interface MessageBody {
+  type: 'message';
+  role: 'user' | 'assistant';
+  text: string;
+  streaming?: boolean;
+  /** Mid-turn commentary rather than the final answer. */
+  interim?: boolean;
+  /** Who actually wrote it, when it is not the owner typing or this chat's agent answering. */
+  from?: { kind: 'agent' | 'routine' | 'voice' | 'card' | 'system'; id: string; name: string };
+  runId?: string;
+  attachments?: Attachment[];
+  reactions?: Reaction[];
+}
+
+export interface ToolBody {
+  type: 'tool';
+  callId: string;
+  name: string;
+  /** Human phrase derived from the real tool event, e.g. "Searching sources". */
+  label: string;
+  status: 'running' | 'done' | 'error' | 'awaiting-approval' | 'denied';
+  /** Redacted, truncated argument preview from Hermes. */
+  preview?: string;
+  /** Redacted, truncated result preview from Hermes. */
+  summary?: string;
+  durationMs?: number;
+  runId: string;
+}
+
+export interface EmailDraft { to: string[]; cc: string[]; subject: string; body: string }
+
+export type BriefingComponent = {id:string;component:{Row?:{children:{explicitList:string[]}};Column?:{children:{explicitList:string[]}}; Text?:{text:{literalString:string};usageHint:string}}};
+export type CardBody =
+  | {type:'card';card:'a2ui';messages:[{surfaceUpdate:{surfaceId:string;components:BriefingComponent[]}},{beginRendering:{surfaceId:string;root:string}}]}
+  | {
+      type: 'card'; card: 'approval'; approvalId: string; title: string; detail: string; tool: string;
+      /** Exact payload the approval is bound to, already redacted for display. */
+      payload: unknown; payloadHash: string | null;
+      choices: ApprovalChoice[];
+      status: 'pending' | 'allowed' | 'always' | 'denied' | 'expired' | 'superseded';
+      runId: string;
+    }
+  | {
+      type: 'card'; card: 'email'; draftId: string; connection: string | null; draft: EmailDraft; version: number; payloadHash: string;
+      status: 'draft' | 'sending' | 'sent' | 'failed' | 'discarded' | 'unknown';
+      error?: string; sentAt?: number; providerMessageId?: string;
+    }
+  | {
+      type: 'card'; card: 'weather'; location: string; updatedAt: number; source: string;
+      current: { tempC: number; feelsLikeC: number | null; condition: string; windKph: number | null; humidity: number | null };
+      days: { date: string; minC: number; maxC: number; condition: string; rainChance: number | null }[];
+    }
+  | { type: 'card'; card: 'task'; taskId: string }
+  | { type: 'card'; card: 'document'; documentId: string; title: string; excerpt: string; version: number; docKind: DocumentKind }
+  | { type: 'card'; card: 'connect'; toolkit: string; toolkitName: string; logo?: string; reason: string; status: 'pending' | 'connected' | 'skipped' | 'unavailable'; /** The agent that asked, and whether connecting from this card gave it access. */ agentId?: string; granted?: boolean; resumeError?: string; resumeRunId?: string }
+  | { type: 'card'; card: 'request'; requestId: string; fromAgentId: string; toAgentId: string; teamChatId: string; summary: string; status: 'running' | 'answered' | 'failed' | 'refused'; answer?: string }
+  | { type: 'card'; card: 'experiment'; experimentId: string; title: string }
+  | { type: 'card'; card: 'setup'; need: 'model' | 'computer' | 'orgo' | 'composio' | 'xai' | 'honcho'; title: string; detail: string };
+
+export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny';
+
+export interface EventBody {
+  type: 'event';
+  event: 'run' | 'routine' | 'voice-call' | 'takeover' | 'agent' | 'memory' | 'system';
+  text: string;
+  ref?: string;
+  origin?: { section:'feed'|'goals'|'routines'|'experiments'; id:string };
+  call?: VoiceCallRecord;
+}
+export interface NoticeBody { type: 'notice'; text: string; tone?: 'info' | 'warn' | 'error' }
+
+export interface VoiceCallRecord {
+  id: string; phase: 'started' | 'ended'; durationMs?: number; summary?: string;
+  transcript?: { role: 'user' | 'assistant'; text: string }[]; tasks?: string[];
+}
+export interface VoiceOption { id: string; name: string; gender?: string }
+
+/** What an agent is visibly doing. Always derived from a real run or tool event. */
+export type ActivityKind = 'thinking' | 'working' | 'researching' | 'computer' | 'terminal' | 'writing' | 'messaging' | 'apps' | 'remembering' | 'speaking' | 'waiting' | 'queued' | 'paused';
+
+export interface LiveState {
+  chatId: string;
+  agentId: string;
+  runId: string | null;
+  state: RunState | 'interrupted' | null;
+  activity: { kind: ActivityKind; text: string; since: number } | null;
+  /** Messages waiting behind the current run in this chat. */
+  queued: number;
+  startedAt: number | null;
+}
+
+export interface RunRecord {
+  id: string; hermesRunId: string | null; agentId: string; chatId: string;
+  origin: 'chat' | 'voice' | 'routine' | 'agent' | 'card' | 'experiment' | 'feed' | 'system';
+  status: RunState | 'interrupted'; inputPreview: string; parentRunId: string | null; rootRunId: string; depth: number;
+  queuedAt: number; startedAt: number | null; endedAt: number | null; error: string | null;
+  provider: string | null; model: string | null;
+  inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number;
+  toolCalls: number;
+}
+
+// ---------- tasks, goals, feed ----------
+export interface Task {
+  id: string; agentId: string; chatId: string | null; goalId: string | null; title: string; note: string;
+  state: 'todo' | 'working' | 'needs_input' | 'done' | 'cancelled' | 'failed';
+  progress: number | null; runId: string | null; createdAt: number; updatedAt: number;
+}
+export interface Routine {
+  id: string; agentId: string; name: string; prompt: string; schedule: string; scheduleDisplay: string; timezone: string;
+  enabled: boolean; state: string; nextRunAt: number | null; lastRunAt: number | null; lastStatus: string | null; lastError: string | null;
+  catchUp: boolean | null;
+  execution?: { id:string; status:string; startedAt:number|null; progressAt:number|null } | null;
+}
+export interface RoutineRun { id: string; routineId: string; startedAt: number; finishedAt: number | null; status: string; summary: string }
+export interface Goal {
+  id: string; title: string; detail: string; kind: 'personal' | 'work'; status: 'active' | 'paused' | 'done';
+  agentId: string | null; nextSteps: { id: string; text: string; done: boolean; suggestedBy: 'owner' | string; evidence?: string; completedAt?: number | null }[];
+  taskIds: string[]; createdAt: number; updatedAt: number;
+}
+export interface FeedTopic { id: string; topic: string; agentId: string; frequency: 'hourly' | 'daily' | 'weekly' | 'manual'; muted: boolean; lastRunAt: number | null; routineId: string | null }
+export interface FeedItem {
+  id: string; topicId: string | null; agentId: string | null; kind: 'finding' | 'update' | 'announcement' | 'summary';
+  title: string; summary: string; url: string | null; source: string | null; publishedAt: number | null; fetchedAt: number; read: boolean; saved: boolean;
+}
+
+// ---------- memory ----------
+export type FactScope = 'shared' | 'agent' | 'project';
+export interface Fact {
+  id: string; text: string; scope: FactScope; agentId: string | null; projectId: string | null;
+  /** 'stated' = the owner said it or typed it; 'inferred' = an agent concluded it. */
+  basis: 'stated' | 'inferred';
+  source: { kind: 'owner' | 'chat' | 'agent-memory' | 'voice' | 'import'; chatId?: string; seq?: number; runId?: string; agentId?: string; quote?: string };
+  sync: { honcho: 'synced' | 'pending' | 'failed' | 'off'; files: 'synced' | 'pending' | 'failed'; error?: string };
+  createdAt: number; updatedAt: number;
+}
+export interface MemoryStatus {
+  honcho: { configured: boolean; reachable: boolean | null; workspace: string | null; pending: number; failed: number; lastError: string | null; lastSyncAt: number | null; pluginInstalled: boolean };
+  files: { pending: number };
+}
+
+// ---------- connections, vault, permissions ----------
+export interface Toolkit {
+  slug: string; name: string; logo?: string; description?: string; categories: string[];
+  managedAuth: boolean; noAuth: boolean; connected: boolean;
+  /** Offers OAuth only, with no managed credentials: needs a developer app of your own at the platform first. */
+  needsOwnApp: boolean;
+}
+export interface Connection {
+  id: string; toolkit: string; toolkitName: string; logo?: string; status: 'active' | 'expired' | 'failed' | 'initiating' | string;
+  account: string | null; scopes: string[]; createdAt: number | null; agentIds: string[];
+}
+export interface IntegrationStatus {
+  id: 'orgo' | 'composio' | 'xai' | 'honcho' | 'agentmail';
+  name: string; purpose: string; required: boolean; configured: boolean;
+  health: 'ok' | 'error' | 'unchecked' | 'missing'; detail: string | null; checkedAt: number | null; docsUrl: string; recurringCost: string;
+}
+export interface SecretRef {
+  id: string; name: string; service: string; kind: 'password' | 'api_key' | 'token' | 'note';
+  username: string | null; agentIds: string[]; tools: string[]; createdAt: number; lastUsedAt: number | null;
+}
+export interface Rule {
+  id: string; agentId: string | null; tool: string; match: Record<string, string> | null;
+  effect: 'allow' | 'ask' | 'deny'; note: string; createdAt: number; source: 'owner' | 'approval';
+}
+export interface Approval {
+  id: string; runId: string; chatId: string; agentId: string; tool: string; title: string; detail: string;
+  payload: unknown; payloadHash: string | null; status: 'pending' | 'allowed' | 'always' | 'denied' | 'expired' | 'superseded';
+  createdAt: number; resolvedAt: number | null;
+}
+
+// ---------- models ----------
+export interface ProviderOption {
+  slug: string; name: string; authenticated: boolean;
+  authType: 'api_key' | 'oauth' | 'subscription' | 'none' | 'other';
+  /** How Hermes says this route is billed or accessed. */
+  access: 'api-key-billing' | 'subscription-login' | 'local' | 'test' | 'unsupported';
+  keyEnv: string | null; setupHint: string | null; models: string[]; totalModels: number; isCurrent: boolean;
+}
+
+// ---------- computer ----------
+export interface ComputerState {
+  /** Which backend runs the agents' computer: a Linux VM on this Mac, or Orgo's cloud computer. */
+  provider: 'local' | 'orgo';
+  providerLabel: string;
+  /** True when keeping it running costs money at a third party. */
+  billed: boolean;
+  sleepVerb: string;
+  sleepNote: string;
+  resources: { cpus: number; memoryGb: number; diskGb: number | null; resolution: string };
+  /** False when the backend cannot be used yet; `setup` then says what is missing. */
+  configured: boolean;
+  setup: { title: string; detail: string; command: string | null } | null;
+  status: 'absent' | 'creating' | 'starting' | 'running' | 'suspending' | 'suspended' | 'resuming' | 'error' | 'stopped' | 'unconfigured';
+  computerId: string | null;
+  /** The latest line of progress while the computer is being set up. */
+  progress: string | null;
+  error: string | null;
+  screens: { agentId: string; screenId: string; lastUsedAt: number }[];
+  maxScreens: number;
+  /** Who may send input to each screen right now. */
+  control: { screenId: string; owner: 'owner' | 'agent' | 'none'; agentId: string | null; runId: string | null; since: number | null }[];
+  /** Runs waiting for a display or for input ownership. */
+  queue: { agentId: string; runId: string | null; chatId: string | null; reason: 'display-limit' | 'input-held' | 'owner-control'; since: number }[];
+  idleSuspendMinutes: number;
+  estimatedHourlyCost: { amount: number; currency: 'USD'; basis: string } | null;
+  runningSince: number | null;
+}
+
+// ---------- documents, history, links, experiments ----------
+export type DocumentKind = 'page' | 'note' | 'file';
+export interface DocumentMeta {
+  id: string; agentId: string | null; title: string; kind: DocumentKind; mime: string; version: number; size: number;
+  createdAt: number; updatedAt: number; updatedBy: string;
+}
+export interface DocumentVersion { version: number; actor: string; reason: string; runId: string | null; createdAt: number; size: number }
+
+export interface Change {
+  id: string; at: number;
+  actor: { kind: 'owner' | 'agent' | 'system'; id: string | null; name: string };
+  targetType: 'document' | 'task' | 'goal' | 'agent' | 'fact' | 'memory' | 'entity' | 'rule' | 'file' | 'external' | 'routine' | 'link';
+  targetId: string; targetLabel: string; action: 'create' | 'update' | 'delete' | 'send' | 'run';
+  reason: string; runId: string | null; chatId: string | null;
+  /** Whether this change can be restored, and if not, why. */
+  restorable: boolean; restoreNote: string | null; undoneAt: number | null; hasDiff: boolean;
+}
+export interface ChangeDetail extends Change { before: string | null; after: string | null }
+
+export type EntityType = 'project' | 'decision' | 'chat' | 'document' | 'goal' | 'task' | 'fact' | 'agent' | 'experiment' | 'entity' | 'vault';
+export interface EntityRef { type: EntityType; id: string; label: string }
+export interface Link {
+  id: string; from: EntityRef; to: EntityRef; relation: string; reason: string;
+  source: { kind: 'owner' | 'agent' | 'system'; agentId?: string; runId?: string; chatId?: string };
+  status: 'suggested' | 'confirmed'; createdAt: number;
+}
+export interface Project { id: string; name: string; description: string; repoPath: string | null; createdAt: number }
+export interface Decision { id: string; projectId: string | null; title: string; detail: string; decidedAt: number; chatId: string | null }
+
+export interface ExperimentVariant {
+  id: string; label: string; approach: string; branch: string | null; workdir: string | null;
+  status: 'pending' | 'running' | 'measuring' | 'done' | 'failed' | 'cancelled';
+  runId: string | null; chatId: string | null;
+  /** Only values that were actually measured. */
+  measurements: { name: string; value: number | string; unit: string; how: string }[];
+  diffStat: { files: number; insertions: number; deletions: number } | null;
+  checkExitCode: number | null; checkOutputTail: string | null; error: string | null;
+  tokens: number; startedAt: number | null; endedAt: number | null;
+}
+export interface Experiment {
+  id: string; projectId: string; agentId: string; title: string; goal: string; checkCommand: string | null;
+  status: 'draft' | 'running' | 'ready' | 'merged' | 'cancelled' | 'failed';
+  limits: { maxVariants: number; maxMinutes: number; maxTokens: number };
+  variants: ExperimentVariant[]; chosenVariantId: string | null; mergedAt: number | null; mergeNote: string | null;
+  baseBranch: string | null; baseCommit: string | null; createdAt: number; updatedAt: number;
+}
+
+// ---------- usage ----------
+export type UsageBasis = 'provider-reported' | 'estimated' | 'unavailable' | 'measured';
+export interface UsagePoint { bucket: string; inputTokens: number; outputTokens: number; costUsd: number; voiceSeconds: number; computerSeconds: number; runs: number }
+export interface UsageBreakdown { key: string; label: string; inputTokens: number; outputTokens: number; costUsd: number | null; costBasis: UsageBasis; runs: number; seconds: number }
+export interface OrchestratorUsageBucket { turns: number; inputTokens: number; outputTokens: number; costUsd: number | null; costBasis: UsageBasis }
+export interface OrchestratorUsageSummary {
+  runs: number;
+  planner: OrchestratorUsageBucket;
+  executor: OrchestratorUsageBucket;
+  offloadPercent: number;
+  estimatedBaselineUsd: number | null;
+  estimatedSavingsUsd: number | null;
+  estimatedSavingsPercent: number | null;
+}
+export interface UsageReport {
+  from: number; to: number; timezone: string;
+  series: UsagePoint[];
+  byAgent: UsageBreakdown[]; byModel: UsageBreakdown[]; byKind: UsageBreakdown[]; byTask: UsageBreakdown[];
+  totals: { inputTokens: number; outputTokens: number; costUsd: number; costBasis: UsageBasis; voiceSeconds: number; computerSeconds: number; runs: number; unpricedRuns: number };
+  orchestrator: OrchestratorUsageSummary;
+  display: { currency: 'GBP' | 'USD'; usdToDisplay: number; rateBasis: string };
+  budgets: Budget[];
+  notes: string[];
+}
+export interface Budget { id: string; scope: 'all' | 'agent'; agentId: string | null; period: 'day' | 'month'; limitUsd: number; warnAt: number; action: 'warn' | 'stop'; spentUsd: number; state: 'ok' | 'warning' | 'exceeded' }
+
+// ---------- skills ----------
+export interface SkillInfo {
+  name: string; description: string; category: string; enabled: boolean; source: 'bundled' | 'installed' | 'agent';
+  requiresTools: string[]; requiresToolsets: string[]; requiresEnv: string[]; platforms: string[]; version: string | null; path: string | null;
+}
+
+// ---------- runtime diagnostics ----------
+export interface UpdateStatus {
+  isGitRepo: boolean;
+  branch: string | null;
+  commit: string | null;
+  commitMessage: string | null;
+  commitDate: string | null;
+  remoteUrl: string | null;
+  upstream: string | null;
+  dirty: boolean;
+  behindCount: number;
+  aheadCount: number;
+  latestCommit: string | null;
+  latestMessage: string | null;
+  updateAvailable: boolean;
+  lastCheckedAt: number | null;
+  updating: boolean;
+  lastResult: { ok: boolean; message: string; at: number; fromCommit?: string | null; toCommit?: string | null } | null;
+}
+export interface RuntimeStatus {
+  kano: { version: string; uptimeSec: number; testMode: boolean; home: string; timezone: string; paused: boolean; pauseReason: string | null };
+  secrets?: { backend: string; encryptedCount: number; filePath: string; keychainLockedWarning: boolean };
+  hermes: {
+    installed: boolean; version: string | null; commit: string | null; pinnedTag: string; pinnedCommit: string; pinMatches: boolean;
+    gateway: 'starting' | 'running' | 'stopped' | 'error' | 'external'; gatewayPid: number | null; gatewayDetail: string | null;
+    health: unknown; home: string; supervised: boolean; restarts: number;
+  };
+  agents: { agentId: string; name: string; profile: string; provider: string; model: string; reachable: boolean; bridgeEnabled: boolean; activeRuns: { runId: string; hermesRunId: string | null; chatId: string; sessionId: string; state: string }[]; toolsets: string[]; error: string | null }[];
+  integrations: IntegrationStatus[];
+  limits: Limits;
+}
+export interface Limits { maxConcurrentRuns: number; maxDelegationDepth: number; maxRequestsPerRootRun: number; maxRunMinutes: number; requestTimeoutSec: number }
+
+export interface Notification { id: string; kind: 'approval' | 'failed' | 'done' | 'budget' | 'memory' | 'system' | 'question'; text: string; agentId: string | null; chatId: string | null; read: boolean; createdAt: number }
+
+export interface SearchHit { chatId: string; agentId: string; seq: number; text: string; createdAt: number; chatTitle: string; role: string }
+
+/** Server-sent events on GET /api/events */
+export type ServerEvent =
+  | { type: 'hello'; serverTime: number; bootId: string }
+  | { type: 'rows'; chatId: string; rows: Row[] }
+  | { type: 'live'; state: LiveState }
+  | { type: 'roster' }
+  | { type: 'agent'; agent: Agent }
+  | { type: 'chat'; chat: Chat }
+  | { type: 'chats'; agentId: string }
+  | { type: 'computer'; state: ComputerState }
+  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'orchestrator'; agentId?: string; chatId?: string }
+  | { type: 'pause'; paused: boolean; reason: string | null }
+  | { type: 'ping' };
+
+// A local, personal RSS reader. Preferences never enter agent personalities.
+export interface NewsSource { id:string; name:string; topic:string; url:string }
+export interface NewsPreferences { interests:{name:string;kind:'topic'|'person'|'organisation'}[]; sourceIds:string[]; hiddenSources:string[]; mutedTopics:string[] }
+export interface NewsArticle { id:string;url:string;title:string;excerpt:string;publisher:string;sourceId:string;topic:string;publishedAt:number|null;fetchedAt:number;saved:boolean;read:boolean;followed:boolean;hidden:boolean;vote:number;reason:string;connections?:{kind:'goals'|'project';id:string;title:string;reason:string}[];related:NewsArticle[] }
+export interface NewsState { preferences:NewsPreferences;sources:NewsSource[];articles:NewsArticle[];refresh:{at:number;added:number;errors:{source:string;message:string}[];sourceCount:number}|null;suggestions:{name:string;why:string}[] }
+
+// ---------- second brain: memory map, markdown vault, mcp ----------
+export type BrainEntityKind = 'person' | 'place' | 'topic' | 'device' | 'preference' | 'model';
+export interface BrainEntity {
+  id: string;
+  kind: BrainEntityKind;
+  name: string;
+  summary: string;
+  tags: string[];
+  aliases: string[];
+  vaultPath: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface VaultNoteMeta {
+  path: string;
+  folder: string;
+  title: string;
+  kind: string | null;
+  noteType?: string;
+  summary: string;
+  tags: string[];
+  aliases: string[];
+  wikilinks: string[];
+  backlinks: string[];
+  size: number;
+  sizeBytes?: number;
+  wordCount?: number;
+  updatedAt: number;
+}
+export interface VaultNote extends VaultNoteMeta {
+  content: string;
+}
+export type BrainNodeType = 'fact' | 'person' | 'place' | 'topic' | 'device' | 'preference' | 'model' | 'vault' | 'project' | 'goal' | 'decision' | 'document';
+export interface BrainGraphNode {
+  id: string;
+  type: BrainNodeType;
+  entityType: EntityType;
+  rawId: string;
+  label: string;
+  subtitle: string;
+  detail: string;
+  tags: string[];
+  scope?: FactScope;
+  basis?: Fact['basis'];
+  path?: string;
+  updatedAt: number;
+  degree: number;
+}
+export interface BrainGraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  relation: string;
+  kind: 'explicit' | 'wikilink' | 'mention' | 'structural';
+  status: 'confirmed' | 'suggested';
+  reason?: string;
+  linkId?: string;
+}
+export interface BrainGraph {
+  nodes: BrainGraphNode[];
+  edges: BrainGraphEdge[];
+  vaultPath: string;
+  mcpUrl: string;
+  stats: { nodes: number; edges: number; facts: number; entities: number; vaultNotes: number; projects: number; goals: number; decisions: number; documents: number };
+}
+export interface BrainRecallHit {
+  nodeId: string;
+  type: BrainNodeType;
+  rawId: string;
+  label: string;
+  snippet: string;
+  score: number;
+  via: 'direct' | 'graph';
+  viaReason?: string;
+  path?: string;
+  tags: string[];
+  updatedAt: number;
+}
+export interface BrainReflectResult {
+  topic: string;
+  summary: string;
+  statedFacts: { id: string; text: string; updatedAt: number }[];
+  inferredFacts: { id: string; text: string; updatedAt: number }[];
+  entities: BrainEntity[];
+  decisions: { id: string; title: string; detail: string; decidedAt: number }[];
+  goals: { id: string; title: string; detail: string; status: string }[];
+  vaultNotes: { path: string; title: string; excerpt: string; tags: string[] }[];
+  connections: { from: string; relation: string; to: string; kind: string }[];
+}
+export interface McpTokenInfo {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  scope: 'read' | 'read_write';
+  lastUsedAt: number | null;
+  requestCount: number;
+  createdAt: number;
+  revokedAt: number | null;
+}
+
+// ---------- autonomy & tool permissions ----------
+export type AutonomyMode = 'ask' | 'workspace_auto' | 'full_auto';
+export type ToolCategory = 'terminal' | 'files' | 'computer' | 'web' | 'apps' | 'vault';
+export type CategoryPermission = 'inherit' | 'allow' | 'ask' | 'deny';
+export interface AutonomyProfile {
+  mode: AutonomyMode;
+  categories: Partial<Record<ToolCategory, CategoryPermission>>;
+}
+export interface AutonomyState {
+  global: AutonomyProfile;
+  agents: Record<string, AutonomyProfile | null>;
+  effective: Record<string, AutonomyProfile>;
+}
+
+// ---------- two-model orchestrator ----------
+export interface OrchestratorConfig {
+  enabled: boolean;
+  plannerProvider: string;
+  plannerModel: string;
+  plannerEffort: Effort;
+  executorProvider: string;
+  executorModel: string;
+  executorEffort: Effort;
+  verifyOnComplete: boolean;
+  escalateOnError: boolean;
+}
+export interface OrchestratorState {
+  default: OrchestratorConfig;
+  agents: Record<string, OrchestratorConfig | null>;
+  effective: Record<string, OrchestratorConfig>;
+}
+
+// ---------- slash commands, /goal, /loop, /swarm, /btw ----------
+export interface SlashCommandDef {
+  name: string;
+  usage: string;
+  description: string;
+  category: 'execution' | 'workflow' | 'memory' | 'chat';
+  insertsOnly?: boolean;
+}
+export interface GoalRun {
+  id: string;
+  chatId: string;
+  agentId: string;
+  goalId: string | null;
+  objective: string;
+  status: 'running' | 'completed' | 'stopped' | 'failed';
+  iteration: number;
+  maxIterations: number;
+  lastRunId: string | null;
+  summary: string;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface LoopRun {
+  id: string;
+  chatId: string;
+  agentId: string;
+  prompt: string;
+  intervalSec: number;
+  maxIterations: number;
+  iteration: number;
+  status: 'running' | 'completed' | 'stopped' | 'failed';
+  lastRunId: string | null;
+  nextRunAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface SwarmWorker {
+  id: string;
+  agentId: string;
+  agentName: string;
+  role: string;
+  subtask: string;
+  status: 'queued' | 'running' | 'done' | 'failed' | 'stopped';
+  runId: string | null;
+  summary: string;
+}
+export interface SwarmRun {
+  id: string;
+  chatId: string;
+  coordinatorAgentId: string;
+  objective: string;
+  status: 'planning' | 'running' | 'verifying' | 'completed' | 'stopped' | 'failed';
+  workers: SwarmWorker[];
+  synthesis: string;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface BtwMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: number;
+}
+export interface BtwResponse {
+  answer: string;
+  provider: string | null;
+  model: string | null;
+}
+
+// ---------- event-driven routines ----------
+export type EventRoutineTrigger =
+  | 'webhook'
+  | 'vault_change'
+  | 'feed_match'
+  | 'run_completed'
+  | 'task_completed'
+  | 'librarian_proposal'
+  | 'composio_event';
+export interface EventRoutine {
+  id: string;
+  agentId: string;
+  name: string;
+  prompt: string;
+  triggerType: EventRoutineTrigger;
+  filter: Record<string, string>;
+  webhookToken: string | null;
+  webhookPath: string | null;
+  cooldownSec: number;
+  enabled: boolean;
+  lastFiredAt: number | null;
+  fireCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface EventRoutineRun {
+  id: string;
+  routineId: string;
+  agentId: string;
+  runId: string | null;
+  triggerType: EventRoutineTrigger;
+  eventSummary: string;
+  status: string;
+  createdAt: number;
+}
+

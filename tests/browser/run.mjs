@@ -1,0 +1,744 @@
+#!/usr/bin/env node
+// Browser tests: drive the real web app in Chrome (through Playwright) against a
+// throwaway Kano Bot with the real pinned Hermes and the scripted test model.
+// They check the main flows on a desktop-sized window and an iPhone-sized one,
+// and save the screenshots used in the docs.
+//
+//   node tests/browser/run.mjs            run everything (needs `npm run build` first)
+//   KANO_TEST_KEEP=1 ...                   keep the temp KANO_HOME
+//   KANO_TEST_HEADED=1 ...                 watch it run
+//
+// Nothing here touches the real ~/.kanobot data, the Keychain or any outside account.
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { Kano, REPO, hermesAvailable, sleep } from '../integration/harness.mjs';
+
+const SHOTS = path.join(REPO, 'docs', 'screenshots');
+const results = [];
+const PASS = 'correct horse battery staple';
+
+if (!hermesAvailable()) { console.error('Hermes is not installed (run scripts/install-hermes.sh). Browser tests need the real runtime.'); process.exit(2); }
+if (!fs.existsSync(path.join(REPO, 'web', 'dist', 'index.html'))) { console.error('The web app is not built. Run: npm run build'); process.exit(2); }
+fs.mkdirSync(SHOTS, { recursive: true });
+// The screenshots are this suite's own output: start from an empty folder so none from an older layout are left behind.
+// (Numbers from 50 up are the live-computer pictures written by tests/vm, which this suite cannot make.)
+for (const f of fs.readdirSync(SHOTS)) if (/^[0-4]\d-.*\.png$/.test(f)) fs.unlinkSync(path.join(SHOTS, f));
+
+const k = new Kano({ port: 18797, hermesPort: 18652, modelPort: 18809 });
+let browser;
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { void Promise.allSettled([browser?.close(), k.destroy()]).finally(() => process.exit(130)); });
+
+async function check(name, fn) {
+  const t0 = Date.now();
+  try {
+    const detail = await fn();
+    results.push({ name, ok: true, detail: detail ?? '', ms: Date.now() - t0 });
+    console.log(`  ok    ${name}${detail ? `\n          ${detail}` : ''}`);
+  } catch (e) {
+    results.push({ name, ok: false, detail: String(e?.message ?? e).split('\n')[0], ms: Date.now() - t0 });
+    console.log(`  FAIL  ${name}\n          ${String(e?.message ?? e).split('\n').slice(0, 4).join('\n          ')}`);
+  }
+}
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+console.log('Kano Bot browser tests');
+console.log(`  temp home: ${k.home}`);
+console.log('  starting server and Hermes gateway...');
+await k.start();
+
+try {
+  browser = await chromium.launch({ channel: 'chrome', headless: process.env.KANO_TEST_HEADED !== '1', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const errors = [];
+  const watch = (page, label) => {
+    page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|favicon|apple-touch/.test(m.text())) errors.push(`${label} console: ${m.text().slice(0, 200)}`); });
+  };
+  // animations: 'disabled' finishes entrance animations first, so a dialog is never caught half faded in.
+  const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), animations: 'disabled' });
+  const centre = (page) => page.locator('.convo-pane');
+  const panel = (page) => page.locator('.wpanel');
+  /** Send a message in the centre conversation, or in the chat open in the workspace panel. */
+  const send = async (page, text, scope = centre(page)) => { await scope.getByLabel(/^Message /).fill(text); await scope.locator('.composer__cta').click(); };
+  const idle = (page, timeout = 60_000) => page.waitForFunction(() => !document.querySelector('.bubble-now.is-working') && !document.querySelector('.bubble.is-streaming') && !document.querySelector('.tab .dot.is-working'), null, { timeout });
+  const tile = (page, name) => page.locator('.atile', { has: page.locator('.atile__name', { hasText: new RegExp(`^${name}$`) }) });
+  const pick = async (page, name) => { await closeSettings(page); await tile(page, name).locator('.atile__main').click(); await page.locator('.pill__name', { hasText: new RegExp(`^${name}$`) }).waitFor(); };
+  const names = (page, list) => page.locator(`[aria-label="${list}"] .atile:not(.atile--chat) .atile__name`).allTextContents();
+  const tabs = (page) => page.locator('.tabstrip .tab:not(.is-new) .tab__label').allTextContents();
+  const tab = (page, label) => page.locator('.tabstrip .tab', { has: page.locator('.tab__label', { hasText: new RegExp(`^${label}$`) }) });
+  const plus = async (page, item) => { await page.locator('.tabstrip__add').click(); await page.getByRole('dialog').getByRole('button', { name: item }).click(); };
+  const openPanel = async (page) => { if (!(await panel(page).count())) await page.locator('.pill').click(); await panel(page).waitFor(); };
+  const closePanel = async (page) => { if (await panel(page).count()) { await panel(page).getByRole('button', { name: /^Close (workspace|details)$/ }).click(); await panel(page).waitFor({ state: 'detached' }); } };
+  const agentMenu = async (page, name, item) => { await closeSettings(page); await tile(page, name).click({ button: 'right' }); await page.getByRole('dialog').getByRole('button', { name: item }).click(); };
+  // On wide screens Settings is a sheet over the app, and everything behind it is inert until it closes.
+  const closeSettings = async (page) => { const sheet = page.locator('.settings-sheet'); if (await sheet.count()) { await sheet.getByRole('button', { name: 'Close', exact: true }).click(); await sheet.waitFor({ state: 'detached' }); } };
+  const settings = async (page, name) => { if (!(await page.locator('.settings-sheet').count())) await page.locator('.account').click(); await page.locator('.settings__tab', { hasText: new RegExp(`^${name}$`) }).click(); };
+  const saved = (page) => page.waitForTimeout(900); // the remembered layout is written after a short pause
+  const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+
+  // ------------------------------------------------------------------ desktop
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: 'en-GB', timezoneId: 'Europe/London', permissions: ['microphone'] });
+  const page = await desk.newPage();
+  watch(page, 'desktop');
+
+  await check('setup: first run asks for an owner and a passphrase, then opens the main agent', async () => {
+    await page.goto(k.base);
+    await page.getByRole('heading', { name: 'Set up Kano Bot' }).waitFor();
+    await shot(page, '01-setup');
+    await page.getByLabel('Your name').fill('Alex');
+    await page.getByLabel('Passphrase', { exact: true }).fill(PASS);
+    await page.getByLabel('Passphrase again').fill(PASS);
+    await page.getByRole('button', { name: 'Create and continue' }).click();
+    await page.getByRole('dialog', { name: 'Welcome guide' }).waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Skip the guide' }).click();
+    await page.locator('.pill__name', { hasText: 'Kano' }).waitFor({ timeout: 60_000 });
+    await page.getByText('This is your Main chat with Kano').waitFor();
+    assert(await page.locator('.banner.is-test').isVisible(), 'test mode is labelled on screen');
+    assert((await names(page, 'Pinned agents and conversations')).join() === 'Kano', 'one main agent, shown as a pinned tile');
+    assert(await tile(page, 'Kano').locator('.avatar__star').count() === 1, 'the main agent carries its star');
+    return 'owner created; main agent "Kano" with its permanent Main chat; test mode banner shown';
+  });
+
+  await check('chat: a message runs through Hermes; live activity shows under the pill; a weather card arrives', async () => {
+    await send(page, 'What is the weather in London?');
+    const bubble = page.locator('.bubble-now');
+    await bubble.first().waitFor({ timeout: 30_000 });
+    const seen = await bubble.first().innerText();
+    const box = await bubble.first().boundingBox().catch(() => null);
+    await page.locator('.weather').waitFor({ timeout: 60_000 });
+    await idle(page);
+    const temp = await page.locator('.weather__temp').innerText();
+    assert(/^-?\d+°$/.test(temp.trim()), `temperature shown (${temp})`);
+    assert(await page.locator('.steps__toggle').count() >= 1, 'tool steps are collapsed under the reply');
+    assert(!box || box.y < 150, 'the activity bubble sits at the top, with the avatar');
+    await page.locator('.steps__toggle').first().click();
+    await page.locator('.step__tool', { hasText: 'show_weather' }).waitFor();
+    await shot(page, '02-chat-weather');
+    return `activity bubble said "${seen.replace(/\s+/g, ' ').trim()}"; card shows ${temp.trim()} for London; steps expand to the real tool call`;
+  });
+
+  await check('email card: edit, save, review, send once; the outbox holds exactly the reviewed text', async () => {
+    await send(page, 'Draft an email to sam@example.com about lunch on Friday');
+    const card = page.locator('.card', { has: page.locator('.email') }).last();
+    await card.waitFor({ timeout: 60_000 });
+    await idle(page);
+    await card.locator('.email__row', { hasText: 'Subject' }).locator('input').fill('Lunch on Friday at 1pm?');
+    assert(await card.getByRole('button', { name: 'Review and send' }).count() === 0, 'cannot send while there are unsaved edits');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await card.getByText('Draft · v2').waitFor();
+    await card.getByRole('button', { name: 'Review and send' }).click();
+    await card.getByText(/Send this exact email to sam@example.com/).waitFor();
+    await shot(page, '03-email-review');
+    await card.getByRole('button', { name: 'Send now' }).click();
+    await card.locator('.badge', { hasText: /^Sent/ }).waitFor({ timeout: 30_000 });
+    const outbox = await (await desk.request.get(`${k.base}/api/apps/test-outbox`)).json();
+    assert(outbox.length === 1 && outbox[0].subject === 'Lunch on Friday at 1pm?', `outbox has the edited email once (${JSON.stringify(outbox).slice(0, 200)})`);
+    return 'edited subject saved as v2; send needed a second confirmation; test outbox holds one email with the edited subject (no real mailbox involved)';
+  });
+
+  await check('agents: add a second agent with its own look; it answers straight away', async () => {
+    await page.getByRole('button', { name: 'New agent' }).first().click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Name', { exact: true }).fill('Scout');
+    await dlg.getByLabel('Role', { exact: true }).fill('Researcher');
+    await dlg.getByRole('radio', { name: 'tile', exact: true }).click();
+    await dlg.getByRole('radio', { name: 'Sage', exact: true }).click();
+    await shot(page, '04-new-agent');
+    await dlg.getByRole('button', { name: 'Create agent' }).click();
+    await page.locator('.pill__name', { hasText: 'Scout' }).waitFor({ timeout: 60_000 });
+    if (await page.getByRole('dialog').count()) await page.keyboard.press('Escape');
+    await send(page, 'Remember that I prefer window seats on trains');
+    await page.locator('.bubble.is-agent', { hasText: 'I will remember that' }).waitFor({ timeout: 60_000 });
+    await idle(page);
+    assert((await names(page, 'Other agents and conversations')).includes('Scout'), 'a new agent that was not pinned is listed under Other agents and conversations');
+    return 'Scout created from the sidebar and replied on its first message';
+  });
+
+  await check('layout: the floating pill opens and closes the workspace and stays centred over the conversation', async () => {
+    const offCentre = async () => { const p = await page.locator('.pill').boundingBox(); const c = await centre(page).boundingBox(); return Math.abs(p.x + p.width / 2 - (c.x + c.width / 2)); };
+    const widthBefore = (await centre(page).boundingBox()).width;
+    assert(await panel(page).count() === 0, 'the workspace starts closed');
+    assert(await offCentre() < 1.5, 'the pill is centred with the workspace closed');
+    assert(await page.locator('.pill .avatar').count() === 1 && (await page.locator('.pill__name').textContent()) === 'Scout', 'the pill shows the selected agent\'s avatar and name');
+    await page.locator('.pill').click();
+    await panel(page).waitFor();
+    assert(await page.locator('.pill').getAttribute('aria-expanded') === 'true', 'the pill reports that the workspace is open');
+    assert((await centre(page).boundingBox()).width < widthBefore - 300, 'the conversation made room for the workspace');
+    assert(await offCentre() < 1.5, 'the pill is still centred over the conversation with the workspace open');
+    const big = await panel(page).locator('.wpanel__identity .avatar').boundingBox();
+    assert(big.width > (await page.locator('.pill .avatar').boundingBox()).width && (await panel(page).locator('.wpanel__name').textContent()) === 'Scout', 'the workspace shows the larger avatar and the name at the top');
+    assert(await panel(page).getByRole('tablist').count() === 1 && await tab(page, 'Activity').isVisible(), 'workspace shows the Activity tab');
+    await shot(page, '05-workspace-open');
+    await panel(page).getByRole('button', { name: 'Close workspace' }).click();
+    await panel(page).waitFor({ state: 'detached' });
+    assert(await offCentre() < 1.5, 'centred again after closing');
+    await page.locator('.pill').click();
+    await panel(page).waitFor();
+    await page.locator('.pill').click();
+    await panel(page).waitFor({ state: 'detached' });
+    return 'pill opened the workspace, the close button and a second click on the pill each closed it; the pill stayed within 1.5px of the conversation\'s centre throughout';
+  });
+
+  await check('workspace tabs: a specialist chat opens beside Main as its own session; tabs open once, reorder and close', async () => {
+    const agentsBefore = await page.locator('.atile:not(.atile--chat)').count();
+    await openPanel(page);
+    await page.locator('.tabstrip__add').click();
+    const offered = await page.locator('.action-panel .menu__item').allInnerTexts();
+    for (const want of ['New chat', 'Computer', 'Terminal', 'Documents', 'Tasks']) assert(offered.some((t) => t.startsWith(want)), `the + menu offers ${want}`);
+    await shot(page, '06-new-tab-menu');
+    await page.locator('.action-panel').getByRole('button', { name: /^New chat/ }).click();
+    await page.getByLabel('Name this chat').fill('Trip planning');
+    await page.keyboard.press('Enter');
+    await tab(page, 'Trip planning').waitFor();
+    await panel(page).locator('.wchat').waitFor();
+    assert(await page.locator('.atile:not(.atile--chat)').count() === agentsBefore, 'a new chat is not a new agent');
+
+    // Two conversations side by side: Main in the centre, the specialist chat in the workspace.
+    await send(page, 'Write a note called Packing list about a weekend in Lisbon', panel(page));
+    const card = panel(page).locator('.card', { hasText: 'Packing list' });
+    await card.waitFor({ timeout: 60_000 });
+    await idle(page);
+    const mainSession = await centre(page).locator('.chat').getAttribute('data-session');
+    const tabSession = await panel(page).locator('.chat').getAttribute('data-session');
+    assert(mainSession && tabSession && mainSession !== tabSession, `the two views are different Hermes sessions (${mainSession} / ${tabSession})`);
+    assert(await centre(page).locator('.bubble', { hasText: 'Packing list' }).count() === 0, 'what was said in the specialist chat does not appear in Main');
+    assert(await panel(page).locator('.bubble', { hasText: 'window seats' }).count() === 0, 'what was said in Main does not appear in the specialist chat');
+    assert(await centre(page).locator('.bubble', { hasText: 'window seats' }).count() >= 1, 'Main still shows its own conversation');
+    await shot(page, '07-specialist-chat-beside-main');
+
+    // A document opens as a tab of its own; the conversation stays visible beside it.
+    await card.getByRole('button', { name: 'Open' }).click();
+    await tab(page, 'Packing list').waitFor();
+    await panel(page).locator('.doc-read', { hasText: 'First point' }).waitFor();
+    assert(await centre(page).locator('.transcript').isVisible(), 'the conversation is still on screen beside the document');
+    await shot(page, '08-document-tab');
+
+    // Tasks opened twice is still one tab.
+    await plus(page, /^Tasks/);
+    await plus(page, /^Tasks/);
+    assert((await tabs(page)).filter((t) => t === 'Tasks').length === 1, 'a second Tasks tab is not opened');
+    assert((await tabs(page)).join(' | ') === 'Activity | Trip planning | Packing list | Tasks', `tabs are in the order they were opened (${(await tabs(page)).join(' | ')})`);
+
+    // Reorder: from the tab's menu, then by dragging.
+    await tab(page, 'Tasks').click({ button: 'right' });
+    await page.locator('.action-panel').getByRole('button', { name: 'Move left' }).click();
+    assert((await tabs(page)).join(' | ') === 'Activity | Trip planning | Tasks | Packing list', `Move left moved the tab (${(await tabs(page)).join(' | ')})`);
+    await tab(page, 'Packing list').dragTo(tab(page, 'Trip planning'));
+    assert((await tabs(page)).join(' | ') === 'Activity | Packing list | Trip planning | Tasks', `dragging moved the tab (${(await tabs(page)).join(' | ')})`);
+
+    // Main cannot be closed. Closing a chat's tab keeps the chat.
+    assert(await tab(page, 'Activity').locator('.tab__close').count() === 0, 'Main has no close button');
+    await tab(page, 'Trip planning').locator('.tab__close').click();
+    assert(!(await tabs(page)).includes('Trip planning'), 'the chat tab closed');
+    await tab(page, 'Activity').locator('.tab__main').click();
+    const listed = panel(page).locator('.ov-row', { hasText: 'Trip planning' });
+    await listed.waitFor();
+    await shot(page, '09-main-tab-overview');
+    await listed.click();
+    await panel(page).locator('.card', { hasText: 'Packing list' }).waitFor({ timeout: 30_000 });
+    return `"Trip planning" is session ${tabSession}, Main is ${mainSession}; messages stayed in their own conversation; Tasks opened once; tabs reordered by menu and by dragging; the closed chat was still there to reopen`;
+  });
+
+  await check('state: each agent keeps its own tabs and selected tab, across agents and across a reload', async () => {
+    const scoutTabs = (await tabs(page)).join(' | ');
+    await pick(page, 'Kano');
+    await panel(page).waitFor({ state: 'detached' });
+    assert(await panel(page).count() === 0, 'Kano\'s workspace is closed, as it was left');
+    assert(await centre(page).locator('.email').count() >= 1, 'Kano\'s conversation is still there');
+    await openPanel(page);
+    assert((await tabs(page)).join() === 'Activity', 'Kano has only its own tabs, not Scout\'s');
+    await plus(page, /^Terminal/);
+    await pick(page, 'Scout');
+    await panel(page).waitFor();
+    assert((await tabs(page)).join(' | ') === scoutTabs, `Scout's tabs came back (${(await tabs(page)).join(' | ')})`);
+    assert((await page.locator('.tab.is-on .tab__label').innerText()) === 'Trip planning', 'Scout\'s selected tab came back');
+    await saved(page);
+    await page.reload();
+    await page.locator('.pill__name', { hasText: 'Scout' }).waitFor({ timeout: 30_000 });
+    await panel(page).waitFor();
+    assert((await tabs(page)).join(' | ') === scoutTabs && (await page.locator('.tab.is-on .tab__label').innerText()) === 'Trip planning', 'after a reload Scout has the same tabs and the same one selected');
+    await panel(page).locator('.card', { hasText: 'Packing list' }).waitFor({ timeout: 30_000 });
+    await pick(page, 'Kano');
+    await panel(page).waitFor();
+    assert((await tabs(page)).join(' | ') === 'Activity | Terminal' && (await page.locator('.tab.is-on .tab__label').innerText()) === 'Terminal', 'after a reload Kano has its own tabs back');
+    return `Scout: ${scoutTabs} (Trip planning selected); Kano: Main | Terminal (Terminal selected); both restored after switching agents and after reloading the page`;
+  });
+
+  await check('workspace: Tasks, Computer and Terminal tabs show real state, including what is not set up', async () => {
+    await plus(page, /^Tasks/);
+    await panel(page).getByLabel('Task title').fill('Book train tickets to Edinburgh');
+    await panel(page).getByRole('button', { name: 'Add for later' }).click();
+    await panel(page).locator('.task', { hasText: 'Book train tickets to Edinburgh' }).waitFor();
+    assert(await panel(page).locator('.run').count() >= 2, 'work sessions are listed with their states');
+    await shot(page, '10-tasks-tab');
+    await plus(page, /^Computer/);
+    await panel(page).getByText("Set up the agents' computer").waitFor();
+    assert(await panel(page).getByText(/runs on this Mac/).count() >= 1 && await panel(page).getByText(/Orgo/).count() === 0, 'the computer tab describes the local Linux computer and asks for nothing from Orgo');
+    const state = (await (await desk.request.get(`${k.base}/api/computer`)).json()).state;
+    assert(state.provider === 'local' && state.status === 'absent' && state.computerId === null && state.screens.length === 0, `the server reports the local backend's real state (${state.provider}/${state.status})`);
+    await shot(page, '11-computer-tab-not-set-up');
+    await tab(page, 'Terminal').locator('.tab__main').click();
+    await panel(page).getByText(/Commands run in Kano's own folder on the agents' computer/).waitFor();
+    await send(page, 'Open https://example.com on your computer');
+    await centre(page).locator('.card', { hasText: 'No computer has been set up yet' }).waitFor({ timeout: 60_000 });
+    await idle(page);
+    const after = (await (await desk.request.get(`${k.base}/api/computer`)).json()).state;
+    assert(after.status === 'absent' && after.computerId === null, 'an agent asking for the computer did not set one up');
+    for (const t of ['Tasks', 'Computer', 'Terminal']) await tab(page, t).locator('.tab__close').click();
+    await closePanel(page);
+    return 'task added; runs listed; Computer reports the local Linux backend as not set up and offers to set it up; an agent that asked for it got a setup card and nothing was provisioned; Terminal targets the agents\' computer';
+  });
+
+  await check('delegation: one agent asks another; the exchange opens as a conversation and closes back to the initiating chat', async () => {
+    await send(page, 'Ask Scout what the capital of France is');
+    const exchange = centre(page).locator('.exchange-note').filter({ hasText: 'Scout' }).last();
+    await exchange.getByRole('button', { name: /^answered$/i }).waitFor({ timeout: 90_000 });
+    await idle(page);
+    await shot(page, '12-agent-asks-agent');
+    await exchange.getByRole('button', { name: 'View their conversation: Kano and Scout' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('.bubble', { hasText: /capital of France/ }).first().waitFor();
+    await dialog.getByRole('button', { name: 'Close chat' }).click();
+    assert(await centre(page).locator('.pill').textContent().then(text => text.includes('Kano')), 'closing the exchange returns to the initiating conversation');
+    return 'answered request opened its own conversation and returned to the initiating chat';
+  });
+
+  await check('voice: without an xAI key the call explains what is missing instead of pretending', async () => {
+    await centre(page).getByRole('button', { name: 'Call Kano' }).click();
+    await page.locator('.vcall.is-error', { hasText: /xAI key/ }).waitFor({ timeout: 20_000 });
+    await shot(page, '13-voice-needs-key');
+    await page.locator('.vcall').getByRole('button', { name: 'Dismiss' }).click();
+    return 'microphone opened, then the call bar reported that voice needs an xAI key';
+  });
+
+  await check('pinning: pin from the agent menu, reorder pinned agents, and keep both across a reload', async () => {
+    assert((await names(page, 'Pinned agents and conversations')).join() === 'Kano' && (await names(page, 'Other agents and conversations')).join() === 'Scout', 'Scout starts unpinned');
+    await agentMenu(page, 'Scout', 'Pin to the top');
+    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Pinned agents and conversations"] .atile').length === 2);
+    await page.getByRole('button', { name: 'New agent' }).first().click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Name', { exact: true }).fill('Quill');
+    await dlg.getByLabel('Role', { exact: true }).fill('Writer');
+    await dlg.getByRole('radio', { name: 'gem', exact: true }).click();
+    await dlg.getByRole('radio', { name: 'Slate', exact: true }).click();
+    await dlg.getByLabel('Pin to the top of the sidebar').check();
+    await dlg.getByRole('button', { name: 'Create agent' }).click();
+    await page.locator('.pill__name', { hasText: 'Quill' }).waitFor({ timeout: 60_000 });
+    if (await page.getByRole('dialog').count()) await page.keyboard.press('Escape');
+    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kano Scout Quill', `pinned in the order they were pinned (${(await names(page, 'Pinned agents and conversations')).join(' ')})`);
+    await tile(page, 'Quill').click({ button: 'right' });
+    await shot(page, '14-agent-menu-pin');
+    await page.locator('.action-panel').getByRole('button', { name: 'Move earlier' }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Pinned agents and conversations"] .atile__name')].map((e) => e.textContent).join(' ') === 'Kano Quill Scout');
+    await tile(page, 'Kano').click({ button: 'right' });
+    assert(await page.locator('.action-panel').getByRole('button', { name: 'Main agent, always pinned' }).isDisabled(), 'the main agent cannot be unpinned');
+    await page.keyboard.press('Escape');
+    await saved(page);
+    await page.reload();
+    await page.locator('.atile').first().waitFor({ timeout: 30_000 });
+    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kano Quill Scout', `pins and their order survived a reload (${(await names(page, 'Pinned agents and conversations')).join(' ')})`);
+    await agentMenu(page, 'Quill', 'Unpin');
+    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Pinned agents and conversations"] .atile').length === 2);
+    assert((await names(page, 'Other agents and conversations')).join() === 'Quill', 'an unpinned agent goes back under Other agents and conversations');
+    await page.reload();
+    await page.locator('.atile').first().waitFor({ timeout: 30_000 });
+    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kano Scout' && (await names(page, 'Other agents and conversations')).join() === 'Quill', 'unpinning survived a reload too');
+    return 'Scout pinned from its menu; Quill created pinned and moved ahead of Scout; order Kano, Quill, Scout survived a reload; Quill unpinned and stayed unpinned; the main agent cannot be unpinned';
+  });
+
+  await check('navigation: Feed, Goals, Routines, Experiments and Brain sit at the bottom of the sidebar; Related and History are in Settings', async () => {
+    const nav = await page.locator('.sidebar__nav .navlink').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    assert(await page.locator('.sidebar__top .brand, .sidebar__top [aria-label="Kano Bot"]').count() === 0, 'top-left branding removed');
+    for (const label of nav) {
+      const button = page.getByRole('button', { name: label, exact: true });
+      await button.focus();
+      await button.getByRole('tooltip').waitFor({ state: 'visible' });
+      const rect = await button.boundingBox();
+      assert(rect.width >= 44 && rect.height >= 44, 'comfortable touch targets');
+    }
+    assert(nav.join(' ') === 'Feed Goals Routines Experiments Brain', `the sidebar's section links (${nav.join(' ')})`);
+    const [list, links, foot] = await Promise.all(['.sidebar__scroll', '.sidebar__nav', '.sidebar__foot'].map((s) => page.locator(s).boundingBox()));
+    assert(list.y + list.height <= links.y + 1 && links.y + links.height <= foot.y + 1, 'the section links are below the agent list and above the account controls');
+    assert(await page.locator('.sidebar').getByText(/^(Related|History)$/).count() === 0, 'Related and History are not in the sidebar');
+    const seen = [];
+    for (const n of nav) {
+      await page.locator('.navlink', { hasText: n }).click();
+      await page.getByRole('heading', { name: n, exact: true, level: 1 }).waitFor();
+      await page.locator('.page__body .loading').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
+      seen.push(n);
+    }
+    await page.locator('.navlink', { hasText: 'Goals' }).click();
+    await page.getByRole('button', { name: 'New goal' }).click();
+    await page.getByLabel('Outcome', { exact: true }).fill('Plan the Lisbon weekend');
+    await page.getByRole('button', { name: 'Add goal' }).click();
+    await page.locator('.goal-path', { hasText: 'Plan the Lisbon weekend' }).waitFor();
+    await shot(page, '15-goals');
+    await settings(page, 'Related');
+    await page.locator('.embedded').waitFor();
+    await page.locator('.settings__body .loading').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
+    await shot(page, '16-settings-related');
+    await settings(page, 'History');
+    await page.locator('.change').first().waitFor({ timeout: 20_000 });
+    assert(await page.locator('.change').count() >= 3, 'history lists the changes made so far');
+    await shot(page, '17-settings-history');
+    return `sidebar links: ${seen.join(', ')}; Related and History opened from Settings; history lists recorded changes; a goal can be added`;
+  });
+
+  await check('connected apps: Kano Bot\'s own screen; the platform key behind it is set up separately and is not listed as an app', async () => {
+    await closeSettings(page);
+    await page.locator('.sidebar__foot').getByRole('button', { name: 'Connected apps' }).click();
+    await page.getByText('Connected apps are not switched on yet').waitFor();
+    assert(await page.locator('.app-tile').count() === 0 && await page.locator('.settings__body').getByRole('button', { name: /^Connect$/ }).count() === 0, 'nothing is offered to connect without the platform, and no made-up catalogue is shown');
+    assert(await page.locator('.settings__body .rows').count() === 0, 'Composio does not appear as a connected app');
+    await shot(page, '18-connected-apps-needs-platform');
+    const apps = await (await desk.request.get(`${k.base}/api/apps`)).json();
+    assert(apps.configured === false && apps.catalog.length === 0 && apps.connections.length === 0, 'the server reports connected apps as not configured, with no catalogue');
+    await page.getByRole('button', { name: 'Open Platform settings' }).click();
+    const row = page.locator('.rowitem[data-service="composio"]');
+    await row.waitFor();
+    assert(/Connected apps/.test(await row.locator('.rowitem__main b').innerText()) && /provided by Composio/.test(await row.innerText()), 'the platform key is described by what it switches on');
+    await row.locator('.badge', { hasText: 'Not added' }).waitFor();
+    await shot(page, '19-settings-platform');
+    // An agent that tries to use an app is told the same thing, on a card, with the server refusing the action.
+    await pick(page, 'Kano');
+    const r = await desk.request.post(`${k.base}/api/apps/connect`, { data: { toolkit: 'gmail' }, headers: { origin: k.base } });
+    assert(r.status() === 409 && (await r.json()).need === 'composio', `starting a sign-in without the platform is refused (${r.status()})`);
+    return 'Connected apps explains that the platform is not switched on and points to Settings → Platform, where the key is listed as "Connected apps · provided by Composio"; no app catalogue is invented; the server refuses a sign-in';
+  });
+
+  await check('settings: computer, memory, usage and runtime show honest, live information', async () => {
+    await settings(page, 'Computer');
+    await page.getByRole('radio', { name: /^Linux computer on this Mac/ }).waitFor({ timeout: 20_000 });
+    assert(await page.getByRole('radio', { name: /^Linux computer on this Mac/ }).getAttribute('aria-checked') === 'true', 'the local Linux computer is the selected backend');
+    assert(await page.getByRole('radio', { name: /^Orgo cloud computer/ }).getAttribute('aria-checked') === 'false', 'Orgo is offered but not selected');
+    await page.locator('.setting', { hasText: 'Status' }).locator('.badge', { hasText: 'Not set up yet' }).waitFor();
+    await page.getByText(/This Mac has \d+ processor cores and \d+ GB of memory/).waitFor();
+    await shot(page, '20-settings-computer');
+    await settings(page, 'Memory');
+    const fact = page.locator('.fact', { hasText: 'I prefer window seats on trains' });
+    await fact.waitFor();
+    assert(await fact.locator('.badge', { hasText: 'You said this' }).count() === 1 && await fact.locator('.badge', { hasText: 'All agents' }).count() === 1, 'fact shows its basis and scope');
+    await shot(page, '21-settings-memory');
+    await settings(page, 'Usage');
+    await page.locator('.viz__plot svg').first().waitFor();
+    assert(await page.locator('.tile', { hasText: 'Cost recorded' }).getByText(/No price for any of the/).count() === 1, 'an unknown cost is called unavailable, not zero');
+    await page.locator('.viz__plot rect').last().hover();
+    await shot(page, '22-settings-usage');
+    await settings(page, 'Runtime');
+    await page.getByText(/matches pinned v/).waitFor({ timeout: 30_000 });
+    const rows = await page.locator('table tbody tr', { hasText: 'kano' }).count();
+    assert(rows >= 2, 'the agents are listed with their Hermes profiles');
+    await shot(page, '23-settings-runtime');
+    await settings(page, 'Permissions');
+    await page.locator('.settings__body').getByRole('button', { name: 'Pause all agents' }).click();
+    await page.locator('.banner.is-pause').waitFor();
+    await closeSettings(page);
+    await page.locator('.banner.is-pause').getByRole('button', { name: 'Resume' }).click();
+    await page.locator('.banner.is-pause').waitFor({ state: 'detached' });
+    return 'computer settings show the local backend selected and not set up, with this Mac\'s capacity; the remembered fact shows scope and basis; usage has a chart and a labelled cost basis; runtime reports the pinned Hermes and each profile; pause shows a banner and resumes';
+  });
+
+  await check('approvals: a standing "always ask" rule produces an approval card bound to the exact action', async () => {
+    await settings(page, 'Permissions');
+    await page.getByLabel('Action', { exact: true }).fill('save_document');
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.locator('.rowitem', { hasText: 'save_document' }).locator('.badge', { hasText: 'Always ask me' }).waitFor();
+    await pick(page, 'Kano');
+    await send(page, 'Write a note called Shopping about the weekend');
+    const card = centre(page).locator('.card', { hasText: /Shopping/ }).filter({ has: page.getByRole('button', { name: 'Allow once' }) });
+    await card.waitFor({ timeout: 60_000 });
+    await page.locator('.bubble-now.is-waiting').waitFor();
+    // The dot on the agent also covers ordinary notices, so open it and check that this approval is what it lists.
+    await tile(page, 'Kano').getByRole('button', { name: 'Notices for Kano' }).click();
+    const notices = page.getByRole('dialog', { name: 'Kano · Notices' });
+    await notices.locator('.approval-item', { has: page.getByRole('button', { name: 'Allow once' }) }).waitFor();
+    assert(await notices.locator('.approval-item').count() === 1, 'the notices on the agent list the one approval that is waiting');
+    await notices.getByRole('button', { name: 'Close', exact: true }).click();
+    await notices.waitFor({ state: 'detached' });
+    assert((await card.locator('.code').innerText()).includes('Shopping'), 'the card shows exactly what will be saved');
+    await shot(page, '24-approval-card');
+    await card.getByRole('button', { name: 'Allow once' }).click();
+    await centre(page).locator('.card', { hasText: 'Shopping' }).getByRole('button', { name: 'Open' }).waitFor({ timeout: 60_000 });
+    await idle(page);
+    await settings(page, 'Permissions');
+    const rule = page.locator('.rowitem', { hasText: 'save_document' }).first();
+    await rule.getByRole('button', { name: 'Remove' }).click();
+    await rule.getByRole('button', { name: 'Remove rule' }).click();
+    await page.getByText('No standing rules').waitFor();
+    return 'rule added in Settings; the agent paused with a waiting bubble and an approval card showing the payload; Allow once let exactly that through; rule removed';
+  });
+
+  await check('chat tools: attach a file, react to a message, find it again with search', async () => {
+    await pick(page, 'Kano');
+    await centre(page).locator('.composer input[type=file]').setInputFiles({ name: 'itinerary.txt', mimeType: 'text/plain', buffer: Buffer.from('Depart 09:15 from Kings Cross\n') });
+    await centre(page).locator('.file-chip', { hasText: 'itinerary.txt' }).waitFor();
+    await send(page, 'Here is the itinerary for the quokka trip');
+    await centre(page).locator('.msg.is-user .attachment', { hasText: 'itinerary.txt' }).waitFor({ timeout: 30_000 });
+    await idle(page);
+    const mine = centre(page).locator('.msg.is-user', { hasText: 'quokka trip' });
+    await mine.hover();
+    await mine.getByRole('button', { name: 'React' }).click();
+    await page.locator('.action-panel').getByRole('button', { name: '👍' }).click();
+    await mine.locator('.reaction', { hasText: '👍' }).waitFor();
+    await pick(page, 'Scout');
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('textbox', { name: 'Search' }).fill('quokka');
+    await page.getByRole('dialog').locator('.list__row', { hasText: 'quokka trip' }).first().waitFor();
+    await shot(page, '25-search');
+    await page.getByRole('dialog').locator('.list__row', { hasText: 'quokka trip' }).first().click();
+    await page.locator('.pill__name', { hasText: 'Kano' }).waitFor();
+    await centre(page).locator('.msg.is-user', { hasText: 'quokka trip' }).waitFor();
+    return 'file attached and shown on the message; reaction added; search (opened with the keyboard) from another agent jumped back to the message';
+  });
+
+  await check('group chat: several agents in one conversation, routed by @mention', async () => {
+    await page.getByRole('button', { name: 'New group chat' }).click();
+    await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Weekend crew');
+    await page.getByRole('dialog').locator('.pick', { hasText: 'Scout' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Create group' }).click();
+    await page.locator('.pill__name', { hasText: 'Weekend crew' }).waitFor();
+    await centre(page).locator('.mention', { hasText: '@Scout' }).click();
+    await centre(page).getByLabel(/^Message /).pressSequentially('are you there?');
+    await centre(page).locator('.composer__cta').click();
+    await centre(page).locator('.msg.is-agent .msg__author', { hasText: 'Scout' }).waitFor({ timeout: 60_000 });
+    await idle(page);
+    await page.locator('.pill').click();
+    await panel(page).locator('.ov-row', { hasText: 'Scout' }).waitFor();
+    assert(await panel(page).getByRole('tablist').count() === 0, 'a shared conversation shows who is in it, not one agent\'s tabs');
+    await shot(page, '26-group-chat');
+    await closePanel(page);
+    assert(await page.locator('.atile--chat', { hasText: 'Weekend crew' }).count() === 1, 'the group is listed under Conversations');
+    await pick(page, 'Kano');
+    return 'group created from the sidebar; a message mentioning @Scout was answered by Scout, labelled with its name; the pill opened the list of members';
+  });
+
+  await check('agent settings: profile, personality, model, skills and where it works', async () => {
+    await agentMenu(page, 'Scout', 'Settings');
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Role', { exact: true }).fill('Research lead');
+    await dlg.getByRole('radio', { name: 'Dusk', exact: true }).click();
+    await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+    await dlg.getByText('Saved', { exact: true }).waitFor();
+    await shot(page, '27-agent-settings');
+    await dlg.getByRole('tab', { name: 'Personality' }).click();
+    await dlg.getByLabel('Personality and instructions').waitFor();
+    assert((await dlg.getByLabel('Personality and instructions').inputValue()).length > 40, 'the SOUL file Hermes loads is shown');
+    await dlg.getByRole('tab', { name: 'Model' }).click();
+    const providerSelect = dlg.locator('.model-picker').getByRole('radiogroup', { name: 'Provider', exact: true });
+    await providerSelect.waitFor({ timeout: 30_000 });
+    const provider = await providerSelect.locator('[aria-checked="true"]').getAttribute('data-value');
+    const ready = await providerSelect.locator('[role="radio"]:not([aria-disabled="true"])').evaluateAll((els) => els.filter((e) => !/needs sign-in/.test(e.textContent ?? '')).map((e) => e.textContent));
+    assert(ready.every((t) => /Scripted test model|Local or self-hosted/.test(t ?? '')), `no provider is offered as signed in unless you signed it in here (${ready.join(' | ')})`);
+    await shot(page, '28-agent-settings-model');
+    await dlg.getByRole('tab', { name: 'Skills' }).click();
+    await dlg.locator('.skill').first().waitFor({ timeout: 30_000 });
+    const skills = await dlg.locator('.skill').count();
+    await dlg.getByRole('tab', { name: 'Tools' }).click();
+    await dlg.getByRole('radio', { name: /A folder on this Mac/ }).click();
+    await dlg.getByText(/a shell command is not a sandbox/).waitFor();
+    await shot(page, '29-agent-settings-local-execution');
+    await dlg.getByRole('button', { name: 'Cancel' }).click();
+    assert(await dlg.getByRole('radio', { name: /The agents' computer/ }).getAttribute('aria-checked') === 'true', 'still on the agents\' computer: nothing changed without confirming');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => [...document.querySelectorAll('.atile__main')].some((e) => /Research lead/.test(e.getAttribute('title') ?? '')));
+    return `role and colour saved; personality file shown; provider "${provider}" listed by Hermes; ${skills} skills listed; local execution asks for an explicit confirmation and was cancelled`;
+  });
+
+  await check('runtime trace: the conversation can show what Hermes itself holds', async () => {
+    await pick(page, 'Kano');
+    await page.getByRole('button', { name: 'Conversation options' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Show runtime trace' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByText('Hermes profile').waitFor();
+    await dlg.locator('.trace__msg.is-tool').first().waitFor({ timeout: 30_000 });
+    const profile = await dlg.locator('.kv dd').first().innerText();
+    const session = await dlg.locator('.kv dd').nth(1).innerText();
+    assert(/^kano-chat_/.test(session.trim()), `session id from Hermes (${session})`);
+    await shot(page, '30-runtime-trace');
+    await page.keyboard.press('Escape');
+    return `profile ${profile.trim()}, session ${session.trim()}, with tool calls in Hermes's own transcript`;
+  });
+
+  await check('memory: correct a fact, keep it to one agent, then forget it', async () => {
+    await settings(page, 'Memory');
+    let fact = page.locator('.fact', { hasText: 'window seats' });
+    await fact.getByRole('button', { name: 'Correct' }).click();
+    await fact.getByLabel('Fact', { exact: true }).fill('I prefer aisle seats on trains');
+    await fact.getByRole('button', { name: 'Save', exact: true }).click();
+    fact = page.locator('.fact', { hasText: 'aisle seats' });
+    await fact.waitFor();
+    await fact.getByRole('radio', { name: 'Keep to Scout', exact: true }).click();
+    await fact.locator('.badge', { hasText: 'Only Scout' }).waitFor();
+    await page.getByRole('radiogroup', { name: 'Agent', exact: true }).first().getByRole('radio', { name: 'What Kano can see', exact: true }).click();
+    await page.getByText('Nothing remembered yet').waitFor();
+    await page.getByRole('radiogroup', { name: 'Agent', exact: true }).first().getByRole('radio', { name: 'Every agent', exact: true }).click();
+    await fact.getByRole('button', { name: 'Forget' }).click();
+    await fact.getByRole('button', { name: 'Forget this' }).click();
+    await page.getByText('Nothing remembered yet').waitFor();
+    return 'fact corrected in place; re-scoped to Scout only, after which Kano could no longer see it; forgotten';
+  });
+
+  await check('routines, feed and history: create a routine, follow a topic, undo a change', async () => {
+    await closeSettings(page);
+    await page.locator('.navlink', { hasText: 'Routines' }).click();
+    await page.getByRole('button', { name: 'New routine' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Morning briefing');
+    await page.getByLabel('What to do').fill('Summarise what is on today.');
+    await page.getByRole('button', { name: 'Create routine' }).click();
+    const routine = page.locator('.routine-entry', { hasText: 'Morning briefing' });
+    await routine.waitFor({ timeout: 30_000 });
+    const when = await routine.locator('header .room-meta').innerText();
+    await shot(page, '31-routines');
+    // The same routine shows under "Routines" on the agent's Activity tab.
+    await pick(page, 'Kano');
+    await openPanel(page);
+    await tab(page, 'Activity').locator('.tab__main').click();
+    await panel(page).locator('.ov-row', { hasText: 'Morning briefing' }).waitFor({ timeout: 30_000 });
+    await closePanel(page);
+    await page.locator('.navlink', { hasText: 'Routines' }).click();
+    await routine.getByRole('button', { name: 'Details & history' }).click();
+    await routine.getByRole('button', { name: 'Delete', exact:true }).click();
+    await routine.getByRole('button', { name: 'Delete routine' }).click();
+    await page.getByText('No routines yet').waitFor({ timeout: 30_000 });
+
+    await page.locator('.navlink', { hasText: 'Feed' }).click();
+    await page.getByRole('button', { name: 'Personalise' }).click();
+    await page.getByLabel('Follow', {exact:true}).fill('New Mac mini models');
+    await page.getByRole('button', { name: 'Follow', exact:true }).click();
+    const topic = page.getByRole('button',{name:'New Mac mini models · Unfollow'});
+    await topic.waitFor(); await topic.click(); await topic.waitFor({state:'detached'});
+
+    await settings(page, 'History');
+    const change = page.locator('.change', { hasText: 'Shopping' }).first();
+    await change.locator('input[type=checkbox]').check();
+    await page.getByRole('button', { name: 'Preview undo' }).click();
+    await page.getByText('Will be restored').waitFor();
+    await shot(page, '32-history-undo-preview');
+    await page.getByRole('button', { name: 'Put these back' }).click();
+    await page.getByText(/1 put back/).waitFor();
+    return `routine created in Hermes cron (${when.replace(/\s+/g, ' ').trim()}), shown under Routines on the agent's Activity tab, and deleted; feed topic followed and removed; the "Shopping" document change was previewed and undone from Settings → History`;
+  });
+
+  await check('dark theme: the same screen renders in dark', async () => {
+    await settings(page, 'Account');
+    await page.getByRole('tab', { name: 'Dark' }).click();
+    await pick(page, 'Kano');
+    await page.locator('.weather').waitFor();
+    await openPanel(page);
+    assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark theme applied');
+    await shot(page, '33-dark-theme');
+    await closePanel(page);
+    await settings(page, 'Account');
+    await page.getByRole('tab', { name: 'Match this device' }).click();
+    await pick(page, 'Kano');
+    return 'dark theme applied and restored';
+  });
+
+  await check('medium width: the workspace becomes a drawer over the conversation instead of a third column', async () => {
+    await page.setViewportSize({ width: 1040, height: 800 });
+    await page.locator('.pill').click();
+    await page.locator('.wpanel.is-drawer').waitFor();
+    assert(await page.locator('.drawer-scrim').count() === 1, 'the conversation behind is dimmed');
+    const c = await centre(page).boundingBox();
+    assert(c.width > 700, `the conversation keeps its full width behind the drawer (${Math.round(c.width)}px)`);
+    assert(await page.locator('.wpanel').getAttribute('role') === 'dialog', 'the drawer is announced as a dialog');
+    await shot(page, '34-medium-drawer');
+    await page.keyboard.press('Escape');
+    await page.locator('.wpanel').waitFor({ state: 'detached' });
+    assert(await noSideScroll(page), 'no horizontal overflow at 1040px');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    return 'at 1040px the workspace slid over the conversation with a dimmed backdrop; Escape closed it';
+  });
+
+  await check('desktop: no page errors and no sideways scrolling', async () => {
+    assert(await noSideScroll(page), 'no horizontal overflow at 1440px');
+    assert(errors.length === 0, `page errors: ${errors.slice(0, 3).join(' | ')}`);
+    return 'clean';
+  });
+  await saved(page);
+  await desk.close();
+
+  // ------------------------------------------------------------------ iPhone-sized
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: 'en-GB', timezoneId: 'Europe/London', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  const m = await phone.newPage();
+  const before = errors.length;
+  watch(m, 'iphone');
+
+  await check('iPhone: sign in with the passphrase and see the agents', async () => {
+    await m.goto(k.base);
+    await m.getByRole('heading', { name: 'Welcome back' }).waitFor();
+    await m.getByLabel('Passphrase').fill('wrong passphrase here');
+    await m.getByRole('button', { name: 'Sign in' }).tap();
+    await m.getByText('That passphrase is not right.').waitFor();
+    await m.getByLabel('Passphrase').fill(PASS);
+    await m.getByRole('button', { name: 'Sign in' }).tap();
+    await tile(m, 'Scout').waitFor({ timeout: 30_000 });
+    assert(await m.locator('.convo-pane').count() === 0 && await m.locator('.wpanel').count() === 0, 'only the list is shown: one screen at a time');
+    assert(await noSideScroll(m), 'the sidebar fits');
+    await shot(m, '40-iphone-agents');
+    return 'wrong passphrase refused; signed in; the agent tiles are shown on their own';
+  });
+
+  await check('iPhone: conversation, then the workspace as a full screen; state restored; a message can be sent', async () => {
+    await tile(m, 'Kano').locator('.atile__main').tap();
+    await m.locator('.weather').first().waitFor();
+    assert(await m.locator('.sidebar').count() === 0 && await m.locator('.wpanel').count() === 0, 'only the conversation is shown');
+    await send(m, 'What is the weather in Edinburgh?');
+    await m.locator('.card', { hasText: 'Edinburgh' }).waitFor({ timeout: 60_000 });
+    await idle(m);
+    await m.locator('.transcript').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await shot(m, '41-iphone-chat');
+    await m.locator('.pill').tap();
+    await m.locator('.wpanel.is-full').waitFor();
+    assert(!(await m.locator('.convo-pane').isVisible()), 'the workspace takes the whole screen instead of squeezing beside the chat');
+    await m.locator('.tabstrip__add').tap();
+    await m.locator('.action-panel').getByRole('button', { name: /^Tasks/ }).tap();
+    await m.getByText('Work sessions').waitFor();
+    assert(await noSideScroll(m), 'the workspace fits at 390px');
+    await shot(m, '42-iphone-workspace');
+    await m.locator('.tab', { hasText: 'Tasks' }).locator('.tab__close').tap();
+    await m.getByRole('button', { name: 'Close workspace' }).tap();
+    await m.locator('.convo-pane').waitFor();
+    await m.getByRole('button', { name: 'Back to agents' }).tap();
+    await tile(m, 'Scout').locator('.atile__main').tap();
+    await m.locator('.wpanel.is-full').waitFor(); // Scout's workspace was left open on its chat
+    assert((await m.locator('.tab.is-on .tab__label').innerText()) === 'Trip planning', 'Scout came back on the tab it was left on');
+    await m.locator('.wpanel .card', { hasText: 'Packing list' }).waitFor({ timeout: 30_000 });
+    await shot(m, '43-iphone-specialist-chat');
+    await m.getByRole('button', { name: 'Close workspace' }).tap();
+    await m.locator('.convo-pane').waitFor();
+    assert(await noSideScroll(m), 'no horizontal overflow at 390px');
+    await m.getByRole('button', { name: 'Back to agents' }).tap();
+    return 'chat only, then the workspace full screen with its tabs; Scout reopened on the tab it was left on; message sent and answered';
+  });
+
+  await check('iPhone: settings and sections fit the screen', async () => {
+    await m.locator('.account').tap();
+    await m.getByText('Connected apps are not switched on yet').waitFor();
+    assert(await noSideScroll(m), 'settings fit');
+    await shot(m, '44-iphone-settings');
+    await m.locator('.settings__tab', { hasText: /^Usage$/ }).tap();
+    await m.locator('.viz__plot svg').first().waitFor();
+    assert(await noSideScroll(m), 'usage fits');
+    await m.locator('.settings__tab', { hasText: /^History$/ }).tap();
+    await m.locator('.change').first().waitFor();
+    assert(await noSideScroll(m), 'history fits');
+    await m.locator('.settings__tab', { hasText: /^Computer$/ }).tap();
+    await m.getByRole('radio', { name: /^Linux computer on this Mac/ }).waitFor();
+    assert(await noSideScroll(m), 'computer settings fit');
+    await shot(m, '45-iphone-computer-settings');
+    assert(errors.length === before, `page errors: ${errors.slice(before, before + 3).join(' | ')}`);
+    return 'Connected apps, Usage, History and Computer fit a 390px screen without sideways scrolling; no page errors';
+  });
+  await phone.close();
+} finally {
+  await browser?.close().catch(() => {});
+  const keep = process.env.KANO_TEST_KEEP === '1';
+  await k.destroy({ keep });
+  const failed = results.filter((r) => !r.ok);
+  const out = { at: new Date().toISOString(), node: process.version, browser: 'Google Chrome (Playwright)', passed: results.length - failed.length, failed: failed.length, results };
+  fs.writeFileSync(path.join(REPO, 'tests', 'browser', 'last-results.json'), JSON.stringify(out, null, 2));
+  console.log(`\n${out.passed} passed, ${out.failed} failed${keep ? `  (kept ${k.home})` : ''}`);
+  await sleep(100);
+  process.exitCode = failed.length ? 1 : 0;
+}

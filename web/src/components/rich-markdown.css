@@ -1,0 +1,8 @@
+.md .md-diagram { display:block; max-width:100%; height:auto; margin:auto; }
+.md .katex-display { overflow-x:auto; overflow-y:hidden; padding:4px; }
+.md .task-list-item { list-style:none; }
+.md .task-list-item input { accent-color:currentColor; }
+.md .hljs-keyword,.md .hljs-built_in { color: light-dark(#006663,#81cfcb); }
+.md .hljs-string,.md .hljs-regexp { color: light-dark(#783673,#e7a6d8); }
+.md .hljs-title,.md .hljs-number,.md .hljs-literal { color: light-dark(#8b4b14,#efbd82); }
+.md .hljs-comment { color: light-dark(#666,#aaa); }

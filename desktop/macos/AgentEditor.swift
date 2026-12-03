@@ -1,0 +1,178 @@
+import SwiftUI
+import AVFoundation
+
+struct AgentEditor:View {
+    let agent:Agent
+    @EnvironmentObject var model:Model
+    @Environment(\.dismiss) var dismiss
+    @State private var tab = "Identity"
+    @State private var fields:[String:String]
+    @State private var soul = ""
+    @State private var providers:[Value] = []
+    @State private var skills:[Value] = []
+    @State private var toolsets:Value?
+    @State private var voices:Value?
+    @State private var sample:AVAudioPlayer?
+    @State private var providerKey = ""
+    @State private var onlyAgent = true
+    @State private var customEndpoint:String?
+    @State private var speed:Double
+    @State private var skillQuery = ""
+    @State private var skillRef = ""
+    @State private var skillOutput = ""
+    @State private var installSkill = false
+    @State private var pendingLocal = false
+    @State private var busy = false
+    @State private var loadedSoul = false
+    init(agent:Agent,initial:String = "Identity") {
+        _tab = State(initialValue:initial)
+        self.agent = agent; _speed = State(initialValue:agent.voiceSpeed)
+        _fields = State(initialValue:["name":agent.name,"role":agent.role,"description":agent.description,"avatarShape":agent.avatarShape,"avatarColor":agent.avatarColor,"provider":agent.provider,"model":agent.model,"execTarget":agent.execTarget,"effort":agent.effort,"voice":agent.voice,"voiceLanguage":agent.voiceLanguage])
+    }
+    func binding(_ key:String) -> Binding<String> { Binding(get:{fields[key] ?? ""},set:{fields[key] = $0}) }
+    var path:String { "agents/" + agent.id }
+    func save(_ confirmed:Bool = false) async {
+        if tab == "Access", let target = fields["execTarget"], ["local","host"].contains(target), agent.execTarget != target, !confirmed { pendingLocal = true; return }
+        busy = true; defer { busy = false }
+        do {
+            if tab == "Personality" {
+                let _:Receipt = try await model.request(path + "/soul",["text":soul],method:"PUT")
+            } else {
+                let keys:[String]
+                switch tab {
+                case "Model": keys = ["provider","model","effort"]
+                case "Access": keys = ["execTarget"]
+                case "Voice": keys = ["voice","voiceLanguage"]
+                default: keys = ["name","role","description","avatarShape","avatarColor"]
+                }
+                var update:[String:Any] = fields.filter { keys.contains($0.key) }
+                if tab == "Identity" {
+                    let trimmedName = (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+                    guard !trimmedName.isEmpty else { return }
+                    update["name"] = trimmedName
+                }
+                if tab == "Model" {
+                    let validation:Value = try await model.request(path + "/models/validate",["provider":fields["provider"] ?? "","model":fields["model"] ?? ""])
+                    guard validation["ok"].display == "true" else { model.error = validation.string("error"); return }
+                    if fields["provider"] == "custom", let customEndpoint { update["customBaseUrl"] = customEndpoint }
+                    if !validation.string("warning").isEmpty { model.error = validation.string("warning") }
+                }
+                if tab == "Voice" { update["voiceSpeed"] = speed }
+                if confirmed { update["confirmLocal"] = true }
+                let _:Receipt = try await model.request(path,update,method:"PATCH")
+            }
+            await model.connect(); dismiss()
+        } catch { model.report(error) }
+    }
+    func operate(_ operation:@escaping () async throws -> Void) {
+        busy = true; Task { defer { busy = false }; do { try await operation() } catch { model.report(error) } }
+    }
+    func loadModels() async throws {
+        let data:Value = try await model.request(path + "/models?refresh=1")
+        providers = data["providers"].elements; customEndpoint = data.string("customBaseUrl")
+    }
+    var skillsPanel:some View {
+        VStack(alignment:.leading) {
+            ForEach(Array(skills.enumerated()),id:\.offset) { _, skill in
+                HStack { Toggle(skill.string("name"),isOn:Binding(get:{skill["enabled"].display == "true"},set:{ enabled in operate {
+                    skills = try await model.request(path + "/skills/toggle",["name":skill.string("name"),"enabled":enabled])
+                } }))
+                Button("Read") { operate {
+                    var query = URLComponents(); query.queryItems = [URLQueryItem(name:"path",value:skill.string("path"))]
+                    let result:Value = try await model.request(path + "/skills/read?" + (query.percentEncodedQuery ?? "")); skillOutput = result.string("text")
+                } }.disabled(skill.string("path").isEmpty) }
+                Text(skill.string("description")).font(.caption)
+            }
+            TextField("Search skill hub",text:$skillQuery)
+            Button("Search") { operate { var query = URLComponents(); query.queryItems = [URLQueryItem(name:"q",value:skillQuery)]; let r:Value = try await model.request(path + "/skills/search?" + (query.percentEncodedQuery ?? "")); skillOutput = r.string("output") } }.disabled(skillQuery.count < 2)
+            if !skillOutput.isEmpty { Text(skillOutput).font(.caption.monospaced()).textSelection(.enabled) }
+            TextField("Skill reference",text:$skillRef)
+            Button("Install skill") { installSkill = true }.disabled(skillRef.isEmpty)
+        }.disabled(busy).confirmationDialog("Install this third-party skill for " + agent.name + "?",isPresented:$installSkill) {
+            Button("Install") { operate {
+                let r:Value = try await model.request(path + "/skills/install",["ref":skillRef,"confirm":true]); skillOutput = r.string("output"); skills = try await model.request(path + "/skills")
+            } }
+        }
+    }
+    func picker(_ title:String,_ key:String,_ choices:[String]) -> some View {
+        SquareChoices(label:title,selection:binding(key),options:choices.map { ($0,$0) })
+    }
+    var body:some View {
+        VStack(alignment:.leading) {
+            HStack(spacing:10) { CharacterPortrait(agent:agent,size:36,still:true); Text(agent.name + " settings").font(.system(size:19,weight:.semibold)); Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
+            ViewThatFits(in:.horizontal) {
+                SquareSegments(label:"Agent settings section",selection:$tab,options:["Identity","Personality","Model","Access","Skills","Voice"].map { ($0,$0) }).fixedSize(horizontal:true,vertical:false)
+                SquareChoices(label:"",selection:$tab,options:["Identity","Personality","Model","Access","Skills","Voice"].map { ($0,$0) }).accessibilityLabel("Agent settings section")
+            }
+            Form {
+                switch tab {
+                case "Identity":
+                    LabelledField(label:"Name",text:binding("name")); LabelledField(label:"Role",text:binding("role")); LabelledField(label:"Description",text:binding("description"),axis:.vertical)
+                    CharacterPicker(shape:binding("avatarShape"),colour:binding("avatarColor"))
+                case "Personality": TextEditor(text:$soul).scrollContentBackground(.hidden).frame(minHeight:180)
+                case "Model":
+                    picker("Provider","provider",Array(Set(providers.map { $0.string("slug") } + [agent.provider])).sorted())
+                    if let provider = providers.first(where:{$0.string("slug") == fields["provider"]}) {
+                        if provider["authenticated"].display != "true" {
+                            Text(provider.string("setupHint")).font(.caption).textSelection(.enabled)
+                            if !provider.string("keyEnv").isEmpty {
+                                SecureField(provider.string("keyEnv"),text:$providerKey)
+                                Toggle("Only " + agent.name + " may use this key",isOn:$onlyAgent)
+                                Button("Store key in Keychain") { operate {
+                                    let _:Receipt = try await model.request("vault/env",["name":provider.string("keyEnv"),"scope":onlyAgent ? agent.profile : "shared","value":providerKey],method:"PUT"); providerKey = ""; try await loadModels()
+                                } }.disabled(providerKey.count < 8 || busy)
+                            } else { Button("Check sign-in again") { operate { try await loadModels() } } }
+                        }
+                    }
+                    if fields["provider"] == "custom", customEndpoint != nil { LabelledField(label:"Model server URL",text:Binding(get:{customEndpoint ?? ""},set:{customEndpoint = $0})) }
+                    LabelledField(label:"Model",text:binding("model"))
+                    SquareChoices(label:"Available models",selection:binding("model"),options:(providers.first(where:{ $0.string("slug") == fields["provider"] })?["models"].elements ?? []).map { ($0.display,$0.display) })
+                    picker("Effort","effort",["none","minimal","low","medium","high","xhigh"])
+                case "Access":
+                    picker("Execution target","execTarget",["remote","local","host","none"])
+                    if fields["execTarget"] == "host" { Text("Host grants Hermes terminal, file and desktop access on the Mac running Kano. Linux remains available separately.").font(.caption) }; if let sets = toolsets {
+                        let enabled = sets["enabled"].elements.map(\.display), local = sets["local"].elements.map(\.display)
+                        ForEach(sets["base"].elements.map(\.display) + sets["optional"].elements.map(\.display) + local,id:\.self) { group in
+                            Toggle(group,isOn:Binding(get:{enabled.contains(group)},set:{ on in operate {
+                                let next = on ? Array(Set(enabled + [group])) : enabled.filter{$0 != group}
+                                let _:Receipt = try await model.request(path,["toolsets":next],method:"PATCH"); toolsets = try await model.request(path + "/toolsets")
+                            } })).disabled(group == "kano" || local.contains(group) || busy)
+                        }
+                    }
+                    Button("Rewrite Hermes profile") { operate { let _:Receipt = try await model.request(path + "/reprovision",[:]) } }
+                case "Voice":
+                    if let voices {
+                        picker("Voice","voice",Array(Set(voices["voices"].elements.map(\.identifier) + [agent.voice])).sorted())
+                        SquareChoices(label:"Language",selection:binding("voiceLanguage"),options:voices["languages"].elements.map { ($0.string("code"),$0.string("name")) })
+                        SquareChoices(label:"Speaking speed",selection:$speed,options:voices["speeds"].elements.map { (Double($0.display) ?? 1,$0.display + "×") })
+                        Button("Hear a sample") { operate {
+                            sample?.stop(); sample = nil
+                            var req = URLRequest(url:model.endpoint("voice/preview")); req.httpMethod = "POST"; req.setValue("application/json",forHTTPHeaderField:"Content-Type"); req.httpBody = try JSONSerialization.data(withJSONObject:["agentId":agent.id,"voice":fields["voice"] ?? agent.voice,"speed":speed,"language":fields["voiceLanguage"] ?? agent.voiceLanguage])
+                            let (data,response) = try await URLSession.shared.data(for:req)
+                            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                            sample = try AVAudioPlayer(data:data); sample?.play()
+                        } }.disabled(voices["configured"].display != "true" || busy)
+                    } else { ProgressView() }
+                default: skillsPanel
+                }
+            }.formStyle(SquareForm())
+            Divider()
+            if tab != "Skills" { Button("Save") { Task { await save() } }.disabled(busy || (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (tab == "Personality" && (!loadedSoul || soul.isEmpty))) }
+        }.settingsTypography().padding(22).background(Color.detailBody).frame(minWidth:380,idealWidth:640,minHeight:390,idealHeight:600)
+        .onDisappear { sample?.stop(); sample = nil }
+        .task(id:tab) {
+            do {
+                switch tab {
+                case "Personality" where !loadedSoul: let data:Value = try await model.request(path + "/soul"); soul = data.string("text"); loadedSoul = true
+                case "Model": try await loadModels()
+                case "Voice": voices = try await model.request("voice/options")
+                case "Access": toolsets = try await model.request(path + "/toolsets")
+                case "Skills": skills = try await model.request(path + "/skills")
+                default: break
+                }
+            } catch { if !Task.isCancelled { model.report(error) } }
+        }.confirmationDialog("Allow this agent to use the selected Mac access? Host mode includes files, commands and desktop control on the Mac running Kano.",isPresented:$pendingLocal) {
+            Button("Allow local execution") { Task { await save(true) } }
+        }
+    }
+}

@@ -1,0 +1,261 @@
+/*
+ * Design tokens. The structure and names come from the Grokbot clone's token
+ * set; the values are Kano Bot's own: warm off-white surfaces, stone greys,
+ * charcoal text and matte, low-saturation accents. Light theme first.
+ *
+ * DEPTH. Everything sits on one of a few surfaces, and one rule holds in both
+ * themes: the nearer a surface is to you, the lighter it is, and light comes
+ * from above. From back to front:
+ *
+ *   base          the conversation canvas: deepest and quietest
+ *   side          the sidebar: one step up, a supporting surface
+ *   panel         the workspace panel's frame; panel-body is its content, a little nearer
+ *   raised        cards, agent messages, buttons: placed on a surface
+ *   float         the pill, the composer, menus and dialogs: above everything
+ *   well          the opposite direction: fields and code are cut into the surface they sit on
+ *
+ * Each level has a matching shadow recipe below (--shadow-raised, --shadow-float,
+ * --shadow-overlay, --shadow-well). A recipe is the whole edge treatment: a fine
+ * border, a faint highlight along the top edge, and the shadow the surface casts.
+ * Components pick a surface and its recipe; they do not invent shadows.
+ */
+:root {
+  color-scheme: light;
+  --surface-base: #E8E9EA;
+  --surface-side: #F2F2F0;
+  --surface-panel: #EEEFEF;
+  --surface-panel-body: #F8F8F6;
+  --surface-raised: #FDFDFC;
+  --surface-raised-hover: #FFFFFF;
+  --surface-float: #FFFFFE;
+  --surface-float-hover: #F6F7F7;
+  /* On a floating surface (a dialog, a menu) "raised" has to be nearer still. */
+  --surface-float-raised: #FFFFFF;
+  --surface-float-raised-hover: #FFFFFF;
+  /* A well is cut into whatever it sits on, so it is a tint of that surface rather than a colour of its own. */
+  --surface-well: #3233350B;
+
+  /* Edges: a hairline that separates a surface from what is behind it, and the light catching its top. */
+  --edge-soft: #3233352E;
+  --edge: #32333540;
+  --edge-strong: #32333554;
+  --highlight: #FFFFFFD9;
+  --highlight-float: #FFFFFF;
+
+  /* What each level casts. Light is above, so shadows fall down; the two side panels also cast towards the conversation between them. */
+  --cast-contact: 0 0 0 #0000;
+  --cast-raised: 0 0 0 #0000;
+  --cast-raised-hover: 0 0 0 #0000;
+  --cast-float: 0 2px 6px -2px #32333526;
+  --cast-float-hover: 0 2px 8px -2px #32333533;
+  --cast-overlay: 0 8px 28px -10px #2B282342;
+  --cast-panel: inset 1px 0 0 var(--highlight), -1px 0 0 #32333526, -10px 6px 26px -14px #3233354D;
+  --cast-tab: -2px -2px 6px -2px #32333524;
+  --cast-side: 1px 0 0 #32333512, 12px 0 26px -22px #3233352E;
+
+  --shadow-contact: inset 0 0 0 1px var(--edge-soft), var(--cast-contact);
+  /* resting: passive information placed on a surface. raised: something you can act on. */
+  --shadow-resting: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--edge-soft), var(--cast-contact);
+  --shadow-raised: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--edge), var(--cast-raised);
+  --shadow-raised-hover: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--edge-strong), var(--cast-raised-hover);
+  --shadow-pressed: inset 0 1px 2px #3233351F, 0 0 0 1px var(--edge-strong);
+  --shadow-float: inset 0 1px 0 var(--highlight-float), 0 0 0 1px var(--edge), var(--cast-float);
+  --shadow-float-hover: inset 0 1px 0 var(--highlight-float), 0 0 0 1px var(--edge-strong), var(--cast-float-hover);
+  --shadow-overlay: inset 0 1px 0 var(--highlight-float), 0 0 0 1px var(--edge), var(--cast-overlay);
+  --shadow-well: inset 0 1px 2px #32333514, inset 0 0 0 1px var(--edge-strong);
+  /* A filled button (primary, an agent's colour): the same top light and contact shadow, on colour. */
+  --shadow-solid: inset 0 1px 0 #FFFFFF2E, inset 0 -1px 0 #0000001A, 0 1px 2px #32333533;
+  --shadow-solid-pressed: inset 0 1px 2px #00000038;
+
+  /* Timings for hover, press, tabs and panels. Short, and never bouncy. */
+  --dur-fast: 110ms;
+  --dur: 180ms;
+  --dur-panel: 220ms;
+
+  /* The older names, kept so every existing rule takes part in the same system. */
+  --color-bg-sidebar: var(--surface-side);
+  --color-bg-chrome: var(--surface-base);
+  --color-bg-pane: var(--surface-raised);
+  --color-bg-elevated: var(--surface-float);
+  --color-bg-elevated-hover: var(--surface-float-hover);
+  --color-bg-subtle: #32333508;
+  --color-bg-tertiary: #3233350F;
+  --color-bg-hover: #3233350D;
+  --color-bg-active: #32333517;
+  --color-bg-active-solid: #E6E3DA;
+  --color-bg-secondary-hover: #3233351A;
+  --color-bg-secondary-active: #32333533;
+  --color-bg-scrim: #2B28237A;
+  --color-bg-scrim-heavy: #1F1D1AE5;
+
+  --color-ink: #24221E;
+  --color-text-primary: #292B2E;
+  --color-text-secondary: #575A5E;
+  --color-text-tertiary: #65686C;
+  --color-text-quaternary: #9B958A;
+  --color-icon-secondary: #62666A;
+
+  --color-border-primary: #32333547;
+  --color-border-secondary: #32333526;
+  --color-border-tertiary: #32333517;
+  --color-border-focus: #727272;
+  --focus-ring: 0 0 0 3px rgb(114 114 114 / 18%);
+
+  --color-primary: #33302B;
+  --color-bg-primary-hover: #48443D;
+  --color-bg-primary-disabled: #3233352E;
+  --color-on-primary: #FAF9F5;
+
+  --color-success: #5F8F68;
+  --color-success-bg: #5F8F681F;
+  --color-success-text: #3C6A47;
+  --color-warn: #B8873A;
+  --color-warn-bg: #B8873A21;
+  --color-warn-text: #7F5A16;
+  --color-danger: #B5503F;
+  --color-danger-hover: #9C4233;
+  --color-danger-bg: #B5503F1A;
+  --color-danger-text: #983F30;
+  /* New messages and counts. A clay tone, so it never fights an agent's own colour. */
+  --color-unread: #BF6B4B;
+
+  --color-bubble-agent: var(--surface-raised);
+  --color-bubble-user: #33302B;
+  --color-avatar-ink: #33302B;
+  --color-avatar-eye: #F8F8F6;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-message: 15px;
+  --text-lg: 17px;
+  --font-weight-regular: 425;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-stack: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --font-mono-stack: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* One scale of corner radii. Every corner is square, as in a terminal. The names stay so components keep one source. */
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-control: 0;
+  --radius-md: 0;
+  --radius-bubble: 0;
+  --radius-composer: 0;
+  --radius-card: 0;
+  --radius-full: 0;
+
+  --shadow-pill: var(--shadow-float);
+  --shadow-composer: 0 0 0 1px var(--edge-strong), 0 4px 12px -6px #00000040;
+  --shadow-card: var(--shadow-raised);
+  --shadow-popover: var(--shadow-overlay);
+  --shadow-modal: var(--shadow-overlay);
+  --bubble-ring: var(--shadow-contact);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  /* dark surfaces inside the workspace (the terminal and the desktop viewer) */
+  --color-screen: #24221F;
+  --color-screen-raised: #2E2B27;
+  --shadow-screen: inset 0 1px 3px #0000004D, 0 0 0 1px var(--edge-strong);
+
+  /* chart series (validated pair: blue, orange) and chart ink */
+  --viz-1: #2a78d6;
+  --viz-2: #eb6834;
+  --viz-grid: #32333517;
+  --viz-axis: #32333547;
+}
+
+/*
+ * ---------- dark theme: neutral charcoal ----------
+ * The same levels. In the dark a shadow alone barely shows, so depth is carried
+ * mostly by the surface getting lighter as it comes forward, with a
+ * faint light edge along the top; the shadows underneath are deeper to match.
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --surface-base: #121212;
+  --surface-side: #0E0E0E;
+  --surface-panel: #121212;
+  --surface-panel-body: #141414;
+  --surface-raised: #1F1F1F;
+  --surface-raised-hover: #292929;
+  --surface-float: #212121;
+  --surface-float-hover: #2B2B2B;
+  --surface-float-raised: #282828;
+  --surface-float-raised-hover: #303030;
+  --surface-well: #00000038;
+
+  --edge-soft: #E9E9E71F;
+  --edge: #E9E9E72B;
+  --edge-strong: #E9E9E72E;
+  --highlight: #FFFFFF08;
+  --highlight-float: #FFFFFF10;
+
+  --cast-contact: 0 0 0 #0000;
+  --cast-raised: 0 0 0 #0000;
+  --cast-raised-hover: 0 0 0 #0000;
+  --cast-float: 0 2px 6px #00000022;
+  --cast-float-hover: 0 2px 8px #00000040;
+  --cast-overlay: 0 8px 28px -8px #000000A3;
+  --cast-panel: inset 1px 0 0 #FFFFFF0C;
+  --cast-tab: -2px -2px 8px -2px #00000080;
+  --cast-side: inset -1px 0 0 #FFFFFF0C;
+
+  --shadow-pressed: inset 0 1px 2px #00000066, 0 0 0 1px var(--edge-strong);
+  --shadow-well: inset 0 1px 2px #00000073, inset 0 0 0 1px var(--edge);
+  --shadow-solid: inset 0 1px 0 #FFFFFF24, inset 0 -1px 0 #00000029, 0 1px 2px #00000066;
+  --shadow-solid-pressed: inset 0 1px 3px #00000061;
+  --color-bg-subtle: #E9E9E708;
+  --color-bg-tertiary: #E9E9E70D;
+  --color-bg-hover: #E9E9E70F;
+  --color-bg-active: #E9E9E71A;
+  --color-bg-active-solid: #343537;
+  --color-bg-secondary-hover: #E9E9E71A;
+  --color-bg-secondary-active: #E9E9E738;
+  --color-bg-scrim: #0F0E0DB8;
+  --color-bg-scrim-heavy: #0F0E0DF2;
+
+  --color-ink: #F3F3F1;
+  --color-text-primary: #E9E9E7;
+  --color-text-secondary: #BEBFC0;
+  --color-text-tertiary: #B8BABC;
+  --color-text-quaternary: #858789;
+  --color-icon-secondary: #C1C3C5;
+
+  --color-border-primary: #FFFFFF19;
+  --color-border-secondary: #E9E9E721;
+  --color-border-tertiary: #E9E9E714;
+  --color-border-focus: #969696;
+  --focus-ring: 0 0 0 3px rgb(150 150 150 / 20%);
+
+  --color-primary: #E9E9E7;
+  --color-bg-primary-hover: #D6D1C5;
+  --color-bg-primary-disabled: #E9E9E726;
+  --color-on-primary: #201F1C;
+
+  --color-success: #7FAE87;
+  --color-success-bg: #7FAE8726;
+  --color-success-text: #9CC7A3;
+  --color-warn: #CFA055;
+  --color-warn-bg: #CFA05526;
+  --color-warn-text: #E0B872;
+  --color-danger: #C9685A;
+  --color-danger-hover: #D87C6E;
+  --color-danger-bg: #C9685A26;
+  --color-danger-text: #E59486;
+  --color-unread: #D28465;
+
+  --color-bubble-agent: var(--surface-raised);
+  --color-bubble-user: #4A463F;
+  --color-avatar-ink: #D9D4C8;
+  --color-avatar-eye: #201F1C;
+
+  --color-screen: #131211;
+  --color-screen-raised: #201F1C;
+  --shadow-screen: inset 0 1px 3px #00000080, 0 0 0 1px var(--edge);
+
+  --viz-1: #3987e5;
+  --viz-2: #d95926;
+  --viz-grid: #E9E9E714;
+  --viz-axis: #E9E9E73D;
+}

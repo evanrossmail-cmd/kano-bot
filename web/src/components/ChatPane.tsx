@@ -1,0 +1,637 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, FileText, Flag, Lock, Mic, Phone, PhoneOff, Plus, SmilePlus, Square, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import type { Agent, Attachment, Chat, MessageBody, Row, Task, ToolBody } from '@shared/types';
+import { AgentAvatar } from '../avatar/AgentAvatar';
+import { Avatar } from '../avatar/Avatar';
+import { agentVars } from '../lib/colors';
+import { api, errorText } from '../lib/api';
+import { bytes, clock, dividerLabel, elapsed } from '../lib/format';
+import { useLoad } from '../lib/hooks';
+import { chatLive, useStore } from '../store';
+import { endCall, isCallActive, startCall, useVoice } from '../voice/call';
+import { useDictation } from '../voice/dictation';
+import { Card } from './Cards';
+import { Markdown } from './Markdown';
+import { AutomationBar, BtwPopout, FALLBACK_SLASH_COMMANDS, filterSlashCommands, SlashPalette } from './SlashControls';
+import { Button, IconButton, Modal, Notice, Spinner } from './ui';
+
+interface ChatMemoryAttribution {
+  id: string;
+  rowSeq: number | null;
+  runId: string;
+  memoryId: string | null;
+  vaultPath: string | null;
+  scope: string;
+  epistemicType: string;
+  snippet: string;
+  score: number;
+  flagged: boolean;
+}
+
+type Item =
+  | { type: 'divider'; key: string; at: number }
+  | { type: 'steps'; key: string; rows: Row[] }
+  | { type: 'row'; key: string; row: Row };
+
+const GAP_MS = 45 * 60_000;
+const isStep = (r: Row) => r.body.type === 'tool' || (r.body.type === 'message' && r.body.role === 'assistant' && !!r.body.interim);
+
+function buildItems(rows: Row[]): Item[] {
+  const out: Item[] = [];
+  let prevAt = 0;
+  let steps: Row[] | null = null;
+  for (const row of rows) {
+    if (!prevAt || row.createdAt - prevAt > GAP_MS) { steps = null; out.push({ type: 'divider', key: `d${row.seq}`, at: row.createdAt }); }
+    prevAt = row.createdAt;
+    if (isStep(row)) {
+      if (!steps) { steps = []; out.push({ type: 'steps', key: `s${row.seq}`, rows: steps }); }
+      steps.push(row);
+      continue;
+    }
+    steps = null;
+    out.push({ type: 'row', key: `r${row.seq}`, row });
+  }
+  return out;
+}
+
+const STARTERS = ['What can you help me with?', 'What do you remember about me?', 'Start my LifeOS review.', 'Check the weather for today.'];
+
+/**
+ * One conversation: transcript and composer. Used for the centre (with room left
+ * at the top for the floating pill) and, more compactly, for a chat opened as a
+ * tab in the workspace panel. Every instance is bound to exactly one chat id, so
+ * two on screen at once never share messages, drafts or run state.
+ */
+export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: Chat; pill?: boolean; compact?: boolean }) {
+  const rows = useStore((s) => s.rows[chat.id]);
+  const state = useStore((s) => s.rowState[chat.id]);
+  const hasOlder = useStore((s) => s.hasOlder[chat.id]);
+  const memberIds = useStore((s) => s.members[chat.id]);
+  const agents = useStore((s) => s.agents);
+  const focus = useStore((s) => s.focus);
+  const loadChat = useStore((s) => s.loadChat);
+  const loadOlder = useStore((s) => s.loadOlder);
+  const openModal = useStore((s) => s.openModal);
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const seenSeq = useRef<number | null>(null);
+  const [showJump, setShowJump] = useState(false);
+  const [nearBottom, setNearBottom] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const composerFocus = useRef<(() => void) | null>(null);
+
+  const markChatRead = useStore((s) => s.markChatRead);
+  const hasUnreadNotice = useStore((s) => s.notifications.some((n) => n.chatId === chat.id && !n.read));
+  const [pageActive, setPageActive] = useState(() => document.visibilityState === 'visible' && document.hasFocus());
+
+  useEffect(() => {
+    const sync = () => setPageActive(document.visibilityState === 'visible' && document.hasFocus());
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    window.addEventListener('blur', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+      window.removeEventListener('blur', sync);
+    };
+  }, []);
+
+  useEffect(() => { if (!state) void loadChat(chat.id); }, [chat.id, state, loadChat]);
+  // Messages and chat notices are marked read once this chat is visible, focused, and scrolled near the bottom.
+  const unread = chat.unread;
+  useEffect(() => {
+    if ((!unread && !hasUnreadNotice) || !pageActive || !nearBottom) return;
+    const t = setTimeout(() => { markChatRead(chat.id); }, 150);
+    return () => clearTimeout(t);
+  }, [unread, hasUnreadNotice, pageActive, nearBottom, chat.id, markChatRead]);
+
+  const items = useMemo(() => buildItems(rows ?? []), [rows]);
+  const members = useMemo(() => (memberIds ?? [chat.agentId]).map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a), [memberIds, agents, chat.agentId]);
+  const shared = chat.kind === 'group' || chat.kind === 'team';
+  const hasTaskCards = useMemo(() => (rows ?? []).some((r) => r.body.type === 'card' && r.body.card === 'task'), [rows]);
+  const tasks = useLoad<Task[]>(() => (hasTaskCards ? api.get<Task[]>('/tasks') : Promise.resolve([])), [hasTaskCards], ['tasks']);
+  const taskMap = useMemo(() => new Map((tasks.data ?? []).map((t) => [t.id, t])), [tasks.data]);
+  const chatMem = useLoad<{ isPrivate: boolean; projectId: string | null; attributions: ChatMemoryAttribution[] }>(
+    () => api.get<{ isPrivate: boolean; projectId: string | null; attributions: ChatMemoryAttribution[] }>(`/brain/chats/${chat.id}/memory`).catch(() => ({ isPrivate: !!chat.isPrivate, projectId: chat.projectId ?? null, attributions: [] })),
+    [chat.id, rows?.length],
+    ['memory', 'brain'],
+  );
+  const attrsByRow = useMemo(() => {
+    const map = new Map<number, ChatMemoryAttribution[]>();
+    for (const a of chatMem.data?.attributions ?? []) {
+      if (a.rowSeq == null) continue;
+      const list = map.get(a.rowSeq) ?? [];
+      list.push(a);
+      map.set(a.rowSeq, list);
+    }
+    return map;
+  }, [chatMem.data]);
+  const isPrivate = chatMem.data?.isPrivate ?? !!chat.isPrivate;
+
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const away = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stick.current = away < 80;
+    setNearBottom(away < 80);
+    setShowJump(away > 400);
+  };
+  const toBottom = useCallback((smooth = false) => {
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  }, []);
+  useLayoutEffect(() => { if (stick.current && !focus) toBottom(); }, [rows, toBottom, focus]);
+
+  // Animate only newly appended rows once. Stream patches keep the same element;
+  // initial history, paging backwards and remounts never replay entrances.
+  useLayoutEffect(() => {
+    if (!rows || state !== 'ready') return;
+    const high = Math.max(0, ...rows.map((r) => r.seq));
+    if (seenSeq.current !== null && !loadingOlder && !matchMedia('(prefers-reduced-motion: reduce)').matches && document.visibilityState === 'visible') {
+      for (const row of rows) if (row.seq > seenSeq.current) {
+        scroller.current?.querySelector<HTMLElement>(`[data-seq="${row.seq}"]`)?.animate(
+          [{ opacity: .35, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+          { duration: 180, easing: 'ease-out' },
+        );
+      }
+    }
+    seenSeq.current = Math.max(seenSeq.current ?? 0, high);
+  }, [rows, state, loadingOlder]);
+
+  // Arriving from search: bring the message into view and mark it briefly.
+  useEffect(() => {
+    if (!focus || focus.chatId !== chat.id || state !== 'ready') return;
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-seq="${focus.seq}"]`);
+    if (el) {
+      stick.current = false;
+      setNearBottom(false);
+      el.scrollIntoView({ block: 'center' });
+      el.classList.add('is-found');
+      setTimeout(() => el.classList.remove('is-found'), 2400);
+    }
+    useStore.setState({ focus: null });
+  }, [focus, chat.id, state]);
+
+  const older = async () => {
+    const el = scroller.current;
+    const before = el?.scrollHeight ?? 0;
+    setLoadingOlder(true);
+    try { await loadOlder(chat.id); } catch (e) { useStore.getState().notify(errorText(e), 'error'); }
+    setLoadingOlder(false);
+    requestAnimationFrame(() => { if (el) el.scrollTop += el.scrollHeight - before; });
+  };
+
+  const empty = state === 'ready' && (rows?.length ?? 0) === 0;
+
+  return (
+    <div className={`chat${pill ? ' has-pill' : ''}${compact ? ' is-compact' : ''}`} style={agentVars(agent.avatarColor)} data-chat-id={chat.id} data-session={chat.hermesSessionId}>
+      <div className="transcript-wrap">
+        <div className="transcript" ref={scroller} onScroll={onScroll}>
+          <div className="transcript__col">
+            {isPrivate && (
+              <div className="mem-private-banner">
+                <Lock size={12} /> Private chat — messages here are excluded from long-term memory retention.
+              </div>
+            )}
+            {state === 'loading' && !rows && <div className="loading loading--center"><Spinner /> Loading the conversation…</div>}
+            {state === 'error' && !rows && <Notice tone="error" action={<Button size="sm" onClick={() => void loadChat(chat.id)}>Try again</Button>}>This conversation could not be loaded.</Notice>}
+            {empty && (
+              <div className="empty-chat">
+                <AgentAvatar agent={agent} size={compact ? 52 : 80} grounded location="empty" />
+                <div className="empty-chat__title">{chat.kind === 'main' ? `This is your Main chat with ${agent.name}` : chat.kind === 'group' ? chat.title : `${chat.title} with ${agent.name}`}</div>
+                <div className="empty-chat__sub">
+                  {chat.kind === 'main' ? `It is always here. Start other chats from ${agent.name}'s workspace for separate pieces of work; they share ${agent.name}'s memory but keep their own conversation.`
+                    : chat.kind === 'group' ? `${members.map((m) => m.name).join(', ')} are here. Mention someone with @ to pick who answers; otherwise ${agent.name} does.`
+                    : chat.kind === 'team' ? 'When these two agents ask each other for help, the whole exchange appears here.'
+                    : `A separate conversation with the same ${agent.name}. Nothing said here appears in Main.`}
+                </div>
+                {(chat.kind === 'main' || chat.kind === 'chat') && agent.status === 'ready' && (
+                  <div className="starters">{STARTERS.map((s) => <button key={s} type="button" className="starter" onClick={() => { useStore.getState().setDraft(chat.id, s); composerFocus.current?.(); }}>{s}</button>)}</div>
+                )}
+              </div>
+            )}
+            {hasOlder && rows && rows.length > 0 && <button type="button" className="older" onClick={older} disabled={loadingOlder}>{loadingOlder ? 'Loading…' : 'Show earlier messages'}</button>}
+            {items.map((it) =>
+              it.type === 'divider' ? <div key={it.key} className="divider">{dividerLabel(it.at)}</div>
+                : it.type === 'steps' ? <Steps key={it.key} rows={it.rows} />
+                : <RowView key={it.key} row={it.row} agent={agent} chatId={chat.id} chatAgentId={chat.agentId} members={members} shared={shared} tasks={taskMap} attributions={attrsByRow.get(it.row.seq)} onFlagAttr={() => chatMem.reload()} />,
+            )}
+          </div>
+        </div>
+        {showJump && <button type="button" className="jump-btn" onClick={() => { stick.current = true; setNearBottom(true); toBottom(true); }} aria-label="Jump to latest"><ArrowDown size={16} /></button>}
+      </div>
+      {chat.kind !== 'team' && agent.status === 'needs_model' && (
+        <div className="composer-note">
+          <Notice tone="warn" action={<Button size="sm" variant="agent" onClick={() => openModal({ kind: 'agent-settings', agentId: agent.id, tab: 'model' })}>Choose a model</Button>}>
+            {agent.name} has no working model yet, so messages will not get an answer.
+          </Notice>
+        </div>
+      )}
+      {chat.kind !== 'team' && <Composer agent={agent} chat={chat} members={members} compact={compact} focusRef={composerFocus} />}
+    </div>
+  );
+}
+
+// ---------- tool steps ----------
+const Steps = memo(function Steps({ rows }: { rows: Row[] }) {
+  const [open, setOpen] = useState(false);
+  const tools = rows.filter((r) => r.body.type === 'tool').map((r) => r.body as ToolBody);
+  const running = tools.find((t) => t.status === 'running' || t.status === 'awaiting-approval');
+  const failed = tools.filter((t) => t.status === 'error' || t.status === 'denied').length;
+  const labels = [...new Set(tools.map((t) => t.label))];
+  const summary = running ? running.label : `${tools.length || rows.length} ${tools.length === 1 ? 'step' : 'steps'}${labels.length ? `: ${labels.slice(0, 2).join(', ')}${labels.length > 2 ? ` and ${labels.length - 2} more` : ''}` : ''}`;
+  return (
+    <div className={`steps${open ? ' is-open' : ''}`}>
+      <button type="button" className="steps__toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className={running ? 'shimmer' : ''}>{summary}</span>
+        {failed > 0 && <span className="steps__failed">{failed} did not finish</span>}
+        <ChevronDown size={13} className="steps__chev" />
+      </button>
+      {open && (
+        <ul className="steps__list">
+          {rows.map((r) => {
+            const b = r.body;
+            if (b.type === 'message') return <li key={r.seq} className="step step--note"><span className="step__dot" /><span className="step__note">{b.text}</span></li>;
+            if (b.type !== 'tool') return null;
+            return (
+              <li key={r.seq} className={`step is-${b.status}`}>
+                <span className="step__dot" />
+                <span className="step__label">{b.label}</span>
+                <span className="step__meta">
+                  {b.status === 'running' ? 'running' : b.status === 'awaiting-approval' ? 'waiting for your approval' : b.status === 'denied' ? 'not allowed' : b.status === 'error' ? 'failed' : b.durationMs != null ? elapsed(b.durationMs) : ''}
+                  <span className="step__tool"> · {b.name}</span>
+                </span>
+                {b.preview && <code className="step__preview">{b.preview}</code>}
+                {b.summary && <span className="step__summary">{b.summary}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+});
+
+// ---------- one row ----------
+interface RowProps {
+  row: Row;
+  agent: Agent;
+  chatId: string;
+  chatAgentId: string;
+  members: Agent[];
+  shared: boolean;
+  tasks: Map<string, Task>;
+  attributions?: ChatMemoryAttribution[];
+  onFlagAttr?: () => void;
+}
+
+const RowView = memo(function RowView({ row, agent, chatId, chatAgentId, members, shared, tasks, attributions, onFlagAttr }: RowProps) {
+  const b = row.body;
+  if (b.type === 'message') return <Bubble row={row} body={b} agent={agent} chatId={chatId} members={members} shared={shared} attributions={attributions} onFlagAttr={onFlagAttr} />;
+  if (b.type === 'card') return <div className="card-row" data-seq={row.seq}><Card row={row} body={b} agent={agent} chatId={chatId} chatAgentId={chatAgentId} task={b.card === 'task' ? tasks.get(b.taskId) : undefined} /></div>;
+  if (b.type === 'notice') return <div className={`notice is-${b.tone ?? 'info'}`} data-seq={row.seq}>{b.text}</div>;
+  if (b.type === 'event') {
+    if (b.origin) return <button type="button" className="system-event system-event--btn" data-seq={row.seq} onClick={() => { useStore.setState({ roomFocus: b.origin }); useStore.getState().setView(b.origin!.section); }}>{b.text} · Return to item ↗</button>;
+    if (b.event === 'voice-call' && b.call?.phase === 'ended') return <CallSummary seq={row.seq} text={b.text} call={b.call} agent={agent} />;
+    return <div className="system-event" data-seq={row.seq}>{b.event === 'voice-call' && <Phone size={11} />} {b.text}</div>;
+  }
+  return null;
+});
+
+function CallSummary({ seq, text, call, agent }: { seq: number; text: string; call: NonNullable<Extract<Row['body'], { type: 'event' }>['call']>; agent: Agent }) {
+  const [open, setOpen] = useState(false);
+  const lines = call.transcript ?? [];
+  return (
+    <div className="call-event" data-seq={seq}>
+      <button type="button" className="system-event system-event--btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} disabled={!lines.length && !call.tasks?.length}>
+        <Phone size={11} /> {text}{lines.length || call.tasks?.length ? (open ? ' · hide' : ' · details') : ''}
+      </button>
+      {open && (
+        <div className="call-event__body">
+          {!!call.tasks?.length && <div className="call-event__tasks"><b>Handed to {agent.name} as work:</b>{call.tasks.map((t, i) => <div key={i}>• {t}</div>)}</div>}
+          {lines.map((l, i) => <div key={i} className={`call-event__line is-${l.role}`}><b>{l.role === 'user' ? 'You' : agent.name}</b> {l.text}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MemoryCitations({ items, onFlag }: { items: ChatMemoryAttribution[]; onFlag?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [flagging, setFlagging] = useState<string | null>(null);
+  const flag = async (id: string) => {
+    setFlagging(id);
+    try {
+      await api.post(`/brain/attributions/${id}/flag`, { note: 'Flagged from chat' });
+      useStore.getState().notify('Flagged for review in Second Brain', 'info');
+      onFlag?.();
+    } catch (e) {
+      useStore.getState().notify(errorText(e), 'error');
+    } finally {
+      setFlagging(null);
+    }
+  };
+  return (
+    <div className="mem-cite">
+      <button type="button" className="mem-cite__toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <Brain size={11} /> Memory used · {items.length} <ChevronDown size={11} className={open ? 'is-open' : ''} />
+      </button>
+      {open && (
+        <ul className="mem-cite__list">
+          {items.map((a) => (
+            <li key={a.id} className="mem-cite__item">
+              <div className="mem-cite__meta">
+                <span className="mem-cite__tag">{a.scope}</span>
+                <span className="mem-cite__tag">{a.epistemicType}</span>
+                {a.vaultPath && <code className="mem-cite__path">{a.vaultPath}</code>}
+                <button type="button" className="mem-cite__btn" onClick={() => useStore.getState().setView('brain')}>Inspect</button>
+                <button type="button" className="mem-cite__btn" disabled={a.flagged || flagging === a.id} onClick={() => void flag(a.id)}>
+                  <Flag size={10} /> {a.flagged ? 'Flagged' : 'Flag'}
+                </button>
+              </div>
+              <div className="mem-cite__snippet">{a.snippet}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅'];
+function Bubble({ row, body, agent, chatId, members, shared, attributions, onFlagAttr }: { row: Row; body: MessageBody; agent: Agent; chatId: string; members: Agent[]; shared: boolean; attributions?: ChatMemoryAttribution[]; onFlagAttr?: () => void }) {
+  const user = body.role === 'user' && body.from?.kind !== 'agent';
+  const sections = user && (body.text?.length ?? 0) > 1200 ? body.text!.split(/\r?\n\r?\n/).filter(Boolean) : [];
+  const [picking, setPicking] = useState(false);
+  const author = !user ? (body.from?.kind === 'agent' ? members.find((m) => m.id === body.from!.id) ?? null : agent) : null;
+  const label = user && body.from ? (body.from.kind === 'voice' ? 'You, on a call' : body.from.kind === 'routine' ? `Routine: ${body.from.name}` : body.from.kind === 'agent' ? `${body.from.name} asked` : body.from.name) : null;
+
+  const react = (emoji: string) => {
+    setPicking(false);
+    api.post(`/chats/${chatId}/rows/${row.seq}/react`, { emoji }).catch((e) => useStore.getState().notify(errorText(e), 'error'));
+  };
+  const counts = new Map<string, number>();
+  for (const r of body.reactions ?? []) counts.set(r.emoji, (counts.get(r.emoji) ?? 0) + 1);
+
+  return (
+    <div className={`msg ${user ? 'is-user' : 'is-agent'}`} style={author ? agentVars(author.avatarColor) : undefined} data-seq={row.seq}>
+      {label && <div className="msg__label">{label}</div>}
+      {!user && shared && author && (
+        <div className="msg__author"><Avatar shape={author.avatarShape} color={author.avatarColor} size={18} /> {author.name}</div>
+      )}
+      <div className="msg__line">
+        <div className={`bubble ${user ? 'is-user' : 'is-agent'}${body.streaming ? ' is-streaming' : ''}`}>
+          {!!body.attachments?.length && <Attachments list={body.attachments} />}
+          {user ? <div className="bubble__plain">{sections.length > 1 ? sections.map((section, i) => <div className="bubble__section" key={i}>{section}</div>) : body.text}</div> : <Markdown text={body.text || (body.streaming ? '…' : '')} />}
+        </div>
+        <div className="msg__side">
+          <span className="msg__time">{clock(row.createdAt)}</span>
+          {!body.streaming && (
+            <span className="react-anchor">
+              <button type="button" className="react-btn" onClick={() => setPicking((p) => !p)} aria-label="React" title="React"><SmilePlus size={14} /></button>
+              {picking && (
+                createPortal(
+                <Modal title="React" className="action-panel" onClose={() => setPicking(false)}>
+                  <div className="react-row">{REACTIONS.map((e) => <button key={e} type="button" onClick={() => react(e)}>{e}</button>)}</div>
+                </Modal>, document.body)
+              )}
+            </span>
+          )}
+        </div>
+      </div>
+      {!user && !body.streaming && attributions && attributions.length > 0 && (
+        <MemoryCitations items={attributions} onFlag={onFlagAttr} />
+      )}
+      {counts.size > 0 && (
+        <div className="reactions">{[...counts].map(([e, n]) => <button key={e} type="button" className="reaction" onClick={() => react(e)} title="Remove your reaction">{e}{n > 1 ? ` ${n}` : ''}</button>)}</div>
+      )}
+    </div>
+  );
+}
+
+function Attachments({ list }: { list: Attachment[] }) {
+  return (
+    <div className="attachments">
+      {list.map((a) =>
+        /^image\/(png|jpeg|gif|webp)$/.test(a.mime)
+          ? <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="attachment-img"><img src={`/api/attachments/${a.id}`} alt={a.name} loading="lazy" /></a>
+          : <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="attachment"><FileText size={14} /><span>{a.name}</span><span className="attachment__size">{bytes(a.size)}</span></a>,
+      )}
+    </div>
+  );
+}
+
+// ---------- composer ----------
+function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; chat: Chat; members: Agent[]; compact?: boolean; focusRef: React.MutableRefObject<(() => void) | null> }) {
+  const text = useStore((s) => s.drafts[chat.id] ?? '');
+  const setDraft = useStore((s) => s.setDraft);
+  const runningCount = useStore((s) => chatLive(s.live, chat.id).filter((l) => l.state === 'running' || l.state === 'waiting' || l.state === 'queued').length);
+  const paused = useStore((s) => s.pause.paused);
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [slashIdx, setSlashIdx] = useState(0);
+  const [btwOpen, setBtwOpen] = useState(false);
+  const [btwInitial, setBtwInitial] = useState<string | undefined>(undefined);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const shared = chat.kind === 'group' || chat.kind === 'team';
+  const coarse = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
+
+  const slashMatches = useMemo(() => (slashDismissed ? [] : filterSlashCommands(FALLBACK_SLASH_COMMANDS, text)), [text, slashDismissed]);
+  const slashVisible = slashMatches.length > 0;
+  const clampedSlashIdx = slashMatches.length ? Math.min(slashIdx, slashMatches.length - 1) : 0;
+
+  useEffect(() => {
+    if (!text.trimStart().startsWith('/')) setSlashDismissed(false);
+    setSlashIdx(0);
+  }, [text]);
+
+  useEffect(() => {
+    focusRef.current = () => { input.current?.focus(); };
+    return () => { focusRef.current = null; };
+  }, [focusRef]);
+
+  const resize = () => { const el = input.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(200, el.scrollHeight)}px`; } };
+  useLayoutEffect(resize, [text, files.length]);
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== width) { width = el.clientWidth; resize(); }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  // The centre composer takes focus when its chat opens. A chat in the workspace panel only does so when you have just opened it, not when the page loads with it already there.
+  useEffect(() => { if (!coarse && (!compact || performance.now() > 4000)) input.current?.focus(); }, [chat.id, coarse, compact]);
+
+  const dictation = useDictation(
+    (t) => { if (t) setDraft(chat.id, `${useStore.getState().drafts[chat.id] ?? ''}${(useStore.getState().drafts[chat.id] ?? '').trim() ? ' ' : ''}${t}`); },
+    (msg) => setError(msg),
+    agent.voiceLanguage && agent.voiceLanguage !== 'auto' ? agent.voiceLanguage.slice(0, 2) : undefined,
+  );
+
+  const upload = async (list: File[]) => {
+    if (!list.length) return;
+    setUploading(true); setError(null);
+    try {
+      const fd = new FormData();
+      for (const f of list.slice(0, 8)) fd.append('file', f);
+      const saved = await api.post<Attachment[]>(`/chats/${chat.id}/attachments`, fd);
+      setFiles((cur) => [...cur, ...saved].slice(0, 8));
+    } catch (e) { setError(errorText(e)); }
+    finally { setUploading(false); if (picker.current) picker.current.value = ''; }
+  };
+  const onPaste = (e: ClipboardEvent) => {
+    const pasted = [...e.clipboardData.files];
+    if (pasted.length) { e.preventDefault(); void upload(pasted); }
+  };
+
+  const applySlashSelection = (cmd: typeof FALLBACK_SLASH_COMMANDS[number]) => {
+    if (cmd.name === 'btw') {
+      setDraft(chat.id, '');
+      setBtwInitial(undefined);
+      setBtwOpen(true);
+      return;
+    }
+    if (cmd.name === 'summarize' || cmd.name === 'clear') {
+      setDraft(chat.id, `/${cmd.name}`);
+      setSlashDismissed(true);
+      void sendOverride(`/${cmd.name}`);
+      return;
+    }
+    setDraft(chat.id, `/${cmd.name} `);
+    setSlashDismissed(true);
+    setTimeout(() => input.current?.focus(), 0);
+  };
+
+  const sendOverride = async (overrideText?: string) => {
+    const sentRaw = overrideText ?? text;
+    const body = sentRaw.trim();
+    const sentFiles = overrideText ? [] : files;
+    if ((!body && !sentFiles.length) || sending) return;
+
+    // Intercept /btw directly into the temporary floating pop-out side chat (never pollutes main transcript!)
+    const btwMatch = body.match(/^\/btw(?:\s+([\s\S]*))?$/i);
+    if (btwMatch && !sentFiles.length) {
+      setDraft(chat.id, '');
+      setBtwInitial((btwMatch[1] ?? '').trim() || undefined);
+      setBtwOpen(true);
+      return;
+    }
+
+    setSending(true); setError(null);
+    setDraft(chat.id, '');
+    if (!overrideText) setFiles([]);
+    try {
+      await useStore.getState().send(chat.id, body, sentFiles.map((f) => f.id));
+    } catch (e) {
+      setError(errorText(e));
+      if (!useStore.getState().drafts[chat.id]) setDraft(chat.id, sentRaw);
+      if (!overrideText) setFiles((cur) => (cur.length ? cur : sentFiles));
+    } finally {
+      setSending(false);
+    }
+  };
+  const send = () => sendOverride();
+
+  const stop = () => api.post(`/chats/${chat.id}/stop`).catch((e) => setError(errorText(e)));
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashVisible) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashMatches.length); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setSlashIdx((i) => (i - 1 + slashMatches.length) % slashMatches.length); return; }
+      if (e.key === 'Escape') { e.preventDefault(); setSlashDismissed(true); return; }
+      if (e.key === 'Tab') { e.preventDefault(); applySlashSelection(slashMatches[clampedSlashIdx]); return; }
+      if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
+        e.preventDefault();
+        applySlashSelection(slashMatches[clampedSlashIdx]);
+        return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
+  };
+  const mention = (name: string) => { setDraft(chat.id, `${text}${text && !/\s$/.test(text) ? ' ' : ''}@${name} `); input.current?.focus(); };
+
+  const canSend = (text.trim().length > 0 || files.length > 0) && !uploading;
+  const showStop = runningCount > 0 && !canSend;
+  const inCall = useVoice((v) => isCallActive(v) && v.agentId === agent.id);
+  const canCall = !shared && (chat.kind === 'main' || chat.kind === 'chat');
+  const orchOn = chat.modelOverride?.mode === 'orchestrator' || (agent.orchestratorEnabled && chat.modelOverride?.mode !== 'default');
+
+  return (
+    <div className="composer-area">
+      {btwOpen && (
+        <BtwPopout
+          chat={chat}
+          agent={agent}
+          initialQuestion={btwInitial}
+          onClose={() => { setBtwOpen(false); setBtwInitial(undefined); input.current?.focus(); }}
+        />
+      )}
+      <AutomationBar chatId={chat.id} />
+      {slashVisible && (
+        <SlashPalette
+          commands={slashMatches}
+          selectedIndex={clampedSlashIdx}
+          onHover={setSlashIdx}
+          onSelect={applySlashSelection}
+          onClose={() => setSlashDismissed(true)}
+        />
+      )}
+      {error && <div className="composer__error" role="alert"><span>{error}</span><IconButton label="Dismiss" plain onClick={() => setError(null)}><X size={14} /></IconButton></div>}
+      {shared && (
+        <div className="mentions">
+          {members.map((m) => <button key={m.id} type="button" className="mention" onClick={() => mention(m.name)}>@{m.name}</button>)}
+          {chat.kind === 'group' && <button type="button" className="mention" onClick={() => mention('all')}>@all</button>}
+        </div>
+      )}
+      <div className="composer__modes">
+        <button type="button" className="composer__mode-btn" onClick={() => { setDraft(chat.id, '/'); setSlashDismissed(false); input.current?.focus(); }} title="Open slash commands">/ Commands</button>
+        <button type="button" className={`composer__mode-btn${btwOpen ? ' is-on' : ''}`} onClick={() => { setBtwInitial(undefined); setBtwOpen((v) => !v); }} title="Temporary floating side chat (/btw)">/btw</button>
+        <button
+          type="button"
+          className={`composer__mode-btn${orchOn ? ' is-on' : ''}`}
+          onClick={() => void sendOverride('/model orchestrator')}
+          title="Toggle Two-Model Orchestrator (Planner + Executor) for this chat"
+        >
+          {orchOn ? 'Orchestrator: ON' : 'Orchestrator'}
+        </button>
+      </div>
+      <div className={files.length ? "composer has-files" : "composer"}>
+        {files.length > 0 && (
+          <div className="composer__files">
+            {files.map((f) => (
+              <span key={f.id} className="file-chip">{f.mime.startsWith('image/') ? <img className="composer-thumb" src={`/api/attachments/${f.id}`} alt={f.name} /> : <><FileText size={15} /><span className="file-chip__name">{f.name}</span></>}<button type="button" onClick={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))} aria-label={`Remove ${f.name}`}><X size={12} /></button></span>
+            ))}
+          </div>
+        )}
+        <div className="composer__row">
+          <input ref={picker} type="file" multiple hidden onChange={(e) => void upload([...(e.target.files ?? [])])} />
+          <button type="button" className="composer__btn composer__btn--add" onClick={() => picker.current?.click()} aria-label="Attach a file" title="Attach a file" disabled={uploading}>{uploading ? <Spinner size={14} /> : <Plus size={17} />}</button>
+          <span className="composer__prompt" aria-hidden="true">&gt;</span>
+          <textarea
+            ref={input} className="composer__input" rows={1} value={text} placeholder={paused ? 'Agents are paused. Messages wait until you resume.' : files.length ? 'Add a message, or hit send' : chat.kind === 'group' ? 'Message the group, @mention who should answer' : `Message ${agent.name} (type / for commands)`}
+            onChange={(e) => setDraft(chat.id, e.target.value)} onKeyDown={onKey} onPaste={onPaste} aria-label={`Message ${agent.name}`}
+          />
+          <button
+            type="button" className={`composer__btn${dictation.state === 'recording' ? ' is-recording' : dictation.state === 'transcribing' ? ' is-transcribing' : ''}`}
+            onPointerDown={dictation.onPointerDown} onPointerUp={dictation.onPointerUp} onKeyDown={dictation.onKeyDown}
+            aria-label={dictation.state === 'recording' ? 'Stop dictating' : 'Dictate'} title="Dictate (hold, or tap to start and stop)"
+          ><Mic size={15} /></button>
+          {showStop
+            ? <button type="button" className="composer__cta is-stop" onClick={stop} aria-label="Stop" title="Stop"><Square size={12} fill="currentColor" /></button>
+            : inCall && !canSend
+              ? <button type="button" className="composer__cta is-danger" onClick={() => endCall()} aria-label="End call" title="End call"><PhoneOff size={15} /></button>
+              : canCall && !canSend && !sending
+                ? <button type="button" className="composer__cta" onClick={() => void startCall(agent.id, chat.id)} aria-label={`Call ${agent.name}`} title={`Talk to ${agent.name} out loud`}><AudioLines size={16} /></button>
+                : <button type="button" className="composer__cta" onClick={() => void send()} disabled={!canSend || sending} aria-label="Send" title={runningCount ? 'Send (it waits behind the current work)' : 'Send'}>{sending ? <Spinner size={14} /> : <ArrowUp size={16} />}</button>}
+        </div>
+      </div>
+    </div>
+  );
+}

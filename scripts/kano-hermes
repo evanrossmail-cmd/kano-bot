@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Run the Hermes command line that Kano Bot uses, against Kano Bot's own Hermes
+# home (not ~/.hermes). Useful for one-off jobs the app points you to, such as
+# signing in to a model provider:
+#
+#   scripts/kano-hermes -p kanokano auth add <provider>
+#   scripts/kano-hermes -p kanokano doctor
+#
+# Agent profiles are listed in Settings → Runtime.
+set -euo pipefail
+KANO_HOME="${KANO_HOME:-$HOME/.kanobot}"
+BIN="$KANO_HOME/hermes-agent/.hermes/bin/hermes"
+if [ ! -x "$BIN" ]; then
+  echo "Hermes is not installed yet. Run scripts/install-hermes.sh first." >&2
+  exit 1
+fi
+export HERMES_HOME="${KANO_HERMES_HOME:-$KANO_HOME/hermes}"
+exec "$BIN" "$@"

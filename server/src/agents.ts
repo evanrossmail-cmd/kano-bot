@@ -1,0 +1,262 @@
+import fs from 'node:fs';
+import { config } from './config.js';
+import { clearLiveForAgent, ensureMainChat, listAllChatsByAgent, listChats } from './chats.js';
+import { db, getSetting, now } from './db.js';
+import { hub } from './lib/hub.js';
+import { newId, safeEqual, sha256 } from './lib/ids.js';
+import { log } from './lib/log.js';
+import { evictHermesClient } from './hermes/client.js';
+import { profileChanged } from './hermes/gateway.js';
+import { defaultSoul, deleteProfile, profileNameFor, syncProfile, touchProfileEnv, writeSoul, readSoul } from './hermes/profiles.js';
+import { effectiveOrchestrator } from './orchestrator.js';
+import { effectiveAutonomy } from './policy.js';
+import { AGENT_COLORS, AVATAR_SHAPES, type Agent, type AgentColor, type AvatarShape, type Chat, type Effort, type ExecTarget } from './types.js';
+
+/** Hermes toolsets a new agent starts with. Nothing here can touch this Mac's files or shell. */
+export const BASE_TOOLSETS = ['web', 'skills', 'todo', 'memory', 'session_search', 'delegation', 'cronjob', 'vision', 'kano'];
+/** Added only when the owner grants an agent local execution, scoped to its workspace folder. */
+export const LOCAL_TOOLSETS = ['terminal', 'file', 'code_execution'];
+export const OPTIONAL_TOOLSETS = ['x_search', 'image_gen', 'tts', 'browser'];
+
+type ToolSchemaProvider = (agent: Agent) => unknown[];
+let toolSchemas: ToolSchemaProvider = () => [];
+export const setToolSchemaProvider = (fn: ToolSchemaProvider) => { toolSchemas = fn; };
+
+type SecretEnvProvider = (profile: string) => string[];
+let secretEnvFor: SecretEnvProvider = () => [];
+export const setSecretEnvProvider = (fn: SecretEnvProvider) => { secretEnvFor = fn; };
+
+function toAgentWithChats(r: any, chats: Chat[]): Agent {
+  const latest = chats.slice().sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0];
+  return {
+    id: r.id, profile: r.profile, name: r.name, role: r.role, description: r.description,
+    avatarShape: r.avatar_shape, avatarColor: r.avatar_color, isMain: !!r.is_main, pinned: !!r.pinned, sort: r.sort,
+    provider: r.provider, model: r.model, effort: r.effort, execTarget: r.exec_target,
+    voice: r.voice, voiceSpeed: r.voice_speed, voiceLanguage: r.voice_language,
+    status: r.status, statusDetail: r.status_detail,
+    activeChatId: r.active_chat_id && chats.some((c) => c.id === r.active_chat_id) ? r.active_chat_id : (chats.find((c) => c.kind === 'main')?.id ?? null),
+    unread: chats.filter((c) => c.agentId === r.id && (c.kind === 'main' || c.kind === 'chat')).reduce((n, c) => n + c.unread, 0),
+    lastPreview: latest?.lastPreview ?? null,
+    lastActivityAt: latest?.lastActivityAt ?? r.updated_at,
+    createdAt: r.created_at,
+    autonomyMode: effectiveAutonomy(r.id).mode,
+    orchestratorEnabled: effectiveOrchestrator(r.id).enabled,
+  };
+}
+
+/** Lightweight agent projection without querying chats — used on high-frequency bridge auth paths. */
+function toAgentCore(r: any): Agent {
+  return {
+    id: r.id, profile: r.profile, name: r.name, role: r.role, description: r.description,
+    avatarShape: r.avatar_shape, avatarColor: r.avatar_color, isMain: !!r.is_main, pinned: !!r.pinned, sort: r.sort,
+    provider: r.provider, model: r.model, effort: r.effort, execTarget: r.exec_target,
+    voice: r.voice, voiceSpeed: r.voice_speed, voiceLanguage: r.voice_language,
+    status: r.status, statusDetail: r.status_detail,
+    activeChatId: r.active_chat_id ?? null,
+    unread: 0,
+    lastPreview: null,
+    lastActivityAt: r.updated_at,
+    createdAt: r.created_at,
+    autonomyMode: effectiveAutonomy(r.id).mode,
+    orchestratorEnabled: effectiveOrchestrator(r.id).enabled,
+  };
+}
+
+export function toAgent(r: any): Agent {
+  return toAgentWithChats(r, listChats(r.id));
+}
+
+export const getAgentRow = (id: string) => db.prepare('SELECT * FROM agents WHERE id=?').get(id) as any;
+export const getAgent = (id: string): Agent | null => { const r = getAgentRow(id); return r ? toAgent(r) : null; };
+export const agentByProfile = (profile: string): Agent | null => { const r = db.prepare('SELECT * FROM agents WHERE profile=?').get(profile) as any; return r ? toAgent(r) : null; };
+
+export function listAgentsAndChats(): { agents: Agent[]; chats: Record<string, Chat[]> } {
+  const rows = db.prepare('SELECT * FROM agents ORDER BY is_main DESC, pinned DESC, sort ASC, created_at ASC').all() as any[];
+  const byAgent = listAllChatsByAgent(rows.map((r) => r.id));
+  const agents = rows.map((r) => toAgentWithChats(r, byAgent.get(r.id) ?? []));
+  const chats: Record<string, Chat[]> = {};
+  for (const a of agents) chats[a.id] = byAgent.get(a.id) ?? [];
+  return { agents, chats };
+}
+
+export const listAgents = (): Agent[] => listAgentsAndChats().agents;
+export const mainAgent = (): Agent | null => listAgents().find((a) => a.isMain) ?? null;
+export const agentToolsets = (id: string): string[] => JSON.parse(getAgentRow(id)?.toolsets ?? '[]');
+
+/** Resolves a bridge call to the agent whose profile holds this token. */
+export function agentByBridgeToken(tokenValue: string, profile: string): Agent | null {
+  const r = db.prepare('SELECT * FROM agents WHERE profile=?').get(profile) as any;
+  if (!r || !r.bridge_token_hash) return null;
+  return safeEqual(sha256(tokenValue), r.bridge_token_hash) ? toAgentCore(r) : null;
+}
+
+export function findAgentByName(name: string): Agent | null {
+  const wanted = name.trim().toLowerCase().replace(/^@/, '');
+  const all = listAgents();
+  return all.find((a) => a.id === name) ?? all.find((a) => a.name.toLowerCase() === wanted) ?? all.find((a) => a.profile === wanted) ?? all.find((a) => a.name.toLowerCase().startsWith(wanted)) ?? null;
+}
+
+export function emitAgent(id: string) {
+  const a = getAgent(id);
+  if (a) hub.emit({ type: 'agent', agent: a });
+}
+
+function hashPick<T>(seed: string, list: readonly T[]): T {
+  let h = 0x811c9dc5;
+  for (const ch of seed) { h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return list[h % list.length];
+}
+
+function effectiveToolsets(r: any): string[] {
+  const stored: string[] = JSON.parse(r.toolsets || '[]');
+  const set = new Set(stored.length ? stored : BASE_TOOLSETS);
+  set.add('kano');
+  for (const t of LOCAL_TOOLSETS) { if (r.exec_target === 'local' || r.exec_target === 'host') set.add(t); else set.delete(t); }
+  if (r.exec_target === 'host') set.add('computer_use'); else set.delete('computer_use');
+  return [...set];
+}
+
+/** Bring the Hermes profile in line with the agent row. Safe to call repeatedly. */
+export async function provisionAgent(id: string): Promise<Agent> {
+  const r = getAgentRow(id);
+  if (!r) throw new Error('agent not found');
+  try {
+    const agent = toAgent(r);
+    const res = await syncProfile(
+      {
+        profile: r.profile, name: r.name, role: r.role, provider: r.provider, model: r.model, effort: r.effort,
+        baseUrl: r.provider === 'custom' ? getSetting<string | null>(`customBaseUrl:${r.id}`, null) : null,
+        toolsets: effectiveToolsets(r), execTarget: r.exec_target,
+        honcho: getSetting('honcho.enabled', false) && getSetting('honcho.pluginInstalled', false),
+        secretEnv: secretEnvFor(r.profile), maxTurns: getSetting('limits.maxTurns', 60),
+      },
+      toolSchemas(agent),
+      r.bridge_token_hash,
+    );
+    if (res.changed) {
+      // Bump the profile's .env so Hermes sees a change even when only the plugin's tool list moved, then ask it to re-read now.
+      touchProfileEnv(r.profile);
+      void profileChanged(r.profile);
+    }
+    if (res.created) {
+      const owner = db.prepare('SELECT name FROM owner WHERE id=1').get() as any;
+      writeSoul(r.profile, defaultSoul(r.name, r.role, r.description, owner?.name ?? 'the owner'));
+    }
+    const status = r.model ? 'ready' : 'needs_model';
+    const detail = r.model ? null : 'Choose a provider and model for this agent.';
+    db.prepare('UPDATE agents SET bridge_token_hash=?, status=?, status_detail=?, updated_at=? WHERE id=?').run(res.bridgeTokenHash, status, detail, now(), id);
+  } catch (e: any) {
+    log.error('agents', `provisioning ${r.profile} failed: ${e?.message ?? e}`);
+    db.prepare("UPDATE agents SET status='error', status_detail=?, updated_at=? WHERE id=?").run(String(e?.message ?? e).slice(0, 400), now(), id);
+  }
+  emitAgent(id);
+  return getAgent(id)!;
+}
+
+export interface AgentInput {
+  name: string; role?: string; description?: string; avatarShape?: string; avatarColor?: string;
+  provider?: string; model?: string; effort?: string; isMain?: boolean; pinned?: boolean; execTarget?: ExecTarget;
+}
+
+export async function createAgent(input: AgentInput): Promise<Agent> {
+  const id = newId('agt');
+  const name = input.name.trim().slice(0, 40) || 'New agent';
+  const profile = profileNameFor(name, (p) => !!db.prepare('SELECT 1 FROM agents WHERE profile=?').get(p));
+  const shape = AVATAR_SHAPES.includes(input.avatarShape as AvatarShape) ? input.avatarShape : hashPick(id, AVATAR_SHAPES);
+  const color = AGENT_COLORS.includes(input.avatarColor as AgentColor) ? input.avatarColor : hashPick(id, AGENT_COLORS.filter((c) => c !== 'ink'));
+  const hasMain = !!db.prepare('SELECT 1 FROM agents WHERE is_main=1').get();
+  const template = db.prepare('SELECT provider, model, effort FROM agents WHERE is_main=1').get() as any;
+  const count = (db.prepare('SELECT COUNT(*) n FROM agents').get() as any).n;
+  db.prepare(
+    `INSERT INTO agents(id,profile,name,role,description,avatar_shape,avatar_color,is_main,pinned,sort,provider,model,effort,exec_target,toolsets,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    id, profile, name, (input.role ?? '').slice(0, 80), (input.description ?? '').slice(0, 600), shape, color,
+    input.isMain && !hasMain ? 1 : 0, input.pinned ? 1 : 0, count,
+    input.provider ?? template?.provider ?? '', input.model ?? template?.model ?? '', input.effort ?? template?.effort ?? 'medium',
+    input.execTarget ?? 'remote', JSON.stringify(BASE_TOOLSETS), now(), now(),
+  );
+  ensureMainChat(id);
+  hub.emit({ type: 'roster' });
+  return provisionAgent(id);
+}
+
+const EFFORTS: Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+
+export async function updateAgent(id: string, p: Partial<AgentInput> & { voice?: string; voiceSpeed?: number; voiceLanguage?: string; toolsets?: string[]; sort?: number; activeChatId?: string; customBaseUrl?: string | null }): Promise<Agent | null> {
+  const r = getAgentRow(id);
+  if (!r) return null;
+  const set = (col: string, v: unknown) => db.prepare(`UPDATE agents SET ${col}=?, updated_at=? WHERE id=?`).run(v as any, now(), id);
+  let reprovision = false;
+  if (p.name !== undefined) set('name', p.name.trim().slice(0, 40) || r.name);
+  if (p.role !== undefined) set('role', p.role.slice(0, 80));
+  if (p.description !== undefined) set('description', p.description.slice(0, 600));
+  if (p.avatarShape !== undefined && AVATAR_SHAPES.includes(p.avatarShape as AvatarShape)) set('avatar_shape', p.avatarShape);
+  if (p.avatarColor !== undefined && AGENT_COLORS.includes(p.avatarColor as AgentColor)) set('avatar_color', p.avatarColor);
+  if (p.pinned !== undefined) set('pinned', p.pinned ? 1 : 0);
+  if (p.sort !== undefined) set('sort', p.sort);
+  if (p.voice !== undefined) set('voice', String(p.voice).slice(0, 40));
+  if (p.voiceSpeed !== undefined) set('voice_speed', Math.min(1.5, Math.max(0.7, Number(p.voiceSpeed) || 1)));
+  if (p.voiceLanguage !== undefined) set('voice_language', String(p.voiceLanguage).slice(0, 12));
+  if (p.activeChatId !== undefined) { set('active_chat_id', p.activeChatId); }
+  if (p.provider !== undefined && p.provider !== r.provider) { set('provider', p.provider.slice(0, 60)); reprovision = true; }
+  if (p.model !== undefined && p.model !== r.model) { set('model', p.model.slice(0, 120)); reprovision = true; }
+  if (p.effort !== undefined && EFFORTS.includes(p.effort as Effort) && p.effort !== r.effort) { set('effort', p.effort); reprovision = true; }
+  if (p.execTarget !== undefined && ['remote', 'local', 'host', 'none'].includes(p.execTarget) && p.execTarget !== r.exec_target) { set('exec_target', p.execTarget); reprovision = true; }
+  if (p.toolsets !== undefined) { set('toolsets', JSON.stringify(p.toolsets.filter((t) => /^[a-z0-9_-]{1,40}$/.test(t)))); reprovision = true; }
+  if (p.customBaseUrl !== undefined) { const { setSetting } = await import('./db.js'); setSetting(`customBaseUrl:${id}`, p.customBaseUrl); reprovision = true; }
+  if (reprovision) return provisionAgent(id);
+  emitAgent(id);
+  return getAgent(id);
+}
+
+export async function deleteAgent(id: string): Promise<boolean> {
+  const r = getAgentRow(id);
+  if (!r || r.is_main) return false;
+  const ownedChats = (db.prepare('SELECT id FROM chats WHERE agent_id=?').all(id) as { id: string }[]).map((c) => c.id);
+  const attachPaths = ownedChats.length
+    ? (db.prepare(`SELECT path FROM attachments WHERE chat_id IN (${ownedChats.map(() => '?').join(',')})`).all(...ownedChats) as { path: string }[]).map((a) => a.path)
+    : [];
+  db.transaction(() => {
+    for (const cid of ownedChats) {
+      db.prepare('DELETE FROM rows_fts WHERE chat_id=?').run(cid);
+      db.prepare('DELETE FROM notifications WHERE chat_id=?').run(cid);
+      db.prepare('DELETE FROM email_drafts WHERE chat_id=?').run(cid);
+      db.prepare('DELETE FROM approvals WHERE chat_id=?').run(cid);
+      db.prepare("DELETE FROM links WHERE (from_type='chat' AND from_id=?) OR (to_type='chat' AND to_id=?)").run(cid, cid);
+    }
+    db.prepare('DELETE FROM screens WHERE agent_id=?').run(id);
+    db.prepare('DELETE FROM takeovers WHERE agent_id=?').run(id);
+    db.prepare('DELETE FROM rules WHERE agent_id=?').run(id);
+    db.prepare('DELETE FROM approvals WHERE agent_id=?').run(id);
+    db.prepare('DELETE FROM notifications WHERE agent_id=?').run(id);
+    db.prepare('DELETE FROM routine_runs_seen WHERE agent_id=?').run(id);
+    db.prepare("DELETE FROM facts WHERE scope='agent' AND agent_id=?").run(id);
+    db.prepare('DELETE FROM budgets WHERE agent_id=?').run(id);
+    db.prepare('UPDATE goals SET agent_id=NULL WHERE agent_id=?').run(id);
+    db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run(`customBaseUrl:${id}`, `memory.rendered:${id}`);
+    db.prepare('DELETE FROM agents WHERE id=?').run(id);
+  })();
+  for (const p of attachPaths) { try { fs.unlinkSync(p); } catch { /* already gone */ } }
+  clearLiveForAgent(id);
+  evictHermesClient(r.profile);
+  hub.emit({ type: 'roster' });
+  await deleteProfile(r.profile);
+  return true;
+}
+
+export function setMainAgent(id: string) {
+  if (!getAgentRow(id)) return;
+  db.prepare('UPDATE agents SET is_main = (id = ?)').run(id);
+  hub.emit({ type: 'roster' });
+}
+
+export const agentSoul = { read: (a: Agent) => readSoul(a.profile), write: (a: Agent, text: string) => writeSoul(a.profile, text) };
+
+/** Re-sync every profile (boot, plugin update, secret or memory provider change). */
+export async function provisionAll(): Promise<void> {
+  for (const a of db.prepare('SELECT id FROM agents').all() as any[]) await provisionAgent(a.id);
+}
+
+/** In test mode a new install points its first agent at the scripted test model so it works with no credentials. */
+export const defaultModel = () => (config.testMode ? { provider: 'custom', model: 'kano-scripted-test' } : { provider: '', model: '' });

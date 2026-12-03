@@ -1,0 +1,187 @@
+# Kano Bot's local computer: one Debian 13 virtual machine run by Lima on Apple's
+# Virtualization framework (native arm64, no emulation).
+#
+# Created by Kano Bot (Computer tab → "Set up the local computer") or by hand with
+# scripts/kano-vm.sh create. CPU, memory and disk are passed on the command line.
+#
+# What this file guarantees:
+#   - nothing from the Mac is mounted into the machine (mounts: [])
+#   - your SSH keys and SSH agent are not shared with it
+#   - the only ports forwarded are the desktops' VNC ports, to 127.0.0.1 on the Mac
+#   - agents work as unprivileged Linux users, one user per agent, with no sudo
+#   - those users cannot reach the Mac or other machines on your home network
+minimumLimaVersion: 2.0.0
+
+base:
+- template:_images/debian-13
+
+vmType: vz
+arch: aarch64
+mounts: []
+containerd:
+  system: false
+  user: false
+rosetta:
+  enabled: false
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+# The machine's own administrator account. Not your Mac user name, so that name is not visible inside.
+user:
+  name: kanoadmin
+video:
+  display: none
+
+# Guest 127.0.0.1:5901-5908 (one VNC server per desktop) → Mac 127.0.0.1:15901-15908.
+# Everything else is explicitly not forwarded.
+portForwards:
+- guestPortRange: [5901, 5908]
+  hostPortRange: [15901, 15908]
+- guestIP: 0.0.0.0
+  proto: any
+  ignore: true
+- guestIP: 127.0.0.1
+  proto: any
+  ignore: true
+
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    export DEBIAN_FRONTEND=noninteractive
+    STAMP=/etc/kano/provisioned-v1
+    mkdir -p /etc/kano/vnc
+    chmod 711 /etc/kano
+    chmod 700 /etc/kano/vnc
+
+    if [ ! -e "$STAMP" ]; then
+      apt-get update
+      apt-get install -y --no-install-recommends \
+        xfce4 xfce4-terminal dbus-x11 xauth x11-xserver-utils x11-utils \
+        tigervnc-standalone-server tigervnc-tools \
+        xdotool imagemagick xclip \
+        chromium \
+        fonts-dejavu-core fonts-liberation fonts-noto-color-emoji \
+        nftables ca-certificates curl git python3 unzip zip less nano
+      apt-get clean
+      systemctl disable --now lightdm 2>/dev/null || true
+    fi
+
+    # ---- agents may not reach the Mac or the home network -------------------
+    # Agent users have ids 3000-3999. They get the internet, DNS and this
+    # machine's own loopback, and nothing in a private address range.
+    cat > /etc/nftables.conf <<'NFT'
+    #!/usr/sbin/nft -f
+    flush ruleset
+    table inet kano {
+      chain output {
+        type filter hook output priority 0; policy accept;
+        meta skuid != 3000-3999 accept
+        oifname "lo" accept
+        udp dport 53 accept
+        tcp dport 53 accept
+        ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 } reject
+        ip6 daddr { fc00::/7, fe80::/10 } reject
+      }
+    }
+    NFT
+    sed -i 's/^    //' /etc/nftables.conf
+    systemctl enable nftables
+    systemctl restart nftables
+
+    # ---- one desktop: an X server with VNC on loopback, and an Xfce session --
+    cat > /usr/local/bin/kano-desktop <<'DESK'
+    #!/bin/bash
+    # Runs as the agent's own Linux user. kano-desktop <display-number> <WxH>
+    set -u
+    N="$1"; GEOM="${2:-1280x800}"
+    export DISPLAY=":$N" HOME="${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
+    cd "$HOME"
+    rm -f "/tmp/.X$N-lock" "/tmp/.X11-unix/X$N" 2>/dev/null
+    touch "$HOME/.Xauthority"; chmod 600 "$HOME/.Xauthority"
+    xauth -f "$HOME/.Xauthority" remove ":$N" 2>/dev/null
+    xauth -f "$HOME/.Xauthority" add ":$N" . "$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    Xtigervnc ":$N" -geometry "$GEOM" -depth 24 -rfbport "$((5900 + N))" -localhost \
+      -SecurityTypes VncAuth -PasswordFile "$HOME/.kano-vnc" -auth "$HOME/.Xauthority" \
+      -AlwaysShared -AcceptSetDesktopSize=0 -desktop "Kano desktop $N" &
+    XPID=$!
+    trap 'kill $XPID 2>/dev/null' EXIT
+    for _ in $(seq 1 50); do [ -S "/tmp/.X11-unix/X$N" ] && break; sleep 0.2; done
+    xsetroot -solid '#4a4640' 2>/dev/null
+    dbus-run-session -- startxfce4 &
+    wait $XPID
+    DESK
+    sed -i 's/^    //' /usr/local/bin/kano-desktop
+    chmod 755 /usr/local/bin/kano-desktop
+
+    # kano-screen-up <display-number> <agent-key> <WxH>: make sure that agent's
+    # user exists and its desktop is running on that display. Prints the user name.
+    cat > /usr/local/bin/kano-screen-up <<'UP'
+    #!/bin/bash
+    set -eu
+    N="$1"; KEY="$2"; GEOM="${3:-1280x800}"
+    case "$N" in [1-8]) ;; *) echo "bad display" >&2; exit 2 ;; esac
+    case "$KEY" in *[!a-z0-9]*|'') echo "bad agent key" >&2; exit 2 ;; esac
+    U="ka$KEY"
+    if ! id "$U" >/dev/null 2>&1; then
+      NEXT=$(awk -F: '$3>=3000 && $3<4000 {print $3}' /etc/passwd | sort -n | tail -1)
+      useradd --create-home --shell /bin/bash --uid "$(( ${NEXT:-2999} + 1 ))" --user-group "$U"
+      chmod 700 "/home/$U"
+    fi
+    install -d -o "$U" -g "$U" -m 700 "/home/$U/work" "/home/$U/browser"
+    UNIT="kano-desktop-$N"
+    OWNER="$(systemctl show -p User --value "$UNIT" 2>/dev/null || true)"
+    if systemctl is-active --quiet "$UNIT" && [ "$OWNER" = "$U" ]; then echo "$U"; exit 0; fi
+    systemctl stop "$UNIT" 2>/dev/null || true
+    systemctl reset-failed "$UNIT" 2>/dev/null || true
+    # A fresh VNC password for every start of a desktop. The readable copy is root-only.
+    PASS="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 8)"
+    umask 077
+    printf '%s' "$PASS" > "/etc/kano/vnc/$N.pass"
+    printf '%s\n' "$PASS" | vncpasswd -f > "/home/$U/.kano-vnc"
+    chown "$U:$U" "/home/$U/.kano-vnc"; chmod 600 "/home/$U/.kano-vnc"
+    systemd-run --quiet --unit "$UNIT" --uid "$U" --gid "$U" --working-directory "/home/$U" \
+      --setenv HOME="/home/$U" --setenv USER="$U" --setenv LOGNAME="$U" \
+      --property Restart=on-failure --property RestartSec=2 --property MemoryMax=3G --property TasksMax=1500 \
+      /usr/local/bin/kano-desktop "$N" "$GEOM"
+    for _ in $(seq 1 60); do [ -S "/tmp/.X11-unix/X$N" ] && break; sleep 0.25; done
+    echo "$U"
+    UP
+    sed -i 's/^    //' /usr/local/bin/kano-screen-up
+    chmod 755 /usr/local/bin/kano-screen-up
+
+    cat > /usr/local/bin/kano-screen-down <<'DOWN'
+    #!/bin/bash
+    N="$1"
+    case "$N" in [1-8]) ;; *) exit 2 ;; esac
+    systemctl stop "kano-desktop-$N" 2>/dev/null || true
+    systemctl reset-failed "kano-desktop-$N" 2>/dev/null || true
+    rm -f "/etc/kano/vnc/$N.pass"
+    DOWN
+    sed -i 's/^    //' /usr/local/bin/kano-screen-down
+    chmod 755 /usr/local/bin/kano-screen-down
+
+    # kano-screens: which desktops are running, and for whom. "<n> <user>" per line.
+    cat > /usr/local/bin/kano-screens <<'LIST'
+    #!/bin/bash
+    for N in 1 2 3 4 5 6 7 8; do
+      if systemctl is-active --quiet "kano-desktop-$N"; then echo "$N $(systemctl show -p User --value "kano-desktop-$N")"; fi
+    done
+    LIST
+    sed -i 's/^    //' /usr/local/bin/kano-screens
+    chmod 755 /usr/local/bin/kano-screens
+
+    touch "$STAMP"
+
+probes:
+- description: "the desktop packages are installed"
+  script: |
+    #!/bin/bash
+    set -eu
+    timeout 900 bash -c 'until [ -e /etc/kano/provisioned-v1 ]; do sleep 3; done'
+  hint: "See /var/log/cloud-init-output.log inside the machine."
+
+message: |
+  Kano Bot's local computer is ready. It is managed from the Computer tab in Kano Bot,
+  or with scripts/kano-vm.sh.

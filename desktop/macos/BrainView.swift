@@ -1,0 +1,1200 @@
+import AppKit
+import SwiftUI
+
+private extension Value {
+    var brainKey: String {
+        for k in ["id", "path", "nodeId"] {
+            let s = string(k)
+            if !s.isEmpty { return s }
+        }
+        return display
+    }
+
+    var isNullValue: Bool {
+        if case .null = self { return true }
+        return false
+    }
+
+    func intValue(_ key: String) -> Int {
+        if case .number(let n) = self[key] { return Int(n) }
+        return 0
+    }
+
+    func boolValue(_ key: String) -> Bool {
+        if case .bool(let b) = self[key] { return b }
+        return false
+    }
+}
+
+private func brainColorFor(_ type: String) -> Color {
+    switch type {
+    case "person": return Color(red: 0.06, green: 0.56, blue: 0.52)
+    case "place": return Color(red: 0.34, green: 0.58, blue: 0.14)
+    case "project": return Color(red: 0.35, green: 0.34, blue: 0.84)
+    case "goal": return Color(red: 0.80, green: 0.50, blue: 0.08)
+    case "decision": return Color(red: 0.82, green: 0.33, blue: 0.12)
+    case "vault": return Color(red: 0.08, green: 0.52, blue: 0.78)
+    case "device": return Color(red: 0.82, green: 0.18, blue: 0.35)
+    case "topic": return Color(red: 0.58, green: 0.24, blue: 0.80)
+    case "preference": return Color(red: 0.72, green: 0.34, blue: 0.14)
+    case "model": return Color(red: 0.12, green: 0.52, blue: 0.48)
+    default: return Color.primary
+    }
+}
+
+private func stripFrontmatter(_ md: String) -> String {
+    guard md.hasPrefix("---") else { return md }
+    if let range = md.range(of: "\n---", range: md.index(md.startIndex, offsetBy: 3)..<md.endIndex) {
+        return String(md[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return md
+}
+
+private struct BrainGraphCanvas: View {
+    let nodes: [Value]
+    let edges: [Value]
+    let loadError: String
+    let softEdge: Color
+    @Binding var selectedNodeId: String?
+
+    @State private var zoom: CGFloat = 1.0
+    @State private var pan: CGSize = .zero
+    @State private var dragStart: CGSize = .zero
+
+    private func nodePosition(_ id: String, index: Int, total: Int, in size: CGSize) -> CGPoint {
+        var h: UInt64 = 14695981039346656037
+        for b in id.utf8 { h ^= UInt64(b); h = h &* 1099511628211 }
+        let angle = (Double(index) / Double(max(1, total))) * .pi * 2.0 + Double(h % 360) * 0.002
+        let rFrac = 0.22 + 0.62 * Double((h >> 12) % 1000) / 1000.0
+        let rx = (size.width * 0.42) * rFrac
+        let ry = (size.height * 0.40) * rFrac
+        return CGPoint(
+            x: size.width / 2 + CGFloat(cos(angle) * rx) * zoom + pan.width,
+            y: size.height / 2 + CGFloat(sin(angle) * ry) * zoom + pan.height
+        )
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            GeometryReader { geo in
+                let posMap: [String: CGPoint] = Dictionary(nodes.enumerated().map { idx, n in
+                    (n.string("id"), nodePosition(n.string("id"), index: idx, total: nodes.count, in: geo.size))
+                }, uniquingKeysWith: { first, _ in first })
+                Canvas { ctx, size in
+                    let step: CGFloat = 36
+                    var gx: CGFloat = 0
+                    while gx < size.width {
+                        var p = Path(); p.move(to: CGPoint(x: gx, y: 0)); p.addLine(to: CGPoint(x: gx, y: size.height))
+                        ctx.stroke(p, with: .color(Color.primary.opacity(0.028)), lineWidth: 1)
+                        gx += step
+                    }
+                    var gy: CGFloat = 0
+                    while gy < size.height {
+                        var p = Path(); p.move(to: CGPoint(x: 0, y: gy)); p.addLine(to: CGPoint(x: size.width, y: gy))
+                        ctx.stroke(p, with: .color(Color.primary.opacity(0.028)), lineWidth: 1)
+                        gy += step
+                    }
+                    for e in edges {
+                        guard let a = posMap[e.string("from")], let b = posMap[e.string("to")] else { continue }
+                        let active = selectedNodeId != nil && (e.string("from") == selectedNodeId || e.string("to") == selectedNodeId)
+                        var line = Path(); line.move(to: a); line.addLine(to: b)
+                        ctx.stroke(line, with: .color(Color.primary.opacity(active ? 0.72 : (selectedNodeId == nil ? 0.18 : 0.06))), lineWidth: active ? 1.5 : 1)
+                    }
+                    for n in nodes {
+                        let id = n.string("id")
+                        guard let pt = posMap[id] else { continue }
+                        let isSel = id == selectedNodeId
+                        let deg = n.intValue("degree")
+                        let half = CGFloat(min(11, 5 + min(5, deg)))
+                        let col = brainColorFor(n.string("type"))
+                        let rect = CGRect(x: pt.x - half, y: pt.y - half, width: half * 2, height: half * 2)
+                        ctx.fill(Path(rect), with: .color(col))
+                        if isSel {
+                            ctx.stroke(Path(rect.insetBy(dx: -2, dy: -2)), with: .color(Color.primary), lineWidth: 2)
+                        }
+                        let lbl = String(n.string("label").prefix(22))
+                        ctx.draw(Text(lbl).font(.system(size: 10, design: .monospaced)).foregroundStyle(isSel ? Color.primary : Color.secondary), at: CGPoint(x: pt.x, y: pt.y + half + 9))
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { loc in
+                    let hit = nodes.reversed().first { n in
+                        guard let pt = posMap[n.string("id")] else { return false }
+                        return abs(pt.x - loc.x) <= 18 && abs(pt.y - loc.y) <= 18
+                    }
+                    selectedNodeId = hit?.string("id")
+                }
+                .gesture(DragGesture().onChanged { val in
+                    pan = CGSize(width: dragStart.width + val.translation.width, height: dragStart.height + val.translation.height)
+                }.onEnded { _ in dragStart = pan })
+            }
+
+            if nodes.isEmpty && loadError.isEmpty {
+                VStack(spacing: 6) {
+                    Text("No connections yet").font(.system(size: 13, weight: .medium, design: .monospaced))
+                    Text("Add memories, link Vault notes with [[WikiLinks]], or create projects.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+            }
+
+            HStack(spacing: 4) {
+                Button("+") { zoom = min(2.4, zoom * 1.2) }.buttonStyle(RoomControlStyle())
+                Button("−") { zoom = max(0.4, zoom * 0.82) }.buttonStyle(RoomControlStyle())
+                Button("Fit") { zoom = 1.0; pan = .zero; dragStart = .zero }.buttonStyle(RoomControlStyle())
+            }.padding(8)
+        }.frame(minHeight: 460).background(Color.floating).border(softEdge)
+    }
+}
+
+struct BrainView: View {
+    @EnvironmentObject private var model: Model
+    @State private var tab = "overview"
+    @State private var busy = false
+    @State private var notice = ""
+    @State private var loadError = ""
+
+    // Overview
+    @State private var overview: Value?
+    @State private var quickText = ""
+    @State private var quickScope = "global"
+
+    // Memories
+    @State private var memories: [Value] = []
+    @State private var memScope = ""
+    @State private var memEpistemic = ""
+    @State private var memQuery = ""
+    @State private var memMode = "list"
+    @State private var recallHits: [Value] = []
+    @State private var reflectAnswer = ""
+    @State private var composerOpen = false
+    @State private var newMemText = ""
+    @State private var newMemScope = "global"
+    @State private var newMemEpistemic = "user_explicit"
+    @State private var newMemPinned = false
+    @State private var editingMemId: String?
+    @State private var editMemText = ""
+    @State private var editSupersede = true
+
+    // Knowledge Vault
+    @State private var vault: Value?
+    @State private var vaultFolder = ""
+    @State private var vaultSearch = ""
+    @State private var selectedVaultPath: String?
+    @State private var vaultNoteData: Value?
+    @State private var vaultMode = "preview"
+    @State private var draftContent = ""
+    @State private var vaultDirty = false
+    @State private var showVersions = false
+    @State private var creatingNote = false
+    @State private var newNotePath = "Knowledge/"
+
+    // Projects
+    @State private var projects: [Value] = []
+    @State private var selectedProjectId: String?
+    @State private var projectDetail: Value?
+    @State private var creatingProject = false
+    @State private var newProjName = ""
+    @State private var newProjSummary = ""
+    @State private var newProjMem = ""
+
+    // Connections
+    @State private var connections: Value?
+    @State private var selectedNodeId: String?
+    @State private var hiddenTypes: Set<String> = []
+
+    // Activity
+    @State private var activityEvents: [Value] = []
+    @State private var activityKind = ""
+
+    // Settings & MCP
+    @State private var brainSettings: Value?
+    @State private var setMode = "local"
+    @State private var setProvider = "openai-codex"
+    @State private var setModel = ""
+    @State private var setRemoteUrl = ""
+    @State private var setLlmKey = ""
+    @State private var setVaultPath = ""
+    @State private var setAutoRecall = true
+    @State private var setAutoRetain = true
+    @State private var setEventLibrarian = true
+    @State private var mcp: Value?
+    @State private var tokenName = ""
+    @State private var tokenScope = "read_write"
+    @State private var freshSecret = ""
+
+    private let softEdge = Color.primary.opacity(0.14)
+    private let allGraphTypes = ["fact", "person", "place", "project", "goal", "decision", "vault", "device", "topic", "preference", "model", "document"]
+
+    private func formatError(_ error: Error) -> String {
+        let msg = error.localizedDescription
+        if msg.contains("404") || msg.contains("not found") {
+            let whereHost = model.base.host ?? model.base.absoluteString
+            return "Second Brain v2 endpoints were not found on \(whereHost). Update and restart the Kano server."
+        }
+        return msg
+    }
+
+    private func runAction(_ success: String? = nil, _ work: @escaping () async throws -> Void) {
+        busy = true
+        loadError = ""
+        Task {
+            defer { busy = false }
+            do {
+                try await work()
+                if let s = success { notice = s }
+            } catch {
+                if !(error is AuthExpiredError) { loadError = formatError(error) }
+            }
+        }
+    }
+
+    private func loadActiveTab() async {
+        do {
+            switch tab {
+            case "overview":
+                overview = try await model.request("brain/overview")
+            case "memories":
+                var c = URLComponents()
+                var items: [URLQueryItem] = [URLQueryItem(name: "limit", value: "200")]
+                if !memScope.isEmpty { items.append(URLQueryItem(name: "scope", value: memScope)) }
+                if !memEpistemic.isEmpty { items.append(URLQueryItem(name: "epistemic", value: memEpistemic)) }
+                if memMode == "list", !memQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    items.append(URLQueryItem(name: "q", value: memQuery.trimmingCharacters(in: .whitespacesAndNewlines)))
+                }
+                c.queryItems = items
+                let r: Value = try await model.request("brain/memories?" + (c.percentEncodedQuery ?? ""))
+                memories = r["memories"].elements
+            case "knowledge":
+                var path = "brain/vault"
+                if !vaultFolder.isEmpty {
+                    var c = URLComponents()
+                    c.queryItems = [URLQueryItem(name: "folder", value: vaultFolder)]
+                    path += "?" + (c.percentEncodedQuery ?? "")
+                }
+                let v: Value = try await model.request(path)
+                vault = v
+                if selectedVaultPath == nil, let first = v["notes"].elements.first {
+                    await openVaultNote(first.string("path"))
+                }
+            case "projects":
+                let r: Value = try await model.request("brain/projects")
+                projects = r["projects"].elements
+                if selectedProjectId == nil, let first = projects.first {
+                    selectedProjectId = first.string("id")
+                }
+                if let pid = selectedProjectId {
+                    projectDetail = try await model.request("brain/projects/" + pid)
+                }
+            case "connections":
+                connections = try await model.request("brain/connections")
+            case "activity":
+                var path = "brain/activity?limit=120"
+                if !activityKind.isEmpty { path += "&kind=" + activityKind }
+                let r: Value = try await model.request(path)
+                activityEvents = r["events"].elements
+            case "settings":
+                async let s: Value = model.request("brain/settings")
+                async let m: Value = model.request("brain/mcp/tokens")
+                let (sv, mv) = try await (s, m)
+                brainSettings = sv
+                mcp = mv
+                let cfg = sv["settings"]
+                setMode = cfg.string("mode").isEmpty ? "local" : cfg.string("mode")
+                setProvider = cfg.string("llmProvider").isEmpty ? "none" : cfg.string("llmProvider")
+                setModel = cfg.string("llmModel")
+                setRemoteUrl = cfg.string("remoteUrl")
+                setVaultPath = cfg.string("vaultPath")
+                setAutoRecall = cfg.boolValue("autoRecall")
+                setAutoRetain = cfg.boolValue("autoRetain")
+                setEventLibrarian = cfg.boolValue("librarianEventDriven")
+            default:
+                break
+            }
+            loadError = ""
+        } catch {
+            if !(error is AuthExpiredError) { loadError = formatError(error) }
+        }
+    }
+
+    private func openVaultNote(_ path: String) async {
+        do {
+            var c = URLComponents()
+            c.queryItems = [URLQueryItem(name: "path", value: path)]
+            let res: Value = try await model.request("brain/vault/note?" + (c.percentEncodedQuery ?? ""))
+            selectedVaultPath = path
+            vaultNoteData = res
+            draftContent = res["note"].string("content")
+            vaultDirty = false
+            showVersions = false
+        } catch {
+            if !(error is AuthExpiredError) { loadError = formatError(error) }
+        }
+    }
+
+    private func jumpToVault(_ path: String) {
+        tab = "knowledge"
+        Task { await openVaultNote(path) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Brain").font(.title2.bold())
+                        Text("Hindsight memory engine, Knowledge Vault, projects, Librarian, and MCP")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Refresh") { Task { await loadActiveTab() } }.buttonStyle(RoomControlStyle()).disabled(busy)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    SquareSegments(label: "Second brain sections", selection: $tab, options: [
+                        ("overview", "Overview"),
+                        ("memories", "Memories"),
+                        ("knowledge", "Knowledge"),
+                        ("projects", "Projects"),
+                        ("connections", "Connections"),
+                        ("activity", "Activity"),
+                        ("settings", "Settings"),
+                    ])
+                }
+
+                if !loadError.isEmpty {
+                    Text(loadError).font(.caption).foregroundStyle(.red).padding(10).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                }
+                if !notice.isEmpty {
+                    HStack {
+                        Text(notice).font(.caption)
+                        Spacer()
+                        Button("Dismiss") { notice = "" }.buttonStyle(RoomControlStyle())
+                    }.padding(8).detailSurface()
+                }
+
+                switch tab {
+                case "overview": overviewSection
+                case "memories": memoriesSection
+                case "knowledge": knowledgeSection
+                case "projects": projectsSection
+                case "connections": connectionsSection
+                case "activity": activitySection
+                default: settingsSection
+                }
+            }.padding(20)
+        }
+        .background(Color.canvas)
+        .task(id: tab) { await loadActiveTab() }
+        .onChange(of: model.brainTick) { _, _ in Task { await loadActiveTab() } }
+        .onChange(of: memScope) { _, _ in if tab == "memories" { Task { await loadActiveTab() } } }
+        .onChange(of: memEpistemic) { _, _ in if tab == "memories" { Task { await loadActiveTab() } } }
+        .onChange(of: vaultFolder) { _, _ in if tab == "knowledge" { Task { await loadActiveTab() } } }
+        .onChange(of: activityKind) { _, _ in if tab == "activity" { Task { await loadActiveTab() } } }
+    }
+
+    // MARK: - 1. Overview
+
+    @ViewBuilder private var overviewSection: some View {
+        if let ov = overview {
+            let health = ov["health"]
+            let counts = ov["counts"]
+            let stateStr = health.string("state")
+
+            HStack(spacing: 10) {
+                Text("HINDSIGHT: \(stateStr.uppercased())")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.10))
+                Text("mode: \(health.string("mode"))").font(.caption).foregroundStyle(.secondary)
+                if !health.string("baseUrl").isEmpty {
+                    Text(health.string("baseUrl")).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !health.boolValue("installed") && health.string("mode") == "local" {
+                    Button("Install Hindsight") {
+                        runAction("Local Hindsight installed") {
+                            let _: Value = try await model.request("brain/hindsight/install", [:])
+                            await loadActiveTab()
+                        }
+                    }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                }
+                Button("Restart Engine") {
+                    runAction("Engine restart requested") {
+                        let _: Value = try await model.request("brain/hindsight/restart", [:])
+                        await loadActiveTab()
+                    }
+                }.buttonStyle(RoomControlStyle()).disabled(busy)
+                Button("Run Librarian") {
+                    runAction("Librarian pass complete") {
+                        let _: Value = try await model.request("brain/librarian/run", [:])
+                        await loadActiveTab()
+                    }
+                }.buttonStyle(RoomControlStyle()).disabled(busy)
+            }.padding(12).detailSurface()
+
+            HStack(spacing: 10) {
+                statBox("Memories", "\(counts.intValue("memories"))", "Hindsight + SQLite")
+                statBox("Vault Notes", "\(counts.intValue("documents"))", ov["vault"].boolValue("external") ? "External Obsidian" : "Managed Markdown")
+                statBox("Projects", "\(counts.intValue("projects"))", "Isolated banks")
+                statBox("Librarian Queue", "\(counts.intValue("pendingProposals"))", "Needs review")
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Quick remember").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                HStack(spacing: 8) {
+                    TextField("Durable fact, preference, decision, or core instruction…", text: $quickText)
+                        .textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                    SquareSegments(label: "Scope", selection: $quickScope, options: [("global", "Global"), ("core", "Core")])
+                    Button("Save") {
+                        let txt = quickText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !txt.isEmpty else { return }
+                        runAction("Saved to Second Brain") {
+                            let _: Value = try await model.request("brain/memories", ["content": txt, "scope": quickScope, "epistemicType": "user_explicit", "importance": 3])
+                            quickText = ""
+                            await loadActiveTab()
+                        }
+                    }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || quickText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }.padding(12).detailSurface()
+
+            let proposals = ov["pendingProposals"].elements
+            if !proposals.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("LIBRARIAN REVIEW QUEUE (\(proposals.count))").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                    ForEach(proposals, id: \.brainKey) { p in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(p.string("kind").replacingOccurrences(of: "_", with: " ").uppercased())
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
+                                Text(p.string("title")).font(.system(size: 13, weight: .semibold))
+                                Spacer()
+                            }
+                            Text(p.string("summary")).font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                Button("Approve") {
+                                    runAction("Proposal approved") {
+                                        let _: Value = try await model.request("brain/librarian/proposals/\(p.string("id"))/approve", [:])
+                                        await loadActiveTab()
+                                    }
+                                }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                                Button("Dismiss") {
+                                    runAction("Proposal dismissed") {
+                                        let _: Value = try await model.request("brain/librarian/proposals/\(p.string("id"))/reject", [:])
+                                        await loadActiveTab()
+                                    }
+                                }.buttonStyle(RoomControlStyle()).disabled(busy)
+                            }
+                        }.padding(10).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                    }
+                }
+            }
+
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("RECENT MEMORIES").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                    ForEach(ov["recentMemories"].elements, id: \.brainKey) { m in
+                        Button { tab = "memories" } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(m.string("scope")) · \(m.string("epistemicType"))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                                Text(m.string("content")).font(.system(size: 12)).lineLimit(2)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge)
+                        }.buttonStyle(.plain)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("RECENT VAULT NOTES").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                    ForEach(ov["recentDocs"].elements, id: \.brainKey) { d in
+                        Button { jumpToVault(d.string("path")) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(d.string("title")).font(.system(size: 12, weight: .semibold))
+                                Text(d.string("path")).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge)
+                        }.buttonStyle(.plain)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            Text("Loading Second Brain overview…").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func statBox(_ title: String, _ val: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+            Text(val).font(.system(size: 20, weight: .bold, design: .monospaced))
+            Text(sub).font(.caption2).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(10).detailSurface()
+    }
+
+    // MARK: - 2. Memories
+
+    @ViewBuilder private var memoriesSection: some View {
+        HStack(spacing: 8) {
+            TextField(memMode == "reflect" ? "Ask Hindsight to synthesize a brief…" : "Search or recall memories…", text: $memQuery)
+                .textFieldStyle(.plain).padding(8).background(Color.floating).border(softEdge)
+                .onSubmit { runMemQuery() }
+            SquareSegments(label: "Mode", selection: $memMode, options: [("list", "List"), ("recall", "Recall"), ("reflect", "Reflect")])
+            if memMode != "list" {
+                Button(memMode == "reflect" ? "Reflect" : "Recall") { runMemQuery() }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+            } else {
+                Button("Filter") { Task { await loadActiveTab() } }.buttonStyle(RoomControlStyle()).disabled(busy)
+            }
+            Button(composerOpen ? "Close" : "+ New") { composerOpen.toggle() }.buttonStyle(RoomControlStyle(primary: composerOpen))
+        }
+
+        HStack(alignment: .top, spacing: 12) {
+            SquareChoices(label: "Scope", selection: $memScope, options: [
+                ("", "All"), ("global", "Global"), ("project", "Project"), ("agent", "Agent"), ("core", "Core"), ("conversation", "Conversation"),
+            ])
+            SquareChoices(label: "Trust", selection: $memEpistemic, options: [
+                ("", "All"), ("user_explicit", "User stated"), ("verified_external", "Verified"), ("agent_observed", "Observed"), ("inferred", "Inferred"), ("unconfirmed", "Unconfirmed"),
+            ])
+        }
+
+        if composerOpen {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("ADD MEMORY RECORD").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                TextField("Clear, standalone fact, preference, decision, or lesson…", text: $newMemText, axis: .vertical)
+                    .lineLimit(2...5).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                HStack(spacing: 12) {
+                    SquareSegments(label: "Scope", selection: $newMemScope, options: [("global", "Global"), ("core", "Core"), ("agent", "Agent")])
+                    Toggle("Pin to Core", isOn: $newMemPinned).toggleStyle(TerminalToggle())
+                    Spacer()
+                    Button("Save memory") {
+                        let txt = newMemText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !txt.isEmpty else { return }
+                        runAction("Memory saved") {
+                            let _: Value = try await model.request("brain/memories", [
+                                "content": txt,
+                                "scope": newMemScope,
+                                "epistemicType": newMemEpistemic,
+                                "pinnedCore": newMemPinned || newMemScope == "core",
+                            ])
+                            newMemText = ""
+                            newMemPinned = false
+                            composerOpen = false
+                            await loadActiveTab()
+                        }
+                    }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || newMemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }.padding(12).detailSurface()
+        }
+
+        if !reflectAnswer.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("HINDSIGHT REFLECTION").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear") { reflectAnswer = "" }.buttonStyle(RoomControlStyle())
+                }
+                Text(reflectAnswer).font(.system(size: 13)).textSelection(.enabled)
+            }.padding(12).detailSurface()
+        }
+
+        if !recallHits.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("HYBRID RECALL HITS (\(recallHits.count))").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear") { recallHits = [] }.buttonStyle(RoomControlStyle())
+                }
+                ForEach(recallHits, id: \.brainKey) { h in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(h.string("scope")) · \(h.string("epistemicType"))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(h.string("content")).font(.system(size: 13)).textSelection(.enabled)
+                    }.padding(10).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                }
+            }
+        }
+
+        if memories.isEmpty {
+            Text("No matching memories.").font(.caption).foregroundStyle(.secondary).padding(12)
+        } else {
+            ForEach(memories, id: \.brainKey) { m in
+                let mid = m.string("id")
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(m.string("scope").uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
+                        Text(m.string("epistemicType")).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        if m.boolValue("pinnedCore") {
+                            Text("PINNED CORE").font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.14))
+                        }
+                        Spacer()
+                        Text(m.string("syncState")).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                    }
+
+                    if editingMemId == mid {
+                        TextField("Memory content", text: $editMemText, axis: .vertical)
+                            .lineLimit(2...5).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                        HStack(spacing: 8) {
+                            Toggle("Supersede old (keep history)", isOn: $editSupersede).toggleStyle(TerminalToggle())
+                            Spacer()
+                            Button("Save") {
+                                runAction("Memory updated") {
+                                    let _: Value = try await model.request("brain/memories/" + mid, ["content": editMemText.trimmingCharacters(in: .whitespacesAndNewlines), "supersedeOld": editSupersede], method: "PATCH")
+                                    editingMemId = nil
+                                    await loadActiveTab()
+                                }
+                            }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                            Button("Cancel") { editingMemId = nil }.buttonStyle(RoomControlStyle())
+                        }
+                    } else {
+                        Text(m.string("content")).font(.system(size: 13)).textSelection(.enabled)
+                        HStack(spacing: 8) {
+                            Text("bank: \(m.string("bankId")) · recalls: \(m.intValue("recallCount"))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Edit") {
+                                editingMemId = mid
+                                editMemText = m.string("content")
+                                editSupersede = true
+                            }.buttonStyle(RoomControlStyle())
+                            Button(m.boolValue("pinnedCore") ? "Unpin" : "Pin Core") {
+                                runAction("Updated core pin") {
+                                    let _: Value = try await model.request("brain/memories/" + mid, ["pinnedCore": !m.boolValue("pinnedCore")], method: "PATCH")
+                                    await loadActiveTab()
+                                }
+                            }.buttonStyle(RoomControlStyle()).disabled(busy)
+                            Button("Delete") {
+                                runAction("Memory deleted") {
+                                    let _: Value = try await model.request("brain/memories/" + mid, method: "DELETE")
+                                    await loadActiveTab()
+                                }
+                            }.buttonStyle(RoomControlStyle()).disabled(busy)
+                        }
+                    }
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+            }
+        }
+    }
+
+    private func runMemQuery() {
+        let q = memQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { recallHits = []; reflectAnswer = ""; return }
+        if memMode == "recall" {
+            runAction {
+                var c = URLComponents()
+                c.queryItems = [URLQueryItem(name: "q", value: q), URLQueryItem(name: "limit", value: "20")]
+                let r: Value = try await model.request("brain/memories/search?" + (c.percentEncodedQuery ?? ""))
+                recallHits = r["results"].elements
+                reflectAnswer = ""
+            }
+        } else if memMode == "reflect" {
+            runAction {
+                let r: Value = try await model.request("brain/memories/reflect", ["query": q])
+                reflectAnswer = r.string("answer")
+                recallHits = []
+            }
+        } else {
+            Task { await loadActiveTab() }
+        }
+    }
+
+    // MARK: - 3. Knowledge Vault
+
+    @ViewBuilder private var knowledgeSection: some View {
+        let notes = vault?["notes"].elements ?? []
+        let folders = vault?["folders"].elements.map(\.display) ?? []
+        let root = vault?.string("root") ?? "~/.kanobot/vault"
+        let filteredNotes = vaultSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? notes
+            : notes.filter {
+                $0.string("title").localizedCaseInsensitiveContains(vaultSearch) ||
+                $0.string("path").localizedCaseInsensitiveContains(vaultSearch)
+            }
+
+        HStack(spacing: 8) {
+            Text(root).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Button("+ New note") { creatingNote.toggle() }.buttonStyle(RoomControlStyle(primary: creatingNote))
+            Button("Reindex") {
+                runAction("Reindexed Knowledge Vault") {
+                    let _: Value = try await model.request("brain/vault/reindex", [:])
+                    await loadActiveTab()
+                }
+            }.buttonStyle(RoomControlStyle()).disabled(busy)
+        }.padding(10).detailSurface()
+
+        if creatingNote {
+            HStack(spacing: 8) {
+                TextField("Folder/Note-Name.md", text: $newNotePath).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                Button("Create") {
+                    let clean = newNotePath.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { return }
+                    let finalPath = clean.hasSuffix(".md") ? clean : clean + ".md"
+                    let title = URL(fileURLWithPath: finalPath).deletingPathExtension().lastPathComponent
+                    let tpl = "---\ntitle: \(title)\ntype: note\ntags: []\nepistemic: user_explicit\n---\n\n# \(title)\n\n"
+                    runAction("Created \(finalPath)") {
+                        let _: Value = try await model.request("brain/vault/note", ["path": finalPath, "content": tpl, "reason": "Created note"], method: "PUT")
+                        creatingNote = false
+                        vaultMode = "edit"
+                        await loadActiveTab()
+                        await openVaultNote(finalPath)
+                    }
+                }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+            }.padding(10).detailSurface()
+        }
+
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Filter vault notes…", text: $vaultSearch).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
+                SquareChoices(label: "Folder", selection: $vaultFolder, options: [("", "All folders")] + folders.map { ($0, $0) })
+                ForEach(filteredNotes, id: \.brainKey) { n in
+                    let p = n.string("path")
+                    let sel = selectedVaultPath == p
+                    Button { Task { await openVaultNote(p) } } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(n.string("title")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                            Text(p).font(.system(size: 10, design: .monospaced)).foregroundStyle(sel ? Color.canvas.opacity(0.8) : .secondary).lineLimit(1)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(7)
+                            .background(sel ? Color.primary : Color.canvas)
+                            .foregroundStyle(sel ? Color.canvas : Color.primary)
+                            .border(softEdge)
+                    }.buttonStyle(.plain)
+                }
+            }.frame(width: 240).padding(10).detailSurface()
+
+            VStack(alignment: .leading, spacing: 10) {
+                if let nd = vaultNoteData, let selPath = selectedVaultPath {
+                    let note = nd["note"]
+                    let versions = nd["versions"].elements
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(note.string("title")).font(.headline)
+                            Text(selPath).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        SquareSegments(label: "View mode", selection: $vaultMode, options: [("preview", "Preview"), ("edit", "Edit")])
+                        Button("Versions (\(versions.count))") { showVersions.toggle() }.buttonStyle(RoomControlStyle())
+                        if vaultDirty {
+                            Button("Save") {
+                                runAction("Saved \(selPath)") {
+                                    let _: Value = try await model.request("brain/vault/note", ["path": selPath, "content": draftContent, "reason": "Edited in macOS app"], method: "PUT")
+                                    vaultDirty = false
+                                    await openVaultNote(selPath)
+                                }
+                            }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                        }
+                        Button("Delete") {
+                            runAction("Deleted \(selPath)") {
+                                var c = URLComponents(); c.queryItems = [URLQueryItem(name: "path", value: selPath)]
+                                let _: Value = try await model.request("brain/vault/note?" + (c.percentEncodedQuery ?? ""), method: "DELETE")
+                                selectedVaultPath = nil
+                                vaultNoteData = nil
+                                await loadActiveTab()
+                            }
+                        }.buttonStyle(RoomControlStyle()).disabled(busy)
+                    }
+
+                    if showVersions {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("VERSION HISTORY").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                            ForEach(versions, id: \.brainKey) { ver in
+                                HStack {
+                                    Text("\(ver.string("actor")) · \(ver.string("reason"))").font(.caption)
+                                    Spacer()
+                                    Button("Restore") {
+                                        runAction("Restored version") {
+                                            let _: Value = try await model.request("brain/vault/restore", ["path": selPath, "versionId": ver.string("id")])
+                                            await openVaultNote(selPath)
+                                        }
+                                    }.buttonStyle(RoomControlStyle()).disabled(busy)
+                                }
+                            }
+                        }.padding(8).background(Color.canvas).border(softEdge)
+                    }
+
+                    if vaultMode == "preview" {
+                        Text(stripFrontmatter(draftContent))
+                            .font(.system(size: 13)).lineSpacing(4).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, minHeight: 340, alignment: .topLeading)
+                            .padding(12).background(Color.canvas).border(softEdge)
+                    } else {
+                        TextEditor(text: Binding(get: { draftContent }, set: { draftContent = $0; vaultDirty = true }))
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(minHeight: 380).padding(6).background(Color.canvas).border(softEdge)
+                    }
+
+                    let wikilinks = note["wikilinks"].elements.map(\.display)
+                    let backlinks = note["backlinks"].elements.map(\.display)
+                    if !wikilinks.isEmpty || !backlinks.isEmpty {
+                        HStack(alignment: .top, spacing: 12) {
+                            if !wikilinks.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("OUTGOING [[WIKILINKS]]").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                                    FlowLayout(spacing: 4) {
+                                        ForEach(wikilinks, id: \.self) { wl in
+                                            Button("[[\(wl)]]") {
+                                                let low = wl.lowercased()
+                                                if let hit = notes.first(where: { $0.string("title").lowercased() == low || $0.string("path").lowercased().hasSuffix(low + ".md") }) {
+                                                    Task { await openVaultNote(hit.string("path")) }
+                                                }
+                                            }.buttonStyle(RoomControlStyle())
+                                        }
+                                    }
+                                }
+                            }
+                            if !backlinks.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("BACKLINKS").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                                    FlowLayout(spacing: 4) {
+                                        ForEach(backlinks, id: \.self) { bl in
+                                            Button(bl) { Task { await openVaultNote(bl) } }.buttonStyle(RoomControlStyle())
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text("Select a Markdown note on the left or create a new one.").font(.caption).foregroundStyle(.secondary).padding(20)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(12).detailSurface()
+        }
+    }
+
+    // MARK: - 4. Projects
+
+    @ViewBuilder private var projectsSection: some View {
+        HStack {
+            Text("Projects share an isolated Hindsight bank and Knowledge Vault folder across authorized agents.")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button(creatingProject ? "Close" : "+ New project") { creatingProject.toggle() }.buttonStyle(RoomControlStyle(primary: creatingProject))
+        }
+
+        if creatingProject {
+            HStack(spacing: 8) {
+                TextField("Project name", text: $newProjName).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                TextField("Summary (optional)", text: $newProjSummary).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                Button("Create") {
+                    let n = newProjName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !n.isEmpty else { return }
+                    runAction("Project created") {
+                        let created: Value = try await model.request("brain/projects", ["name": n, "summary": newProjSummary])
+                        newProjName = ""; newProjSummary = ""; creatingProject = false
+                        selectedProjectId = created.string("id")
+                        await loadActiveTab()
+                    }
+                }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || newProjName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.padding(10).detailSurface()
+        }
+
+        if projects.isEmpty {
+            Text("No projects yet. Create one above to scope memories and vault docs across agents.")
+                .font(.caption).foregroundStyle(.secondary).padding(12)
+        } else {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(projects, id: \.brainKey) { p in
+                        let pid = p.string("id")
+                        let sel = selectedProjectId == pid
+                        Button {
+                            selectedProjectId = pid
+                            Task { await loadActiveTab() }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.string("name")).font(.system(size: 13, weight: .semibold))
+                                Text("\(p["counts"].intValue("memories")) mem · \(p["counts"].intValue("documents")) docs")
+                                    .font(.system(size: 10, design: .monospaced)).foregroundStyle(sel ? Color.canvas.opacity(0.8) : .secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                                .background(sel ? Color.primary : Color.canvas)
+                                .foregroundStyle(sel ? Color.canvas : Color.primary)
+                                .border(softEdge)
+                        }.buttonStyle(.plain)
+                    }
+                }.frame(width: 230).padding(10).detailSurface()
+
+                if let d = projectDetail {
+                    let proj = d["project"]
+                    let pid = proj.string("id")
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(proj.string("name")).font(.headline)
+                                Text("bank: kano-project-\(pid) · vault: \(proj.string("vaultFolder"))").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Open Overview.md") { jumpToVault(proj.string("vaultFolder") + "/Overview.md") }.buttonStyle(RoomControlStyle())
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("AGENT ACCESS MATRIX").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                            ForEach(d["agents"].elements, id: \.brainKey) { a in
+                                let aid = a.string("id")
+                                let access = a.string("access")
+                                HStack {
+                                    Text(a.string("name")).font(.system(size: 12, weight: .medium))
+                                    Spacer()
+                                    SquareSegments(label: "Access", selection: Binding(
+                                        get: { access },
+                                        set: { nextRole in
+                                            runAction("Updated access") {
+                                                let _: Value = try await model.request("brain/projects/\(pid)/access", ["agentId": aid, "role": nextRole], method: "PUT")
+                                                await loadActiveTab()
+                                            }
+                                        }
+                                    ), options: [("none", "None"), ("read", "Read"), ("write", "Read & write")])
+                                }
+                            }
+                        }.padding(10).background(Color.canvas).border(softEdge)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("PROJECT MEMORIES (\(d["memories"].elements.count))").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                TextField("Add project requirement, decision, or constraint…", text: $newProjMem).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
+                                Button("Add") {
+                                    let t = newProjMem.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !t.isEmpty else { return }
+                                    runAction("Added project memory") {
+                                        let _: Value = try await model.request("brain/memories", ["content": t, "scope": "project", "projectId": pid, "epistemicType": "user_explicit", "importance": 3])
+                                        newProjMem = ""
+                                        await loadActiveTab()
+                                    }
+                                }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || newProjMem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
+                            ForEach(d["memories"].elements, id: \.brainKey) { m in
+                                Text(m.string("content")).font(.system(size: 12)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.canvas).border(softEdge)
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12).detailSurface()
+                }
+            }
+        }
+    }
+
+    // MARK: - 5. Connections
+
+    @ViewBuilder private var connectionsSection: some View {
+        let allNodes = connections?["nodes"].elements ?? []
+        let allEdges = connections?["edges"].elements ?? []
+        let visibleNodes = allNodes.filter { !hiddenTypes.contains($0.string("type")) }
+        let visibleIds = Set(visibleNodes.map { $0.string("id") })
+        let visibleEdges = allEdges.filter { visibleIds.contains($0.string("from")) && visibleIds.contains($0.string("to")) }
+        let selected = visibleNodes.first { $0.string("id") == selectedNodeId }
+
+        FlowLayout(spacing: 8) {
+            ForEach(allGraphTypes.filter { t in allNodes.contains { $0.string("type") == t } }, id: \.self) { t in
+                let on = !hiddenTypes.contains(t)
+                Button {
+                    if on { hiddenTypes.insert(t) } else { hiddenTypes.remove(t) }
+                } label: {
+                    HStack(spacing: 5) {
+                        Rectangle().fill(brainColorFor(t)).frame(width: 7, height: 7)
+                        Text(t).font(.system(size: 11, design: .monospaced))
+                    }.opacity(on ? 1 : 0.4)
+                }.buttonStyle(.plain)
+            }
+        }
+
+        HStack(alignment: .top, spacing: 14) {
+            BrainGraphCanvas(nodes: visibleNodes, edges: visibleEdges, loadError: loadError, softEdge: softEdge, selectedNodeId: $selectedNodeId)
+                .frame(maxWidth: .infinity)
+            if let node = selected {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(node.string("label")).font(.headline)
+                        Spacer()
+                        Button("Close") { selectedNodeId = nil }.buttonStyle(RoomControlStyle())
+                    }
+                    Text(node.string("subtitle")).font(.caption).foregroundStyle(.secondary)
+                    Text(node.string("detail")).font(.system(size: 12)).textSelection(.enabled)
+                    if !node.string("path").isEmpty {
+                        Button("Open in Knowledge Vault") { jumpToVault(node.string("path")) }.buttonStyle(RoomControlStyle(primary: true))
+                    }
+                }.frame(width: 280).padding(12).detailSurface()
+            }
+        }
+    }
+
+    // MARK: - 6. Activity
+
+    @ViewBuilder private var activitySection: some View {
+        SquareChoices(label: "Filter events", selection: $activityKind, options: [
+            ("", "All"), ("retain", "Retain"), ("recall", "Recall"), ("update", "Update"), ("delete", "Delete"), ("vault", "Vault"), ("librarian", "Librarian"), ("flag", "Flagged"),
+        ])
+
+        if activityEvents.isEmpty {
+            Text("No memory activity recorded yet.").font(.caption).foregroundStyle(.secondary).padding(12)
+        } else {
+            ForEach(activityEvents, id: \.brainKey) { ev in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(ev.string("kind").uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
+                        Text(ev.string("actor")).font(.system(size: 12, weight: .semibold))
+                        if !ev.string("scope").isEmpty {
+                            Text("scope: \(ev.string("scope"))").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(ev.string("summary")).font(.system(size: 12))
+                }.padding(10).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+            }
+        }
+    }
+
+    // MARK: - 7. Settings & MCP
+
+    @ViewBuilder private var settingsSection: some View {
+        if let bs = brainSettings {
+            let health = bs["health"]
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("HINDSIGHT MEMORY ENGINE").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Flush queue (\(health.intValue("queuePending")))") {
+                        runAction("Flushed memory queue") {
+                            let _: Value = try await model.request("brain/hindsight/flush", [:])
+                            await loadActiveTab()
+                        }
+                    }.buttonStyle(RoomControlStyle()).disabled(busy)
+                    Button("Run migration") {
+                        runAction("Legacy migration complete") {
+                            let _: Value = try await model.request("brain/migrate", ["force": true])
+                            await loadActiveTab()
+                        }
+                    }.buttonStyle(RoomControlStyle()).disabled(busy)
+                }
+
+                SquareChoices(label: "Engine mode", selection: $setMode, options: [
+                    ("local", "Local managed"), ("remote", "Self-hosted remote"), ("cloud", "Hindsight Cloud"), ("disabled", "SQLite fallback only"),
+                ])
+
+                SquareChoices(label: "Extraction LLM provider", selection: $setProvider, options: [
+                    ("none", "None"), ("openai-codex", "OpenAI Codex"), ("openai", "OpenAI"), ("anthropic", "Anthropic"), ("gemini", "Gemini"), ("openrouter", "OpenRouter"), ("ollama", "Ollama"),
+                ])
+
+                HStack(spacing: 8) {
+                    TextField("Extraction model (optional)", text: $setModel).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                    SecureField("LLM API key (stored in Keychain)", text: $setLlmKey).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                }
+
+                if setMode == "remote" || setMode == "cloud" {
+                    TextField("Remote Hindsight URL", text: $setRemoteUrl).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                }
+
+                TextField("External Obsidian Vault path (blank = ~/.kanobot/vault)", text: $setVaultPath).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+
+                HStack(spacing: 14) {
+                    Toggle("Auto pre-turn recall", isOn: $setAutoRecall).toggleStyle(TerminalToggle())
+                    Toggle("Auto post-turn retain", isOn: $setAutoRetain).toggleStyle(TerminalToggle())
+                    Toggle("Event-driven Librarian", isOn: $setEventLibrarian).toggleStyle(TerminalToggle())
+                }
+
+                Button("Save settings") {
+                    runAction("Second Brain settings saved") {
+                        var payload: [String: Any] = [
+                            "mode": setMode,
+                            "llmProvider": setProvider,
+                            "llmModel": setModel,
+                            "remoteUrl": setRemoteUrl,
+                            "vaultPath": setVaultPath,
+                            "autoRecall": setAutoRecall,
+                            "autoRetain": setAutoRetain,
+                            "librarianEventDriven": setEventLibrarian,
+                        ]
+                        if !setLlmKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            payload["llmApiKey"] = setLlmKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                        let _: Value = try await model.request("brain/settings", payload, method: "PATCH")
+                        setLlmKey = ""
+                        await loadActiveTab()
+                    }
+                }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+            }.padding(12).detailSurface()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("PER-AGENT MEMORY POLICIES").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                ForEach(bs["agents"].elements, id: \.brainKey) { a in
+                    let aid = a.string("id")
+                    let pol = a["policy"]
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(a.string("name")) · bank: kano-agent-\(aid)").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        FlowLayout(spacing: 12) {
+                            policyToggle("Read Global", aid, "readGlobal", pol.boolValue("readGlobal"))
+                            policyToggle("Write Global", aid, "writeGlobal", pol.boolValue("writeGlobal"))
+                            policyToggle("Read Own", aid, "readAgent", pol.boolValue("readAgent"))
+                            policyToggle("Write Own", aid, "writeAgent", pol.boolValue("writeAgent"))
+                            policyToggle("Vault Read", aid, "vaultRead", pol.boolValue("vaultRead"))
+                            policyToggle("Vault Write", aid, "vaultWrite", pol.boolValue("vaultWrite"))
+                            policyToggle("Auto Recall", aid, "autoRecall", pol.boolValue("autoRecall"))
+                            policyToggle("Auto Retain", aid, "autoRetain", pol.boolValue("autoRetain"))
+                        }
+                    }.padding(10).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                }
+            }
+
+            if let m = mcp {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("REMOTE MCP ACCESS").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                    HStack {
+                        Text(m.string("endpoint")).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                        Spacer()
+                        Button("Copy URL") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(m.string("endpoint"), forType: .string)
+                            notice = "Copied MCP endpoint"
+                        }.buttonStyle(RoomControlStyle())
+                    }
+                    if !freshSecret.isEmpty {
+                        HStack {
+                            Text("New token (shown once): \(freshSecret)").font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                            Spacer()
+                            Button("Copy") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(freshSecret, forType: .string)
+                                notice = "Copied MCP token"
+                            }.buttonStyle(RoomControlStyle())
+                        }.padding(8).background(Color.canvas).border(softEdge)
+                    }
+                    HStack(spacing: 8) {
+                        TextField("Token name (e.g. Claude Code)", text: $tokenName).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
+                        SquareSegments(label: "Scope", selection: $tokenScope, options: [("read_write", "Read & write"), ("read", "Read only")])
+                        Button("Create token") {
+                            let n = tokenName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !n.isEmpty else { return }
+                            runAction("MCP token created") {
+                                let res: Value = try await model.request("brain/mcp/tokens", ["name": n, "scope": tokenScope])
+                                freshSecret = res.string("secret")
+                                tokenName = ""
+                                await loadActiveTab()
+                            }
+                        }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || tokenName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    ForEach(m["tokens"].elements, id: \.brainKey) { t in
+                        HStack {
+                            Text("\(t.string("name")) · \(t.string("tokenPrefix"))… · \(t.string("scope"))").font(.system(size: 12, design: .monospaced))
+                            Spacer()
+                            if t["revokedAt"].isNullValue {
+                                Button("Revoke") {
+                                    runAction("MCP token revoked") {
+                                        let _: Receipt = try await model.request("brain/mcp/tokens/" + t.string("id"), method: "DELETE")
+                                        await loadActiveTab()
+                                    }
+                                }.buttonStyle(RoomControlStyle()).disabled(busy)
+                            } else {
+                                Text("REVOKED").font(.caption2).foregroundStyle(.red)
+                            }
+                        }.padding(8).background(Color.canvas).border(softEdge)
+                    }
+                }.padding(12).detailSurface()
+            }
+        } else {
+            Text("Loading Second Brain settings…").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func policyToggle(_ title: String, _ agentId: String, _ key: String, _ value: Bool) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { value },
+            set: { next in
+                runAction {
+                    let _: Value = try await model.request("brain/policies/agent/\(agentId)", [key: next], method: "PUT")
+                    await loadActiveTab()
+                }
+            }
+        )).toggleStyle(TerminalToggle())
+    }
+}

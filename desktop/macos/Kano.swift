@@ -1,0 +1,1225 @@
+import SwiftUI
+
+struct Agent: Decodable, Identifiable {
+    static let actionColours = ["coral":0xA4553D,"amber":0x8C681F,"moss":0x56744B,"teal":0x3F756E,"sky":0x4A6F90,"indigo":0x5C5F97,"plum":0x775A85,"rose":0x9C5C67,"clay":0x84603F,"slate":0x57626F]
+    static let portraitColours = ["coral":0xC8745A,"amber":0xC79A45,"moss":0x8AA37B,"teal":0x6FA39C,"sky":0x7D9DBB,"indigo":0x8B8DBE,"plum":0xA688B0,"rose":0xC9919A,"clay":0xB08A6C,"slate":0x8791A0]
+    let id, name, avatarShape, avatarColor, role, execTarget, description, provider, model, effort, voice, voiceLanguage: String
+    let profile:String; let voiceSpeed:Double
+    let status:String
+    var unread:Int
+    let lastActivityAt:Double?
+    let pinned, isMain: Bool
+    let autonomyMode: String?
+    let orchestratorEnabled: Bool?
+}
+struct Chat: Decodable, Identifiable {
+    let id, agentId, kind, title: String
+    var unread:Int
+    let lastActivityAt:Double?
+    let memberIds:[String]; let peerAgentId:String?
+    let archived: Bool
+    let hermesSessionId,lastPreview:String?
+    let modelOverride:Value?
+    let pinPosition: Int?
+}
+struct Workspace: Decodable {
+    struct Pause:Decodable { let paused:Bool }; let pause:Pause; let live:[Activity]
+    struct Config:Decodable { let testMode:Bool; let version:String; let timezone:String? }; let config:Config; let limits:Value
+    let onboarding:String?; var notifications:[Notice]; let pendingApprovals:[PendingApproval]; let ui:Value
+    struct Owner: Decodable { let name:String }; let owner:Owner
+    var agents: [Agent]
+    var chats: [String: [Chat]]
+}
+struct Session: Decodable { let authenticated, setupNeeded: Bool; struct Methods: Decodable { let google: Bool }; let methods: Methods }
+struct Receipt: Decodable { init(from decoder: Decoder) throws {} }
+struct AuthExpiredError: LocalizedError { var errorDescription: String? { "Session expired" } }
+struct Line: Decodable, Identifiable {
+    struct Body: Decodable { let text, title, label, role, detail, card, status, approvalId, toolkit, reason: String?
+        let messages:[Value]?; let draft:EmailDraft?; let draftId,payloadHash,location,excerpt,answer,summary,preview:String?; let version:Int?
+        let fromAgentId,toAgentId:String?
+        let taskId,documentId,teamChatId,experimentId,need,toolkitName,resumeError,resumeRunId:String?
+        let granted:Bool?; let from,call,origin:Value?
+        let current:Value?; let days:[Value]?
+        struct Reaction:Decodable { let emoji:String }
+        let reactions:[Reaction]?
+        let interim:Bool?; let streaming:Bool?; let payload: Value?; let choices: [String]?; let attachments: [FileAttachment]?
+    }
+    let createdAt:Double
+    let updatedSeq: Int
+    let seq: Int
+    let kind: String
+    let body: Body
+    var id: Int { seq }
+}
+struct ChatSnapshot: Decodable {
+    struct Live: Decodable { let state: String? }
+    let rows: [Line]; let live: [Live]
+}
+struct Item: Decodable, Identifiable {
+    let id: String
+    let title, name, detail, prompt, summary, goal, status, scheduleDisplay, agentId, url, source, schedule: String?
+    let limits:Value?; let checkCommand,baseBranch,baseCommit,mergeNote:String?
+    let kind:String?
+    let saved, enabled: Bool?
+    let nextRunAt:Double?; let lastError:String?; let execution:Value?
+    struct Step: Decodable, Identifiable { let id, text: String; let done: Bool; let evidence, suggestedBy:String? }
+    struct Variant: Decodable, Identifiable {
+        let id, label, approach, status: String
+        let branch,chatId:String?; let tokens:Int?
+        let measurements:[Value]; let diffStat:Value?; let checkExitCode:Int?; let checkOutputTail,error:String?
+    }
+    let nextSteps: [Step]?
+    let variants: [Variant]?
+}
+struct RoutinesSnapshot: Decodable { struct Issue:Decodable { let agentId,error:String }; let routines:[Item]; let errors:[Issue] }
+struct Feed: Decodable { let items:[Item]; let topics:[Value] }
+struct Failure: Decodable { let error: String }
+
+@MainActor
+final class Model: ObservableObject {
+    @Published var expandedDesktop:DesktopPresentation?
+    let base:URL
+    init(base:URL? = nil) {
+        if let base { self.base = base; return }
+        if let address = UserDefaults.standard.string(forKey:WorkspaceHost.key), let remote = WorkspaceHost.api(address) { self.base = remote; return }
+        let home = ProcessInfo.processInfo.environment["KANO_HOME"].map { URL(fileURLWithPath:$0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".kanobot")
+        let settings = try? String(contentsOf:home.appendingPathComponent("kano.env"),encoding:.utf8)
+        let portLine = settings?.split(whereSeparator:\.isNewline).last { $0.hasPrefix("KANO_PORT=") }
+        let configured = portLine.map { String($0.dropFirst(10)) } ?? ProcessInfo.processInfo.environment["KANO_PORT"] ?? ""
+        let port = Int(configured).flatMap { (1...65535).contains($0) ? $0 : nil } ?? 8787
+        self.base = URL(string:"http://localhost:\(port)/api/")!
+    }
+    func endpoint(_ path:String) -> URL {
+        if let url = URL(string:path,relativeTo:base)?.absoluteURL { return url }
+        let allowed = CharacterSet.urlPathAllowed.union(CharacterSet(charactersIn:"?&=%"))
+        let encoded = path.addingPercentEncoding(withAllowedCharacters:allowed) ?? path
+        return URL(string:encoded,relativeTo:base)?.absoluteURL ?? base
+    }
+    var timezoneIdentifier: String { workspace?.config.timezone ?? "Europe/London" }
+    var timezone: TimeZone { TimeZone(identifier:timezoneIdentifier) ?? TimeZone(identifier:"Europe/London") ?? .current }
+    @Published var activeWorkspaceChat:String?
+    var drafts:[String:String] = [:]
+    @Published var requestedWorkspace:String?
+    @Published var requestedTab:String?
+    @Published var searchChat:String?
+    @Published var searchSequence:Int?
+    @Published var requestedItem:String?
+    @Published var destination:String?
+    @Published var workspace: Workspace?
+    @Published var login = false
+    @Published var setup = false
+    @Published var paused = false
+    @Published var online = true
+    @Published var live:[Activity] = []
+    @Published var reaction:[String:String] = [:]
+    var reactionTimers:[String:Task<Void,Never>] = [:]
+    @Published var voiceActivity:[String:String] = [:]
+    @Published var google = false
+    let googleAuth = GoogleSignIn()
+    @Published var error = ""
+    @Published var brainTick = 0
+    @Published var slashTick = 0
+
+    private var chatSubscribers:[String:[UUID:([Line]) -> Void]] = [:]
+    private var reconnectSubscribers:[UUID:() -> Void] = [:]
+    private var bootstrapTask:Task<Void,Never>?
+
+    func subscribeChat(_ chatId:String, onRows:@escaping ([Line]) -> Void, onReconnect:@escaping () -> Void) -> UUID {
+        let token = UUID()
+        chatSubscribers[chatId, default: [:]][token] = onRows
+        reconnectSubscribers[token] = onReconnect
+        return token
+    }
+    func unsubscribeChat(_ chatId:String, token:UUID) {
+        chatSubscribers[chatId]?[token] = nil
+        if chatSubscribers[chatId]?.isEmpty == true { chatSubscribers[chatId] = nil }
+        reconnectSubscribers[token] = nil
+    }
+    func dispatchChatRows(_ chatId:String, rows:[Line]) {
+        guard let handlers = chatSubscribers[chatId] else { return }
+        for handler in handlers.values { handler(rows) }
+    }
+    func notifyChatReconnect() {
+        for handler in reconnectSubscribers.values { handler() }
+    }
+    func scheduleBootstrapRefresh() {
+        bootstrapTask?.cancel()
+        bootstrapTask = Task { [weak self] in
+            try? await Task.sleep(for:.milliseconds(120))
+            guard let self, !Task.isCancelled else { return }
+            do {
+                let snapshot:Workspace = try await self.request("bootstrap")
+                self.workspace = snapshot
+                self.paused = snapshot.pause.paused
+                self.live = snapshot.live
+            } catch {}
+        }
+    }
+    func report(_ err:Error) {
+        if Task.isCancelled || err is CancellationError || err is AuthExpiredError { return }
+        let ns = err as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
+        self.error = err.localizedDescription
+    }
+    func request<T: Decodable>(_ path: String, _ body: [String:Any]? = nil, method: String? = nil) async throws -> T {
+        var req = URLRequest(url: endpoint(path))
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.httpMethod = method ?? (body == nil ? "GET" : "POST")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        return try await perform(req)
+    }
+    func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            if status == 401 {
+                workspace = nil; login = true; live = []; voiceActivity = [:]
+                throw AuthExpiredError()
+            }
+            throw NSError(domain: "Kano", code: status, userInfo: [NSLocalizedDescriptionKey:
+                (try? JSONDecoder().decode(Failure.self, from: data))?.error ?? "Request failed (\(status))"])
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+    func connect() async {
+        do {
+            let state: Session = try await request("auth/state")
+            setup = state.setupNeeded
+            google = state.methods.google
+            login = !state.authenticated
+            if state.authenticated {
+                let snapshot: Workspace = try await request("bootstrap")
+                workspace = snapshot
+                paused = snapshot.pause.paused
+                live = snapshot.live
+                error = ""
+            } else {
+                workspace = nil; drafts = [:]; live = []; voiceActivity = [:]; paused = false
+            }
+        } catch { report(error) }
+    }
+    func markChatRead(_ chatId: String) {
+        if var ws = workspace {
+            var changed = false
+            for (aid, var list) in ws.chats {
+                var listChanged = false
+                for i in list.indices where list[i].id == chatId && list[i].unread != 0 {
+                    list[i].unread = 0
+                    listChanged = true
+                }
+                if listChanged { ws.chats[aid] = list; changed = true }
+            }
+            for i in ws.agents.indices {
+                let aid = ws.agents[i].id
+                let count = (ws.chats[aid] ?? [])
+                    .filter { !$0.archived && $0.agentId == aid && ($0.kind == "main" || $0.kind == "chat") }
+                    .reduce(0) { $0 + $1.unread }
+                if ws.agents[i].unread != count { ws.agents[i].unread = count; changed = true }
+            }
+            for i in ws.notifications.indices where ws.notifications[i].chatId == chatId && !ws.notifications[i].read {
+                ws.notifications[i].read = true
+                changed = true
+            }
+            if changed { workspace = ws }
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            let _: Receipt? = try? await self.request("chats/" + chatId + "/read", [:])
+        }
+    }
+}
+
+struct ChatView: View {
+    @EnvironmentObject var model: Model
+    let chat: Chat
+    var compact = false
+    let open: (Chat) -> Void
+    @Environment(\.controlActiveState) private var activeState
+    @State private var lines: [Line] = []
+    @FocusState private var composing:Bool
+    @State private var draft = ""
+    private var canSend:Bool { !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
+    @State private var busy = false
+    @State private var viewport = CGRect.zero
+    @State private var calling = false
+    @State private var profile = false
+    @State private var attachments: [FileAttachment] = []
+    @StateObject private var dictation = Dictation()
+    @State private var importing = false
+    @State private var recordingAction = false
+    @State private var loaded = false
+    @State private var missing = false
+    @State private var earlier = true
+    @State private var loading = false
+    @State private var snapshotRunning = false
+    @State private var away = false
+    @State private var focusedSequence:Int?
+    @State private var slashCommands: [SlashCommandDTO] = SlashCatalog.fallback
+    @State private var slashSelectedIndex = 0
+    @State private var slashDismissed = false
+    @State private var btwOpen = false
+    @State private var btwInitialQuestion = ""
+
+    private var filteredSlashCommands: [SlashCommandDTO] {
+        guard !slashDismissed else { return [] }
+        return SlashCatalog.filter(slashCommands, draft: draft)
+    }
+    private var orchestratorActive: Bool {
+        if let mode = chat.modelOverride?["mode"].display, !mode.isEmpty, mode != "null" {
+            return mode == "orchestrator"
+        }
+        return agent?.orchestratorEnabled == true
+    }
+    private func selectSlashCommand(_ cmd: SlashCommandDTO) {
+        if cmd.name == "btw" {
+            draft = ""
+            btwInitialQuestion = ""
+            btwOpen = true
+            slashDismissed = false
+            return
+        }
+        if cmd.name == "clear" || cmd.name == "summarize" {
+            draft = "/" + cmd.name
+            slashDismissed = true
+            Task { await send() }
+            return
+        }
+        draft = "/" + cmd.name + " "
+        slashDismissed = false
+        composing = true
+    }
+    private func toggleOrchestrator() {
+        let nextMode = orchestratorActive ? "default" : "orchestrator"
+        Task {
+            do {
+                let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": ["mode": nextMode]], method: "PATCH")
+                model.scheduleBootstrapRefresh()
+            } catch {
+                model.report(error)
+            }
+        }
+    }
+
+    private var running: Bool {
+        let activeStates = ["running", "queued", "waiting"]
+        if let entry = model.live.first(where: { $0.chatId == chat.id }) {
+            return activeStates.contains(entry.state ?? "")
+        }
+        return snapshotRunning
+    }
+    private var streamingSequence: Int? {
+        guard !compact && running else { return nil }
+        return lines.last(where: { $0.body.role == "assistant" && $0.body.streaming == true })?.seq
+    }
+    var agent: Agent? { model.workspace?.agents.first { $0.id == chat.agentId } }
+    var userBubble:Color {
+        Agent.actionColours[agent?.avatarColor ?? ""].map(Color.init(hex24:)) ?? .surface(0x33302B,0x4A463F)
+    }
+    private func applySnapshot(_ current: ChatSnapshot) {
+        let first = current.rows.first?.seq ?? 0
+        var merged = Dictionary(lines.filter { $0.seq < first }.map { ($0.seq, $0) }, uniquingKeysWith: { _, new in new })
+        for row in current.rows {
+            if let existing = merged[row.seq], existing.updatedSeq > row.updatedSeq { continue }
+            merged[row.seq] = row
+        }
+        lines = merged.values.sorted { $0.seq < $1.seq }
+        loaded = true
+        missing = false
+        snapshotRunning = current.live.contains { ["running","queued","waiting"].contains($0.state ?? "") }
+    }
+    private func applyRowUpdates(_ updates: [Line]) {
+        var merged = Dictionary(lines.map { ($0.seq, $0) }, uniquingKeysWith: { _, new in new })
+        for row in updates where row.updatedSeq >= (merged[row.seq]?.updatedSeq ?? 0) {
+            merged[row.seq] = row
+        }
+        lines = merged.values.sorted { $0.seq < $1.seq }
+    }
+    private func fetchSnapshot() async {
+        do {
+            let current: ChatSnapshot = try await model.request("chats/" + chat.id)
+            applySnapshot(current)
+        } catch {
+            if Task.isCancelled || error is CancellationError || error is AuthExpiredError { return }
+            if (error as NSError).code == 404 {
+                loaded = true
+                missing = true
+                return
+            }
+            if !loaded { loaded = true }
+            model.report(error)
+        }
+    }
+    func send() async {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy, (!trimmed.isEmpty || !attachments.isEmpty) else { return }
+        if attachments.isEmpty && (trimmed == "/btw" || trimmed.lowercased().hasPrefix("/btw ")) {
+            let q = trimmed.count > 4 ? String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            draft = ""
+            slashDismissed = false
+            btwInitialQuestion = q
+            btwOpen = true
+            return
+        }
+        busy = true
+        defer { busy = false; composing = true }
+        do {
+            let _: Receipt = try await model.request("chats/\(chat.id)/messages", ["text":draft,"attachmentIds":attachments.map(\.id)])
+            draft = ""; attachments = []; slashDismissed = false
+            await fetchSnapshot()
+        } catch { model.report(error) }
+    }
+    func emptyDescription(_ agent:Agent) -> String {
+        switch chat.kind {
+        case "main": return "It is always here. Start other chats from \(agent.name)’s workspace for separate pieces of work; they share \(agent.name)’s memory but keep their own conversation."
+        case "group": return "Mention an agent with @ to choose who answers."
+        case "team": return "When these two agents ask each other for help, the whole exchange appears here."
+        default: return "A separate conversation with the same \(agent.name)."
+        }
+    }
+    @ViewBuilder var starters:some View {
+        ForEach(["What can you help me with?","What do you remember about me?","Start my LifeOS review.", "Check the weather for today."],id:\.self) { text in Button(text) { draft = text; composing = true }.buttonStyle(.plain).padding(7).background(Color.floating).border(Color.primary.opacity(0.22)) }
+    }
+    @ViewBuilder var header:some View {
+            if !compact, let agent {
+                Button { profile.toggle() } label: {
+                    HStack(spacing:9) {
+                        ChatPortrait(chat:chat,agent:agent,size:29,still:true)
+                        Text("~/").foregroundStyle(.secondary).accessibilityHidden(true).padding(.trailing,-9)
+                        Text((["group","team"].contains(chat.kind) ? chat.title : agent.name).uppercased())
+                            .font(.system(size:15,weight:.regular)).lineLimit(1).truncationMode(.tail)
+                    }.padding(.leading,10).padding(.trailing,15).padding(.vertical,7)
+                     .background(Color.floating).border(Color.primary.opacity(0.22))
+                }.buttonStyle(.plain).accessibilityLabel("Open " + agent.name + " workspace").padding(.vertical, 10)
+
+            }
+    }
+    @ViewBuilder var transcript:some View {
+            let watched = streamingSequence
+            ScrollViewReader { reader in ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if !loaded { ProgressView("Loading the conversation…") }
+                    if loaded && missing {
+                        VStack(spacing:10) {
+                            Text("This conversation is no longer available.").font(.headline)
+                            Text("It may have been archived or removed.").foregroundStyle(.secondary)
+                        }.frame(maxWidth:.infinity,minHeight:max(200,viewport.height - 36)).padding(.horizontal,10)
+                    } else if loaded && lines.isEmpty, let agent {
+                        VStack(spacing:12) {
+                            CharacterPortrait(agent:agent,size:compact ? 52 : 80,still:true)
+                            Text(chat.kind == "main" ? "This is your Main chat with " + agent.name : chat.title).font(.headline)
+                            Text(emptyDescription(agent)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:400)
+                            if ["main","chat"].contains(chat.kind), agent.status == "ready" {
+                                ViewThatFits(in:.horizontal) { HStack { starters }; VStack { starters } }
+                            }
+                        }.frame(maxWidth:.infinity,minHeight:max(200,viewport.height - 36)).padding(.horizontal,10)
+                    }
+                    if let first = lines.first, first.seq > 1, earlier {
+                        Button("Show earlier messages") { loading = true; Task {
+                            defer { loading = false }
+                            do {
+                                let old:[Line] = try await model.request("chats/\(chat.id)/rows?before=\(first.seq)")
+                                earlier = old.count >= 120
+                                lines.insert(contentsOf:old,at:0); reader.scrollTo(first.id,anchor:.top)
+                            } catch { model.report(error) }
+                        } }.disabled(loading)
+                    }
+                    ForEach(TranscriptEntry.entries(lines)) { item in
+                        VStack(alignment:.leading,spacing:8) {
+                            if item.divider { Text(Date(timeIntervalSince1970:item.first.createdAt/1000).formatted(date:.abbreviated,time:.shortened)).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary).frame(maxWidth:.infinity) }
+                            if item.steps.isEmpty { TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat) }
+                            else { TranscriptSteps(rows:item.steps,focused:focusedSequence) }
+                        }.id(item.id)
+                    }
+                    Color.clear.frame(height:1).id("transcript-bottom")
+                }.frame(maxWidth:940,alignment:.leading).padding(.horizontal,16).padding(.vertical,12).frame(maxWidth:.infinity).background(TranscriptScrollAnchor()).background { GeometryReader { geo in Color.clear.preference(key:TranscriptBottom.self,value:geo.frame(in:.global).maxY) } }
+            }.defaultScrollAnchor(.bottom)
+                .onPreferenceChange(TranscriptBottom.self) { end in if viewport.height > 0 { away = end > viewport.maxY + 85 } }
+                .onChange(of:lines.last?.updatedSeq) { _,_ in if !away, model.searchChat != chat.id { reader.scrollTo("transcript-bottom",anchor:.bottom) } }
+                .overlay(alignment:.bottom) { if away { Button { reader.scrollTo("transcript-bottom",anchor:.bottom); away = false } label:{ Image(systemName:"arrow.down").padding(7).background(Color.floating).border(Color.primary.opacity(0.22)) }.buttonStyle(.plain).accessibilityLabel("Jump to latest").padding(7) } }
+                .task(id:loaded && model.searchChat == chat.id ? model.searchSequence : nil) {
+                    guard loaded, model.searchChat == chat.id, let seq = model.searchSequence else { return }
+                    do {
+                        while let begin = lines.first?.seq, begin > seq {
+                            let page:[Line] = try await model.request("chats/\(chat.id)/rows?before=\(begin)&limit=500")
+                            try Task.checkCancellation()
+                            guard !page.isEmpty else { break }
+                            let start = lines.first?.seq ?? .max
+                            let older = page.filter { $0.seq < start }; guard !older.isEmpty else { break }; lines.insert(contentsOf:older,at:0)
+                        }
+                        if let found = TranscriptEntry.entries(lines).first(where:{$0.id == seq || $0.steps.contains(where:{$0.seq == seq})}) {
+                            focusedSequence = seq; reader.scrollTo(found.id,anchor:.center)
+                        }
+                        model.searchChat = nil; model.searchSequence = nil
+                    } catch { model.report(error) }
+                }
+            }
+            .background { GeometryReader { geo in Color.clear.onAppear { viewport = geo.frame(in:.global) }.onChange(of:geo.frame(in:.global)) { _,rect in viewport = rect } } }
+    }
+    @ViewBuilder var mentions:some View {
+            if ["group","team"].contains(chat.kind) {
+                let ids = Set(chat.memberIds + [chat.agentId] + [chat.peerAgentId].compactMap{$0})
+                let names = (model.workspace?.agents.filter { ids.contains($0.id) }.map(\.name) ?? []) + (chat.kind == "group" ? ["all"] : [])
+                ScrollView(.horizontal) { HStack { ForEach(names,id:\.self) { name in Button("@" + name) { draft += (draft.isEmpty || draft.hasSuffix(" ") ? "" : " ") + "@" + name + " "; composing = true } } } }.padding(.horizontal)
+            }
+    }
+    private var draftField:some View {
+        let prompt = model.paused ? "Agents are paused. Messages wait until you resume." : !attachments.isEmpty ? "Add a message, or hit send" : chat.kind == "group" ? "Message the group, @mention who should answer" : "Message " + (agent?.name ?? "") + " (type / for commands)"
+        // Measure the bound draft at the editor's wrapping width. A focused field
+        // can scroll its caret without reporting a new intrinsic height.
+        return Text(verbatim:draft + "\u{200B}")
+            .lineLimit(6).padding(.horizontal,5).padding(.vertical,3)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .fixedSize(horizontal:false,vertical:true)
+            .hidden().accessibilityHidden(true)
+            .overlay {
+                TextEditor(text:$draft)
+                    .scrollContentBackground(.hidden)
+                    .focused($composing).disabled(busy)
+                    .accessibilityLabel(prompt)
+                    .onKeyPress(keys:[.upArrow, .downArrow, .tab, .escape, .return],phases:.down) { key in
+                        let matches = filteredSlashCommands
+                        if !matches.isEmpty {
+                            if key.key == .upArrow {
+                                slashSelectedIndex = (slashSelectedIndex - 1 + matches.count) % matches.count
+                                return .handled
+                            }
+                            if key.key == .downArrow {
+                                slashSelectedIndex = (slashSelectedIndex + 1) % matches.count
+                                return .handled
+                            }
+                            if key.key == .escape {
+                                slashDismissed = true
+                                return .handled
+                            }
+                            if key.key == .tab {
+                                let idx = min(slashSelectedIndex, matches.count - 1)
+                                selectSlashCommand(matches[idx])
+                                return .handled
+                            }
+                            if key.key == .return && key.modifiers.isEmpty {
+                                let idx = min(slashSelectedIndex, matches.count - 1)
+                                selectSlashCommand(matches[idx])
+                                return .handled
+                            }
+                        }
+                        if key.key == .return {
+                            guard key.modifiers.isEmpty, !dictation.recording, !recordingAction else { return .ignored }
+                            if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.hasMarkedText() { return .ignored }
+                            Task { await send() }; return .handled
+                        }
+                        return .ignored
+                    }
+            }
+            .overlay(alignment:.topLeading) {
+                if draft.isEmpty {
+                    Text(prompt).foregroundStyle(.secondary).lineLimit(1)
+                        .padding(.horizontal,5)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .font(.system(size:14,design:.monospaced))
+    }
+    private var attachButton:some View {
+                Button { importing = true } label: { Image(systemName:"plus").frame(width:32,height:32).background(Color.canvas.opacity(0.7),in:RoundedRectangle(cornerRadius:0)) }.help("Attach files").disabled(busy || attachments.count >= 8)
+    }
+    @ViewBuilder var composer:some View {
+        VStack(alignment:.leading,spacing:6) {
+            if !attachments.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack { ForEach(attachments) { file in
+                        DraftAttachment(file:file) { attachments.removeAll { $0.id == file.id } }
+                    } }
+                }.scrollIndicators(.hidden).disabled(busy)
+                draftField.padding(.horizontal,3)
+            }
+            HStack(alignment:.bottom,spacing:8) {
+                attachButton
+                if attachments.isEmpty {
+                    Text(">").font(.system(size:14,weight:.bold,design:.monospaced)).foregroundStyle(userBubble).frame(maxHeight:.infinity,alignment:.top).padding(.top,5).accessibilityHidden(true)
+                    draftField.padding(.vertical,4)
+                } else { Spacer() }
+                Button {
+                    recordingAction = true
+                    Task {
+                        defer { recordingAction = false }
+                        do {
+                            if dictation.recording { let words = try await dictation.finish(model); draft += (draft.isEmpty ? "" : " ") + words }
+                            else { try await dictation.start() }
+                        } catch { model.report(error) }
+                    }
+                } label: { Image(systemName: dictation.recording ? "stop.circle.fill" : "mic").frame(width:32,height:32) }.help("Dictate a message").disabled(recordingAction || busy)
+                if running && !canSend { Button { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/stop",[:]); await fetchSnapshot() } catch { model.report(error) } } } label:{ Image(systemName:"stop.fill").frame(width:32,height:32) }.help("Stop") }
+                else if let agent, ["main","chat"].contains(chat.kind), !canSend {
+                    Button { calling = true } label: { Image(systemName:"waveform").frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)) }.help("Call " + agent.name).disabled(dictation.recording || recordingAction)
+                } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)) }.buttonStyle(.plain).accessibilityLabel("Send").keyboardShortcut(.return, modifiers:.command).disabled(busy || dictation.recording || recordingAction || !canSend) }
+            }
+        }.fixedSize(horizontal:false,vertical:true).layoutPriority(1).buttonStyle(.plain).textFieldStyle(.plain).padding(.horizontal,8).padding(.vertical,7).background(Color.floating).border(Color.primary.opacity(0.22))
+             .overlay { Rectangle().strokeBorder(Color.primary.opacity(composing ? 0.85 : 0.3),lineWidth:1).allowsHitTesting(false) }
+             .frame(maxWidth: 940).padding(.horizontal).padding(.bottom, 12).padding(.top, 6)
+    }
+    var body:some View {
+        VStack(spacing:0) {
+            header
+            transcript
+            if chat.kind != "team" && !missing {
+                mentions
+                VStack(spacing: 6) {
+                    AutomationBarView(chatId: chat.id)
+                    if btwOpen {
+                        BtwPopoutView(chat: chat, agentName: agent?.name ?? "Agent", initialQuestion: btwInitialQuestion) {
+                            btwOpen = false
+                            btwInitialQuestion = ""
+                            composing = true
+                        }
+                    }
+                    if !filteredSlashCommands.isEmpty {
+                        SlashPaletteView(
+                            commands: filteredSlashCommands,
+                            selectedIndex: min(slashSelectedIndex, max(0, filteredSlashCommands.count - 1)),
+                            onSelect: selectSlashCommand,
+                            onClose: { slashDismissed = true }
+                        )
+                    }
+                    ComposerModeStrip(
+                        orchestratorOn: orchestratorActive,
+                        btwOpen: btwOpen,
+                        onSlash: {
+                            slashDismissed = false
+                            draft = "/"
+                            composing = true
+                        },
+                        onBtw: {
+                            if btwOpen { btwOpen = false; btwInitialQuestion = "" }
+                            else { btwInitialQuestion = ""; btwOpen = true }
+                        },
+                        onToggleOrchestrator: toggleOrchestrator
+                    )
+                }
+                composer
+            }
+        }.onAppear {
+            draft = model.drafts[chat.id] ?? ""
+            if !compact {
+                composing = true
+                if chat.kind == "main" {
+                    let saved = UserDefaults.standard.object(forKey:"kano.workspace.open." + chat.agentId) as? Bool
+                    profile = saved ?? (model.workspace?.ui["workspaces"][chat.agentId]["open"].display == "true")
+                }
+            }
+        }.onChange(of:profile) { _,opened in
+            if !compact, chat.kind == "main" { UserDefaults.standard.set(opened,forKey:"kano.workspace.open." + chat.agentId) }
+        }
+        .onChange(of:draft) { _,text in
+            model.drafts[chat.id] = text.isEmpty ? nil : text
+            if slashDismissed && !text.hasPrefix("/") { slashDismissed = false }
+            slashSelectedIndex = 0
+        }
+        .task {
+            struct SlashResp: Decodable { let commands: [SlashCommandDTO] }
+            if let resp: SlashResp = try? await model.request("slash/commands"), !resp.commands.isEmpty {
+                slashCommands = resp.commands
+            }
+        }
+        .background(Color.canvas).navigationTitle(chat.title)
+        .overlay(alignment:.topTrailing) {
+            if !compact {
+                ChatMenu(chat:chat).fixedSize().padding(8).background(Color.floating).border(Color.primary.opacity(0.22)).padding(10)
+            }
+        }
+        .sheet(isPresented:$calling) { if let agent { CallView(chat:chat,agent:agent) } }
+        .modifier(WorkspaceInspector(compact:compact,profile:$profile,agent:agent,open:open,chat:chat))
+        .onChange(of:model.requestedWorkspace,initial:true) { _,id in
+            if !compact, id == chat.id { profile = true; model.requestedWorkspace = nil }
+        }
+        .onChange(of:model.requestedTab,initial:true) { _,key in
+            if !compact, let key, model.workspace?.chats[chat.agentId]?.contains(where:{$0.id == key}) == true { profile = true }
+        }
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.data],allowsMultipleSelection:true) { result in
+            guard case .success(let urls) = result else { return }
+            busy = true
+            Task {
+                defer { busy = false }
+                do {
+                    for url in urls.prefix(8 - attachments.count) {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        let uploaded: [FileAttachment] = try await model.upload("chats/\(chat.id)/attachments",file:url,limit:20*1024*1024)
+                        attachments += uploaded
+                    }
+                } catch { model.report(error) }
+            }
+        }.onDisappear { dictation.cancel() }
+        .task(id: "\(chat.id):\(chat.unread):\(model.workspace?.notifications.contains { $0.chatId == chat.id && !$0.read } == true):\(activeState == .key || activeState == .active):\(away)") {
+            let hasUnreadNotice = model.workspace?.notifications.contains { $0.chatId == chat.id && !$0.read } == true
+            guard activeState == .key || activeState == .active, !away, chat.unread > 0 || hasUnreadNotice else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+                model.markChatRead(chat.id)
+            } catch {}
+        }
+        .task(id: chat.id) {
+            let token = model.subscribeChat(chat.id, onRows: { updates in
+                applyRowUpdates(updates)
+            }, onReconnect: {
+                Task { await fetchSnapshot() }
+            })
+            defer { model.unsubscribeChat(chat.id, token: token) }
+            await fetchSnapshot()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3600))
+            }
+        }
+    }
+}
+struct WorkList: View {
+    let section: String
+    @EnvironmentObject var model: Model
+    @State private var items: [Item]?
+    @State private var operating = false
+    @State private var focusedItem:Item?
+    @State private var scheduleIssues = ""
+    @State private var loadError = ""
+    @State private var edit:Item?
+    @State private var editor = false
+    @State private var adopt:Item.Variant?
+    @State private var experiment = ""
+    @State private var reviewing:Item?
+    @State private var stepID = ""
+    @State private var evidence = ""
+    @State private var addingStep:Item?
+    @State private var stepText = ""
+    @State private var routineMode = "scheduled"
+    @State private var addingEventTrigger = false
+    func saveSteps(_ item:Item, toggle:String? = nil, append:String? = nil) {
+        var steps:[[String:Any]] = (item.nextSteps ?? []).map { ["id":$0.id,"text":$0.text,"done":$0.id == toggle ? !$0.done : $0.done,"evidence":$0.id == toggle ? evidence : ($0.evidence ?? ""),"suggestedBy":$0.suggestedBy ?? "owner"] }
+        if let append { steps.append(["text":append,"done":false]) }
+        operating = true
+        Task { defer { operating = false }; do { let _:Receipt = try await model.request("goals/" + item.id,["nextSteps":steps],method:"PATCH"); _ = await load() } catch { model.report(error) } }
+    }
+    func action(_ label: String, _ path: String, _ body: [String:Any] = [:], method: String = "POST") -> some View {
+        Button(label) {
+            operating = true
+            Task {
+                defer { operating = false }
+                do { let _: Receipt = try await model.request(path, body, method: method); _ = await load() }
+                catch { model.report(error) }
+            }
+        }.disabled(operating)
+    }
+    @ViewBuilder func controls(_ item: Item) -> some View {
+        if section == "Goals" {
+            ForEach(item.nextSteps ?? []) { step in VStack(alignment:.leading) {
+                Button { stepID = step.id; evidence = step.evidence ?? ""; reviewing = item } label: { Label(step.text,systemImage:step.done ? "checkmark.circle.fill" : "circle") }.disabled(operating)
+                if let evidence = step.evidence, !evidence.isEmpty { DisclosureGroup("Evidence") { Text(evidence).textSelection(.enabled) } }
+            } }
+            HStack { Button("Add milestone") { addingStep = item; stepText = "" }; Button("Edit goal") { edit = item; editor = true } }
+            HStack {
+                action(item.status == "done" ? "Reopen goal" : "Complete goal","goals/\(item.id)",["status":item.status == "done" ? "active" : "done"],method:"PATCH")
+                action("Suggest next step","goals/\(item.id)/suggest")
+                action(item.status == "paused" ? "Resume" : "Pause","goals/\(item.id)",["status":item.status == "paused" ? "active" : "paused"],method:"PATCH")
+            }
+        } else if section == "Routines", let agent = item.agentId {
+            if let at = item.nextRunAt {
+                let tz = model.timezone
+                let tzLabel = model.timezoneIdentifier.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? model.timezoneIdentifier
+                Text("Next run · " + Date(timeIntervalSince1970:at/1000).formatted(Date.FormatStyle(date:.abbreviated,time:.shortened,locale:Locale(identifier:"en_GB"),timeZone:tz)) + " " + tzLabel)
+            }
+            if let execution = item.execution { Label(execution.string("status"),systemImage:"clock") }
+            if let error = item.lastError { Text(error).foregroundStyle(.red) }
+            HStack {
+                Button("Edit") { edit = item; editor = true }; action("Run now","routines/\(item.id)/run?agentId=\(agent)")
+                action(item.enabled == true ? "Pause" : "Resume","routines/\(item.id)?agentId=\(agent)",["enabled": item.enabled != true],method:"PATCH")
+            }
+        } else if section == "Feed" {
+            HStack {
+                if let text = item.url, let url = URL(string:text), ["https","http"].contains(url.scheme) { Link(item.source ?? "Original source", destination:url) }
+                action(item.saved == true ? "Unsave" : "Save","feed/items/\(item.id)",["saved":item.saved != true],method:"PATCH")
+            }
+        } else if section == "Experiments" {
+            ExperimentComparison(item:item,onApply:{ variant in experiment = item.id; adopt = variant },reload:{ _ = await load() })
+            if item.status == "draft" { action("Start experiment","experiments/\(item.id)/start") }
+            if item.status == "running" { action("Cancel experiment","experiments/\(item.id)/cancel") }
+        }
+    }
+    @discardableResult
+    func load() async -> Bool {
+        do {
+            if section == "Feed" {
+                let feed: Feed = try await model.request("feed")
+                items = feed.items
+            } else if section == "Routines" {
+                let snapshot:RoutinesSnapshot = try await model.request("routines")
+                scheduleIssues = snapshot.errors.map(\.error).joined(separator:"\n")
+                items = snapshot.routines.sorted { ($0.nextRunAt ?? .infinity) < ($1.nextRunAt ?? .infinity) }
+            } else { items = try await model.request(section.lowercased()) }
+            loadError = ""
+            if let id = model.requestedItem {
+                model.requestedItem = nil
+                focusedItem = items?.first { $0.id == id }
+                if focusedItem == nil { loadError = "This item is no longer available." }
+            }
+            return true
+        } catch {
+            if !Task.isCancelled && !(error is CancellationError) && !(error is AuthExpiredError) {
+                loadError = error.localizedDescription
+            }
+            return false
+        }
+    }
+    var singular:String { section == "Goals" ? "goal" : section == "Routines" ? "routine" : "experiment" }
+    func create() { edit = nil; editor = true }
+    @ViewBuilder func entry(_ item:Item) -> some View {
+        let companionName = section == "Goals" ? model.workspace?.agents.first(where:{$0.id == item.agentId})?.name : nil
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                RoomEyebrow(text:section == "Goals" ? (item.kind ?? "personal") + " goal" : singular)
+                Spacer(); Text(item.status == "active" ? "In progress" : (item.status ?? (item.enabled == false ? "Paused" : "Scheduled")).capitalized).font(.caption)
+            }
+            Text(item.title ?? item.name ?? section).font(.system(size:26,weight:.semibold))
+            if let detail = item.detail ?? item.goal ?? item.prompt, !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
+            if section == "Goals" {
+                HStack(spacing:18) {
+                    if let agent = model.workspace?.agents.first(where:{$0.id == item.agentId}) { CharacterPortrait(agent:agent,size:64,still:true) }
+                    VStack(alignment:.leading,spacing:6) {
+                        RoomEyebrow(text:item.status == "paused" ? "Ready when you are" : "Your next achievable step")
+                        Text(item.nextSteps?.first(where:{!$0.done})?.text ?? "Choose a first milestone, or ask your companion for a suggestion.")
+                        if let name = companionName { DiscussItem(section:"goals",id:item.id,agent:item.agentId,title:"Plan with " + name) }
+                    }
+                }.roomCard()
+                if let steps = item.nextSteps, !steps.isEmpty { Text("\(steps.filter(\.done).count) of \(steps.count) milestones complete").font(.caption) }
+                DisclosureGroup("Plan & evidence") { controls(item) }
+            } else { controls(item) }
+            if section == "Routines" { RoutineHistory(item:item) }
+            if companionName == nil {
+                DiscussItem(section:section.lowercased(),id:item.id,agent:item.agentId)
+            }
+        }.roomCard()
+    }
+    var body: some View {
+        let goals = section == "Goals", routines = section == "Routines"
+        let tzDisplay = model.timezoneIdentifier.replacingOccurrences(of: "/", with: " / ").replacingOccurrences(of: "_", with: " ")
+        RoomPage(title:section,
+            subtitle:goals ? "Small steps towards something that matters" : routines ? "Scheduled work and event-driven triggers" : "Compare approaches on real evidence before choosing one",
+            eyebrow:goals ? "Make room for progress" : routines ? (routineMode == "events" ? "EVENT-DRIVEN AUTOMATION" : tzDisplay) : "The workshop",
+            heading:goals ? "What’s your next step?" : routines ? (routineMode == "events" ? "React when things happen" : "Your day, in motion") : "A question. A few possibilities.",
+            introduction:goals ? "A clear outcome, a companion and a path you can change." : routines ? (routineMode == "events" ? "Fire agents automatically on webhooks, Knowledge Vault changes, Feed matches, or completed runs." : "Scheduled work has a place. So does anything that needs you.") : "Explore the trade-offs before changing anything.") {
+                HStack(spacing: 8) {
+                    if routines {
+                        SquareSegments(label: "Routine mode", selection: $routineMode, options: [("scheduled", "Scheduled"), ("events", "Event Triggers")])
+                    }
+                    Button {
+                        if routines && routineMode == "events" { addingEventTrigger.toggle() }
+                        else { create() }
+                    } label: {
+                        Label(routines && routineMode == "events" ? (addingEventTrigger ? "Close" : "New trigger") : "New " + singular, systemImage: "plus")
+                    }.buttonStyle(RoomControlStyle(primary:true))
+                }
+            } content: {
+                if routines && routineMode == "events" {
+                    EventRoutinesPanel(showCreateForm: $addingEventTrigger)
+                } else {
+                    if !loadError.isEmpty {
+                        HStack {
+                            Text(loadError).foregroundStyle(.red)
+                            Spacer()
+                            Button("Retry") { Task { _ = await load() } }
+                        }.roomCard()
+                    }
+                    if !scheduleIssues.isEmpty { Text(scheduleIssues); Button("Retry") { Task { _ = await load() } } }
+                    if let items {
+                        if let focusedItem, let latest = items.first(where:{$0.id == focusedItem.id}) {
+                            Button("Back to all " + section.lowercased()) { self.focusedItem = nil }
+                            entry(latest)
+                        } else if items.isEmpty {
+                            VStack(spacing:10) {
+                                Image(systemName:goals ? "target" : routines ? "clock" : "flask").font(.system(size:28))
+                                Text(goals ? "Start with something you care about" : "No " + section.lowercased() + " yet").font(.headline)
+                                Text(goals ? "Choose an outcome. Your agent can help you find a manageable first step." : routines ? "Turn a regular request into a schedule. Your agent keeps the same permissions and asks when approval is needed." : "Describe a change to a project and two or more ways of doing it. An agent builds each in its own branch, your check command is run against each, and you pick the winner.").foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:460)
+                                if goals || routines { Button(goals ? "Create your first goal" : "Plan a routine",action:create) }
+                            }.frame(maxWidth:.infinity).padding(24)
+                        } else if routines {
+                            let upcomingLabel = "Coming up · " + model.timezoneIdentifier
+                            ForEach(["Right now", upcomingLabel, "On hold"],id:\.self) { group in
+                                let entries = items.filter { group == "Right now" ? $0.execution != nil : $0.execution == nil && ($0.enabled == true) == (group != "On hold") }
+                                if !entries.isEmpty || group == "Right now" {
+                                    RoomEyebrow(text:group)
+                                    if entries.isEmpty { Text("No routines running").font(.title3.bold()) }
+                                    ForEach(entries) { entry($0) }
+                                }
+                            }
+                        } else { ForEach(items) { entry($0) } }
+                    } else if loadError.isEmpty { ProgressView() }
+                }
+            }.task {
+                var interval: Double = 5.0
+                repeat {
+                    let ok = await load()
+                    if !routines && section != "Experiments" { break }
+                    interval = ok ? 5.0 : min(30.0, interval * 2)
+                    try? await Task.sleep(for:.seconds(interval))
+                } while !Task.isCancelled
+            }
+        .sheet(isPresented:$editor) { WorkEditor(section:section,existing:edit,owner:model.workspace?.agents.first?.id ?? "",saved:{ _ = await load() }) }
+        .sheet(item:$reviewing) { item in
+            if let step = item.nextSteps?.first(where:{$0.id == stepID}) {
+                VStack(alignment:.leading,spacing:14) {
+                    Text(step.done ? "Milestone evidence" : "Complete a milestone").font(.title2.bold()); Text(step.text)
+                    TextField("Evidence or a note",text:$evidence,axis:.vertical)
+                    HStack {
+                        Button("Cancel") { reviewing = nil }.keyboardShortcut(.cancelAction)
+                        Button(step.done ? "Reopen milestone" : "Confirm completion") { saveSteps(item,toggle:step.id); reviewing = nil }.keyboardShortcut(.defaultAction)
+                    }
+                }.padding(24).frame(width:440)
+            }
+        }
+        .sheet(item:$addingStep) { item in
+            VStack(alignment:.leading,spacing:12) {
+                Text("Add milestone").font(.headline)
+                TextField("Milestone",text:$stepText)
+                HStack {
+                    Button("Cancel") { addingStep = nil }.keyboardShortcut(.cancelAction)
+                    Button("Add") { saveSteps(item,append:stepText); addingStep = nil }.keyboardShortcut(.defaultAction).disabled(stepText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }
+            }.padding(20).frame(width:350)
+        }
+        .sheet(item:$adopt) { variant in AdoptReview(experiment:experiment,variant:variant,saved:{ _ = await load() }) }
+    }
+}
+struct Root: View {
+    @StateObject private var model: Model
+    init(model:Model? = nil, selection:String? = nil) {
+        _model = StateObject(wrappedValue:model ?? Model())
+        _selection = State(initialValue:selection)
+    }
+    @AppStorage("nativeDestination") private var lastSelection = ""
+    @AppStorage("nativeAppearance") private var appearance = "System"
+    @State private var selection: String?
+    @State private var pass = ""
+    @State private var name = ""
+    @State private var signing = false
+    @State private var agentName = "Kano"
+    @State private var confirmation = ""
+    let sections = ["Feed","Goals","Routines","Experiments","Brain"]
+    @State private var search = ""
+    @State private var showingSettings = false
+    @State private var settingsSection = "Permissions"
+    @AppStorage("kano.sidebar.width") private var sidebarWidth = 296.0
+    @State private var draggingWidth:Double?
+    @State private var hoveringDivider = false
+    @State private var searchExpanded = false
+    @State private var creating = false
+    @State private var group = false
+    @State private var attentionAgent:Agent?
+    @State private var guide = false
+    @State private var sidebarOpen = false
+    @State private var editingAgent:Agent?
+    @Environment(\.controlActiveState) private var activeState
+    @FocusState private var searching:Bool
+    @State private var agentEditorTab = "Identity"
+    func show(_ chat:Chat, asAgent:Bool = false) {
+        sidebarOpen = false
+        if chat.kind == "main" {
+            selection = "agent:" + chat.id
+            model.activeWorkspaceChat = nil
+        } else if ["group","team"].contains(chat.kind) {
+            selection = chat.id
+            model.activeWorkspaceChat = nil
+        } else if let primary = model.workspace?.chats[chat.agentId]?.first(where:{$0.kind == "main"}) {
+            selection = "agent:" + primary.id
+            model.requestedTab = chat.id
+        }
+    }
+    func tile(_ chat: Chat, _ agent: Agent, _ isAgent: Bool) -> some View {
+        let title = isAgent ? agent.name : chat.title
+        let key = isAgent ? "agent:" + chat.id : chat.id
+        let selected = model.activeWorkspaceChat.map { !isAgent && chat.id == $0 } ?? (selection == key)
+        let needsAttention = isAgent && (model.workspace?.notifications.contains { !$0.read && ($0.agentId == agent.id || ($0.agentId == nil && agent.isMain)) } == true || model.workspace?.pendingApprovals.contains { $0.agentId == agent.id } == true)
+        let pinned = isAgent ? agent.pinned || agent.isMain : chat.pinPosition != nil
+        return Button { show(chat,asAgent:isAgent) } label: {
+            let layout = pinned ? AnyLayout(VStackLayout(spacing:10)) : AnyLayout(HStackLayout(spacing:10))
+            layout {
+                ChatPortrait(chat:chat,agent:agent,size:pinned ? 54 : 34,showMain:isAgent).overlay(alignment: .bottomTrailing) {
+                    if !isAgent { Image(systemName: chat.pinPosition == nil ? "bubble.left.fill" : "pin.fill").font(.system(size:pinned ? 9 : 7)).frame(width:pinned ? 16 : 12,height:pinned ? 16 : 12).background(Color.floating).border(Color.primary.opacity(0.22)).offset(x:5,y:5) }
+                }.overlay(alignment:.topTrailing) {
+                    let unread = isAgent ? agent.unread : chat.unread
+                    if unread > 0 && (!selected || activeState == .inactive) && !needsAttention { Rectangle().fill(Color.red).frame(width:9,height:9).accessibilityLabel("Unread messages") }
+                }
+                VStack(alignment:pinned ? .center : .leading,spacing:3) {
+                    Text(isAgent ? title.uppercased() : title).font(.system(size:13,weight:.regular)).lineLimit(1).minimumScaleFactor(pinned ? 0.75 : 1).padding(.horizontal,pinned ? 4 : 0)
+                    if !pinned, let preview = chat.lastPreview, !preview.isEmpty { Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                if !pinned { Spacer(minLength:0) }
+            }.padding(.horizontal,pinned ? 0 : 8).frame(maxWidth: .infinity, minHeight:pinned ? 106 : 56)
+              .background(selected ? Color.floating : .clear, in: RoundedRectangle(cornerRadius:0))
+              .overlay { if selected { Rectangle().strokeBorder(Color.primary.opacity(0.85)).allowsHitTesting(false) } }
+              .overlay(alignment:.leading) { if selected && !pinned { Rectangle().fill(Color.secondary).frame(width:4,height:14).allowsHitTesting(false) } }
+              .interfaceMotion(selected)
+        }.buttonStyle(.plain).help(title)
+         .overlay(alignment:pinned ? .topLeading : .topTrailing) {
+             if needsAttention {
+                 Button { attentionAgent = agent } label:{
+                     Rectangle().fill(Color.red).frame(width:9,height:9).frame(width:30,height:30).contentShape(Rectangle())
+                 }.buttonStyle(.plain).accessibilityLabel("Notices for " + agent.name).help("Notices for " + agent.name).transition(.opacity)
+             }
+         }
+         .interfaceMotion(needsAttention)
+         .modifier(TileOptions(title:title,selected:selected) { tileActions(chat,agent,isAgent) })
+         .modifier(PinReorder(pin:isAgent ? (agent.pinned || agent.isMain ? .agent(agent.id) : nil) : (chat.pinPosition != nil ? .chat(chat.id) : nil),movable:!isAgent || !agent.isMain))
+    }
+    @PanelActions func tileActions(_ chat:Chat,_ agent:Agent,_ isAgent:Bool) -> [PanelAction] {
+            if isAgent && !agent.isMain { PanelAction(agent.pinned ? "Unpin agent" : "Pin agent") { Task {
+                do { let _: Receipt = try await model.request("agents/" + agent.id,["pinned":!agent.pinned],method:"PATCH"); await model.connect() }
+                catch { model.report(error) }
+            } } }
+            if isAgent {
+                PanelAction("Open workspace") { model.requestedWorkspace = chat.id; show(chat,asAgent:true) }
+                PanelAction("Agent settings") { agentEditorTab = "Identity"; editingAgent = agent }
+                if !agent.isMain {
+                    PanelAction("Make main agent") { Task { do { let _:Receipt = try await model.request("agents/" + agent.id + "/main",[:]); await model.connect() } catch { model.report(error) } } }
+                    if agent.pinned, let peers = model.workspace?.agents.filter({$0.pinned || $0.isMain}), let index = peers.firstIndex(where:{$0.id == agent.id}) {
+                        for step in [-1,1] { PanelAction(step < 0 ? "Move agent earlier" : "Move agent later") {
+                            let dest = peers[index + step]
+                            Task { do { try await model.reorderPin(SidebarPin.agent(agent.id).token,onto:.agent(dest.id)) } catch { model.report(error) } }
+                        }.disabled(index + step < 1 || index + step >= peers.count) }
+                    }
+                }
+            }
+            pinMenu(chat)
+
+    }
+    @PanelActions func pinMenu(_ chat: Chat) -> [PanelAction] {
+        PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation") {
+            Task {
+                do {
+                    let _: Receipt = try await model.request("chats/\(chat.id)/pin", ["action":chat.pinPosition == nil ? "pin" : "unpin"])
+                    await model.connect()
+                } catch { model.report(error) }
+            }
+        }
+        if chat.pinPosition != nil {
+            for direction in ["up","down"] { PanelAction("Move " + direction) { Task {
+                do { let _:Receipt = try await model.request("chats/\(chat.id)/pin",["action":direction]); await model.connect() }
+                catch { model.report(error) }
+            } } }
+        }
+    }
+    func signIn() async {
+        signing = true
+        defer { signing = false }
+        do {
+            let _: Receipt = try await model.request(model.setup ? "auth/setup" : "auth/login", ["passphrase":pass, "name":name, "agentName":agentName])
+            pass = ""
+            await model.connect()
+        } catch { model.report(error) }
+    }
+    func sidebar(_ space:Workspace,_ chats:[Chat],_ pins:[Chat],width:CGFloat = 296) -> some View {
+                    VStack(spacing: 10) {
+                        HStack {
+                            if searchExpanded {
+                                TextField("Search conversations",text:$search).textFieldStyle(.plain).focused($searching)
+                                    .padding(8).background(Color.floating).border(Color.primary.opacity(0.22)).onAppear { searching = true }
+                            } else { Spacer() }
+                            Button { searchExpanded.toggle(); if !searchExpanded { search = "" } } label: {
+                                Image(systemName:searchExpanded ? "xmark" : "magnifyingglass").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22))
+                            }.buttonStyle(.plain).accessibilityLabel("Search conversations")
+                            Button { creating = true } label: { Image(systemName: "plus").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)) }.buttonStyle(.plain).help("New agent")
+                        }
+                        ScrollView {
+                            if search.count >= 2 { SearchMatches(query:search) }
+                            ForEach([true,false], id: \.self) { pinned in
+                                VStack(alignment: .leading) {
+                                    HStack { Text(pinned ? "# Pinned" : "# Agents and conversations").accessibilityLabel(pinned ? "Pinned" : "Agents and conversations").font(.system(size:12,weight:.medium)).foregroundStyle(.secondary); Spacer()
+                                        if !pinned { Button { group = true } label: { Image(systemName:"plus") }.help("New group chat").buttonStyle(.plain) }
+                                    }
+                                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: pinned ? (width < 230 ? 2 : 3) : 1)) {
+                                        ForEach((pinned ? space.agents : space.agents.sorted { ($0.lastActivityAt ?? 0) > ($1.lastActivityAt ?? 0) }).filter { ($0.pinned || $0.isMain) == pinned && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { agent in
+                                            if let chat = chats.first(where: { $0.agentId == agent.id && $0.kind == "main" }) { tile(chat,agent,true) }
+                                        }
+                                        ForEach((pinned ? pins : chats.filter { ["group","chat"].contains($0.kind) && $0.pinPosition == nil }.sorted { ($0.lastActivityAt ?? 0) > ($1.lastActivityAt ?? 0) }).filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { chat in
+                                            if let agent = space.agents.first(where: { $0.id == chat.agentId }) { tile(chat,agent,false) }
+                                        }
+                                    }
+                                }.frame(maxWidth:.infinity, alignment:.leading).padding(.top,14).padding(.bottom,5)
+                            }
+                        }
+                        HStack {
+                            ForEach(Array(zip(sections, ["newspaper","target","clock.arrow.circlepath","flask","brain.head.profile"])), id: \.0) { section, icon in
+                                Button { selection = section; sidebarOpen = false } label: { Image(systemName: icon).font(.system(size:18)).frame(maxWidth:.infinity,minHeight:44) }
+                                .buttonStyle(.plain).foregroundStyle(selection == section ? Color.sidebar : Color.primary).background(selection == section ? Color.primary : Color.floating).border(Color.primary.opacity(0.22)).help(section).accessibilityLabel(section)
+                            }
+                        }
+                        Divider()
+                        HStack(spacing:8) {
+                            Button { settingsSection = "Permissions"; showingSettings = true; sidebarOpen = false } label: {
+                                HStack {
+                                    Text(space.owner.name.split(separator:" ").prefix(2).compactMap(\.first).map(String.init).joined()).frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22))
+                                    Text(space.owner.name).fontWeight(.medium); Spacer(); Image(systemName:"gearshape")
+                                }
+                            }.help("Settings")
+                            Button { settingsSection = "Connected apps"; showingSettings = true; sidebarOpen = false } label: { Image(systemName:"square.grid.2x2").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)) }.help("Connected apps")
+                            Button { Task { do { let _:Receipt = try await model.request("pause",["paused":!model.paused]); await model.connect() } catch { model.report(error) } } } label:{ Image(systemName:model.paused ? "play" : "pause").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)) }.help(model.paused ? "Resume agents" : "Pause agents")
+                        }.buttonStyle(.plain)
+                    }.sheet(isPresented:$group) { if let owner = space.agents.first(where:{$0.isMain}) { NewGroup(owner:owner) } }.sheet(item:$attentionAgent) { AttentionView(agent:$0) }.sheet(item:$editingAgent) { AgentEditor(agent:$0,initial:agentEditorTab) }
+                    .padding(12).frame(width:width).frame(maxHeight:.infinity).background(Color.sidebar)
+                    .sheet(isPresented: $creating) {
+                        NewNativeAgent(count:space.agents.count) { agent in
+                            creating = false
+                            if let main = model.workspace?.chats[agent.id]?.first(where:{$0.kind == "main"}) { show(main,asAgent:true) }
+                            if agent.status == "needs_model" { agentEditorTab = "Model"; editingAgent = agent }
+                        }
+                    }
+    }
+    func detail(_ space:Workspace,_ chats:[Chat]) -> some View {
+                    VStack(spacing:0) {
+                    if space.config.testMode { Text("Test mode: scripted model, isolated data, no real accounts connected.").font(.system(size:12)).foregroundStyle(Color.surface(0x4A4B4D,0xC0C2C5)).frame(maxWidth:.infinity,minHeight:30).background(Color.surface(0xDEDFE0,0x292A2C)) }
+                    if selection == "Connected apps" || selection == "Settings" { NativeSettings(initial:selection == "Connected apps" ? "Connected apps" : "Permissions").id(selection) }
+                    else if selection == "Feed" { Briefing() }
+                    else if selection == "Brain" { BrainView() }
+                    else if let selection, sections.contains(selection) { WorkList(section: selection).id(selection) }
+                    else if let chat = chats.first(where: { $0.id == selection || "agent:" + $0.id == selection }) {
+                        ChatView(chat: chat) { show($0) }.id(chat.id)
+                    } else { ContentUnavailableView("Choose a conversation", systemImage: "bubble.left.and.bubble.right") }
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    var body: some View {
+        Group {
+            if let space = model.workspace {
+                let chats = space.agents.flatMap { agent in (space.chats[agent.id] ?? []).filter { $0.agentId == agent.id } }.filter { !$0.archived }
+                let pins = chats.filter { $0.pinPosition != nil }.sorted { $0.pinPosition! < $1.pinPosition! }
+                GeometryReader { geometry in
+                    let narrow = geometry.size.width <= 860
+                    ZStack(alignment:.leading) {
+                        HStack(spacing:0) {
+                            if !narrow {
+                                let width = min(400,max(190,draggingWidth ?? sidebarWidth))
+                                sidebar(space,chats,pins,width:width)
+                                    .overlay(alignment:.trailing) {
+                                        Rectangle().fill(.clear).frame(width:8).contentShape(Rectangle())
+                                            .overlay(alignment:.trailing) { Divider().allowsHitTesting(false) }
+                                            .onHover { hovering in
+                                                if hovering && !hoveringDivider { hoveringDivider = true; NSCursor.resizeLeftRight.push() }
+                                                else if !hovering && hoveringDivider { hoveringDivider = false; NSCursor.pop() }
+                                            }
+                                            .onDisappear { if hoveringDivider { hoveringDivider = false; NSCursor.pop() } }
+                                            .gesture(DragGesture(minimumDistance:2,coordinateSpace:.global).onChanged { value in
+                                                draggingWidth = min(400,max(190,sidebarWidth + value.translation.width))
+                                            }.onEnded { _ in sidebarWidth = draggingWidth ?? sidebarWidth; draggingWidth = nil })
+                                            .onTapGesture(count:2) { sidebarWidth = 296 }
+                                            .accessibilityLabel("Sidebar width").accessibilityAdjustableAction { d in sidebarWidth = min(400,max(190,width + (d == .increment ? 24 : -24))) }
+                                            .help("Drag to resize the sidebar. Double-click to reset.")
+                                    }
+                            }
+                            VStack(alignment:.leading,spacing:0) {
+                                if narrow {
+                                    Button { sidebarOpen.toggle() } label:{ Label("Agents and conversations",systemImage:"sidebar.left") }.buttonStyle(.plain).padding(9)
+                                }
+                                detail(space,chats).environment(\.workspaceWindowWidth,geometry.size.width)
+                            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.canvas)
+                        }
+                        if narrow && sidebarOpen {
+                            Color.black.opacity(0.18).onTapGesture { sidebarOpen = false }
+                            sidebar(space,chats,pins)
+                        }
+                    }
+                    .background {
+                        Button("") {
+                            if narrow && !sidebarOpen { sidebarOpen = true; searchExpanded = true }
+                            else { searchExpanded.toggle(); if !searchExpanded { search = "" } }
+                            if searchExpanded { searching = true }
+                        }.keyboardShortcut("k", modifiers:.command).hidden().accessibilityHidden(true)
+                    }
+                }
+                .allowsHitTesting(model.expandedDesktop == nil)
+                .accessibilityHidden(model.expandedDesktop != nil)
+                .overlay {
+                    if let expanded = model.expandedDesktop {
+                        FullDesktop(screen:expanded.screen,changeControl:expanded.changeControl,report:{ model.error = $0 },close:{ model.expandedDesktop = nil })
+                    }
+                }
+                .sheet(isPresented:$showingSettings) {
+                    ZStack(alignment:.topTrailing) {
+                        NativeSettings(initial:settingsSection)
+                        Button { showingSettings = false } label:{ Image(systemName:"xmark").frame(width:28,height:28) }
+                            .buttonStyle(.plain).accessibilityLabel("Close settings").keyboardShortcut(.cancelAction).padding(12)
+                    }.frame(minWidth:600,idealWidth:850,minHeight:420,idealHeight:640)
+                }.onAppear {
+                    if selection == nil {
+                        if (sections + ["Settings","Connected apps"]).contains(lastSelection) || chats.contains(where:{$0.id == lastSelection || "agent:" + $0.id == lastSelection}) {
+                            selection = lastSelection; return
+                        }
+                        let selected = space.agents.first(where:{$0.id == space.ui.string("selectedAgentId")}) ?? space.agents.first(where:{$0.isMain})
+                        if let chat = chats.first(where:{$0.id == space.ui.string("convoId") && ["team","group"].contains($0.kind)}) { show(chat) }
+                        else if let main = chats.first(where:{$0.agentId == selected?.id && $0.kind == "main"}) { selection = "agent:" + main.id }
+                    }
+                }
+            } else if model.login {
+                ZStack {
+                    Color.canvas
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width:40,height:40); Text("Kano Bot").font(.headline) }
+                        Text(model.setup ? "Set up Kano Bot" : "Welcome back").font(.largeTitle.bold())
+                        if model.setup {
+                            TextField("Your name", text: $name)
+                            TextField("Name for your main agent", text: $agentName)
+                        }
+                        if model.google && !model.setup {
+                            Button {
+                                signing = true
+                                Task {
+                                    defer { signing = false }
+                                    do { try await model.googleAuth.run(model:model) }
+                                    catch { model.report(error) }
+                                }
+                            } label: { HStack { Text("G").font(.headline.bold()); Text("Continue with Google").bold() }.frame(maxWidth:.infinity,minHeight:42).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)) }.buttonStyle(.plain).disabled(signing)
+                            HStack { Rectangle().frame(height:0.5); Text("or").font(.caption); Rectangle().frame(height:0.5) }.foregroundStyle(.secondary)
+                        }
+                        Text("Passphrase").font(.subheadline.bold())
+                        SecureField("Passphrase", text: $pass).padding(10).background(Color.canvas, in: RoundedRectangle(cornerRadius:0))
+                        if model.setup { SecureField("Passphrase again", text: $confirmation) }
+                        Button { Task { await signIn() } } label: {
+                            Text(model.setup ? "Create and continue" : "Sign in with passphrase").fontWeight(.semibold)
+                                .frame(maxWidth:.infinity).padding(9).foregroundStyle(Color.canvas).background(Color.primary, in: RoundedRectangle(cornerRadius:0))
+                        }.buttonStyle(.plain).keyboardShortcut(.defaultAction).disabled(signing || pass.isEmpty || (model.setup && (pass.count < 10 || confirmation != pass || name.isEmpty || agentName.isEmpty)))
+                    }.textFieldStyle(.plain).padding(32).frame(width:410).background(Color.floating).border(Color.primary.opacity(0.22))
+                }
+            } else { ProgressView("Opening Kano Bot…") }
+        }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil).frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }
+        .onChange(of:selection) { _,value in if let value { lastSelection = value } }
+        .onChange(of:model.workspace?.onboarding,initial:true) { _,pending in guide = pending != nil }.sheet(isPresented:$guide) { WelcomeGuide { guide = false }.environmentObject(model) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !model.error.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
+                    Text(model.error).font(.system(size: 13)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    if model.workspace == nil && !model.login {
+                        Button("Retry") { model.error = ""; Task { await model.connect() } }
+                    }
+                    Button { model.error = "" } label: { Image(systemName: "xmark").frame(width: 24, height: 24) }
+                        .buttonStyle(.plain).accessibilityLabel("Dismiss error")
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color.floating)
+                .overlay(alignment: .bottom) { Rectangle().fill(Color.red.opacity(0.55)).frame(height: 1) }
+            }
+        }
+        .tint(Color.controlFocus)
+        .fontDesign(.monospaced).buttonStyle(RoomControlStyle()).textFieldStyle(DetailField()).toggleStyle(TerminalToggle())
+        .onAppear { BlockCaret.shared.start() }
+    }
+}
+#if !NATIVE_TEST
+@main struct KanoDesktop: App {
+    init() {
+        guard UserDefaults.standard.string(forKey:WorkspaceHost.key) == nil else { return }; let service = Process()
+        service.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        service.arguments = ["kickstart", "gui/\(getuid())/com.kanobot.server"]
+        try? service.run()
+    }
+    var body: some Scene { Window("Kano Bot", id: "main") { Root() }.defaultSize(width: 1120, height: 760); Settings { WorkspaceHostSettings().tint(Color.controlFocus).fontDesign(.monospaced).buttonStyle(RoomControlStyle()).textFieldStyle(DetailField()).toggleStyle(TerminalToggle()) } }
+}
+
+#endif
