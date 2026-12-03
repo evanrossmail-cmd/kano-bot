@@ -116,10 +116,18 @@ defineTool({
 
 defineTool({
   name: 'list_secrets',
-  description: 'List the names of the vault secrets you have been granted (names and what they are for only, never values).',
+  description: 'List the vault secrets you have been granted (names, kind, service, username, and allowed_hosts for secret_http_request — never secret values).',
   schema: z.object({}),
-  activity: () => ({ kind: 'working', text: 'Checking which logins it may use' }),
-  handler: (_a, ctx) => ({ result: secretsFor(ctx.agent.id).map((s) => ({ name: s.name, for: s.service, username: s.username })) }),
+  activity: () => ({ kind: 'working', text: 'Checking which logins and API tokens it may use' }),
+  handler: (_a, ctx) => ({
+    result: secretsFor(ctx.agent.id).map((s) => ({
+      name: s.name,
+      kind: s.kind,
+      for: s.service,
+      username: s.username,
+      allowed_hosts: s.allowedHosts,
+    })),
+  }),
 });
 defineTool({
   name: 'computer_fill_secret',

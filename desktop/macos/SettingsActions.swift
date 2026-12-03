@@ -36,6 +36,7 @@ struct VaultEntryForm:View {
     @State private var service = ""
     @State private var kind = "password"
     @State private var username = ""
+    @State private var allowedHosts = ""
     @State private var secret = ""
     @State private var grants = Set<String>()
     @State private var keyName = ""
@@ -52,12 +53,14 @@ struct VaultEntryForm:View {
                 VStack(alignment:.leading) {
                     TextField("Name",text:$name); TextField("Site or service",text:$service)
                     SquareChoices(label:"Kind",selection:$kind,options:[("password","Password"),("api_key","API key"),("token","Token"),("note","Note")])
-                    TextField("Username (optional)",text:$username); SecureField("Secret value",text:$secret)
+                    TextField("Username (optional)",text:$username)
+                    TextField("Allowed API hosts (optional, e.g. api.github.com)",text:$allowedHosts)
+                    SecureField("Secret value",text:$secret)
                     Text("May be used by").bold()
                     ForEach(model.workspace?.agents ?? []) { agent in Toggle(agent.name,isOn:Binding(get:{grants.contains(agent.id)},set:{if $0 { grants.insert(agent.id) } else { grants.remove(agent.id) }})) }
                     Button("Store in Keychain") { run {
-                        let _:Receipt = try await model.request("vault/secrets",["name":name,"service":service,"kind":kind,"username":username,"value":secret,"agentIds":Array(grants)])
-                        name = ""; service = ""; username = ""; secret = ""; grants = []
+                        let _:Receipt = try await model.request("vault/secrets",["name":name,"service":service,"kind":kind,"username":username,"allowedHosts":allowedHosts,"value":secret,"agentIds":Array(grants)])
+                        name = ""; service = ""; username = ""; allowedHosts = ""; secret = ""; grants = []
                     } }.disabled(name.isEmpty || secret.isEmpty)
                 }
             }

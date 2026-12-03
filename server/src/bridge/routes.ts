@@ -16,6 +16,7 @@ import type { Agent } from '../types.js';
 import { getTool, type ToolCtx } from './registry.js';
 import './tools-core.js';
 import './tools-computer.js';
+import './tools-secrets.js';
 
 /**
  * Endpoints the kano-bridge Hermes plugin calls. Loopback only, and each call

@@ -796,6 +796,9 @@ if (!projCols.has('summary')) db.exec("ALTER TABLE projects ADD COLUMN summary T
 if (!projCols.has('vault_folder')) db.exec('ALTER TABLE projects ADD COLUMN vault_folder TEXT');
 if (!projCols.has('updated_at')) db.exec('ALTER TABLE projects ADD COLUMN updated_at INTEGER');
 
+const secretCols = new Set((db.prepare('PRAGMA table_info(secrets)').all() as { name: string }[]).map((c) => c.name));
+if (!secretCols.has('allowed_hosts')) db.exec("ALTER TABLE secrets ADD COLUMN allowed_hosts TEXT NOT NULL DEFAULT '[]'");
+
 db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('002_second_brain_v2', ?)").run(Date.now());
 
 db.exec(`

@@ -80,8 +80,31 @@ struct Administration:View {
     @ViewBuilder func vaultSection(_ data:Value) -> some View {
 
         Text(data["store"].string("label")).foregroundStyle(.secondary)
+        Text("Agents can use granted secrets blindly on the desktop (computer_fill_secret) or in HTTPS API requests (secret_http_request) restricted to the Allowed API hosts listed on each secret.")
+            .font(.caption).foregroundStyle(.secondary)
         ForEach(data["secrets"].elements,id:\.identifier) { secret in DisclosureGroup(secret.string("name") + " · " + secret.string("service")) {
             let grants = Set(secret["agentIds"].elements.map(\.display))
+            let hosts = secret["allowedHosts"].elements.map(\.display)
+            VStack(alignment:.leading,spacing:6) {
+                Text("Allowed API hosts: " + (hosts.isEmpty ? "None (desktop fill only)" : hosts.joined(separator:", ")))
+                    .font(.caption).foregroundStyle(.secondary)
+                if target == "hosts:" + secret.identifier {
+                    HStack {
+                        TextField("api.github.com, *.linear.app",text:$value)
+                        Button("Save hosts") {
+                            let next = value
+                            target = ""; value = ""
+                            operate("vault/secrets/" + secret.identifier,["allowedHosts":next],method:"PATCH")
+                        }
+                        Button("Cancel") { target = ""; value = "" }
+                    }
+                } else {
+                    Button("Edit allowed API hosts") {
+                        target = "hosts:" + secret.identifier
+                        value = hosts.joined(separator:", ")
+                    }
+                }
+            }
             ForEach(model.workspace?.agents ?? []) { agent in
                 Toggle(agent.name,isOn:Binding(get:{grants.contains(agent.id)},set:{ allowed in var next = grants; if allowed {next.insert(agent.id)} else {next.remove(agent.id)}; operate("vault/secrets/" + secret.identifier,["agentIds":Array(next)],method:"PATCH") }))
             }

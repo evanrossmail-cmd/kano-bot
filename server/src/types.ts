@@ -240,7 +240,7 @@ export interface IntegrationStatus {
 }
 export interface SecretRef {
   id: string; name: string; service: string; kind: 'password' | 'api_key' | 'token' | 'note';
-  username: string | null; agentIds: string[]; tools: string[]; createdAt: number; lastUsedAt: number | null;
+  username: string | null; allowedHosts: string[]; agentIds: string[]; tools: string[]; createdAt: number; lastUsedAt: number | null;
 }
 export interface Rule {
   id: string; agentId: string | null; tool: string; match: Record<string, string> | null;

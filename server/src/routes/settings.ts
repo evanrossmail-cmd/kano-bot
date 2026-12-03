@@ -253,13 +253,28 @@ settingsApi.get('/vault', async (c) =>
 settingsApi.post('/vault/secrets', async (c) => {
   const b = await body(c);
   if (!str(b.name).trim() || !str(b.value, 8000)) return bad(c, 'A secret needs a name and a value.');
-  try { return c.json(await createSecret({ name: str(b.name, 80), service: str(b.service, 120), kind: ['password', 'api_key', 'token', 'note'].includes(b.kind) ? b.kind : 'password', username: b.username ? str(b.username, 200) : null, value: str(b.value, 8000), agentIds: strList(b.agentIds, 100).filter((id) => getAgent(id)) }), 201); }
-  catch (e) { return fail(c, e, 400); }
+  try {
+    return c.json(await createSecret({
+      name: str(b.name, 80),
+      service: str(b.service, 120),
+      kind: ['password', 'api_key', 'token', 'note'].includes(b.kind) ? b.kind : 'password',
+      username: b.username ? str(b.username, 200) : null,
+      allowedHosts: Array.isArray(b.allowedHosts) ? strList(b.allowedHosts, 20) : typeof b.allowedHosts === 'string' ? b.allowedHosts.slice(0, 600) : [],
+      value: str(b.value, 8000),
+      agentIds: strList(b.agentIds, 100).filter((id) => getAgent(id)),
+    }), 201);
+  } catch (e) { return fail(c, e, 400); }
 });
 settingsApi.patch('/vault/secrets/:id', async (c) => {
   const b = await body(c);
   try {
-    const s = await updateSecret(c.req.param('id'), { name: typeof b.name === 'string' ? b.name.slice(0, 80) : undefined, service: typeof b.service === 'string' ? b.service.slice(0, 120) : undefined, username: b.username === undefined ? undefined : b.username ? str(b.username, 200) : null, value: typeof b.value === 'string' && b.value ? b.value.slice(0, 8000) : undefined });
+    const s = await updateSecret(c.req.param('id'), {
+      name: typeof b.name === 'string' ? b.name.slice(0, 80) : undefined,
+      service: typeof b.service === 'string' ? b.service.slice(0, 120) : undefined,
+      username: b.username === undefined ? undefined : b.username ? str(b.username, 200) : null,
+      allowedHosts: b.allowedHosts === undefined ? undefined : Array.isArray(b.allowedHosts) ? strList(b.allowedHosts, 20) : typeof b.allowedHosts === 'string' ? b.allowedHosts.slice(0, 600) : [],
+      value: typeof b.value === 'string' && b.value ? b.value.slice(0, 8000) : undefined,
+    });
     if (Array.isArray(b.agentIds)) setSecretGrants(c.req.param('id'), strList(b.agentIds, 100).filter((id) => getAgent(id)));
     return s ? c.json(listSecrets().find((x) => x.id === s.id)) : notFound(c);
   } catch (e) { return fail(c, e, 400); }

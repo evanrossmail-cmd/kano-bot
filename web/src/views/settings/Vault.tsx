@@ -14,12 +14,15 @@ const KIND: Record<SecretRef['kind'], string> = { password: 'Password', api_key:
 export function VaultSettings() {
   const agents = useStore((s) => s.agents);
   const vault = useLoad(() => api.get<Vault>('/vault'), [], ['vault']);
-  const [f, setF] = useState({ name: '', service: '', kind: 'password' as SecretRef['kind'], username: '', value: '', agentIds: [] as string[] });
+  const [f, setF] = useState({ name: '', service: '', kind: 'password' as SecretRef['kind'], username: '', allowedHosts: '', value: '', agentIds: [] as string[] });
+  const [editingHostsId, setEditingHostsId] = useState<string | null>(null);
+  const [hostsDraft, setHostsDraft] = useState('');
   const [env, setEnv] = useState({ name: '', scope: 'shared', value: '' });
   const [error, setError] = useState<string | null>(null);
   const act = useAction();
   const call = (fn: () => Promise<unknown>) => act.run(async () => { setError(null); await fn(); vault.reload(); }, (msg) => setError(msg));
-  const addSecret = (e: FormEvent) => { e.preventDefault(); void call(async () => { await api.post('/vault/secrets', f); setF({ name: '', service: '', kind: 'password', username: '', value: '', agentIds: [] }); }); };
+  const addSecret = (e: FormEvent) => { e.preventDefault(); void call(async () => { await api.post('/vault/secrets', f); setF({ name: '', service: '', kind: 'password', username: '', allowedHosts: '', value: '', agentIds: [] }); }); };
+  const saveHosts = (id: string) => void call(async () => { await api.patch(`/vault/secrets/${id}`, { allowedHosts: hostsDraft }); setEditingHostsId(null); setHostsDraft(''); });
   const addEnv = (e: FormEvent) => { e.preventDefault(); void call(async () => { await api.put('/vault/env', { ...env, name: env.name.trim().toUpperCase() }); setEnv({ name: '', scope: 'shared', value: '' }); }); };
   const scopeName = (s: string) => (s === 'shared' ? 'All agents' : `Only ${agents.find((a) => a.profile === s)?.name ?? s}`);
 
@@ -28,17 +31,40 @@ export function VaultSettings() {
       <>
         <Section title="Where secrets are kept">
           <Notice tone={v.store.kind === 'test-file' ? 'warn' : 'info'}>{v.store.label}. Kano Bot's SQLite database holds only the name of each item, never its value, and secrets stay readable across reboots and headless SSH sessions.</Notice>
-          <p className="muted">A secret is handed only to the tool that needs it, at the moment it runs, and only for agents you have ticked. It is not placed in prompts, chat, memory, logs or diagnostics, and an agent that lists its secrets sees names only. Two limits to know: when an agent types a password into a web page on its computer, that page (and a screenshot of it, if the field shows its text) can contain it; and a site you sign in to keeps its own session in that computer's browser profile. Prefer a connected app with its own sign-in (Settings → Connected apps) wherever one exists.</p>
+          <p className="muted">A secret is handed only to the tool that needs it, at the moment it runs, and only for agents you have ticked. It is not placed in prompts, chat, memory, logs or diagnostics, and an agent that lists its secrets sees names and allowed hosts only. Agents can use granted secrets blindly in two ways: typing them into a focused desktop field (<code>computer_fill_secret</code>) or making authenticated HTTPS API calls (<code>secret_http_request</code>) restricted strictly to the Allowed API hosts you set below — with redirects blocked and echoed tokens scrubbed from responses.</p>
         </Section>
         {error && <Notice tone="error">{error}</Notice>}
 
-        <Section title="Passwords and tokens" hint="For sites and services with no official connection. Agents use them through the computer's fill-in tool; they cannot read them back.">
+        <Section title="Passwords and tokens" hint="For sites, logins, and API keys with no official connection. Agents use them blindly without ever seeing the value.">
           {v.secrets.length === 0 ? <Empty icon={<KeyRound size={26} />} title="No secrets stored" /> : (
             <ul className="rows">
               {v.secrets.map((s) => (
                 <li key={s.id} className="rowitem rowitem--stack">
                   <div className="rowitem__line"><div className="rowitem__main"><b>{s.name}</b><span>{KIND[s.kind]}{s.service ? ` · ${s.service}` : ''}{s.username ? ` · ${s.username}` : ''} · {s.lastUsedAt ? `last used ${ago(s.lastUsedAt)}` : 'never used'}</span></div>
                     <ConfirmButton variant="ghost" confirm="Delete and revoke" busy={act.busy} onConfirm={() => call(() => api.del(`/vault/secrets/${s.id}`))}>Delete</ConfirmButton></div>
+                  <div className="grants">
+                    <span>Allowed API hosts:</span>
+                    {editingHostsId === s.id ? (
+                      <>
+                        <input
+                          className="text-input"
+                          style={{ maxWidth: 280 }}
+                          value={hostsDraft}
+                          onChange={(e) => setHostsDraft(e.target.value)}
+                          placeholder="e.g. api.github.com, *.linear.app"
+                          aria-label={`Allowed API hosts for ${s.name}`}
+                          spellCheck={false}
+                        />
+                        <Button size="sm" variant="primary" busy={act.busy} onClick={() => saveHosts(s.id)}>Save hosts</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditingHostsId(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <>
+                        {s.allowedHosts?.length ? s.allowedHosts.map((h) => <Badge key={h} tone="ok">{h}</Badge>) : <Badge>Desktop fill only (no API hosts)</Badge>}
+                        <Button size="sm" variant="ghost" onClick={() => { setEditingHostsId(s.id); setHostsDraft((s.allowedHosts ?? []).join(', ')); }}>Edit hosts</Button>
+                      </>
+                    )}
+                  </div>
                   <div className="grants"><span>May be used by:</span>{agents.map((a) => <label key={a.id} className="check"><input type="checkbox" checked={s.agentIds.includes(a.id)} disabled={act.busy} onChange={(e) => call(() => api.patch(`/vault/secrets/${s.id}`, { agentIds: e.target.checked ? [...s.agentIds, a.id] : s.agentIds.filter((x) => x !== a.id) }))} /> {a.name}</label>)}{s.agentIds.length === 0 && <Badge>No agent can use this</Badge>}</div>
                 </li>
               ))}
@@ -46,11 +72,14 @@ export function VaultSettings() {
           )}
           <form className="form form--card" onSubmit={addSecret}>
             <div className="grid2">
-              <Field label="Name"><input className="text-input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} required placeholder="Train site login" /></Field>
-              <Field label="Site or service"><input className="text-input" value={f.service} onChange={(e) => setF({ ...f, service: e.target.value })} maxLength={120} placeholder="trains.example" /></Field>
+              <Field label="Name"><input className="text-input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} required placeholder="GitHub API token" /></Field>
+              <Field label="Site or service"><input className="text-input" value={f.service} onChange={(e) => setF({ ...f, service: e.target.value })} maxLength={120} placeholder="GitHub" /></Field>
               <Field label="Kind"><Choices value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as SecretRef['kind'] })}>{Object.entries(KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Choices></Field>
               <Field label="Username (optional)"><input className="text-input" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} maxLength={200} autoComplete="off" /></Field>
             </div>
+            <Field label="Allowed API hosts (optional)" hint="Required for blind HTTPS API requests (secret_http_request). Comma-separated domains or wildcards, e.g. api.github.com, *.linear.app. Leave empty for desktop fill-in only.">
+              <input className="text-input" value={f.allowedHosts} onChange={(e) => setF({ ...f, allowedHosts: e.target.value })} maxLength={600} placeholder="api.github.com, *.linear.app" spellCheck={false} />
+            </Field>
             <Field label="Secret value" hint="Shown only while you type it. It cannot be viewed afterwards, only replaced or deleted."><input className="text-input" type="password" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} required autoComplete="new-password" /></Field>
             <div className="grants"><span>May be used by:</span>{agents.map((a) => <label key={a.id} className="check"><input type="checkbox" checked={f.agentIds.includes(a.id)} onChange={(e) => setF({ ...f, agentIds: e.target.checked ? [...f.agentIds, a.id] : f.agentIds.filter((x) => x !== a.id) })} /> {a.name}</label>)}</div>
             <div className="form__row"><Button variant="primary" type="submit" busy={act.busy} disabled={!f.name.trim() || !f.value}>Store in the Keychain</Button></div>
