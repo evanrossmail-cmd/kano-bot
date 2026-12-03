@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct ChatEvent: Decodable {
@@ -6,10 +7,29 @@ struct ChatEvent: Decodable {
     let rows: [Line]?
 }
 
+struct QueueEvent: Decodable {
+    let type: String
+    let chatId: String
+    let items: [QueuedPromptItem]
+}
+
+struct DeviceActionEventDTO: Decodable {
+    let type: String
+    let action: DeviceActionPayload
+}
+
+struct UiEventDTO: Decodable {
+    let type: String
+    let ui: [String: Value]?
+}
+
 struct Activity: Decodable {
     struct Detail:Decodable { let kind,text:String }
     let chatId,agentId:String
     let state:String?
+    let runId:String?
+    let startedAt:Double?
+    let queued:Int?
     let activity:Detail?
 }
 
@@ -59,7 +79,13 @@ extension Model {
         var wasDisconnected = false
         while !Task.isCancelled, workspace != nil {
             do {
-                var req = URLRequest(url: endpoint("events"))
+                var components = URLComponents(url: endpoint("events"), resolvingAgainstBaseURL: true)
+                components?.queryItems = [
+                    URLQueryItem(name: "deviceId", value: ClientDeviceIdentity.id),
+                    URLQueryItem(name: "deviceName", value: ClientDeviceIdentity.name),
+                    URLQueryItem(name: "platform", value: ClientDeviceIdentity.platform),
+                ]
+                var req = URLRequest(url: components?.url ?? endpoint("events"))
                 req.cachePolicy = .reloadIgnoringLocalCacheData
                 let (stream, response) = try await URLSession.shared.bytes(for: req)
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -91,6 +117,32 @@ extension Model {
                            let chatId = chatEvent.chatId, let rows = chatEvent.rows {
                             dispatchChatRows(chatId, rows: rows)
                         }
+                    case "queue":
+                        if let qEvent = try? JSONDecoder().decode(QueueEvent.self, from: bytes) {
+                            queues[qEvent.chatId] = qEvent.items
+                        }
+                    case "device_action":
+                        if let dEvent = try? JSONDecoder().decode(DeviceActionEventDTO.self, from: bytes) {
+                            let act = dEvent.action
+                            if act.targetDeviceId == nil || act.targetDeviceId == ClientDeviceIdentity.id {
+                                handoffNotice = act
+                                if act.action == "clipboard", let clip = act.text, !clip.isEmpty {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(clip, forType: .string)
+                                } else if act.action == "open_url", let raw = act.url, let url = URL(string: raw),
+                                          ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                                    NSWorkspace.shared.open(url)
+                                } else if act.action == "notify" {
+                                    NSSound.beep()
+                                }
+                            }
+                        }
+                    case "ui":
+                        if let uiEvent = try? JSONDecoder().decode(UiEventDTO.self, from: bytes),
+                           let theme = uiEvent.ui?["theme"]?.display.lowercased(),
+                           ["system", "light", "dark"].contains(theme) {
+                            UserDefaults.standard.set(theme.capitalized, forKey: "nativeAppearance")
+                        }
                     case "live":
                         struct Live: Decodable { let state: Activity }
                         if let value = try? JSONDecoder().decode(Live.self, from: bytes).state {
@@ -98,6 +150,8 @@ extension Model {
                         }
                     case "pause":
                         paused = event.paused ?? false
+                    case "changed" where event.what == "devices":
+                        deviceTick += 1
                     case "changed" where event.what == "brain" || event.what == "memory" || event.what == "vault":
                         brainTick += 1
                     case "changed" where event.what == "slash":
@@ -122,4 +176,5 @@ extension Model {
         }
     }
 }
+
 

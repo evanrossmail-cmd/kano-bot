@@ -34,7 +34,7 @@ export function mentioned(text: string, members: Agent[]): Agent[] {
   return members.filter((m) => hit.includes(m));
 }
 
-export function sendMessage(chat: Chat, text: string, attachmentIds: string[], opts: { agentId?: string } = {}): RunRecord[] {
+export function sendMessage(chat: Chat, text: string, attachmentIds: string[], opts: { agentId?: string; originDevice?: string } = {}): RunRecord[] {
   if (chat.kind === 'team') throw new Error("This conversation is between the two agents. Message an agent in its own chat.");
   const { input, attachments } = composeInput(text, attachmentIds);
   const plain = typeof input === 'string' ? input : text;
@@ -49,7 +49,7 @@ export function sendMessage(chat: Chat, text: string, attachmentIds: string[], o
 
   const runs: RunRecord[] = [];
   targets.forEach((agent, i) => {
-    runs.push(startRun({ agentId: agent.id, chatId: chat.id, input: plain, inputParts: parts, origin: 'chat', display: text, attachments, showInput: i === 0 }));
+    runs.push(startRun({ agentId: agent.id, chatId: chat.id, input: plain, inputParts: parts, origin: 'chat', display: text, attachments, showInput: i === 0, originDevice: opts.originDevice }));
   });
   if (chat.kind === 'group') {
     const names = targets.map((t) => t.name).join(', ');

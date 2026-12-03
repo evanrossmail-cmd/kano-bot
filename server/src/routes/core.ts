@@ -9,6 +9,7 @@ import { changePassphrase, checkPassphrase, createOwner, createSession, currentS
 import { changeChatPin, allLive, clearLiveForChat, createChat, ensureMainChat, getChat, getRow, listChats, listRows, markRead, patchRow, searchRows, sessionIdFor, updateChat } from '../chats.js';
 import { config } from '../config.js';
 import { db, getSetting, now, setSetting, upgradedAccount } from '../db.js';
+import { registerConnectedClient, touchConnectedClient } from '../devices.js';
 import { addAllowedOrigin, beginGoogle, clearGoogleConfig, finishGoogle, googleSignInReady, googleStatus, removeAllowedOrigin, setGoogleConfig, unlinkGoogle } from '../identity.js';
 import { discardDraft, previewSend, saveDraft, sendDraft } from '../drafts.js';
 import { membersOf, sendMessage } from '../groups.js';
@@ -19,6 +20,7 @@ import { log } from '../lib/log.js';
 import { forgetModelCache, providerOptions, validateModel } from '../models.js';
 import { listNotifications, markNotificationsRead } from '../notifications.js';
 import { addRule, deleteRule, listApprovals, listRules, pauseState, resolveApproval, setPaused } from '../policy.js';
+import { armQueuedPrompts, clearQueuedPrompts, dispatchQueuedPrompt, enqueuePrompt, listQueuedPrompts, removeQueuedPrompt, updateQueuedPrompt } from '../prompt-queue.js';
 import { listRequests } from '../requests.js';
 import { activeRuns, getRun, hermesRunIdOf, limits, listRuns, pump, stopChat, stopRun, stopTree } from '../runs.js';
 import { installSkill, listSkills, listToolsets, readSkill, searchHub, setSkillEnabled } from '../skills.js';
@@ -218,8 +220,13 @@ coreApi.post('/onboarding/reopen', (c) => { setSetting('onboarding.state', 'agai
 
 // ---------- live events ----------
 const MAX_SSE_QUEUE = 2000;
-coreApi.get('/events', (c) =>
-  streamSSE(c, async (stream) => {
+coreApi.get('/events', (c) => {
+  const clientId = str(c.req.query('deviceId'), 80) || token(6);
+  const clientName = str(c.req.query('deviceName'), 80) || undefined;
+  const platform = str(c.req.query('platform'), 40) || undefined;
+  const userAgent = c.req.header('user-agent') ?? '';
+  return streamSSE(c, async (stream) => {
+    const unregisterClient = registerConnectedClient({ id: clientId, name: clientName, platform, userAgent });
     let queue: ServerEvent[] = [{ type: 'hello', serverTime: Date.now(), bootId }];
     let head = 0;
     let wake: (() => void) | null = null;
@@ -235,7 +242,7 @@ coreApi.get('/events', (c) =>
       wake?.();
     };
     const unsub = hub.subscribe(enqueue);
-    const ping = setInterval(() => enqueue({ type: 'ping' }), 20_000);
+    const ping = setInterval(() => { touchConnectedClient(clientId); enqueue({ type: 'ping' }); }, 20_000);
     ping.unref?.();
     stream.onAbort(() => { open = false; wake?.(); });
     try {
@@ -252,9 +259,9 @@ coreApi.get('/events', (c) =>
         await new Promise<void>((r) => { wake = r; });
         wake = null;
       }
-    } finally { unsub(); clearInterval(ping); }
-  }),
-);
+    } finally { unsub(); unregisterClient(); clearInterval(ping); }
+  });
+});
 
 coreApi.get('/bootstrap', (c) => {
   const { agents, chats } = listAgentsAndChats();
@@ -281,6 +288,11 @@ coreApi.put('/ui', async (c) => {
   const next = { ...cur, ...b };
   if (JSON.stringify(next).length > 80_000) return bad(c, 'too large');
   setSetting('ui', next);
+  // Sync cross-device safe UI preferences (theme, selectedAgentId) without forcing viewport panel widths onto other screen sizes.
+  const synced: Record<string, unknown> = {};
+  if ('theme' in b) synced.theme = next.theme;
+  if ('selectedAgentId' in b) synced.selectedAgentId = next.selectedAgentId;
+  if (Object.keys(synced).length) hub.emit({ type: 'ui', ui: synced });
   return c.json(next);
 });
 
@@ -293,7 +305,7 @@ coreApi.post('/agents', async (c) => {
   const agent = await createAgent({
     name: str(b.name, 40), role: str(b.role, 80), description: str(b.description, 600), avatarShape: str(b.avatarShape, 20), avatarColor: str(b.avatarColor, 20),
     provider: b.provider !== undefined ? str(b.provider, 60) : undefined, model: b.model !== undefined ? str(b.model, 120) : undefined, effort: b.effort !== undefined ? str(b.effort, 12) : undefined,
-    pinned: !!b.pinned, execTarget: ['remote', 'local', 'none'].includes(b.execTarget) ? b.execTarget : undefined, isMain: !mainAgent(),
+    pinned: !!b.pinned, execTarget: ['remote', 'local', 'host', 'none'].includes(b.execTarget) ? b.execTarget : undefined, isMain: !mainAgent(),
   });
   return c.json(agent, 201);
 });
@@ -417,7 +429,13 @@ coreApi.post('/agents/:id/chats', async (c) => {
 coreApi.get('/chats/:id', (c) => {
   const chat = chatOf(c);
   if (!chat) return notFound(c);
-  return c.json({ chat, rows: listRows(chat.id, { limit: Number(c.req.query('limit')) || 120 }), members: membersOf(chat).map((m) => m.id), live: allLive().filter((l) => l.chatId === chat.id) });
+  return c.json({
+    chat,
+    rows: listRows(chat.id, { limit: Number(c.req.query('limit')) || 120 }),
+    members: membersOf(chat).map((m) => m.id),
+    live: allLive().filter((l) => l.chatId === chat.id),
+    queue: listQueuedPrompts(chat.id),
+  });
 });
 coreApi.get('/chats/:id/rows', (c) => {
   const chat = chatOf(c);
@@ -477,6 +495,7 @@ coreApi.post('/chats/:id/messages', async (c) => {
   const b = await body(c);
   const text = str(b.text, 60_000).trim();
   const attachmentIds = strList(b.attachmentIds, 8);
+  const originDevice = str(c.req.header('x-kano-device-name') ?? b.originDevice, 100) || undefined;
   if (!text && !attachmentIds.length) return bad(c, 'Nothing to send.');
   markRead(chat.id);
   try {
@@ -484,9 +503,84 @@ coreApi.post('/chats/:id/messages', async (c) => {
       const slash = await executeSlashCommand(chat, text, { agentId: str(b.agentId, 40) || undefined });
       if (slash) return c.json({ runs: slash.runs ?? [], slash }, 202);
     }
-    return c.json({ runs: sendMessage(chat, text || 'See the attached file.', attachmentIds, { agentId: str(b.agentId, 40) || undefined }) }, 202);
+    const runs = sendMessage(chat, text || 'See the attached file.', attachmentIds, {
+      agentId: str(b.agentId, 40) || undefined,
+      originDevice,
+    });
+    armQueuedPrompts(chat.id);
+    return c.json({ runs }, 202);
   }
   catch (e) { return fail(c, e, 400); }
+});
+
+// ---------- per-chat prompt queue ----------
+coreApi.get('/chats/:id/queue', (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  return c.json(listQueuedPrompts(chat.id));
+});
+
+coreApi.post('/chats/:id/queue', async (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  const b = await body(c);
+  const text = str(b.text, 60_000).trim();
+  const attachmentIds = strList(b.attachmentIds, 8);
+  const originDevice = str(c.req.header('x-kano-device-name') ?? b.originDevice, 100) || null;
+  if (!text && !attachmentIds.length) return bad(c, 'Nothing to queue.');
+  try {
+    const item = enqueuePrompt(chat.id, {
+      text: text || 'See the attached file.',
+      attachmentIds,
+      agentId: str(b.agentId, 40) || null,
+      autoSend: b.autoSend !== undefined ? Boolean(b.autoSend) : undefined,
+      originDevice,
+    });
+    return c.json(item, 201);
+  } catch (e) { return fail(c, e, 400); }
+});
+
+coreApi.patch('/chats/:id/queue/:itemId', async (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  const b = await body(c);
+  try {
+    const updated = updateQueuedPrompt(chat.id, c.req.param('itemId'), {
+      ...(b.text !== undefined ? { text: str(b.text, 60_000) } : {}),
+      ...(b.autoSend !== undefined ? { autoSend: Boolean(b.autoSend) } : {}),
+    });
+    return updated ? c.json(updated) : notFound(c);
+  } catch (e) { return fail(c, e, 400); }
+});
+
+coreApi.delete('/chats/:id/queue/:itemId', (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  return removeQueuedPrompt(chat.id, c.req.param('itemId')) ? c.json({ ok: true }) : notFound(c);
+});
+
+coreApi.delete('/chats/:id/queue', (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  return c.json({ ok: true, removed: clearQueuedPrompts(chat.id) });
+});
+
+coreApi.post('/chats/:id/queue/run', (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  try {
+    const res = dispatchQueuedPrompt(chat.id, undefined, true);
+    return c.json(res, 202);
+  } catch (e) { return fail(c, e, 400); }
+});
+
+coreApi.post('/chats/:id/queue/:itemId/run', (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  try {
+    const res = dispatchQueuedPrompt(chat.id, c.req.param('itemId'), false);
+    return res.dispatched ? c.json(res, 202) : notFound(c);
+  } catch (e) { return fail(c, e, 400); }
 });
 
 coreApi.post('/chats/:id/stop', async (c) => {

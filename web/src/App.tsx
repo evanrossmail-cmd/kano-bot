@@ -97,6 +97,8 @@ function Shell() {
   const mobileMain = useStore((s) => s.mobileMain);
   const connected = useStore((s) => s.connected);
   const pause = useStore((s) => s.pause);
+  const handoff = useStore((s) => s.handoff);
+  const dismissHandoff = useStore((s) => s.dismissHandoff);
   const toast = useStore((s) => s.toast);
   const testMode = useStore((s) => s.config?.testMode);
   const onboarding = useStore((s) => s.onboarding);
@@ -141,12 +143,19 @@ function Shell() {
     return () => window.removeEventListener('keydown', k);
   }, []);
 
+  const copyHandoff = () => {
+    if (!handoff?.text) return;
+    navigator.clipboard?.writeText(handoff.text)
+      .then(() => useStore.getState().notify('Copied to clipboard'))
+      .catch(() => useStore.getState().notify('Could not write clipboard', 'error'));
+  };
+
   return (
     <div className={`app${narrow ? ' is-narrow' : ''}`}>
       {showSidebar && <Sidebar narrow={narrow} />}
       {showMain && (
         <div className="main" ref={mainRef}>
-          {(pause.paused || !connected || testMode) && (
+          {(pause.paused || !connected || testMode || handoff) && (
             <div className="banners">
               {testMode && <div className="banner is-test">Test mode: scripted model, isolated data, no real accounts connected.</div>}
               {!connected && <div className="banner is-warn"><WifiOff size={14} /> Reconnecting to Kano Bot… what you see may be out of date.</div>}
@@ -154,6 +163,23 @@ function Shell() {
                 <div className="banner is-pause">
                   <CircleAlert size={14} /> All agents are paused{pause.reason ? `: ${pause.reason}` : ''}. Nothing new will run.
                   <button type="button" className="banner__btn" onClick={() => api.post('/pause', { paused: false }).catch(() => {})}>Resume</button>
+                </div>
+              )}
+              {handoff && (
+                <div className="banner is-handoff" role="status">
+                  <span>
+                    <b>{handoff.title || (handoff.action === 'open_url' ? 'Link handoff' : handoff.action === 'clipboard' ? 'Clipboard handoff' : 'Device notice')}</b>
+                    {handoff.body ? ` · ${handoff.body}` : ''}
+                    {handoff.action === 'open_url' && handoff.url ? ` · ${handoff.url}` : ''}
+                    {handoff.action === 'clipboard' && handoff.text ? ` · ${handoff.text.slice(0, 120)}${handoff.text.length > 120 ? '…' : ''}` : ''}
+                  </span>
+                  {handoff.action === 'open_url' && handoff.url && (
+                    <button type="button" className="banner__btn" onClick={() => { window.open(handoff.url, '_blank', 'noopener,noreferrer'); dismissHandoff(); }}>Open</button>
+                  )}
+                  {handoff.action === 'clipboard' && handoff.text && (
+                    <button type="button" className="banner__btn" onClick={copyHandoff}>Copy</button>
+                  )}
+                  <button type="button" className="banner__btn" onClick={dismissHandoff}>Dismiss</button>
                 </div>
               )}
             </div>

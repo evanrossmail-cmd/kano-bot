@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, FileText, Flag, Lock, Mic, Phone, PhoneOff, Plus, SmilePlus, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, FileText, Flag, ListPlus, Lock, Mic, Pencil, Phone, PhoneOff, Play, Plus, SmilePlus, Square, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import type { Agent, Attachment, Chat, MessageBody, Row, Task, ToolBody } from '@shared/types';
+import type { Agent, Attachment, Chat, MessageBody, QueuedPrompt, Row, Task, ToolBody } from '@shared/types';
 import { AgentAvatar } from '../avatar/AgentAvatar';
 import { Avatar } from '../avatar/Avatar';
 import { agentVars } from '../lib/colors';
@@ -422,15 +422,115 @@ function Attachments({ list }: { list: Attachment[] }) {
   );
 }
 
+const EMPTY_QUEUE: QueuedPrompt[] = [];
+
+function PromptQueueTray({
+  chatId,
+  items,
+  busy,
+  onEdit,
+}: {
+  chatId: string;
+  items: QueuedPrompt[];
+  busy: boolean;
+  onEdit: (item: QueuedPrompt) => void;
+}) {
+  const [acting, setActing] = useState<string | null>(null);
+  if (!items.length) return null;
+
+  const hasStaged = items.some((i) => !i.autoSend);
+  const runOne = async (itemId: string) => {
+    setActing(itemId);
+    try { await useStore.getState().runQueuedPrompt(chatId, itemId); }
+    catch (e) { useStore.getState().notify(errorText(e), 'error'); }
+    finally { setActing(null); }
+  };
+  const removeOne = async (itemId: string) => {
+    setActing(itemId);
+    try { await useStore.getState().removeQueuedPrompt(chatId, itemId); }
+    catch (e) { useStore.getState().notify(errorText(e), 'error'); }
+    finally { setActing(null); }
+  };
+  const runAll = async () => {
+    setActing('all');
+    try { await useStore.getState().runAllQueuedPrompts(chatId); }
+    catch (e) { useStore.getState().notify(errorText(e), 'error'); }
+    finally { setActing(null); }
+  };
+  const clearAll = async () => {
+    setActing('clear');
+    try {
+      await api.del(`/chats/${chatId}/queue`);
+      useStore.setState((s) => ({ queues: { ...s.queues, [chatId]: [] } }));
+    } catch (e) { useStore.getState().notify(errorText(e), 'error'); }
+    finally { setActing(null); }
+  };
+
+  return (
+    <div className="prompt-queue" aria-label="Prompt queue">
+      <div className="prompt-queue__head">
+        <span className="prompt-queue__title">PROMPT QUEUE · {items.length}</span>
+        <span className="prompt-queue__hint">
+          {busy ? 'auto-runs next when current reply finishes' : hasStaged ? 'staged in queue · press Run or send a message' : 'waiting to run'}
+        </span>
+        <div className="prompt-queue__head-actions">
+          {!busy && (
+            <button type="button" className="prompt-queue__btn prompt-queue__btn--primary" onClick={() => void runAll()} disabled={acting !== null}>
+              <Play size={11} /> Run queue
+            </button>
+          )}
+          {items.length > 1 && (
+            <button type="button" className="prompt-queue__btn" onClick={() => void clearAll()} disabled={acting !== null}>
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="prompt-queue__list">
+        {items.map((item, idx) => (
+          <div key={item.id} className="prompt-queue__item" data-queue-id={item.id}>
+            <div className="prompt-queue__meta">
+              <span className="prompt-queue__badge">#{idx + 1} IN QUEUE</span>
+              <span className="prompt-queue__state">{item.autoSend ? 'runs next' : 'staged'}</span>
+              {item.originDevice && <span className="prompt-queue__device">from {item.originDevice}</span>}
+              <div className="prompt-queue__actions">
+                <button type="button" className="prompt-queue__btn" onClick={() => void runOne(item.id)} disabled={acting !== null} title="Run now" aria-label="Run queued prompt now">
+                  <Play size={11} /> Run
+                </button>
+                <button type="button" className="prompt-queue__btn" onClick={() => onEdit(item)} disabled={acting !== null} title="Move back to composer to edit" aria-label="Edit queued prompt">
+                  <Pencil size={11} /> Edit
+                </button>
+                <button type="button" className="prompt-queue__btn prompt-queue__btn--icon" onClick={() => void removeOne(item.id)} disabled={acting !== null} title="Remove from queue" aria-label="Remove queued prompt">
+                  <X size={12} />
+                </button>
+              </div>
+            </div>
+            {item.text && <div className="prompt-queue__text">{item.text}</div>}
+            {item.attachments.length > 0 && (
+              <div className="prompt-queue__files">
+                {item.attachments.map((f) => (
+                  <span key={f.id} className="prompt-queue__file"><FileText size={11} /> {f.name}</span>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ---------- composer ----------
 function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; chat: Chat; members: Agent[]; compact?: boolean; focusRef: React.MutableRefObject<(() => void) | null> }) {
   const text = useStore((s) => s.drafts[chat.id] ?? '');
+  const queued = useStore((s) => s.queues[chat.id] ?? EMPTY_QUEUE);
   const setDraft = useStore((s) => s.setDraft);
   const runningCount = useStore((s) => chatLive(s.live, chat.id).filter((l) => l.state === 'running' || l.state === 'waiting' || l.state === 'queued').length);
   const paused = useStore((s) => s.pause.paused);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [queueing, setQueueing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -540,8 +640,50 @@ function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; c
   };
   const send = () => sendOverride();
 
+  const queueCurrent = async () => {
+    const sentRaw = text;
+    const body = sentRaw.trim();
+    const sentFiles = files;
+    if ((!body && !sentFiles.length) || queueing || uploading) return;
+    setQueueing(true); setError(null);
+    setDraft(chat.id, '');
+    setFiles([]);
+    try {
+      await useStore.getState().queuePrompt(chat.id, body, sentFiles.map((f) => f.id));
+    } catch (e) {
+      setError(errorText(e));
+      if (!useStore.getState().drafts[chat.id]) setDraft(chat.id, sentRaw);
+      setFiles((cur) => (cur.length ? cur : sentFiles));
+    } finally {
+      setQueueing(false);
+    }
+  };
+
+  const editQueued = async (item: QueuedPrompt) => {
+    try {
+      await useStore.getState().removeQueuedPrompt(chat.id, item.id);
+      const cur = useStore.getState().drafts[chat.id] ?? '';
+      setDraft(chat.id, cur.trim() ? `${item.text}\n${cur}` : item.text);
+      if (item.attachments.length) {
+        setFiles((prev) => {
+          const seen = new Set(prev.map((f) => f.id));
+          return [...prev, ...item.attachments.filter((f) => !seen.has(f.id))].slice(0, 8);
+        });
+      }
+      setTimeout(() => input.current?.focus(), 0);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   const stop = () => api.post(`/chats/${chat.id}/stop`).catch((e) => setError(errorText(e)));
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      if (slashVisible) setSlashDismissed(true);
+      void queueCurrent();
+      return;
+    }
     if (slashVisible) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashMatches.length); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setSlashIdx((i) => (i - 1 + slashMatches.length) % slashMatches.length); return; }
@@ -582,6 +724,7 @@ function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; c
           onClose={() => setSlashDismissed(true)}
         />
       )}
+      <PromptQueueTray chatId={chat.id} items={queued} busy={runningCount > 0} onEdit={(it) => void editQueued(it)} />
       {error && <div className="composer__error" role="alert"><span>{error}</span><IconButton label="Dismiss" plain onClick={() => setError(null)}><X size={14} /></IconButton></div>}
       {shared && (
         <div className="mentions">
@@ -602,21 +745,33 @@ function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; c
           <button type="button" className="composer__btn composer__btn--add" onClick={() => picker.current?.click()} aria-label="Attach a file" title="Attach a file" disabled={uploading}>{uploading ? <Spinner size={14} /> : <Plus size={17} />}</button>
           <span className="composer__prompt" aria-hidden="true">&gt;</span>
           <textarea
-            ref={input} className="composer__input" rows={1} value={text} placeholder={paused ? 'Agents are paused. Messages wait until you resume.' : files.length ? 'Add a message, or hit send' : chat.kind === 'group' ? 'Message the group, @mention who should answer' : `Message ${agent.name} (type / for commands)`}
+            ref={input} className="composer__input" rows={1} value={text} placeholder={paused ? 'Agents are paused. Messages wait until you resume.' : files.length ? 'Add a message, or hit send (⌘↩ to queue)' : chat.kind === 'group' ? 'Message the group, @mention who should answer' : `Message ${agent.name} (Enter to send · ⌘↩ to queue · / commands)`}
             onChange={(e) => setDraft(chat.id, e.target.value)} onKeyDown={onKey} onPaste={onPaste} aria-label={`Message ${agent.name}`}
           />
-          <button
-            type="button" className={`composer__btn${dictation.state === 'recording' ? ' is-recording' : dictation.state === 'transcribing' ? ' is-transcribing' : ''}`}
-            onPointerDown={dictation.onPointerDown} onPointerUp={dictation.onPointerUp} onKeyDown={dictation.onKeyDown}
-            aria-label={dictation.state === 'recording' ? 'Stop dictating' : 'Dictate'} title="Dictate (hold, or tap to start and stop)"
-          ><Mic size={15} /></button>
-          {showStop
-            ? <button type="button" className="composer__cta is-stop" onClick={stop} aria-label="Stop" title="Stop"><Square size={12} fill="currentColor" /></button>
-            : inCall && !canSend
-              ? <button type="button" className="composer__cta is-danger" onClick={() => endCall()} aria-label="End call" title="End call"><PhoneOff size={15} /></button>
-              : canCall && !canSend && !sending
-                ? <button type="button" className="composer__cta" onClick={() => void startCall(agent.id, chat.id)} aria-label={`Call ${agent.name}`} title={`Talk to ${agent.name} out loud`}><AudioLines size={16} /></button>
-                : <button type="button" className="composer__cta" onClick={() => void send()} disabled={!canSend || sending} aria-label="Send" title={runningCount ? 'Send (it waits behind the current work)' : 'Send'}>{sending ? <Spinner size={14} /> : <ArrowUp size={16} />}</button>}
+          <div className="composer__actions">
+            <button
+              type="button" className={`composer__btn${dictation.state === 'recording' ? ' is-recording' : dictation.state === 'transcribing' ? ' is-transcribing' : ''}`}
+              onPointerDown={dictation.onPointerDown} onPointerUp={dictation.onPointerUp} onKeyDown={dictation.onKeyDown}
+              aria-label={dictation.state === 'recording' ? 'Stop dictating' : 'Dictate'} title="Dictate (hold, or tap to start and stop)"
+            ><Mic size={15} /></button>
+            {canSend && (
+              <button
+                type="button"
+                className="composer__btn composer__btn--queue"
+                onClick={() => void queueCurrent()}
+                disabled={queueing || sending}
+                aria-label="Add to prompt queue"
+                title="Add to prompt queue (⌘↩)"
+              >{queueing ? <Spinner size={13} /> : <ListPlus size={15} />}</button>
+            )}
+            {showStop
+              ? <button type="button" className="composer__cta is-stop" onClick={stop} aria-label="Stop" title="Stop"><Square size={12} fill="currentColor" /></button>
+              : inCall && !canSend
+                ? <button type="button" className="composer__cta is-danger" onClick={() => endCall()} aria-label="End call" title="End call"><PhoneOff size={15} /></button>
+                : canCall && !canSend && !sending
+                  ? <button type="button" className="composer__cta" onClick={() => void startCall(agent.id, chat.id)} aria-label={`Call ${agent.name}`} title={`Talk to ${agent.name} out loud`}><AudioLines size={16} /></button>
+                  : <button type="button" className="composer__cta" onClick={() => void send()} disabled={!canSend || sending} aria-label="Send" title={runningCount ? 'Send (runs after current work)' : 'Send (Enter)'}>{sending ? <Spinner size={14} /> : <ArrowUp size={16} />}</button>}
+          </div>
         </div>
       </div>
     </div>

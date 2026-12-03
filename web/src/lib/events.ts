@@ -1,5 +1,6 @@
 import type { ServerEvent } from '@shared/types';
-import { api } from './api';
+import { api, qs } from './api';
+import { getClientDevice } from './device';
 import { mainChatOf, useStore, workspaceOf, type AuthState } from '../store';
 
 /**
@@ -77,7 +78,8 @@ export function startEvents(): () => void {
     if (stopped || es) return;
     clearTimeout(timer);
     timer = undefined;
-    const next = new EventSource('/api/events', { withCredentials: true });
+    const dev = getClientDevice();
+    const next = new EventSource(`/api/events${qs({ deviceId: dev.id, deviceName: dev.name, platform: dev.platform })}`, { withCredentials: true });
     es = next;
     next.onopen = () => {
       if (es !== next) return;

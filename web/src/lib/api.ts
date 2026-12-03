@@ -1,18 +1,23 @@
 // One small fetch wrapper for the Kano server. Every call is same-origin and
 // carries the owner's session cookie; nothing here talks to any other service.
 
+import { getClientDevice } from './device';
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public data: Record<string, any> = {}) { super(message); }
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData;
+  const dev = getClientDevice();
+  const headers: Record<string, string> = { 'X-Kano-Device-Name': dev.name, 'X-Kano-Device-Id': dev.id };
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method,
       credentials: 'include',
-      headers: body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
     });
   } catch {

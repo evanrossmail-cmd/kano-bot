@@ -119,8 +119,8 @@ export function autonomyState(agentIds: string[]): AutonomyState {
 
 export function toolCategory(tool: string): ToolCategory {
   const t = tool.toLowerCase();
-  if (t === 'terminal' || t === 'bash' || t === 'shell' || t === 'code_execution' || t.startsWith('execute_')) return 'terminal';
-  if (t.startsWith('computer_') || t === 'computer_use' || t.startsWith('browser')) return 'computer';
+  if (t === 'terminal' || t === 'bash' || t === 'shell' || t === 'code_execution' || t.startsWith('execute_') || t === 'device_exec') return 'terminal';
+  if (t.startsWith('computer_') || t === 'computer_use' || t.startsWith('browser') || t === 'device_handoff' || t === 'devices_list') return 'computer';
   if (t.startsWith('vault_') || t.startsWith('memory_') || t.startsWith('brain_') || t.includes('remember') || t.includes('forget') || t.includes('recall')) return 'vault';
   if (t.includes('file') || t === 'patch' || t.startsWith('edit_') || t.startsWith('write_') || t.startsWith('read_')) return 'files';
   if (t.startsWith('web_') || t === 'x_search' || t.startsWith('fetch_') || t.includes('search')) return 'web';

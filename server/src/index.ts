@@ -31,9 +31,11 @@ import { mcpRoute } from './mcp.js';
 import { pauseState } from './policy.js';
 import { brainApi } from './routes/brain.js';
 import { authApi, coreApi } from './routes/core.js';
+import { devicesApi } from './routes/devices.js';
 import { connectReturnApi, settingsApi } from './routes/settings.js';
 import { slashApi } from './routes/slash.js';
 import { workApi } from './routes/work.js';
+import { drainNextQueuedPrompt } from './prompt-queue.js';
 import { emitRoutineEvent, routineHooksRoute } from './event-routines.js';
 import { startRoutineWatcher } from './routines.js';
 import { onRunFinished, prepareShutdown, recoverRuns } from './runs.js';
@@ -67,6 +69,11 @@ onRunFinished.push((run) => {
       fields: { agentId: run.agent_id, status: run.status, origin: run.origin },
       payload: { runId: run.id, agentId: run.agent_id, status: run.status, output: String(run.output ?? '').slice(0, 2000), error: run.error ?? null },
     });
+  }
+});
+onRunFinished.push((run) => {
+  if (run?.chat_id && run.status !== 'cancelled') {
+    queueMicrotask(() => drainNextQueuedPrompt(run.chat_id));
   }
 });
 
@@ -109,6 +116,7 @@ app.route('/api', slashApi);
 app.route('/api', workApi);
 app.route('/api', brainApi);
 app.route('/api', settingsApi);
+app.route('/api', devicesApi);
 app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
 // The built web app.

@@ -154,7 +154,7 @@ struct NativeSettings: View {
     @State private var tab:String
     init(initial:String = "Permissions") { _tab = State(initialValue:initial == "Memory" ? "Permissions" : initial) }
     let groups = [
-        ("Agent Controls",["Permissions","Orchestrator","Curator","Connected apps","Computer","Secrets"]),
+        ("Agent Controls",["Permissions","Orchestrator","Curator","Connected apps","Computer","Devices","Secrets"]),
         ("Activity & Knowledge",["History","Usage","Related"]),
         ("This installation",["Account","Platform","Runtime"])
     ]
@@ -164,6 +164,7 @@ struct NativeSettings: View {
         "Curator":"Background skill maintenance, pruning, consolidation and rollback",
         "Connected apps":"Apps your agents can use on your behalf",
         "Computer":"Where agents browse and run commands",
+        "Devices":"Cross-device clients, Tailscale mesh and paired SSH machines",
         "Secrets":"Passwords, API keys and Keychain credentials",
         "Related":"How your projects, decisions, chats and documents connect",
         "History":"Every change and who made it",
@@ -198,6 +199,7 @@ struct NativeSettings: View {
         case "Curator": CuratorSettingsView()
         case "Connected apps": ConnectedAppsView()
         case "Computer": ScrollView { NativeComputer().padding(16).detailSurface().padding(2) }
+        case "Devices": DevicesSettingsView()
         case "Account": AccountPanel()
         default: Administration(section:tab).id(tab)
         }

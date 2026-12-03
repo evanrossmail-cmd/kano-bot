@@ -1,10 +1,11 @@
 import { reactionFrom, type Reaction } from './avatar/state';
 import { create } from 'zustand';
-import type { Agent, Approval, Chat, ComputerState, Limits, LiveState, Notification, Row, RunRecord, ServerEvent } from '@shared/types';
+import type { Agent, Approval, Chat, ComputerState, DeviceActionEvent, Limits, LiveState, Notification, QueuedPrompt, Row, RunRecord, ServerEvent } from '@shared/types';
 import { api, errorText } from './lib/api';
+import { getClientDevice } from './lib/device';
 
 export type View = 'agent' | 'feed' | 'goals' | 'routines' | 'experiments' | 'brain' | 'settings';
-export type SettingsTab = 'permissions' | 'orchestrator' | 'curator' | 'apps' | 'computer' | 'vault' | 'usage' | 'history' | 'account' | 'platform' | 'runtime' | 'memory' | 'related';
+export type SettingsTab = 'permissions' | 'orchestrator' | 'curator' | 'apps' | 'computer' | 'devices' | 'vault' | 'usage' | 'history' | 'account' | 'platform' | 'runtime' | 'memory' | 'related';
 
 /**
  * Workspace tabs. Every agent has its own strip in the right-hand panel:
@@ -48,6 +49,8 @@ interface State {
   agents: Agent[];
   chats: Record<string, Chat[]>;
   rows: Record<string, Row[]>;
+  queues: Record<string, QueuedPrompt[]>;
+  handoff: DeviceActionEvent | null;
   rowState: Record<string, 'loading' | 'ready' | 'error'>;
   hasOlder: Record<string, boolean>;
   members: Record<string, string[]>;
@@ -104,6 +107,11 @@ interface State {
   loadOlder: (chatId: string) => Promise<void>;
   markChatRead: (chatId: string) => void;
   send: (chatId: string, text: string, attachmentIds?: string[]) => Promise<RunRecord[]>;
+  queuePrompt: (chatId: string, text: string, attachmentIds?: string[]) => Promise<QueuedPrompt>;
+  removeQueuedPrompt: (chatId: string, itemId: string) => Promise<void>;
+  runQueuedPrompt: (chatId: string, itemId: string) => Promise<void>;
+  runAllQueuedPrompts: (chatId: string) => Promise<void>;
+  dismissHandoff: () => void;
   setView: (view: View, settingsTab?: SettingsTab) => void;
   setTheme: (t: Theme) => void;
   setDraft: (chatId: string, text: string) => void;
@@ -182,7 +190,7 @@ function pruneWorkspaces(existing: Record<string, Workspace>, agents: Agent[], c
 }
 
 export const useStore = create<State>((set, get) => ({
-  phase: 'loading', auth: null, ownerName: '', agents: [], chats: {}, rows: {}, rowState: {}, hasOlder: {}, members: {}, live: {}, reactions: {},
+  phase: 'loading', auth: null, ownerName: '', agents: [], chats: {}, rows: {}, queues: {}, handoff: null, rowState: {}, hasOlder: {}, members: {}, live: {}, reactions: {},
   pause: { paused: false, reason: null }, approvals: [], notifications: [], config: null, limits: null, computer: null, connected: false, tick: {}, resyncTick: 0,
   selectedAgentId: null, convoId: null, view: 'agent', settingsTab: 'permissions', workspaces: {}, panelWidth: PANEL_DEFAULT, theme: 'system', mobileMain: false, modal: null, toast: null, drafts: {}, focus: null, openExperimentId: null, onboarding: null,
 
@@ -326,7 +334,7 @@ export const useStore = create<State>((set, get) => ({
     chatLoadSeq.set(chatId, seq);
     set((s) => ({ rowState: { ...s.rowState, [chatId]: s.rows[chatId] ? 'ready' : 'loading' } }));
     try {
-      const d = await api.get<{ chat: Chat; rows: Row[]; members: string[]; live: LiveState[] }>(`/chats/${chatId}?limit=160`);
+      const d = await api.get<{ chat: Chat; rows: Row[]; members: string[]; live: LiveState[]; queue?: QueuedPrompt[] }>(`/chats/${chatId}?limit=160`);
       if (chatLoadSeq.get(chatId) !== seq) return;
       set((s) => {
         const nextLive: Record<string, LiveState> = {};
@@ -334,6 +342,7 @@ export const useStore = create<State>((set, get) => ({
         for (const l of d.live) nextLive[liveKey(l)] = l;
         return {
           rows: { ...s.rows, [chatId]: mergeRows(s.rows[chatId], d.rows) },
+          queues: { ...s.queues, [chatId]: d.queue ?? [] },
           rowState: { ...s.rowState, [chatId]: 'ready' },
           hasOlder: { ...s.hasOlder, [chatId]: s.hasOlder[chatId] ?? d.rows.length >= 160 },
           members: { ...s.members, [chatId]: d.members },
@@ -381,6 +390,31 @@ export const useStore = create<State>((set, get) => ({
   async send(chatId, text, attachmentIds = []) {
     const r = await api.post<{ runs: RunRecord[] }>(`/chats/${chatId}/messages`, { text, attachmentIds });
     return r.runs;
+  },
+
+  async queuePrompt(chatId, text, attachmentIds = []) {
+    const r = await api.post<{ item: QueuedPrompt; items: QueuedPrompt[] }>(`/chats/${chatId}/queue`, { text, attachmentIds });
+    set((s) => ({ queues: { ...s.queues, [chatId]: r.items } }));
+    return r.item;
+  },
+
+  async removeQueuedPrompt(chatId, itemId) {
+    const r = await api.del<{ items: QueuedPrompt[] }>(`/chats/${chatId}/queue/${itemId}`);
+    set((s) => ({ queues: { ...s.queues, [chatId]: r.items } }));
+  },
+
+  async runQueuedPrompt(chatId, itemId) {
+    const r = await api.post<{ items: QueuedPrompt[] }>(`/chats/${chatId}/queue/${itemId}/run`, {});
+    set((s) => ({ queues: { ...s.queues, [chatId]: r.items } }));
+  },
+
+  async runAllQueuedPrompts(chatId) {
+    const r = await api.post<{ items: QueuedPrompt[] }>(`/chats/${chatId}/queue/run`, {});
+    set((s) => ({ queues: { ...s.queues, [chatId]: r.items } }));
+  },
+
+  dismissHandoff() {
+    set({ handoff: null });
   },
 
   setView(view, settingsTab) {
@@ -468,6 +502,26 @@ export const useStore = create<State>((set, get) => ({
             return { chats, agents: syncAgentUnread(s.agents, chats), workspaces: pruneWorkspaces(s.workspaces, s.agents, chats) };
           });
         }).catch(() => {});
+        return;
+      }
+      case 'queue':
+        set((s) => ({ queues: { ...s.queues, [ev.chatId]: ev.items } }));
+        return;
+      case 'device_action': {
+        const local = getClientDevice();
+        if (ev.action.targetDeviceId && ev.action.targetDeviceId !== local.id) return;
+        set({ handoff: ev.action });
+        if (ev.action.action === 'clipboard' && ev.action.text && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(ev.action.text).catch(() => {});
+        }
+        return;
+      }
+      case 'ui': {
+        const t = ev.ui?.theme;
+        if (typeof t === 'string' && ['light', 'dark', 'system'].includes(t) && t !== get().theme) {
+          applyTheme(t as Theme);
+          set({ theme: t as Theme });
+        }
         return;
       }
       case 'computer':

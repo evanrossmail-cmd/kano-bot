@@ -411,12 +411,15 @@ export type ServerEvent =
   | { type: 'hello'; serverTime: number; bootId: string }
   | { type: 'rows'; chatId: string; rows: Row[] }
   | { type: 'live'; state: LiveState }
+  | { type: 'queue'; chatId: string; items: QueuedPrompt[] }
+  | { type: 'device_action'; action: DeviceActionEvent }
+  | { type: 'ui'; ui: Record<string, unknown> }
   | { type: 'roster' }
   | { type: 'agent'; agent: Agent }
   | { type: 'chat'; chat: Chat }
   | { type: 'chats'; agentId: string }
   | { type: 'computer'; state: ComputerState }
-  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'orchestrator' | 'curator'; agentId?: string; chatId?: string }
+  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'orchestrator' | 'curator' | 'devices'; agentId?: string; chatId?: string }
   | { type: 'pause'; paused: boolean; reason: string | null }
   | { type: 'ping' };
 
@@ -779,3 +782,112 @@ export interface CuratorActionResult {
   output: string;
   snapshot: CuratorAgentSnapshot;
 }
+
+// ---------- prompt queue ----------
+export interface QueuedPrompt {
+  id: string;
+  chatId: string;
+  agentId: string | null;
+  text: string;
+  attachmentIds: string[];
+  attachments: Attachment[];
+  /** When true, automatically dispatches as soon as the current run finishes. When false, staged until Run or another message is sent. */
+  autoSend: boolean;
+  originDevice: string | null;
+  createdAt: number;
+}
+
+// ---------- cross-device & remote machines ----------
+export type RemoteDeviceKind = 'mac' | 'linux' | 'server' | 'vps' | 'windows' | 'other';
+export type RemoteDeviceStatus = 'online' | 'offline' | 'auth_error' | 'unknown';
+
+export interface RemoteDevice {
+  id: string;
+  name: string;
+  kind: RemoteDeviceKind;
+  host: string;
+  port: number;
+  username: string;
+  sshKeyPath: string;
+  workspacePath: string;
+  os: string;
+  tags: string[];
+  notes: string;
+  allowShell: boolean;
+  allowFiles: boolean;
+  lastSeenAt: number | null;
+  lastStatus: RemoteDeviceStatus;
+  lastError: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ConnectedClient {
+  id: string;
+  name: string;
+  platform: string;
+  userAgent: string;
+  activeChatId: string | null;
+  connectedAt: number;
+  lastSeenAt: number;
+}
+
+export interface DeviceActionEvent {
+  id: string;
+  targetDeviceId: string | null;
+  targetName: string | null;
+  action: 'open_url' | 'clipboard' | 'notify';
+  url?: string;
+  text?: string;
+  title?: string;
+  body?: string;
+  chatId?: string | null;
+  agentId?: string | null;
+  createdAt: number;
+}
+
+export interface TailscalePeer {
+  id: string;
+  hostname: string;
+  dnsName: string;
+  ips: string[];
+  os: string;
+  online: boolean;
+  active: boolean;
+  isSelf: boolean;
+  lastSeen: string | null;
+  alreadyPaired: boolean;
+}
+
+export interface TailscaleStatus {
+  installed: boolean;
+  running: boolean;
+  backendState: string;
+  self: TailscalePeer | null;
+  peers: TailscalePeer[];
+  error: string | null;
+}
+
+export interface AuthSessionInfo {
+  id: string;
+  label: string;
+  createdAt: number;
+  expiresAt: number;
+  current: boolean;
+}
+
+export interface DevicesOverview {
+  host: {
+    hostname: string;
+    platform: string;
+    arch: string;
+    user: string;
+    home: string;
+    publicUrl: string | null;
+  };
+  tailscale: TailscaleStatus;
+  clients: ConnectedClient[];
+  remoteDevices: RemoteDevice[];
+  sessions: AuthSessionInfo[];
+}
+

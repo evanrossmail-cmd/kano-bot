@@ -3,6 +3,7 @@ import { getAgent, listAgents } from './agents.js';
 import { appendRow, emitChat, getChat, getLive, getRow, sessionIdFor, setLive, updateRow } from './chats.js';
 import { config } from './config.js';
 import { db, getSetting, now } from './db.js';
+import { devicesPromptSummary } from './devices.js';
 import { HermesError, hermesClient, isTerminalEvent, type HermesRuntime, type HermesSession, type HermesUsage, type RunEvent } from './hermes/client.js';
 import { profileSettled } from './hermes/gateway.js';
 import { hub } from './lib/hub.js';
@@ -39,6 +40,8 @@ export interface StartRun {
   parentRunId?: string | null;
   taskId?: string | null;
   extraInstructions?: string;
+  /** Name/platform of the device that sent this message, e.g. "Evan's MacBook Pro (macOS App)". */
+  originDevice?: string | null;
 }
 
 export function limits(): Limits {
@@ -109,9 +112,9 @@ export function startRun(s: StartRun): RunRecord {
   const id = newId('run');
   const sessionId = sessionIdFor(chat, agent.id);
   db.prepare(
-    `INSERT INTO runs(id,agent_id,chat_id,session_id,origin,status,input,input_parts,instructions,from_json,parent_run_id,root_run_id,depth,task_id,queued_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-  ).run(id, agent.id, chat.id, sessionId, s.origin, 'queued', s.input, s.inputParts ? JSON.stringify(s.inputParts) : null, s.extraInstructions ?? null, s.from ? JSON.stringify(s.from) : null, parent?.id ?? null, parent?.root_run_id ?? id, parent ? parent.depth + 1 : 0, s.taskId ?? null, now());
+    `INSERT INTO runs(id,agent_id,chat_id,session_id,origin,status,input,input_parts,instructions,from_json,parent_run_id,root_run_id,depth,task_id,queued_at,origin_device)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(id, agent.id, chat.id, sessionId, s.origin, 'queued', s.input, s.inputParts ? JSON.stringify(s.inputParts) : null, s.extraInstructions ?? null, s.from ? JSON.stringify(s.from) : null, parent?.id ?? null, parent?.root_run_id ?? id, parent ? parent.depth + 1 : 0, s.taskId ?? null, now(), s.originDevice ?? null);
   if (s.showInput !== false) {
     appendRow(chat.id, 'message', { type: 'message', role: 'user', text: s.display ?? s.input, runId: id, ...(s.from ? { from: s.from } : {}), ...(s.attachments?.length ? { attachments: s.attachments } : {}) });
   }
@@ -155,6 +158,8 @@ function instructionsFor(agent: Agent, chat: Chat, run: any, memoryBlock = ''): 
   const owner = (db.prepare('SELECT name FROM owner WHERE id=1').get() as any)?.name ?? 'the owner';
   const when = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: config.timezone }).format(new Date());
   const team = listAgents().filter((a) => a.id !== agent.id).map((a) => `${a.name}${a.role ? ` (${a.role})` : ''}`);
+  const computerProvider = getSetting<string>('computer.provider', 'local');
+  const vmDesc = computerProvider === 'orgo' ? 'your Orgo cloud Linux computer' : 'your local Lima Linux VM';
   const lines = [
     `You are ${agent.name}, running inside Kano Bot, ${owner}'s personal agent workspace. It is ${when} (${config.timezone}).`,
     `This conversation is "${chat.title}".`,
@@ -168,9 +173,10 @@ function instructionsFor(agent: Agent, chat: Chat, run: any, memoryBlock = ''): 
     lines.push('This chat is marked PRIVATE. Do not automatically save or store details from this conversation into shared memory unless explicitly commanded.');
   }
   if (team.length) lines.push(`Other agents on the team: ${team.join(', ')}. Use ask_agent when their role fits better; do not pass the same request back and forth.`);
-  if (agent.execTarget === 'remote') lines.push('Shell and desktop work happens on your cloud computer through the computer_* tools, not on the owner\'s Mac.');
-  if (agent.execTarget === 'host') lines.push("Your terminal and file tools operate on the Kano host Mac under its logged-in account. Use computer_use for that Mac's desktop. The computer_* Kano tools operate a separate optional Linux or cloud desktop. Choose the machine the owner requested.");
-  if (agent.execTarget === 'local') lines.push('You may run commands and edit files only inside your workspace folder on this Mac.');
+  if (agent.execTarget === 'remote') lines.push(`Default desktop/sandbox shell runs inside ${vmDesc} through the computer_* tools. For paired remote Macs/servers/VPS or the owner's live connected devices, use the cross-device tools (devices_list, device_exec, device_read_file, device_write_file, device_transfer_file, device_handoff).`);
+  if (agent.execTarget === 'host') lines.push(`Your terminal and file tools operate on the Kano host Mac under its logged-in account. Use computer_use for that Mac's desktop. The computer_* Kano tools operate ${vmDesc}, and device_* tools reach paired remote Macs/servers/VPS and connected client devices. Choose the machine the owner requested.`);
+  if (agent.execTarget === 'local') lines.push('Your local terminal/file tools are scoped to your workspace folder on this Mac. For paired remote Macs/servers/VPS or connected client devices, use the device_* tools.');
+  lines.push(devicesPromptSummary(run.origin_device ?? null));
   if (run.origin === 'voice') lines.push('This request came from a live voice call. Do the work, then answer in one to three short sentences that sound natural when spoken, with no markdown.');
   if (run.origin === 'agent') lines.push(`This is a request from another agent (depth ${run.depth}). Answer them directly and completely; they will relay what matters to ${owner}.`);
   if (run.origin === 'routine') lines.push('This is a scheduled routine run. Nobody is watching live: finish the job and leave a clear, short result.');
@@ -535,7 +541,11 @@ async function settle(run: any, agent: Agent, chat: Chat, before: HermesSession 
   if (status === 'completed' && run.origin !== 'agent' && run.origin !== 'experiment') {
     db.prepare('UPDATE chats SET unread = unread + 1 WHERE id=?').run(chat.id);
     emitChat(chat.id);
-    if (!hub.online) notify({ kind: 'done', text: `${agent.name} finished: ${clip((r.output ?? '').replace(/\s+/g, ' '), 120)}`, agentId: agent.id, chatId: chat.id });
+    const durationMs = run.started_at ? now() - Number(run.started_at) : 0;
+    const summary = `${agent.name} finished: ${clip((r.output ?? '').replace(/\s+/g, ' '), 120)}`;
+    if (!hub.online || run.origin === 'routine' || durationMs >= 25_000) {
+      notify({ kind: 'done', text: summary, agentId: agent.id, chatId: chat.id });
+    }
   }
   if (status === 'failed') notify({ kind: 'failed', text: `${agent.name}: ${clip(r.error ?? 'a run failed', 160)}`, agentId: agent.id, chatId: chat.id });
 }

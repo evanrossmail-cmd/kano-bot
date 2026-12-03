@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { listAgents } from './agents.js';
 import {
   BRAIN_ENTITY_KINDS,
   brainRecall,
@@ -7,8 +8,11 @@ import {
   getBrainGraph,
   upsertEntity,
 } from './brain.js';
+import { getChat, listChats } from './chats.js';
 import { config } from './config.js';
 import { db, now } from './db.js';
+import { listConnectedClients, listRemoteDevices } from './devices.js';
+import { sendMessage } from './groups.js';
 import type { Actor } from './history.js';
 import { hub } from './lib/hub.js';
 import { newId, sha256, token as randomToken } from './lib/ids.js';
@@ -141,7 +145,7 @@ const MCP_TOOLS: McpToolDef[] = [
         quote: { type: 'string', maxLength: 300, description: 'Exact user wording if stated' },
       },
     },
-    run(args, actor) {
+    async run(args, actor) {
       const text = typeof args.text === 'string' ? args.text : '';
       if (containsSecret(text)) throw new Error('Refusing to store a secret or credential in Second Brain memory.');
       const basis = args.basis === 'inferred' ? 'inferred' : 'stated';
@@ -157,17 +161,23 @@ const MCP_TOOLS: McpToolDef[] = [
         basis,
         source: { kind: 'import', quote: typeof args.quote === 'string' ? args.quote : undefined },
       }, actor);
-      // Mirror into Memory v2 / Hindsight orchestrator asynchronously
-      void retainMemory({
-        content: text,
-        scope: projectRef ? 'project' : 'global',
-        projectId: projectRef?.id ?? null,
-        epistemicType: basis === 'stated' ? 'user_explicit' : 'inferred',
-        category,
-        entities,
-        source: { kind: 'mcp', quote: typeof args.quote === 'string' ? args.quote : undefined },
-      }, { kind: 'owner', label: actor.name }).catch(() => {});
-      return { saved: true, fact_id: fact.id, scope: fact.scope };
+      let hindsightSynced = true;
+      let hindsightError: string | null = null;
+      try {
+        await retainMemory({
+          content: text,
+          scope: projectRef ? 'project' : 'global',
+          projectId: projectRef?.id ?? null,
+          epistemicType: basis === 'stated' ? 'user_explicit' : 'inferred',
+          category,
+          entities,
+          source: { kind: 'mcp', quote: typeof args.quote === 'string' ? args.quote : undefined },
+        }, { kind: 'owner', label: actor.name });
+      } catch (e: any) {
+        hindsightSynced = false;
+        hindsightError = String(e?.message ?? e);
+      }
+      return { saved: true, fact_id: fact.id, scope: fact.scope, hindsight_synced: hindsightSynced, ...(hindsightError ? { hindsight_error: hindsightError } : {}) };
     },
   },
   {
@@ -181,10 +191,10 @@ const MCP_TOOLS: McpToolDef[] = [
         id: { type: 'string', description: 'Memory record id to delete' },
       },
     },
-    run(args, actor) {
+    async run(args, actor) {
       const id = String(args.id ?? '').trim();
       if (!id) throw new Error('id is required');
-      void forgetMemory(id, { kind: 'owner', label: actor.name }).catch(() => {});
+      await forgetMemory(id, { kind: 'owner', label: actor.name });
       return { deleted: true, id };
     },
   },
@@ -358,12 +368,89 @@ const MCP_TOOLS: McpToolDef[] = [
       return { deleted: ok, path: String(args.path ?? '') };
     },
   },
+  {
+    name: 'kano_list_agents',
+    description: 'List Kano Bot agents so external tools (Claude Code, Cursor, Codex, or remote Hermes) can see who is available.',
+    inputSchema: { type: 'object', properties: {} },
+    run() {
+      return {
+        agents: listAgents().map((a) => ({
+          id: a.id,
+          name: a.name,
+          role: a.role,
+          exec_target: a.execTarget,
+          status: a.status,
+          main_chat_id: a.activeChatId,
+        })),
+      };
+    },
+  },
+  {
+    name: 'kano_list_chats',
+    description: 'List recent Kano Bot conversations so external tools on another device can continue a thread.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent_id: { type: 'string', description: 'Optional agent ID to filter chats' },
+      },
+    },
+    run(args) {
+      const agentId = typeof args.agent_id === 'string' && args.agent_id.trim() ? args.agent_id.trim() : undefined;
+      const seen = new Map<string, ReturnType<typeof listChats>[number]>();
+      const source = agentId ? listChats(agentId) : listAgents().flatMap((a) => listChats(a.id));
+      for (const c of source) if (!seen.has(c.id)) seen.set(c.id, c);
+      return {
+        chats: [...seen.values()]
+          .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+          .slice(0, 40)
+          .map((c) => ({
+            id: c.id,
+            agent_id: c.agentId,
+            kind: c.kind,
+            title: c.title,
+            last_activity_at: c.lastActivityAt,
+          })),
+      };
+    },
+  },
+  {
+    name: 'kano_send_message',
+    description: 'Send a message into a Kano Bot chat from an external device/agent (Claude Code, Cursor, Codex, etc.) to trigger or coordinate with a Kano agent.',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      required: ['chat_id', 'text'],
+      properties: {
+        chat_id: { type: 'string', description: 'Target chat ID from kano_list_chats' },
+        text: { type: 'string', minLength: 1, maxLength: 12000, description: 'Message text to send into the chat' },
+      },
+    },
+    run(args, actor) {
+      const chat = getChat(String(args.chat_id ?? ''));
+      if (!chat) throw new Error('Chat not found.');
+      const text = String(args.text ?? '').trim();
+      if (!text) throw new Error('text is required.');
+      const runs = sendMessage(chat, text, [], { originDevice: actor.name });
+      return { sent: true, chat_id: chat.id, runs: runs.map((r) => ({ id: r.id, agent_id: r.agentId, status: r.status })) };
+    },
+  },
+  {
+    name: 'kano_devices_list',
+    description: 'List Kano Bot connected client devices and paired remote SSH/Tailscale devices.',
+    inputSchema: { type: 'object', properties: {} },
+    run() {
+      return {
+        connected_clients: listConnectedClients(),
+        remote_devices: listRemoteDevices(),
+      };
+    },
+  },
 ];
 
 const PROTOCOL_VERSION = '2025-03-26';
 const MAX_BATCH_REQUESTS = 25;
 
-function handleRpc(msg: any, tok: McpTokenInfo): { response?: unknown; isNotification?: boolean } {
+async function handleRpc(msg: any, tok: McpTokenInfo): Promise<{ response?: unknown; isNotification?: boolean }> {
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     return { response: { jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' } } };
   }
@@ -380,7 +467,7 @@ function handleRpc(msg: any, tok: McpTokenInfo): { response?: unknown; isNotific
       protocolVersion: requested || PROTOCOL_VERSION,
       capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
       serverInfo: { name: 'kano-second-brain', version: config.version },
-      instructions: 'Kano Bot unified Second Brain. Use brain_recall and brain_reflect for compact context, brain_retain to save durable shared facts, and vault_* tools for long-form Obsidian Markdown manuals.',
+      instructions: 'Kano Bot unified Second Brain & cross-device bridge. Use brain_recall and brain_reflect for compact context, brain_retain to save durable shared facts, vault_* tools for Obsidian Markdown manuals, and kano_* tools to coordinate across devices and chats.',
     });
   }
   if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
@@ -407,7 +494,7 @@ function handleRpc(msg: any, tok: McpTokenInfo): { response?: unknown; isNotific
     const actor: Actor = { kind: 'agent', id: tok.id, name: `MCP: ${tok.name}` };
     const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>;
     try {
-      const result = tool.run(args, actor);
+      const result = await tool.run(args, actor);
       return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] });
     } catch (e: any) {
       return ok({ content: [{ type: 'text', text: JSON.stringify({ error: String(e?.message ?? e) }) }], isError: true });
@@ -484,11 +571,12 @@ mcpRoute.post('/', async (c) => {
     if (payload.length > MAX_BATCH_REQUESTS) {
       return c.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `Batch size exceeds limit of ${MAX_BATCH_REQUESTS} requests.` } }, 400);
     }
-    const replies = payload.map((m) => handleRpc(m, tok)).filter((r) => !r.isNotification && r.response !== undefined).map((r) => r.response);
+    const results = await Promise.all(payload.map((m) => handleRpc(m, tok)));
+    const replies = results.filter((r) => !r.isNotification && r.response !== undefined).map((r) => r.response);
     if (!replies.length) return c.body(null, 202);
     return c.json(replies);
   }
-  const out = handleRpc(payload, tok);
+  const out = await handleRpc(payload, tok);
   if (out.isNotification || out.response === undefined) return c.body(null, 202);
   return c.json(out.response);
 });

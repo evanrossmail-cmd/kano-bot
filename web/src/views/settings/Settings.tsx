@@ -7,6 +7,7 @@ import { AccountSettings } from './Account';
 import { ComputerSettings } from './Computer';
 import { ConnectedAppsSettings } from './ConnectedApps';
 import { CuratorSettings } from './Curator';
+import { DevicesSettings } from './Devices';
 import { OrchestratorSettings } from './Orchestrator';
 import { PermissionsSettings } from './Permissions';
 import { PlatformSettings } from './Platform';
@@ -23,6 +24,7 @@ const GROUPS: { title: string; tabs: { id: SettingsTab; label: string; blurb: st
   { title: 'Tools & Access', tabs: [
     { id: 'apps', label: 'Connected apps', blurb: 'Apps your agents can use on your behalf' },
     { id: 'computer', label: 'Computer', blurb: 'Where agents browse and run commands' },
+    { id: 'devices', label: 'Devices', blurb: 'Cross-device clients, Tailscale mesh and paired SSH machines' },
     { id: 'vault', label: 'Secrets', blurb: 'Passwords, API keys and Keychain credentials' },
   ] },
   { title: 'Activity & Cost', tabs: [
@@ -66,6 +68,7 @@ export function Settings({ onBack, narrow }: { onBack?: () => void; narrow: bool
           {cur?.id === 'apps' && <ConnectedAppsSettings />}
           {cur?.id === 'vault' && <VaultSettings />}
           {cur?.id === 'computer' && <ComputerSettings />}
+          {cur?.id === 'devices' && <DevicesSettings />}
           {cur?.id === 'usage' && <UsageSettings />}
           {cur?.id === 'history' && <EmbeddedPage.Provider value><HistoryView /></EmbeddedPage.Provider>}
           {cur?.id === 'platform' && <PlatformSettings />}

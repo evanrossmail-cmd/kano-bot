@@ -883,6 +883,45 @@ CREATE INDEX IF NOT EXISTS event_routine_runs_routine ON event_routine_runs(rout
 
 db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('003_next_features', ?)").run(Date.now());
 
+// Cross-device registry + per-chat prompt queue
+db.exec(`
+CREATE TABLE IF NOT EXISTS prompt_queue (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  agent_id TEXT,
+  text TEXT NOT NULL,
+  attachment_ids TEXT NOT NULL DEFAULT '[]',
+  auto_send INTEGER NOT NULL DEFAULT 1,
+  origin_device TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS prompt_queue_chat ON prompt_queue(chat_id, created_at);
+
+CREATE TABLE IF NOT EXISTS remote_devices (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'mac',
+  host TEXT NOT NULL,
+  port INTEGER NOT NULL DEFAULT 22,
+  username TEXT NOT NULL DEFAULT '',
+  ssh_key_path TEXT NOT NULL DEFAULT '',
+  workspace_path TEXT NOT NULL DEFAULT '',
+  os TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '',
+  allow_shell INTEGER NOT NULL DEFAULT 1,
+  allow_files INTEGER NOT NULL DEFAULT 1,
+  last_seen_at INTEGER,
+  last_status TEXT NOT NULL DEFAULT 'unknown',
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS remote_devices_name ON remote_devices(name);
+`);
+try { db.exec('ALTER TABLE runs ADD COLUMN origin_device TEXT'); } catch { /* already exists */ }
+db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('004_cross_device_and_queue', ?)").run(Date.now());
+
 export const now = () => Date.now();
 
 export function getSetting<T>(key: string, fallback: T): T {

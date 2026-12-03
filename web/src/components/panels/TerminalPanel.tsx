@@ -5,7 +5,7 @@ import { useStore } from '../../store';
 import { Badge, Button, Empty } from '../ui';
 
 interface Entry { id: number; command: string; output: string; code: number | null; error?: string }
-type Target = 'remote' | 'local' | 'none';
+type Target = 'remote' | 'local' | 'host' | 'none';
 
 /**
  * Commands you type, run in the selected agent's workspace: its folder on the
@@ -13,6 +13,7 @@ type Target = 'remote' | 'local' | 'none';
  * has been given local execution. One command at a time; not a full TTY.
  */
 export function TerminalPanel({ agent }: { agent: Agent }) {
+  const computer = useStore((s) => s.computer);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [target, setTarget] = useState<Target | null>(null);
   const [note, setNote] = useState('');
@@ -75,15 +76,24 @@ export function TerminalPanel({ agent }: { agent: Agent }) {
     );
   }
 
+  const remoteLabel = computer?.provider === 'orgo' ? 'Cloud computer' : (computer?.providerLabel || 'Local Linux VM');
+  const badgeText = target === 'host'
+    ? 'This Mac (host)'
+    : target === 'local'
+      ? 'This Mac, scoped folder'
+      : target === 'remote'
+        ? remoteLabel
+        : 'Connecting';
+
   return (
     <div className="panel panel--terminal">
       <div className="panel__head">
-        <div className="panel__title">Terminal <Badge tone={target === 'local' ? 'warn' : 'neutral'}>{target === 'local' ? 'This Mac, scoped folder' : target === 'remote' ? 'Cloud computer' : 'Connecting'}</Badge></div>
-        {busy && target === 'local' && <Button size="sm" icon={<CircleStop size={14} />} onClick={() => ws.current?.send(JSON.stringify({ type: 'interrupt' }))}>Interrupt</Button>}
+        <div className="panel__title">Terminal <Badge tone={target === 'local' || target === 'host' ? 'warn' : 'neutral'}>{badgeText}</Badge></div>
+        {busy && (target === 'local' || target === 'host') && <Button size="sm" icon={<CircleStop size={14} />} onClick={() => ws.current?.send(JSON.stringify({ type: 'interrupt' }))}>Interrupt</Button>}
       </div>
       <div className="term" ref={scroll} onClick={() => { if (!window.getSelection()?.toString()) field.current?.focus(); }}>
         <div className="term__note">
-          {target === 'remote' ? `Commands run in ${agent.name}'s own folder on the agents' computer, not on this Mac. The first command starts the computer if it is not running.` : target === 'local' ? `Commands run on this Mac, starting in ${agent.name}'s workspace folder. They run as you, so take the same care as in Terminal.` : 'Connecting…'}
+          {target === 'remote' ? `Commands run in ${agent.name}'s own folder on the agents' computer (${remoteLabel}), not on this Mac. The first command starts the computer if it is not running.` : target === 'host' ? `Commands run directly on the Kano host Mac as your user.` : target === 'local' ? `Commands run on this Mac, starting in ${agent.name}'s workspace folder. They run as you, so take the same care as in Terminal.` : 'Connecting…'}
           {' '}One command at a time: editors and other full-screen programs will not work here.
         </div>
         {entries.map((e) => (

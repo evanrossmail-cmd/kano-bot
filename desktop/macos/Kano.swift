@@ -54,6 +54,7 @@ struct Line: Decodable, Identifiable {
 struct ChatSnapshot: Decodable {
     struct Live: Decodable { let state: String? }
     let rows: [Line]; let live: [Live]
+    let queue: [QueuedPromptItem]?
 }
 struct Item: Decodable, Identifiable {
     let id: String
@@ -120,6 +121,9 @@ final class Model: ObservableObject {
     @Published var error = ""
     @Published var brainTick = 0
     @Published var slashTick = 0
+    @Published var deviceTick = 0
+    @Published var queues: [String: [QueuedPromptItem]] = [:]
+    @Published var handoffNotice: DeviceActionPayload?
 
     private var chatSubscribers:[String:[UUID:([Line]) -> Void]] = [:]
     private var reconnectSubscribers:[UUID:() -> Void] = [:]
@@ -166,6 +170,8 @@ final class Model: ObservableObject {
         var req = URLRequest(url: endpoint(path))
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpMethod = method ?? (body == nil ? "GET" : "POST")
+        req.setValue(ClientDeviceIdentity.name, forHTTPHeaderField: "X-Kano-Device-Name")
+        req.setValue(ClientDeviceIdentity.id, forHTTPHeaderField: "X-Kano-Device-Id")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -342,6 +348,9 @@ struct ChatView: View {
             merged[row.seq] = row
         }
         lines = merged.values.sorted { $0.seq < $1.seq }
+        if let q = current.queue {
+            model.queues[chat.id] = q
+        }
         loaded = true
         missing = false
         snapshotRunning = current.live.contains { ["running","queued","waiting"].contains($0.state ?? "") }
@@ -393,6 +402,72 @@ struct ChatView: View {
             draft = ""; attachments = []; slashDismissed = false
             await fetchSnapshot()
         } catch { model.report(error) }
+    }
+    func queuePrompt() async {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy, (!trimmed.isEmpty || !attachments.isEmpty) else { return }
+        let savedDraft = draft
+        let savedAttachments = attachments
+        busy = true
+        draft = ""; attachments = []; slashDismissed = false
+        defer { busy = false; composing = true }
+        do {
+            let res: QueueListResponse = try await model.request("chats/\(chat.id)/queue", ["text": savedDraft, "attachmentIds": savedAttachments.map(\.id)])
+            model.queues[chat.id] = res.items
+        } catch {
+            if draft.isEmpty { draft = savedDraft }
+            if attachments.isEmpty { attachments = savedAttachments }
+            model.report(error)
+        }
+    }
+    func runQueuedPrompt(_ item: QueuedPromptItem) {
+        Task {
+            do {
+                let res: QueueListResponse = try await model.request("chats/\(chat.id)/queue/\(item.id)/run", [:])
+                model.queues[chat.id] = res.items
+            } catch { model.report(error) }
+        }
+    }
+    func removeQueuedPrompt(_ item: QueuedPromptItem) {
+        Task {
+            do {
+                let res: QueueListResponse = try await model.request("chats/\(chat.id)/queue/\(item.id)", nil, method: "DELETE")
+                model.queues[chat.id] = res.items
+            } catch { model.report(error) }
+        }
+    }
+    func editQueuedPrompt(_ item: QueuedPromptItem) {
+        Task {
+            do {
+                let res: QueueListResponse = try await model.request("chats/\(chat.id)/queue/\(item.id)", nil, method: "DELETE")
+                model.queues[chat.id] = res.items
+                if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    draft = item.text
+                } else {
+                    draft = item.text + "\n" + draft
+                }
+                for file in item.attachments where !attachments.contains(where: { $0.id == file.id }) {
+                    if attachments.count < 8 { attachments.append(file) }
+                }
+                composing = true
+            } catch { model.report(error) }
+        }
+    }
+    func runAllQueuedPrompts() {
+        Task {
+            do {
+                let res: QueueListResponse = try await model.request("chats/\(chat.id)/queue/run", [:])
+                model.queues[chat.id] = res.items
+            } catch { model.report(error) }
+        }
+    }
+    func clearQueuedPrompts() {
+        Task {
+            do {
+                let _: Receipt = try await model.request("chats/\(chat.id)/queue", nil, method: "DELETE")
+                model.queues[chat.id] = []
+            } catch { model.report(error) }
+        }
     }
     func emptyDescription(_ agent:Agent) -> String {
         switch chat.kind {
@@ -499,7 +574,7 @@ struct ChatView: View {
             }
     }
     private var draftField:some View {
-        let prompt = model.paused ? "Agents are paused. Messages wait until you resume." : !attachments.isEmpty ? "Add a message, or hit send" : chat.kind == "group" ? "Message the group, @mention who should answer" : "Message " + (agent?.name ?? "") + " (type / for commands)"
+        let prompt = model.paused ? "Agents are paused. Messages wait until you resume." : !attachments.isEmpty ? "Add a message, or hit send (⌘↩ to queue)" : chat.kind == "group" ? "Message the group, @mention who should answer" : "Message " + (agent?.name ?? "") + " (↩ send · ⌘↩ queue · / commands)"
         // Measure the bound draft at the editor's wrapping width. A focused field
         // can scroll its caret without reporting a new intrinsic height.
         return Text(verbatim:draft + "\u{200B}")
@@ -513,6 +588,13 @@ struct ChatView: View {
                     .focused($composing).disabled(busy)
                     .accessibilityLabel(prompt)
                     .onKeyPress(keys:[.upArrow, .downArrow, .tab, .escape, .return],phases:.down) { key in
+                        if key.key == .return && key.modifiers.contains(.command) && !key.modifiers.contains(.shift) {
+                            guard !dictation.recording, !recordingAction else { return .ignored }
+                            if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.hasMarkedText() { return .ignored }
+                            slashDismissed = true
+                            Task { await queuePrompt() }
+                            return .handled
+                        }
                         let matches = filteredSlashCommands
                         if !matches.isEmpty {
                             let current = min(slashSelectedIndex, matches.count - 1)
@@ -585,10 +667,26 @@ struct ChatView: View {
                         } catch { model.report(error) }
                     }
                 } label: { Image(systemName: dictation.recording ? "stop.circle.fill" : "mic").frame(width:32,height:32).contentShape(Rectangle()) }.help("Dictate a message").disabled(recordingAction || busy)
+                if canSend {
+                    Button { Task { await queuePrompt() } } label: {
+                        Image(systemName: "text.badge.plus")
+                            .frame(width: 32, height: 32)
+                            .overlay {
+                                Rectangle()
+                                    .strokeBorder(Color.primary.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                                    .allowsHitTesting(false)
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add to prompt queue")
+                    .help("Add to prompt queue (⌘↩)")
+                    .disabled(busy || dictation.recording || recordingAction)
+                }
                 if running && !canSend { Button { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/stop",[:]); await fetchSnapshot() } catch { model.report(error) } } } label:{ Image(systemName:"stop.fill").frame(width:32,height:32).contentShape(Rectangle()) }.help("Stop") }
                 else if let agent, ["main","chat"].contains(chat.kind), !canSend {
                     Button { calling = true } label: { Image(systemName:"waveform").frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.help("Call " + agent.name).disabled(dictation.recording || recordingAction)
-                } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Send").keyboardShortcut(.return, modifiers:.command).disabled(busy || dictation.recording || recordingAction || !canSend) }
+                } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Send").help("Send (↩)").disabled(busy || dictation.recording || recordingAction || !canSend) }
             }
         }.fixedSize(horizontal:false,vertical:true).layoutPriority(1).buttonStyle(.plain).textFieldStyle(.plain).padding(.horizontal,8).padding(.vertical,7).background(Color.floating).border(Color.primary.opacity(0.22))
              .overlay { Rectangle().strokeBorder(Color.primary.opacity(composing ? 0.85 : 0.3),lineWidth:1).allowsHitTesting(false) }
@@ -617,6 +715,16 @@ struct ChatView: View {
                             onClose: { slashDismissed = true }
                         )
                     }
+                    PromptQueueTray(
+                        chatId: chat.id,
+                        items: model.queues[chat.id] ?? [],
+                        busy: running,
+                        onRunOne: { runQueuedPrompt($0) },
+                        onEdit: { editQueuedPrompt($0) },
+                        onRemove: { removeQueuedPrompt($0) },
+                        onRunAll: { runAllQueuedPrompts() },
+                        onClearAll: { clearQueuedPrompts() }
+                    )
                 }
                 composer
             }
@@ -1242,19 +1350,24 @@ struct Root: View {
         .onChange(of:selection) { _,value in if let value { lastSelection = value } }
         .onChange(of:model.workspace?.onboarding,initial:true) { _,pending in guide = pending != nil }.sheet(isPresented:$guide) { WelcomeGuide { guide = false }.environmentObject(model) }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !model.error.isEmpty {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
-                    Text(model.error).font(.system(size: 13)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                    if model.workspace == nil && !model.login {
-                        Button("Retry") { model.error = ""; Task { await model.connect() } }
+            VStack(spacing: 0) {
+                if !model.error.isEmpty {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
+                        Text(model.error).font(.system(size: 13)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                        if model.workspace == nil && !model.login {
+                            Button("Retry") { model.error = ""; Task { await model.connect() } }
+                        }
+                        Button { model.error = "" } label: { Image(systemName: "xmark").frame(width: 24, height: 24) }
+                            .buttonStyle(.plain).accessibilityLabel("Dismiss error")
                     }
-                    Button { model.error = "" } label: { Image(systemName: "xmark").frame(width: 24, height: 24) }
-                        .buttonStyle(.plain).accessibilityLabel("Dismiss error")
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Color.floating)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Color.red.opacity(0.55)).frame(height: 1) }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Color.floating)
-                .overlay(alignment: .bottom) { Rectangle().fill(Color.red.opacity(0.55)).frame(height: 1) }
+                if let handoff = model.handoffNotice {
+                    DeviceHandoffBanner(action: handoff) { model.handoffNotice = nil }
+                }
             }
         }
         .tint(Color.controlFocus)

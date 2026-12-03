@@ -17,6 +17,7 @@ import { getTool, type ToolCtx } from './registry.js';
 import './tools-core.js';
 import './tools-computer.js';
 import './tools-secrets.js';
+import './tools-devices.js';
 
 /**
  * Endpoints the kano-bridge Hermes plugin calls. Loopback only, and each call
@@ -108,7 +109,7 @@ bridge.post('/policy', async (c) => {
   if (!def) {
     if (tool === 'computer_use' && agent.execTarget !== 'host') return c.json({ action: 'block', message: 'Host desktop access is disabled for this agent.' });
     if (LOCAL_ONLY.has(tool) && agent.execTarget !== 'host') {
-      if (agent.execTarget !== 'local') return c.json({ action: 'block', message: 'This agent is not allowed to run commands or touch files on the owner\'s Mac. Use the computer_* tools for the cloud computer.' });
+      if (agent.execTarget !== 'local') return c.json({ action: 'block', message: 'This agent is not allowed to run commands or touch files directly on the host Mac. Use computer_* tools for the Agents\' Computer VM, or device_* tools for paired remote devices.' });
       for (const key of PATH_KEYS) {
         const p = typeof args[key] === 'string' ? (args[key] as string) : null;
         if (!p) continue;

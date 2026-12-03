@@ -211,12 +211,12 @@
 .exchange-note > button:hover { background:var(--surface-raised); color:var(--color-text-secondary); }
 .exchange-note > div:not(.modal-layer) { flex-basis:100%; text-align:left; padding:10px 12px; background:var(--surface-raised); color:var(--color-text-secondary); border-radius:0; }
 
+.composer__actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .composer.has-files { border-radius:0; }
-.composer.has-files .composer__row { display:grid; grid-template-columns:32px 1fr auto auto; gap:0 8px; }
+.composer.has-files .composer__row { display:grid; grid-template-columns:32px 1fr auto; gap:0 8px; }
 .composer.has-files .composer__input { grid-row:1; grid-column:1/-1; width:100%; padding:8px 3px; }
 .composer.has-files .composer__btn--add { grid-row:2; grid-column:1; }
-.composer.has-files .composer__btn:not(.composer__btn--add) { grid-row:2; grid-column:3; }
-.composer.has-files .composer__cta { grid-row:2; grid-column:4; }
+.composer.has-files .composer__actions { grid-row:2; grid-column:3; justify-self:end; }
 .composer__files { flex-wrap:nowrap; overflow-x:auto; }
 .composer__files .file-chip { flex-shrink:0; }
 .composer-thumb { width:54px; height:54px; object-fit:cover; border-radius:0; }

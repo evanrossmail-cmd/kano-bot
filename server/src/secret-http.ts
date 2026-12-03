@@ -238,7 +238,13 @@ export async function executeSecretHttpRequest(
   } catch (e: any) {
     throw new Error(`Could not resolve host "${parsedUrl.hostname}": ${scrubSecretText(String(e?.message ?? e), needles)}`);
   }
-  if (!addresses.length || addresses.some((a) => isBlockedIp(a.address))) {
+  const isExplicitTailnetHost = parsedUrl.hostname.toLowerCase().endsWith('.ts.net');
+  const isTailscaleCgnat = (ip: string): boolean => {
+    const clean = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+    const parts = clean.split('.').map(Number);
+    return parts.length === 4 && parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
+  };
+  if (!addresses.length || addresses.some((a) => isBlockedIp(a.address) && !(isExplicitTailnetHost && isTailscaleCgnat(a.address)))) {
     throw new Error(`Refused request: "${parsedUrl.hostname}" resolved to a private or loopback IP address.`);
   }
 
