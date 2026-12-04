@@ -1185,10 +1185,7 @@ struct Root: View {
                                         sidebarOpen = false
                                     }
                                 } label: {
-                                    KanoPixelMark(state: status.state, size: 30)
-                                        .frame(width: 34, height: 34)
-                                        .background(Color(red: 243/255, green: 240/255, blue: 232/255))
-                                        .border(Color.primary.opacity(0.22))
+                                    KanoPixelMark(state: status.state, size: 44)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)

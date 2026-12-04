@@ -135,6 +135,7 @@ struct KanoPixelMark: View {
     let state: KanoMarkState
     var size: CGFloat = 28
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var stateStartedAt: Date = Date()
@@ -165,7 +166,7 @@ struct KanoPixelMark: View {
         PixelDef(x: 13, y: 27, w: 10, h: 10, pigment: .ink, o: 0.80, role: .spine, idx: 3),
         PixelDef(x: 14, y: 35, w: 10, h: 10, pigment: .ink, o: 0.82, role: .spine, idx: 4),
         PixelDef(x: 13, y: 44, w: 11, h: 11, pigment: .ink, o: 0.86, role: .spine, idx: 5),
-        PixelDef(x: 10, y: 49, w: 5, h: 5, pigment: .ink, o: 0.40, role: .spine, idx: 6),
+        PixelDef(x: 10, y: 49, w: 5, h: 5, pigment: .ink, o: 0.42, role: .spine, idx: 6),
 
         // Upper diagonal arm (5)
         PixelDef(x: 23, y: 26, w: 8, h: 8, pigment: .ink, o: 0.80, role: .armUp, idx: 0),
@@ -180,11 +181,11 @@ struct KanoPixelMark: View {
         PixelDef(x: 41, y: 45, w: 10, h: 10, pigment: .ink, o: 0.80, role: .armDn, idx: 2),
 
         // Mid-layer pigment flecks (5)
-        PixelDef(x: 19, y: 13, w: 6, h: 6, pigment: .blue, o: 0.72, role: .fleck, idx: 0),
-        PixelDef(x: 11, y: 32, w: 5, h: 5, pigment: .green, o: 0.78, role: .fleck, idx: 1),
-        PixelDef(x: 27, y: 28, w: 5, h: 5, pigment: .yellow, o: 0.75, role: .fleck, idx: 2),
-        PixelDef(x: 40, y: 12, w: 6, h: 6, pigment: .green, o: 0.72, role: .fleck, idx: 3),
-        PixelDef(x: 43, y: 44, w: 9, h: 9, pigment: .red, o: 0.78, role: .fleck, idx: 4),
+        PixelDef(x: 19, y: 13, w: 6, h: 6, pigment: .blue, o: 0.78, role: .fleck, idx: 0),
+        PixelDef(x: 11, y: 32, w: 5, h: 5, pigment: .green, o: 0.84, role: .fleck, idx: 1),
+        PixelDef(x: 27, y: 28, w: 5, h: 5, pigment: .yellow, o: 0.82, role: .fleck, idx: 2),
+        PixelDef(x: 40, y: 12, w: 6, h: 6, pigment: .green, o: 0.78, role: .fleck, idx: 3),
+        PixelDef(x: 43, y: 44, w: 9, h: 9, pigment: .red, o: 0.84, role: .fleck, idx: 4),
 
         // Deep crisp anchors (5)
         PixelDef(x: 16, y: 10, w: 3, h: 3, pigment: .deep, o: 1.00, role: .anchor, idx: 0),
@@ -199,15 +200,18 @@ struct KanoPixelMark: View {
         PixelDef(x: 24, y: 49, w: 3, h: 3, pigment: .yellow, o: 0.85, role: .spark, idx: 2),
     ]
 
-    private static let paperColor = Color(red: 243/255, green: 240/255, blue: 232/255)
-    private static func color(for pigment: Pigment) -> Color {
+    private static func color(for pigment: Pigment, dark: Bool) -> Color {
         switch pigment {
         case .blue: return Color(red: 111/255, green: 143/255, blue: 168/255)
         case .yellow: return Color(red: 210/255, green: 179/255, blue: 104/255)
         case .green: return Color(red: 126/255, green: 155/255, blue: 114/255)
         case .red: return Color(red: 201/255, green: 94/255, blue: 60/255)
-        case .ink: return Color(red: 24/255, green: 24/255, blue: 24/255)
-        case .deep: return Color(red: 17/255, green: 17/255, blue: 17/255)
+        case .ink: return dark
+            ? Color(red: 236/255, green: 232/255, blue: 223/255)
+            : Color(red: 24/255, green: 24/255, blue: 24/255)
+        case .deep: return dark
+            ? Color.white
+            : Color(red: 17/255, green: 17/255, blue: 17/255)
         }
     }
 
@@ -216,10 +220,11 @@ struct KanoPixelMark: View {
     }
 
     var body: some View {
+        let isDark = colorScheme == .dark
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !shouldAnimate)) { timeline in
             Canvas { context, canvasSize in
-                let scale = min(canvasSize.width, canvasSize.height) / 64.0
-                context.fill(Path(CGRect(origin: .zero, size: canvasSize)), with: .color(Self.paperColor))
+                // Tight 54x54 crop centered on the K glyph (origin 6, 5) with room for motion.
+                let scale = min(canvasSize.width, canvasSize.height) / 54.0
 
                 let now = timeline.date
                 let t = now.timeIntervalSinceReferenceDate
@@ -377,12 +382,13 @@ struct KanoPixelMark: View {
                     }
 
                     let rect = CGRect(
-                        x: (p.x + dx) * scale,
-                        y: (p.y + dy) * scale,
+                        x: (p.x + dx - 6.0) * scale,
+                        y: (p.y + dy - 5.0) * scale,
                         width: (p.w + dw) * scale,
                         height: (p.h + dh) * scale
                     )
-                    context.fill(Path(rect), with: .color(Self.color(for: p.pigment).opacity(op)))
+                    let finalOp = (isDark && p.role == .wash) ? min(0.95, op * 1.15) : op
+                    context.fill(Path(rect), with: .color(Self.color(for: p.pigment, dark: isDark).opacity(finalOp)))
                 }
             }
         }

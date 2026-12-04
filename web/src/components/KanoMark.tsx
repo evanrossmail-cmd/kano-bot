@@ -33,39 +33,39 @@ const PIXELS: readonly PixelDef[] = [
   { x: 37, y: 40, w: 15, h: 15, c: '#C95E3C', o: 0.62, role: 'wash', idx: 4 },
 
   // Core K spine ink blocks (7)
-  { x: 15, y: 8, w: 8, h: 8, c: '#181818', o: 0.86, role: 'spine', idx: 0 },
-  { x: 13, y: 14, w: 9, h: 9, c: '#181818', o: 0.76, role: 'spine', idx: 1 },
-  { x: 15, y: 21, w: 8, h: 8, c: '#181818', o: 0.84, role: 'spine', idx: 2 },
-  { x: 13, y: 27, w: 10, h: 10, c: '#181818', o: 0.80, role: 'spine', idx: 3 },
-  { x: 14, y: 35, w: 10, h: 10, c: '#181818', o: 0.82, role: 'spine', idx: 4 },
-  { x: 13, y: 44, w: 11, h: 11, c: '#181818', o: 0.86, role: 'spine', idx: 5 },
-  { x: 10, y: 49, w: 5, h: 5, c: '#181818', o: 0.40, role: 'spine', idx: 6 },
+  { x: 15, y: 8, w: 8, h: 8, c: 'var(--color-ink)', o: 0.86, role: 'spine', idx: 0 },
+  { x: 13, y: 14, w: 9, h: 9, c: 'var(--color-ink)', o: 0.76, role: 'spine', idx: 1 },
+  { x: 15, y: 21, w: 8, h: 8, c: 'var(--color-ink)', o: 0.84, role: 'spine', idx: 2 },
+  { x: 13, y: 27, w: 10, h: 10, c: 'var(--color-ink)', o: 0.80, role: 'spine', idx: 3 },
+  { x: 14, y: 35, w: 10, h: 10, c: 'var(--color-ink)', o: 0.82, role: 'spine', idx: 4 },
+  { x: 13, y: 44, w: 11, h: 11, c: 'var(--color-ink)', o: 0.86, role: 'spine', idx: 5 },
+  { x: 10, y: 49, w: 5, h: 5, c: 'var(--color-ink)', o: 0.42, role: 'spine', idx: 6 },
 
   // Upper diagonal arm (5)
-  { x: 23, y: 26, w: 8, h: 8, c: '#181818', o: 0.80, role: 'armUp', idx: 0 },
-  { x: 29, y: 20, w: 8, h: 8, c: '#181818', o: 0.82, role: 'armUp', idx: 1 },
-  { x: 36, y: 15, w: 7, h: 7, c: '#181818', o: 0.84, role: 'armUp', idx: 2 },
-  { x: 42, y: 10, w: 9, h: 9, c: '#181818', o: 0.76, role: 'armUp', idx: 3 },
-  { x: 49, y: 9, w: 4, h: 4, c: '#181818', o: 0.88, role: 'armUp', idx: 4 },
+  { x: 23, y: 26, w: 8, h: 8, c: 'var(--color-ink)', o: 0.80, role: 'armUp', idx: 0 },
+  { x: 29, y: 20, w: 8, h: 8, c: 'var(--color-ink)', o: 0.82, role: 'armUp', idx: 1 },
+  { x: 36, y: 15, w: 7, h: 7, c: 'var(--color-ink)', o: 0.84, role: 'armUp', idx: 2 },
+  { x: 42, y: 10, w: 9, h: 9, c: 'var(--color-ink)', o: 0.76, role: 'armUp', idx: 3 },
+  { x: 49, y: 9, w: 4, h: 4, c: 'var(--color-ink)', o: 0.88, role: 'armUp', idx: 4 },
 
   // Lower diagonal leg (3)
-  { x: 26, y: 33, w: 9, h: 9, c: '#181818', o: 0.82, role: 'armDn', idx: 0 },
-  { x: 33, y: 38, w: 9, h: 9, c: '#181818', o: 0.84, role: 'armDn', idx: 1 },
-  { x: 41, y: 45, w: 10, h: 10, c: '#181818', o: 0.80, role: 'armDn', idx: 2 },
+  { x: 26, y: 33, w: 9, h: 9, c: 'var(--color-ink)', o: 0.82, role: 'armDn', idx: 0 },
+  { x: 33, y: 38, w: 9, h: 9, c: 'var(--color-ink)', o: 0.84, role: 'armDn', idx: 1 },
+  { x: 41, y: 45, w: 10, h: 10, c: 'var(--color-ink)', o: 0.80, role: 'armDn', idx: 2 },
 
   // Mid-layer pigment flecks (5)
-  { x: 19, y: 13, w: 6, h: 6, c: '#6F8FA8', o: 0.72, role: 'fleck', idx: 0 },
-  { x: 11, y: 32, w: 5, h: 5, c: '#7E9B72', o: 0.78, role: 'fleck', idx: 1 },
-  { x: 27, y: 28, w: 5, h: 5, c: '#D2B368', o: 0.75, role: 'fleck', idx: 2 },
-  { x: 40, y: 12, w: 6, h: 6, c: '#7E9B72', o: 0.72, role: 'fleck', idx: 3 },
-  { x: 43, y: 44, w: 9, h: 9, c: '#C95E3C', o: 0.78, role: 'fleck', idx: 4 },
+  { x: 19, y: 13, w: 6, h: 6, c: '#6F8FA8', o: 0.78, role: 'fleck', idx: 0 },
+  { x: 11, y: 32, w: 5, h: 5, c: '#7E9B72', o: 0.84, role: 'fleck', idx: 1 },
+  { x: 27, y: 28, w: 5, h: 5, c: '#D2B368', o: 0.82, role: 'fleck', idx: 2 },
+  { x: 40, y: 12, w: 6, h: 6, c: '#7E9B72', o: 0.78, role: 'fleck', idx: 3 },
+  { x: 43, y: 44, w: 9, h: 9, c: '#C95E3C', o: 0.84, role: 'fleck', idx: 4 },
 
   // Deep crisp anchors (5)
-  { x: 16, y: 10, w: 3, h: 3, c: '#111111', o: 1.0, role: 'anchor', idx: 0 },
-  { x: 15, y: 38, w: 5, h: 5, c: '#111111', o: 1.0, role: 'anchor', idx: 1 },
-  { x: 32, y: 22, w: 3, h: 3, c: '#111111', o: 1.0, role: 'anchor', idx: 2 },
-  { x: 46, y: 12, w: 3, h: 3, c: '#111111', o: 1.0, role: 'anchor', idx: 3 },
-  { x: 48, y: 49, w: 4, h: 4, c: '#111111', o: 1.0, role: 'anchor', idx: 4 },
+  { x: 16, y: 10, w: 3, h: 3, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 0 },
+  { x: 15, y: 38, w: 5, h: 5, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 1 },
+  { x: 32, y: 22, w: 3, h: 3, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 2 },
+  { x: 46, y: 12, w: 3, h: 3, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 3 },
+  { x: 48, y: 49, w: 4, h: 4, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 4 },
 
   // Satellite colored sparks (3)
   { x: 52, y: 15, w: 3, h: 3, c: '#7E9B72', o: 0.85, role: 'spark', idx: 0 },
@@ -341,7 +341,7 @@ export function deriveGlobalKanoState(input: {
 
 export function KanoMark({
   state = 'idle',
-  size = 28,
+  size = 44,
 }: {
   state?: KanoMarkState;
   size?: number;
@@ -393,12 +393,11 @@ export function KanoMark({
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox="6 5 54 54"
       shapeRendering="crispEdges"
       aria-hidden="true"
       className="kano-mark"
     >
-      <rect width="64" height="64" fill="#F3F0E8" />
       {PIXELS.map((p, i) => (
         <rect
           key={i}
