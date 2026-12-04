@@ -1164,7 +1164,39 @@ struct Root: View {
                             if searchExpanded {
                                 TextField("Search conversations",text:$search).textFieldStyle(.plain).focused($searching)
                                     .padding(8).background(Color.floating).border(Color.primary.opacity(0.22)).onAppear { searching = true }
-                            } else { Spacer() }
+                            } else {
+                                let status = model.globalKanoStatus()
+                                Button {
+                                    if status.needsApproval, let aid = status.agentId,
+                                       let targetAgent = space.agents.first(where: { $0.id == aid }) {
+                                        attentionAgent = targetAgent
+                                    } else if let cid = status.chatId,
+                                              let targetChat = chats.first(where: { $0.id == cid }) {
+                                        show(targetChat, asAgent: targetChat.kind == "main")
+                                    } else if let aid = status.agentId,
+                                              let mainChat = chats.first(where: { $0.agentId == aid && $0.kind == "main" }) {
+                                        show(mainChat, asAgent: true)
+                                    } else if selection == "Feed",
+                                              let mainAgent = space.agents.first(where: { $0.isMain }) ?? space.agents.first,
+                                              let mainChat = chats.first(where: { $0.agentId == mainAgent.id && $0.kind == "main" }) {
+                                        show(mainChat, asAgent: true)
+                                    } else {
+                                        selection = "Feed"
+                                        sidebarOpen = false
+                                    }
+                                } label: {
+                                    KanoPixelMark(state: status.state, size: 30)
+                                        .frame(width: 34, height: 34)
+                                        .background(Color(red: 243/255, green: 240/255, blue: 232/255))
+                                        .border(Color.primary.opacity(0.22))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .contentShape(Rectangle())
+                                .help(status.label)
+                                .accessibilityLabel(status.label)
+                                Spacer()
+                            }
                             Button { searchExpanded.toggle(); if !searchExpanded { search = "" } } label: {
                                 Image(systemName:searchExpanded ? "xmark" : "magnifyingglass").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
                             }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityLabel("Search conversations")

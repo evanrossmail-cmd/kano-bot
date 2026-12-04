@@ -237,6 +237,9 @@ button.sidebar__hint:hover { background: var(--color-bg-hover); color: var(--col
 .atile__notice::after { content:""; width:9px; height:9px; border-radius:0; }
 
 .sidebar__actions { justify-content:flex-end; }
+.sidebar__mark { margin-inline-end:auto; display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; padding:2px; border-radius:0; background:#F3F0E8; box-shadow:inset 0 0 0 1px var(--edge-soft); flex-shrink:0; transition:box-shadow var(--dur-fast); }
+.sidebar__mark:hover, .sidebar__mark:focus-visible { box-shadow:inset 0 0 0 1px var(--color-ink); }
+.kano-mark { display:block; image-rendering:pixelated; }
 .sidebar__search { flex:0 0 36px; justify-content:center; padding:0; border-radius:0; background:var(--surface-raised); box-shadow:inset 0 0 0 1px var(--edge-soft); }
 .atiles .atile.is-selected { box-shadow:none; }
 .atiles:not(.atiles--rows) .atile:not(.atile--chat) .atile__name { text-transform:uppercase; }

@@ -2,7 +2,7 @@ import { changePin, pinMenuItem } from '../lib/chatPins';
 // The left sidebar (layout from the Grokbot clone's Sidebar, rebuilt for Kano Bot):
 // agents as avatar tiles, pinned ones first; shared conversations below; the four
 // sections in a compact block at the bottom; you and the global controls last.
-import { useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { MessageCircle, ArrowLeft, ArrowRight, Blocks, Brain, Newspaper, Target, History, FlaskConical, MoreHorizontal, PanelRight, Pause, Pin, PinOff, Play, Plus, Search, Settings as Cog, Star } from 'lucide-react';
 import type { Agent, Chat } from '@shared/types';
 import { GroupAvatar } from '../avatar/Avatar';
@@ -11,6 +11,7 @@ import { useNow } from '../lib/hooks';
 import { activityLine } from '../lib/mood';
 import { agentLive, chatLive, sharedChats, workspaceOf, useStore, type View } from '../store';
 import { AgentAvatar } from '../avatar/AgentAvatar';
+import { deriveGlobalKanoState, KanoMark } from './KanoMark';
 import { ActionPanel, type MenuEntry } from './Menu';
 import { IconButton } from './ui';
 
@@ -38,6 +39,8 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
   const view = useStore((s) => s.view);
   const pause = useStore((s) => s.pause);
   const approvals = useStore((s) => s.approvals);
+  const reactions = useStore((s) => s.reactions);
+  const connected = useStore((s) => s.connected);
   const unreadNotes = useStore((s) => s.notifications);
   const ownerName = useStore((s) => s.ownerName);
   const selectAgent = useStore((s) => s.selectAgent);
@@ -46,6 +49,45 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
   const [chatMenu, setChatMenu] = useState<{chat:Chat}|null>(null);
   const setView = useStore((s) => s.setView);
   const openModal = useStore((s) => s.openModal);
+  const [, bumpDone] = useState(0);
+  useEffect(() => {
+    const latestSuccess = Object.values(reactions)
+      .filter((r): r is NonNullable<typeof r> => r?.mood === 'success')
+      .reduce((max, r) => Math.max(max, r.at), 0);
+    if (!latestSuccess) return;
+    const wait = latestSuccess + 2200 - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => bumpDone((n) => n + 1), wait + 20);
+    return () => clearTimeout(timer);
+  }, [reactions]);
+  const globalStatus = deriveGlobalKanoState({
+    agents,
+    live,
+    approvals,
+    reactions,
+    connected,
+    paused: pause.paused,
+  });
+  const handleMarkClick = () => {
+    if (globalStatus.needsApproval && globalStatus.agentId) {
+      openModal({ kind: 'attention', agentId: globalStatus.agentId });
+      return;
+    }
+    if (globalStatus.agentId && globalStatus.chatId) {
+      void openChat(globalStatus.agentId, globalStatus.chatId);
+      return;
+    }
+    if (globalStatus.agentId) {
+      selectAgent(globalStatus.agentId);
+      return;
+    }
+    if (view === 'feed') {
+      const main = agents.find((a) => a.isMain) ?? agents[0];
+      if (main) selectAgent(main.id);
+    } else {
+      setView('feed');
+    }
+  };
   useNow(true, 60_000); // keeps "resting" honest
   const [menu, setMenu] = useState<{ agent: Agent } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -184,6 +226,16 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
     <aside ref={sidebarRef} className={`sidebar${!narrow && sidebarWidth < 230 ? " is-slim" : ""}`} style={narrow ? undefined : {width:sidebarWidth}} aria-label="Agents and conversations">
       <div className="sidebar__top">
         <div className="sidebar__actions">
+          <button
+            type="button"
+            className="sidebar__mark"
+            data-state={globalStatus.state}
+            onClick={handleMarkClick}
+            title={globalStatus.label}
+            aria-label={globalStatus.label}
+          >
+            <KanoMark state={globalStatus.state} size={30} />
+          </button>
           <button type="button" className="sidebar__search" onClick={() => openModal({ kind: 'search' })} aria-label="Search conversations" title="Search conversations (⌘K)"><Search size={17} /></button>
           <IconButton label="New agent" onClick={() => openModal({ kind: 'new-agent' })}><Plus size={18} /></IconButton>
         </div>
