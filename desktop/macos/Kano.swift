@@ -1015,7 +1015,7 @@ struct WorkList: View {
                         Button("Cancel") { reviewing = nil }.keyboardShortcut(.cancelAction)
                         Button(step.done ? "Reopen milestone" : "Confirm completion") { saveSteps(item,toggle:step.id); reviewing = nil }.keyboardShortcut(.defaultAction)
                     }
-                }.padding(24).frame(width:440)
+                }.padding(24).frame(width:540)
             }
         }
         .sheet(item:$addingStep) { item in
@@ -1026,7 +1026,7 @@ struct WorkList: View {
                     Button("Cancel") { addingStep = nil }.keyboardShortcut(.cancelAction)
                     Button("Add") { saveSteps(item,append:stepText); addingStep = nil }.keyboardShortcut(.defaultAction).disabled(stepText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }
-            }.padding(20).frame(width:350)
+            }.padding(20).frame(width:460)
         }
         .sheet(item:$adopt) { variant in AdoptReview(experiment:experiment,variant:variant,saved:{ _ = await load() }) }
     }
@@ -1334,7 +1334,7 @@ struct Root: View {
                         NativeSettings(initial:settingsSection)
                         Button { showingSettings = false } label:{ Image(systemName:"xmark").frame(width:28,height:28) }
                             .buttonStyle(.plain).accessibilityLabel("Close settings").keyboardShortcut(.cancelAction).padding(12)
-                    }.frame(minWidth:600,idealWidth:850,minHeight:420,idealHeight:640)
+                    }.frame(minWidth:780,idealWidth:1020,minHeight:500,idealHeight:720)
                 }.onAppear {
                     if selection == nil {
                         if (sections + ["Settings","Connected apps"]).contains(lastSelection) || chats.contains(where:{$0.id == lastSelection || "agent:" + $0.id == lastSelection}) {
@@ -1376,7 +1376,7 @@ struct Root: View {
                     }.textFieldStyle(.plain).padding(32).frame(width:410).background(Color.floating).border(Color.primary.opacity(0.22))
                 }
             } else { ProgressView("Opening Kano Bot…") }
-        }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil).frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }
+        }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }
         .onChange(of:selection) { _,value in if let value { lastSelection = value } }
         .onChange(of: appearance == "Dark" ? true : appearance == "Light" ? false : (systemColorScheme == .dark), initial: true) { _, dark in
             KanoDockIcon.apply(dark: dark)
@@ -1403,6 +1403,8 @@ struct Root: View {
                 }
             }
         }
+        .overlay { KanoDropdownHost() }
+        .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
         .tint(Color.controlFocus)
         .fontDesign(.monospaced).buttonStyle(RoomControlStyle()).textFieldStyle(DetailField()).toggleStyle(TerminalToggle())
         .onAppear { BlockCaret.shared.start() }

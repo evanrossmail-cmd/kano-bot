@@ -61,7 +61,7 @@ struct WorkEditor: View {
             }
             HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("Save") { Task { await save() } }.keyboardShortcut(.defaultAction)
                 .disabled(busy || title.isEmpty || (section == "Experiments" && (project.isEmpty || approaches[0].isEmpty || approaches[1].isEmpty)) || (section == "Routines" && (schedule.isEmpty || detail.isEmpty))) }
-        }.padding(24).frame(width:480).task {
+        }.padding(24).frame(width:600).task {
             guard section == "Experiments" else { return }
             do { let related:Value = try await model.request("related"); projects = related["projects"].elements.filter { !$0.string("repoPath").isEmpty }; project = projects.first?.identifier ?? "" }
             catch { model.report(error) }
@@ -86,7 +86,7 @@ struct AdoptReview: View {
                     do { let _:Receipt = try await model.request("experiments/" + experiment + "/merge",["variantId":variant.id]); await saved(); dismiss() } catch { model.report(error) }
                 }
             }.disabled(busy || diff == nil) }
-        }.padding().frame(width:560,height:410).task {
+        }.padding().frame(width:700,height:480).task {
             do { diff = try await model.request("experiments/" + experiment + "/variants/" + variant.id + "/diff") } catch { model.report(error) }
         }
     }

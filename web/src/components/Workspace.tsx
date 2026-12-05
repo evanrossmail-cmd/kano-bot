@@ -14,7 +14,8 @@ import { agentVars } from '../lib/colors';
 import { AgentAvatar } from '../avatar/AgentAvatar';
 import { chatLive, isShared, MAIN_TAB, PANEL_DEFAULT, PANEL_MIN, useStore, workspaceOf, type SingletonTab, type Tab } from '../store';
 import { ChatPane } from './ChatPane';
-import { ActionPanel, type MenuEntry } from './Menu';
+import { chatDropdownItems } from './Conversation';
+import { ActionPanel, anchorFromEvent, type AnchorRect, type MenuEntry } from './Menu';
 import { OverviewPanel } from './panels/OverviewPanel';
 import { TasksPanel } from './panels/TasksPanel';
 import { convoMembers, convoTitle } from './Sidebar';
@@ -96,6 +97,7 @@ export function WorkspacePanel({ agent, mode }: { agent: Agent; mode: PanelMode 
   };
 
   const chat = active.kind === 'chat' ? chats.find((c) => c.id === active.chatId) : undefined;
+  const [chatMenuAnchor, setChatMenuAnchor] = useState<AnchorRect | null>(null);
 
   return (
     <aside
@@ -126,7 +128,7 @@ export function WorkspacePanel({ agent, mode }: { agent: Agent; mode: PanelMode 
           <div className="wchat">
             <div className="wchat__head">
               <div className="wchat__titles"><span className="wchat__title">{chat.title}</span><span className="wchat__sub">{chat.kind === 'routine' ? 'Where this routine reports' : chat.kind === 'experiment' ? 'Where this experiment ran' : `Its own conversation with ${agent.name}`}, separate from Main</span></div>
-              <IconButton plain label="Chat options" onClick={() => openModal({ kind: 'chat-options', chatId: chat.id, agentId: agent.id })}><MoreHorizontal size={17} /></IconButton>
+              <IconButton plain label="Chat options" onClick={(e) => setChatMenuAnchor(anchorFromEvent(e))}><MoreHorizontal size={17} /></IconButton>
             </div>
             <ChatPane key={chat.id} agent={agent} chat={chat} compact />
           </div>
@@ -139,6 +141,15 @@ export function WorkspacePanel({ agent, mode }: { agent: Agent; mode: PanelMode 
         </Suspense>
         {active.kind === 'tasks' && <TasksPanel agent={agent} />}
       </div>
+      {chat && chatMenuAnchor && (
+        <ActionPanel
+          label="Chat options"
+          anchor={chatMenuAnchor}
+          align="right"
+          items={chatDropdownItems(chat, agent.id)}
+          onClose={() => setChatMenuAnchor(null)}
+        />
+      )}
     </aside>
   );
 }
@@ -192,7 +203,7 @@ export function ConvoPanel({ chat, mode }: { chat: Chat; mode: PanelMode }) {
 function TabStrip({ agent, tabs, active, chats, onNewChatRef }: { agent: Agent; tabs: Tab[]; active: string; chats: Chat[]; onNewChatRef: React.MutableRefObject<(() => void) | null> }) {
   const live = useStore((s) => s.live);
   const { selectTab, closeTab, moveTab, openTab } = useStore.getState();
-  const [menu, setMenu] = useState<{ items: MenuEntry[]; label: string; anchor?: DOMRect | null } | null>(null);
+  const [menu, setMenu] = useState<{ items: MenuEntry[]; label: string; anchor?: AnchorRect | null; align?: 'left' | 'right' } | null>(null);
   const [naming, setNaming] = useState<{ chatId: string | null; value: string } | null>(null); // chatId null = a new chat
   const [busy, setBusy] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -236,12 +247,12 @@ function TabStrip({ agent, tabs, active, chats, onNewChatRef }: { agent: Agent; 
   };
 
   const plusMenu = (e: MouseEvent<HTMLButtonElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
     const openIds = new Set(tabs.map((t) => t.id));
     const closed = chats.filter((c) => !openIds.has(`chat:${c.id}`));
     setMenu({
       label: 'Open a tab',
-      anchor: rect,
+      anchor: anchorFromEvent(e),
+      align: 'right',
       items: [
         { label: 'New chat', icon: <Plus size={15} />, hint: `with ${agent.name}`, onSelect: () => setNaming({ chatId: null, value: '' }) },
         ...(closed.length ? [{ heading: 'Chats not open' } as MenuEntry, ...closed.slice(0, 12).map((c): MenuEntry => ({ label: c.title, icon: <MessageCircle size={15} />, onSelect: () => void useStore.getState().openChat(agent.id, c.id) }))] : []),
@@ -251,13 +262,14 @@ function TabStrip({ agent, tabs, active, chats, onNewChatRef }: { agent: Agent; 
       ],
     });
   };
-  const tabMenu = (t: Tab, e: MouseEvent) => {
+  const tabMenu = (t: Tab, e: MouseEvent<HTMLElement>) => {
     e.preventDefault();
     const i = tabs.findIndex((x) => x.id === t.id);
     const conversation = (useStore.getState().chats[agent.id] ?? []).find(c => t.kind === 'main' ? c.kind === 'main' : c.id === t.chatId);
     const pinItems = conversation ? [pinMenuItem(conversation)] : [];
     setMenu({
       label: `${tabLabel(t, chats)} tab`,
+      anchor: anchorFromEvent(e),
       items: t.kind === 'main' ? [...pinItems, { label: 'Main stays open', disabled: true, onSelect: () => {} }] : [
         ...pinItems,
         ...(t.kind === 'chat' && t.chatId ? [{ label: 'Rename', onSelect: () => setNaming({ chatId: t.chatId!, value: tabLabel(t, chats) }) } as MenuEntry] : []),
@@ -333,7 +345,7 @@ function TabStrip({ agent, tabs, active, chats, onNewChatRef }: { agent: Agent; 
         )}
       </div>
       <button type="button" className="tabstrip__add" aria-label="Open a tab" title="New chat, computer, terminal, documents or tasks" aria-haspopup="dialog" onClick={plusMenu}><Plus size={16} /></button>
-      {menu && <ActionPanel label={menu.label} items={menu.items} anchor={menu.anchor} onClose={() => setMenu(null)} />}
+      {menu && <ActionPanel label={menu.label} items={menu.items} anchor={menu.anchor} align={menu.align} onClose={() => setMenu(null)} />}
     </div>
   );
 }

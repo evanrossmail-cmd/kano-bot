@@ -1,22 +1,67 @@
-// The actions for an agent, a conversation or a tab, as a panel in the middle of the window. Nothing drops down from
-// a button. It closes on Escape, on a click outside and when an action is chosen. Arrow keys move between actions.
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+// Kano-styled action menu: drops down directly from its trigger button (or cursor on right-click)
+// with crisp square edges, keyboard navigation, Escape/outside-click dismissal, and viewport clamping.
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from './ui';
 
 export interface MenuItem { label: string; hint?: string; icon?: ReactNode; danger?: boolean; disabled?: boolean; onSelect: () => void }
 export type MenuEntry = MenuItem | 'divider' | { heading: string };
+export interface AnchorRect { left: number; right: number; top: number; bottom: number }
 
-export function ActionPanel({ items, onClose, label, anchor }: { items: MenuEntry[]; onClose: () => void; label: string; anchor?: DOMRect | null }) {
+export function anchorFromEvent(e: RMouseEvent<HTMLElement>): AnchorRect {
+  if (e.type === 'contextmenu') {
+    return { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY };
+  }
+  const r = e.currentTarget.getBoundingClientRect();
+  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+}
+
+export function ActionPanel({
+  items,
+  onClose,
+  label,
+  anchor,
+  align,
+}: {
+  items: MenuEntry[];
+  onClose: () => void;
+  label: string;
+  anchor?: AnchorRect | null;
+  align?: 'left' | 'right';
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const width = 236;
+
   const buttons = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])];
   useEffect(() => { buttons()[0]?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
     if (!anchor) return;
     const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
+    const onResize = () => onClose();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+    };
   }, [anchor, onClose]);
+
+  useLayoutEffect(() => {
+    if (!anchor) return;
+    const h = panelRef.current?.offsetHeight ?? 200;
+    const w = panelRef.current?.offsetWidth ?? width;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const useRight = align === 'right' || (align !== 'left' && anchor.left + w > vw - 8);
+    const rawLeft = useRight ? anchor.right - w : anchor.left;
+    const left = Math.max(8, Math.min(rawLeft, vw - w - 8));
+    const below = anchor.bottom + 4;
+    const top = below + h <= vh - 8 ? below : Math.max(8, anchor.top - h - 4);
+    setPos({ top, left });
+  }, [anchor, align, items.length]);
+
   const key = (e: KeyboardEvent) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
@@ -39,12 +84,17 @@ export function ActionPanel({ items, onClose, label, anchor }: { items: MenuEntr
     </div>
   );
   if (anchor) {
-    const width = 236;
-    const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
-    const top = Math.min(anchor.bottom + 4, window.innerHeight - 240);
+    const fallbackLeft = Math.max(8, Math.min(align === 'right' ? anchor.right - width : anchor.left, window.innerWidth - width - 8));
+    const fallbackTop = Math.min(anchor.bottom + 4, window.innerHeight - 180);
     return createPortal(
       <div className="action-panel-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        <div className="action-panel action-panel--anchored" role="dialog" aria-label={label} style={{ top, left, width }}>
+        <div
+          ref={panelRef}
+          className="action-panel action-panel--anchored"
+          role="dialog"
+          aria-label={label}
+          style={{ top: pos?.top ?? fallbackTop, left: pos?.left ?? fallbackLeft, width }}
+        >
           {list}
         </div>
       </div>,

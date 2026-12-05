@@ -18,7 +18,7 @@ struct ChatMenu:View {
     @State private var open = false
     var body:some View {
         Button { open = true } label:{ Image(systemName:"ellipsis").frame(width:26,height:22).contentShape(Rectangle()) }.buttonStyle(.plain).help("Conversation options").accessibilityLabel("Conversation options")
-        .actionPanel(chat.title,isPresented:$open) {
+        .actionPanel(chat.title,isPresented:$open,alignTrailing:true) {
             PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation") { update("/pin",["action":chat.pinPosition == nil ? "pin" : "unpin"]) }
             PanelAction("Conversation settings & trace") { details = true }
             if chat.kind != "main" {
@@ -57,7 +57,7 @@ struct NewGroup:View {
                     } catch { model.report(error) }
                 }
             }.keyboardShortcut(.defaultAction).disabled(busy || members.isEmpty) }
-        }.padding(24).frame(width:400)
+        }.padding(24).frame(width:520)
     }
 }
 struct SearchMatches: View {
@@ -188,7 +188,7 @@ struct ChatDetails:View {
                 } else { ProgressView() }
             }.task(id:showTrace) { if showTrace { do { trace = try await model.request("chats/" + chat.id + "/trace?agentId=" + chat.agentId) } catch { if !Task.isCancelled { model.report(error) } } } }
             HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Save") { Task { await save() } }.keyboardShortcut(.defaultAction).disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
-        }.padding(24).frame(width:440).task {
+        }.padding(24).frame(width:580).task {
             guard single else { return }
             do { let p:Value = try await model.request("agents/" + chat.agentId + "/models"); providers = p["providers"].elements }
             catch { if !Task.isCancelled { model.report(error) } }
@@ -204,13 +204,15 @@ struct TileOptions:ViewModifier {
     @FocusState private var focused:Bool
     func body(content:Content) -> some View {
         content.background(hovering && !selected ? Color.floating.opacity(0.62) : .clear,in:RoundedRectangle(cornerRadius:0))
-            .onSecondaryClick { open = true }
-            .actionPanel(title,isPresented:$open) { actions() }
+            .onSecondaryClickPoint { pt, win in
+                KanoDropdownController.shared.show(title: title, anchor: .windowPoint(pt, win), actions: actions())
+            }
             .overlay(alignment:.topTrailing) {
                 Button { open = true } label:{ Image(systemName:"ellipsis").font(.system(size:12,weight:.semibold)).frame(width:22,height:20).contentShape(Rectangle()) }
                     .buttonStyle(.plain).background(Color.floating).border(Color.primary.opacity(0.22)).padding(3)
                     .focused($focused).accessibilityLabel("Options for " + title).help("Options for " + title)
-                    .opacity(hovering || focused || NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0.01)
+                    .opacity(hovering || focused || open || NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0.01)
+                    .actionPanel(title,isPresented:$open) { actions() }
             }.onHover { hovering = $0 }
     }
 }

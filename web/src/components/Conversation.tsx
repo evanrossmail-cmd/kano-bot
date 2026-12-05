@@ -5,11 +5,12 @@
 // For an agent the centre is always its permanent Main chat; its other chats open
 // as tabs in the workspace panel, so the two can be used side by side. A team or
 // group conversation picked in the sidebar is shown here instead.
-import { useState } from 'react';
-import { ChevronLeft, MoreHorizontal, Plus, X } from 'lucide-react';
+import { useState, type MouseEvent as RMouseEvent } from 'react';
+import { Activity as TraceIcon, Archive, ChevronLeft, MoreHorizontal, Pin, PinOff, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type { Agent, Chat, LiveState } from '@shared/types';
 import { GroupAvatar } from '../avatar/Avatar';
 import { api, errorText } from '../lib/api';
+import { pinMenuItem } from '../lib/chatPins';
 import { agentVars } from '../lib/colors';
 import { elapsed } from '../lib/format';
 import { useNow } from '../lib/hooks';
@@ -17,10 +18,33 @@ import { AgentAvatar, useAgentMood } from '../avatar/AgentAvatar';
 import { agentLive, chatById, chatLive, mainChatOf, useSelectedAgent, useStore, workspaceOf } from '../store';
 import { useVoice } from '../voice/call';
 import { ChatPane } from './ChatPane';
+import { ActionPanel, anchorFromEvent, type AnchorRect, type MenuEntry } from './Menu';
 import { convoMembers, convoTitle } from './Sidebar';
 import { Button, Empty, IconButton } from './ui';
 
 export const chatLabel = (c: Chat) => (c.kind === 'main' ? 'Main' : c.title);
+
+export function chatDropdownItems(chat: Chat, agentId: string): MenuEntry[] {
+  const { openModal } = useStore.getState();
+  const pinned = chat.pinPosition != null;
+  const archive = () => {
+    api.patch(`/chats/${chat.id}`, { archived: true }).then(() => {
+      const st = useStore.getState();
+      st.closeTab(agentId, `chat:${chat.id}`);
+      if (st.convoId === chat.id) st.selectAgent(agentId);
+    }).catch((e) => useStore.getState().notify(errorText(e), 'error'));
+  };
+  return [
+    { ...pinMenuItem(chat), icon: pinned ? <PinOff size={15} /> : <Pin size={15} /> },
+    { label: 'Conversation settings', icon: <SlidersHorizontal size={15} />, onSelect: () => openModal({ kind: 'chat-options', chatId: chat.id, agentId }) },
+    { label: 'Show runtime trace', icon: <TraceIcon size={15} />, onSelect: () => openModal({ kind: 'trace', chatId: chat.id, agentId }) },
+    ...(chat.kind !== 'main' ? [
+      'divider' as const,
+      { label: 'Archive conversation', icon: <Archive size={15} />, onSelect: archive },
+      { label: 'Delete conversation…', icon: <Trash2 size={15} />, danger: true, onSelect: () => openModal({ kind: 'chat-options', chatId: chat.id, agentId }) },
+    ] : []),
+  ];
+}
 
 export function Conversation({ onBack }: { onBack?: () => void }) {
   const selected = useSelectedAgent();
@@ -34,6 +58,7 @@ export function Conversation({ onBack }: { onBack?: () => void }) {
   const panelKey = convo ? convo.id : agent?.id ?? '';
   const open = useStore((s) => workspaceOf(s, panelKey).open);
   const toggle = useStore((s) => s.togglePanel);
+  const [menuAnchor, setMenuAnchor] = useState<AnchorRect | null>(null);
 
   if (!agent) {
     return (
@@ -47,6 +72,7 @@ export function Conversation({ onBack }: { onBack?: () => void }) {
 
   const members = convo ? convoMembers(convo, agents) : [];
   const name = convo ? convoTitle(convo, agents) : agent.name;
+  const openOptions = (e: RMouseEvent<HTMLButtonElement>) => setMenuAnchor(anchorFromEvent(e));
 
   return (
     <main className="convo-pane" style={agentVars(agent.avatarColor)}>
@@ -63,9 +89,18 @@ export function Conversation({ onBack }: { onBack?: () => void }) {
           {chat && <Activity agent={agent} chat={chat} shared={!!convo} />}
         </div>
         <div className="pillbar__side pillbar__side--end">
-          {chat && <IconButton label="Conversation options" onClick={() => openModal({ kind: 'chat-options', chatId: chat.id, agentId: agent.id })}><MoreHorizontal size={18} /></IconButton>}
+          {chat && <IconButton label="Conversation options" onClick={openOptions}><MoreHorizontal size={18} /></IconButton>}
         </div>
       </header>
+      {chat && menuAnchor && (
+        <ActionPanel
+          label="Conversation options"
+          anchor={menuAnchor}
+          align="right"
+          items={chatDropdownItems(chat, agent.id)}
+          onClose={() => setMenuAnchor(null)}
+        />
+      )}
     </main>
   );
 }

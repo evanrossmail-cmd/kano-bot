@@ -69,6 +69,6 @@ struct NewNativeAgent:View {
             Toggle("Pin to the top of the sidebar",isOn:$pinned)
             if !error.isEmpty { Text(error) }
             HStack { Button("Cancel") { dismiss() }; Spacer(); Button("Create agent") { Task { await create() } }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
-        }.padding(24).frame(width:420).disabled(busy)
+        }.padding(24).frame(width:540).disabled(busy)
     }
 }

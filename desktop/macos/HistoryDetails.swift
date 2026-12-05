@@ -37,7 +37,7 @@ struct HistoryDetails: View {
     private func reviewView(_ rows:[Preview]) -> some View {
         VStack(alignment:.leading,spacing:12) { Text("Review undo").font(.title2.bold()); ScrollView { VStack(alignment:.leading,spacing:10) { ForEach(rows) { row in
             Text(row.change.targetLabel).bold(); Text(row.note); if row.canRestore { Toggle("Include",isOn:membership(row.id,in:$included)); if row.conflict && included.contains(row.id) { Toggle("Discard the later edit and restore this version",isOn:membership(row.id,in:$overwrite)) } }; Divider()
-        } }.frame(maxWidth:.infinity,alignment:.leading) }; HStack { Button("Cancel") { preview = nil }; Button("Put these back") { restore(rows) }.disabled(!rows.contains{ $0.canRestore && included.contains($0.id) && (!$0.conflict || overwrite.contains($0.id)) }) } }.padding(20).frame(minWidth:350,idealWidth:460,minHeight:310,idealHeight:400).disabled(busy)
+        } }.frame(maxWidth:.infinity,alignment:.leading) }; HStack { Button("Cancel") { preview = nil }; Button("Put these back") { restore(rows) }.disabled(!rows.contains{ $0.canRestore && included.contains($0.id) && (!$0.conflict || overwrite.contains($0.id)) }) } }.padding(20).frame(minWidth:520,idealWidth:620,minHeight:360,idealHeight:460).disabled(busy)
     }
     @ViewBuilder private func entry(_ row:Change) -> some View {
         VStack(alignment:.leading,spacing:5) {

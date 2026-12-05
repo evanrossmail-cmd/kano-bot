@@ -158,7 +158,7 @@ struct AgentEditor:View {
             }.formStyle(SquareForm())
             Divider()
             if tab != "Skills" { Button("Save") { Task { await save() } }.disabled(busy || (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (tab == "Personality" && (!loadedSoul || soul.isEmpty))) }
-        }.settingsTypography().padding(22).background(Color.detailBody).frame(minWidth:380,idealWidth:640,minHeight:390,idealHeight:600)
+        }.settingsTypography().padding(22).background(Color.detailBody).frame(minWidth:580,idealWidth:780,minHeight:460,idealHeight:680)
         .onDisappear { sample?.stop(); sample = nil }
         .task(id:tab) {
             do {

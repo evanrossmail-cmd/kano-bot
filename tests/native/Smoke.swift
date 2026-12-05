@@ -359,18 +359,18 @@ import WebKit
         window.contentView = NSHostingView(rootView:Root(model:model,selection:chat.id))
         try await Task.sleep(for:.milliseconds(900))
         try await press("Conversation options",in:window)
-        let chatActions = try await sheet(containing:"Rename conversation")
-        if let view = chatActions.contentView { try capture(view,name:"Actions") }
-        try await press("Rename conversation",in:chatActions)
-        let renaming = try await sheet(containing:"Save",other:chatActions)
+        try await Task.sleep(for:.milliseconds(300))
+        if let view = window.contentView { try capture(view,name:"Actions") }
+        try await press("Rename conversation",in:window)
+        let renaming = try await sheet(containing:"Save")
         // This is a system alert, so click its own button.
         guard let content = renaming.contentView, let cancel = views(NSButton.self,in:content).first(where:{ $0.title == "Cancel" }) else { fatalError("The rename window has no Cancel button") }
         cancel.performClick(nil)
         try await closed()
         try await press("Options for " + owner.name,in:window)
-        let agentActions = try await sheet(containing:"Agent settings")
-        try await press("Agent settings",in:agentActions)
-        let editor2 = try await sheet(containing:"Voice",other:agentActions)
+        try await Task.sleep(for:.milliseconds(300))
+        try await press("Agent settings",in:window)
+        let editor2 = try await sheet(containing:"Voice")
         for section in ["Model","Voice"] {
             try await press(section,in:editor2)
             try await Task.sleep(for:.milliseconds(1200))

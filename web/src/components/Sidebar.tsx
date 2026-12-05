@@ -12,7 +12,7 @@ import { activityLine } from '../lib/mood';
 import { agentLive, chatLive, sharedChats, workspaceOf, useStore, type View } from '../store';
 import { AgentAvatar } from '../avatar/AgentAvatar';
 import { deriveGlobalKanoState, KanoMark } from './KanoMark';
-import { ActionPanel, type MenuEntry } from './Menu';
+import { ActionPanel, anchorFromEvent, type AnchorRect, type MenuEntry } from './Menu';
 import { IconButton } from './ui';
 
 const NAV: { view: View; label: string; icon: typeof Newspaper }[] = [
@@ -46,7 +46,7 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
   const selectAgent = useStore((s) => s.selectAgent);
   const openChat = useStore(s => s.openChat);
   const workspace = useStore(s => workspaceOf(s, selected ?? ''));
-  const [chatMenu, setChatMenu] = useState<{chat:Chat}|null>(null);
+  const [chatMenu, setChatMenu] = useState<{ chat: Chat; anchor: AnchorRect } | null>(null);
   const setView = useStore((s) => s.setView);
   const openModal = useStore((s) => s.openModal);
   const [, bumpDone] = useState(0);
@@ -89,7 +89,7 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
     }
   };
   useNow(true, 60_000); // keeps "resting" honest
-  const [menu, setMenu] = useState<{ agent: Agent } | null>(null);
+  const [menu, setMenu] = useState<{ agent: Agent; anchor: AnchorRect } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const wasDragged = useRef(false);
@@ -102,8 +102,8 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
     .map(c => [c.id, c])).values()).sort((a,b) => a.pinPosition! - b.pinPosition!), [chats, agents]);
   const convos = useMemo(() => [...sharedChats(chats).filter(c => c.kind === 'group'), ...Object.values(chats).flat().filter(c => c.kind === 'chat' && !c.archived)].filter(c => c.pinPosition == null).sort((a,b) => b.lastActivityAt - a.lastActivityAt), [chats]);
   const showChatMenu = (c:Chat, e:MouseEvent<HTMLElement>) => {
-    e.preventDefault();
-    setChatMenu({chat:c});
+    e.preventDefault(); e.stopPropagation();
+    setChatMenu({ chat: c, anchor: anchorFromEvent(e) });
   };
 
   const initials = ownerName.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'Me';
@@ -158,7 +158,7 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
   };
   const openMenu = (a: Agent, e: MouseEvent<HTMLElement>) => {
     e.preventDefault(); e.stopPropagation();
-    setMenu({ agent: a });
+    setMenu({ agent: a, anchor: anchorFromEvent(e) });
   };
 
   const tile = (a: Agent, draggable: boolean) => {
@@ -278,13 +278,13 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
           {pause.paused ? <Play size={16} /> : <Pause size={16} />}
         </IconButton>
       </div>
-      {chatMenu && <ActionPanel label="Conversation menu" onClose={()=>setChatMenu(null)} items={[
+      {chatMenu && <ActionPanel label="Conversation menu" anchor={chatMenu.anchor} onClose={()=>setChatMenu(null)} items={[
         pinMenuItem(chatMenu.chat), ...(chatMenu.chat.pinPosition == null ? [] : [
           {label:'Move up', disabled:pins[0]?.id===chatMenu.chat.id, onSelect:()=>void changePin(chatMenu.chat,'up')},
           {label:'Move down', disabled:pins.at(-1)?.id===chatMenu.chat.id, onSelect:()=>void changePin(chatMenu.chat,'down')},
         ])]} />}
       {narrow && <div className="sidebar__safe" />}
-      {menu && <ActionPanel label={`${menu.agent.name} options`} items={menuFor(menu.agent)} onClose={() => setMenu(null)} />}
+      {menu && <ActionPanel label={`${menu.agent.name} options`} anchor={menu.anchor} items={menuFor(menu.agent)} onClose={() => setMenu(null)} />}
       {!narrow && <div className="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabIndex={0} aria-valuemin={190} aria-valuemax={400} aria-valuenow={sidebarWidth}
         onPointerDown={e=>{dragStart.current = sidebarWidth - e.clientX; e.currentTarget.setPointerCapture(e.pointerId); document.body.classList.add('is-resizing');}}
         onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)) resizeSidebar(dragStart.current + e.clientX,false);}}

@@ -36,6 +36,6 @@ struct WelcomeGuide:View {
                 if step < 2 { Button("Skip the guide",action:finish); Button("Continue") { step += 1 } }
                 else { Button("Done",action:finish) }
             }.disabled(saving)
-        }.padding(28).frame(width:610,height:460).background(Color.canvas).interactiveDismissDisabled()
+        }.padding(28).frame(width:740,height:520).background(Color.canvas).interactiveDismissDisabled()
     }
 }

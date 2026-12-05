@@ -80,10 +80,11 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 .action-panel .modal__body { overflow-y: auto; }
 .action-panel__list { display: flex; flex-direction: column; }
 .action-panel .menu__item { min-height: 40px; }
-.action-panel-backdrop { position: fixed; inset: 0; z-index: 60; background: transparent; }
-.action-panel--anchored { position: fixed; background: var(--surface-raised); border: 1px solid var(--edge-strong); border-radius: 0; max-height: min(360px, calc(100vh - 24px)); overflow-y: auto; font-family: var(--font-mono); }
+.action-panel-backdrop { position: fixed; inset: 0; z-index: 140; background: transparent; }
+.action-panel--anchored { position: fixed; background: var(--surface-float); border: 1px solid var(--edge-strong); border-radius: 0; box-shadow: var(--cast-overlay); max-height: min(380px, calc(100vh - 16px)); overflow-y: auto; font-family: var(--font-mono-stack); }
 .action-panel--anchored .menu__item { min-height: 34px; padding: 6px 12px; font-size: 13px; border-radius: 0; }
 .action-panel--anchored .menu__item:hover:not(:disabled), .action-panel--anchored .menu__item:focus-visible:not(:disabled) { background: var(--color-ink); color: var(--surface-base); outline: none; }
+.action-panel--anchored .menu__item.is-danger:hover:not(:disabled), .action-panel--anchored .menu__item.is-danger:focus-visible:not(:disabled) { background: var(--color-danger); color: #FFFFFF; }
 .action-panel--anchored .menu__item:hover:not(:disabled) .menu__hint, .action-panel--anchored .menu__item:focus-visible:not(:disabled) .menu__hint { color: var(--surface-base); opacity: 0.72; }
 .react-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .react-row button { width: 48px; height: 48px; font-size: 22px; text-align: center; box-shadow: inset 0 0 0 1px var(--edge-strong); }

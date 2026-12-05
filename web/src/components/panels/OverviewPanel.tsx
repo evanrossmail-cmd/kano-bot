@@ -10,6 +10,8 @@ import { ago, until } from '../../lib/format';
 import { useLoad } from '../../lib/hooks';
 import { activityLine } from '../../lib/mood';
 import { chatLive, mainChatOf, useStore } from '../../store';
+import { chatDropdownItems } from '../Conversation';
+import { ActionPanel, anchorFromEvent, type AnchorRect } from '../Menu';
 import { Spinner, Toggle } from '../ui';
 import { computerStatusText } from './ComputerPanel';
 
@@ -18,6 +20,7 @@ const KIND_ICON: Partial<Record<Chat['kind'], typeof MessageCircle>> = { routine
 
 export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats: Chat[]; onNewChat?: () => void }) {
   const [showAllRoutines,setShowAllRoutines] = useState(false);
+  const [chatMenu, setChatMenu] = useState<{ chat: Chat; anchor: AnchorRect } | null>(null);
   const live = useStore((s) => s.live);
   const main = useStore((s) => mainChatOf(s, agent.id));
   const computer = useStore((s) => s.computer);
@@ -106,7 +109,7 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
               const Icon = KIND_ICON[c.kind] ?? MessageCircle;
               const busy = chatLive(live, c.id).length > 0;
               return (
-                <button key={c.id} type="button" className="ov-row ov-row--link" onContextMenu={e => { e.preventDefault(); openModal({kind:"chat-options",chatId:c.id,agentId:agent.id}); }} onClick={() => void openChat(agent.id, c.id)}>
+                <button key={c.id} type="button" className="ov-row ov-row--link" onContextMenu={e => { e.preventDefault(); setChatMenu({ chat: c, anchor: anchorFromEvent(e) }); }} onClick={() => void openChat(agent.id, c.id)}>
                   <Icon size={15} className="ov-row__icon" />
                   <span className="ov-row__text"><span className="ov-row__title">{c.title}</span><span className="ov-row__sub">{busy ? 'Working…' : c.lastPreview ?? `Started ${ago(c.createdAt)}`}</span></span>
                   {busy ? <span className="dot is-working" /> : c.unread > 0 ? <span className="dot is-unread" /> : null}
@@ -115,6 +118,14 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
             })}
         </div>
       </section>
+      {chatMenu && (
+        <ActionPanel
+          label={`${chatMenu.chat.title} options`}
+          anchor={chatMenu.anchor}
+          items={chatDropdownItems(chatMenu.chat, agent.id)}
+          onClose={() => setChatMenu(null)}
+        />
+      )}
     </div>
   );
 }

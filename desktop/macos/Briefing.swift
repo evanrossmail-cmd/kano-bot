@@ -147,7 +147,7 @@ struct Briefing: View {
                 if let link = item.url, let url = URL(string:link), ["https","http"].contains(url.scheme) { Link(item.source ?? "Original source",destination:url) }
                 DiscussItem(section:"feed",id:item.id,agent:item.agentId)
                 Button("Done") { focusedUpdate = nil }.keyboardShortcut(.cancelAction)
-            }.padding(22).frame(idealWidth:460)
+            }.padding(22).frame(minWidth:560,idealWidth:640)
         }
         .sheet(item:$article) { original in
             let story = news?.articles.first(where:{$0.id == original.id}) ?? original
@@ -167,7 +167,7 @@ struct Briefing: View {
                         Button("Mute topic") { preferences(["mutedTopics":(news?.preferences.mutedTopics ?? []) + [story.topic]]); article = nil }
                         Button("Hide source") { preferences(["hiddenSources":(news?.preferences.hiddenSources ?? []) + [story.publisher]]); article = nil }
                 }.disabled(busy)
-            }.padding(24) }.frame(width:600,height:440)
+            }.padding(24) }.frame(width:740,height:540)
         }
     }
 }

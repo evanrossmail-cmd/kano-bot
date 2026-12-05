@@ -254,7 +254,7 @@ button.sidebar__hint:hover { background: var(--color-bg-hover); color: var(--col
 .tab.is-on::after { display:none; }
 .library-shortcut { align-self:center; font-size:13px; color:var(--color-text-secondary); padding:4px 12px; border-radius:0; }
 .library-shortcut:hover { background:var(--surface-raised); }
-.settings-sheet.modal { width:min(900px,94vw); max-width:none; height:min(710px,88dvh); background:var(--surface-base); }
+.settings-sheet.modal { width:min(1080px,95vw); max-width:none; height:min(780px,90dvh); background:var(--surface-base); }
 .settings-sheet .modal__body { display:flex; flex:1; min-height:0; padding:0; }
 .settings-sheet .page { flex:1; min-width:0; }
 .settings-sheet .page__title { display:none; }

@@ -56,6 +56,6 @@ struct AttentionView:View {
                     }
                 }
             }
-        }.padding(24).frame(width:510,height:440).background(Color.canvas)
+        }.padding(24).frame(width:640,height:500).background(Color.canvas)
     }
 }

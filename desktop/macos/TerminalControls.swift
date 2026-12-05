@@ -139,16 +139,16 @@ private struct PanelRow:View {
     var body:some View {
         Button(role:action.role,action:choose) {
             Text(action.title).font(.system(size:13,design:.monospaced)).padding(.horizontal,12).frame(maxWidth:.infinity,minHeight:34,alignment:.leading)
-                .foregroundStyle(over && !action.off ? Color.canvas : action.role == .destructive ? Color.red : Color.primary)
-                .background(over && !action.off ? Color.primary : .clear).contentShape(Rectangle())
+                .foregroundStyle(over && !action.off ? (action.role == .destructive ? Color.white : Color.canvas) : action.role == .destructive ? Color.red : Color.primary)
+                .background(over && !action.off ? (action.role == .destructive ? Color.red : Color.primary) : .clear).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(action.off).opacity(action.off ? 0.45 : 1).onHover { over = $0 }
     }
 }
-/// Flat square terminal action list anchored inline beneath its trigger button (no centered sheet, no system blue menu).
+/// Flat square terminal action list anchored beneath its trigger button (no centered sheet, no system blue menu).
 struct AnchoredActionList:View {
     let actions:[PanelAction]
     let close:() -> Void
-    var width:CGFloat = 220
+    var width:CGFloat = 256
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:0) {
@@ -158,63 +158,230 @@ struct AnchoredActionList:View {
                 }
             }
         }
-        .frame(maxHeight:320).fixedSize(horizontal:false,vertical:true)
+        .frame(maxHeight:340).fixedSize(horizontal:false,vertical:true)
         .frame(width:width)
         .background(Color.floating)
-        .overlay { Rectangle().strokeBorder(Color.primary.opacity(0.28)).allowsHitTesting(false) }
+        .overlay { Rectangle().strokeBorder(Color.primary.opacity(0.32)).allowsHitTesting(false) }
         .fontDesign(.monospaced)
         .background { Button("") { close() }.keyboardShortcut(.cancelAction).opacity(0).frame(width:0,height:0) }
     }
 }
+
+final class AnchorBox {
+    weak var view: NSView?
+}
+
+struct AnchorProbe: NSViewRepresentable {
+    let box: AnchorBox
+    final class ProbeView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    func makeNSView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.setAccessibilityElement(false)
+        box.view = view
+        return view
+    }
+    func updateNSView(_ nsView: ProbeView, context: Context) {
+        box.view = nsView
+    }
+}
+
+enum DropdownAnchor {
+    case view(NSView)
+    case windowPoint(NSPoint, NSWindow?)
+    case center
+}
+
+@MainActor
+final class KanoDropdownController: ObservableObject {
+    static let shared = KanoDropdownController()
+    struct Active {
+        let id: UUID
+        let title: String
+        let anchor: DropdownAnchor
+        let alignTrailing: Bool
+        let actions: [PanelAction]
+        let onClose: () -> Void
+    }
+    @Published private(set) var active: Active?
+
+    func show(id: UUID = UUID(), title: String, anchor: DropdownAnchor, alignTrailing: Bool = false, actions: [PanelAction], onClose: @escaping () -> Void = {}) {
+        if let prev = active, prev.id != id {
+            prev.onClose()
+        }
+        active = Active(id: id, title: title, anchor: anchor, alignTrailing: alignTrailing, actions: actions, onClose: onClose)
+    }
+
+    func dismiss(id: UUID? = nil) {
+        guard let current = active else { return }
+        if let id, current.id != id { return }
+        active = nil
+        current.onClose()
+    }
+}
+
+private struct DropdownHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+/// Root-level overlay that renders anchored Kano dropdowns beneath their trigger buttons or at the right-click cursor.
+struct KanoDropdownHost: View {
+    @ObservedObject private var controller = KanoDropdownController.shared
+    @State private var hostBox = AnchorBox()
+    @State private var measuredHeight: CGFloat = 0
+
+    private func resolveAnchor(_ anchor: DropdownAnchor, in size: CGSize) -> CGRect {
+        if let hostView = hostBox.view {
+            switch anchor {
+            case .view(let trigger):
+                if trigger.window != nil, trigger.window === hostView.window {
+                    let raw = trigger.convert(trigger.bounds, to: hostView)
+                    let y = hostView.isFlipped ? raw.minY : hostView.bounds.height - raw.maxY
+                    return CGRect(x: raw.minX, y: y, width: raw.width, height: raw.height)
+                }
+            case .windowPoint(let pt, let win):
+                if win == nil || win === hostView.window {
+                    let raw = hostView.convert(pt, from: nil)
+                    let y = hostView.isFlipped ? raw.y : hostView.bounds.height - raw.y
+                    return CGRect(x: raw.x, y: y, width: 1, height: 1)
+                }
+            case .center:
+                break
+            }
+        }
+        return CGRect(x: size.width / 2, y: size.height / 2, width: 1, height: 1)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                AnchorProbe(box: hostBox)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+
+                if let item = controller.active {
+                    let width: CGFloat = 260
+                    let estHeight = min(340, CGFloat(item.actions.reduce(0) { $0 + ($1.separator ? 1 : 34) }) + 4)
+                    let height = measuredHeight > 0 ? measuredHeight : estHeight
+                    let rect = resolveAnchor(item.anchor, in: geo.size)
+                    let margin: CGFloat = 8
+                    let useTrailing = item.alignTrailing || (rect.minX + width > geo.size.width - margin)
+                    let rawX = useTrailing ? (rect.maxX - width) : rect.minX
+                    let x = max(margin, min(rawX, geo.size.width - width - margin))
+                    let belowY = rect.maxY + 4
+                    let y = belowY + height <= geo.size.height - margin
+                        ? belowY
+                        : max(margin, rect.minY - height - 4)
+
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { controller.dismiss() }
+                        .accessibilityHidden(true)
+
+                    AnchoredActionList(
+                        actions: item.actions,
+                        close: { controller.dismiss() },
+                        width: width
+                    )
+                    .shadow(color: Color.black.opacity(0.28), radius: 14, x: 0, y: 6)
+                    .background(
+                        GeometryReader { g in
+                            Color.clear.preference(key: DropdownHeightKey.self, value: g.size.height)
+                        }
+                    )
+                    .onPreferenceChange(DropdownHeightKey.self) { h in
+                        if h > 0 { measuredHeight = h }
+                    }
+                    .offset(x: x, y: y)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(item.title)
+                    .id(item.id)
+                }
+            }
+            .onChange(of: controller.active?.id) { _, _ in
+                measuredHeight = 0
+            }
+        }
+        .allowsHitTesting(controller.active != nil)
+    }
+}
+
 private struct ActionPanel:ViewModifier {
     let title:String
     @Binding var open:Bool
+    var alignTrailing:Bool = false
     let actions:() -> [PanelAction]
-    @State private var chosen:(() -> Void)?
-    func body(content:Content) -> some View {
-        // macOS drops an alert or sheet presented while another is closing, so the action waits for onDismiss.
-        content.sheet(isPresented:$open,onDismiss:{ let run = chosen; chosen = nil; run?() }) {
-            VStack(alignment:.leading,spacing:10) {
-                HStack { Text(title).font(.system(size:14,weight:.semibold,design:.monospaced)).lineLimit(1); Spacer()
-                    Button { open = false } label:{ Image(systemName:"xmark").frame(width:26,height:26).contentShape(Rectangle()) }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close") }
-                ScrollView { VStack(alignment:.leading,spacing:0) {
-                    ForEach(Array(actions().enumerated()),id:\.offset) { _,action in
-                        if action.separator { Divider() } else { PanelRow(action:action) { chosen = action.run; open = false } }
-                    }
-                } }.frame(maxHeight:380).fixedSize(horizontal:false,vertical:true).border(Color.primary.opacity(0.28))
-            }.padding(16).frame(width:340).background(Color.floating).fontDesign(.monospaced)
+    @State private var box = AnchorBox()
+    @State private var panelID = UUID()
+
+    private func sync(_ isOpen: Bool) {
+        if isOpen {
+            let anchor: DropdownAnchor = box.view.map { .view($0) } ?? .center
+            KanoDropdownController.shared.show(
+                id: panelID,
+                title: title,
+                anchor: anchor,
+                alignTrailing: alignTrailing,
+                actions: actions(),
+                onClose: { open = false }
+            )
+        } else {
+            KanoDropdownController.shared.dismiss(id: panelID)
         }
+    }
+
+    func body(content:Content) -> some View {
+        content
+            .background { AnchorProbe(box: box).allowsHitTesting(false) }
+            .onChange(of: open) { _, isOpen in sync(isOpen) }
+            .onDisappear { KanoDropdownController.shared.dismiss(id: panelID) }
     }
 }
 /// Catches only right-clicks and Control-clicks, and lets every other event through to the view underneath.
 private struct SecondaryClick:NSViewRepresentable {
-    let action:() -> Void
+    let action:(NSPoint, NSWindow?) -> Void
     final class Catcher:NSView {
-        var action:(() -> Void)?
+        var action:((NSPoint, NSWindow?) -> Void)?
         override func hitTest(_ point:NSPoint) -> NSView? {
             guard let event = NSApp.currentEvent, event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) else { return nil }
             return super.hitTest(point)
         }
-        override func rightMouseDown(with event:NSEvent) { action?() }
-        override func mouseDown(with event:NSEvent) { action?() }
+        override func rightMouseDown(with event:NSEvent) { action?(event.locationInWindow, window) }
+        override func mouseDown(with event:NSEvent) { action?(event.locationInWindow, window) }
     }
     func makeNSView(context:Context) -> Catcher { let view = Catcher(); view.action = action; view.setAccessibilityElement(false); return view }
     func updateNSView(_ view:Catcher,context:Context) { view.action = action }
 }
 extension View {
-    /// Shows actions as a panel in the window. Use this instead of Menu.
-    func actionPanel(_ title:String,isPresented:Binding<Bool>,@PanelActions actions:@escaping () -> [PanelAction]) -> some View {
-        modifier(ActionPanel(title:title,open:isPresented,actions:actions))
+    /// Shows actions as an anchored Kano dropdown beneath the trigger. Use this instead of Menu.
+    func actionPanel(_ title:String,isPresented:Binding<Bool>,alignTrailing:Bool = false,@PanelActions actions:@escaping () -> [PanelAction]) -> some View {
+        modifier(ActionPanel(title:title,open:isPresented,alignTrailing:alignTrailing,actions:actions))
     }
-    /// Opens the same panel from a right-click or a VoiceOver action. Use this instead of contextMenu.
+    /// Opens the same Kano dropdown at the right-click cursor or from a VoiceOver action. Use this instead of contextMenu.
     func secondaryActions(_ title:String,@PanelActions actions:@escaping () -> [PanelAction]) -> some View { modifier(SecondaryActions(title:title,actions:actions)) }
-    func onSecondaryClick(_ action:@escaping () -> Void) -> some View { overlay { SecondaryClick(action:action) } }
+    func onSecondaryClick(_ action:@escaping () -> Void) -> some View { overlay { SecondaryClick { _, _ in action() } } }
+    func onSecondaryClickPoint(_ action:@escaping (NSPoint, NSWindow?) -> Void) -> some View { overlay { SecondaryClick(action:action) } }
 }
 private struct SecondaryActions:ViewModifier {
     let title:String, actions:() -> [PanelAction]
-    @State private var open = false
+    @State private var box = AnchorBox()
+    @State private var panelID = UUID()
     func body(content:Content) -> some View {
-        content.onSecondaryClick { open = true }.accessibilityAction(named:"Show actions") { open = true }.actionPanel(title,isPresented:$open) { actions() }
+        content
+            .background { AnchorProbe(box: box).allowsHitTesting(false) }
+            .onSecondaryClickPoint { pt, win in
+                KanoDropdownController.shared.show(id: panelID, title: title, anchor: .windowPoint(pt, win), actions: actions())
+            }
+            .accessibilityAction(named:"Show actions") {
+                let anchor: DropdownAnchor = box.view.map { .view($0) } ?? .center
+                KanoDropdownController.shared.show(id: panelID, title: title, anchor: anchor, actions: actions())
+            }
+            .onDisappear { KanoDropdownController.shared.dismiss(id: panelID) }
     }
 }
 

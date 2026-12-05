@@ -98,7 +98,7 @@ struct TranscriptBubble: View {
                     }.padding(8).background(Color.floating).border(Color.primary.opacity(0.22)).padding(.top)
                     ChatView(chat:thread,compact:true,open:{ _ in })
                     Button("Close chat") { exchange = nil }.keyboardShortcut(.cancelAction).padding(.bottom)
-                }.frame(minWidth:450,minHeight:380).background(Color.canvas)
+                }.frame(minWidth:600,idealWidth:680,minHeight:420).background(Color.canvas)
              }
         } else if line.kind == "event" || line.kind == "notice" {
             let label = line.body.text ?? line.body.title ?? line.body.label ?? line.body.detail ?? line.kind.capitalized
@@ -362,7 +362,7 @@ struct DocumentCardLink:View {
                 VStack(alignment:.leading) {
                     NativeDocumentTab(id:id,onClose:{ showing = false })
                     Button("Close") { showing = false }.keyboardShortcut(.cancelAction)
-                }.padding(24).frame(width:540,height:440)
+                }.padding(24).frame(width:680,height:520)
             }
     }
 }

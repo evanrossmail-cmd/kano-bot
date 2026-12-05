@@ -322,6 +322,6 @@ struct ComputerPreferences:View {
                     dismiss()
                 } catch { model.report(error) } }
             }.keyboardShortcut(.defaultAction).disabled(busy || !(0...1440).contains(idle)) }
-        }.padding(20).frame(width:430)
+        }.padding(20).frame(width:560)
     }
 }
