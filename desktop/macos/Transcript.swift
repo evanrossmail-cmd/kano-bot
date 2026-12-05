@@ -245,9 +245,22 @@ struct TranscriptBubble: View {
                             if let need = line.body.need { Button("Open settings") { model.destination = need == "composio" ? "Connected apps" : "Settings" } }
                             if let call = line.body.call { DisclosureGroup("Call transcript") { ForEach(Array(call["transcript"].elements.enumerated()),id:\.offset) { _,entry in Text(entry.string("role").capitalized + " · " + entry.string("text")) } } }
 
-                        }.padding(.vertical,line.body.card == "a2ui" ? 0 : 11).padding(.horizontal,line.body.card == "a2ui" ? 0 : 14)
+                        }.padding(.vertical,line.body.card == "a2ui" ? 0 : 11).padding(.horizontal,line.body.card == "a2ui" ? 0 : 15)
                          .foregroundStyle(Color.primary)
-                         .background(line.body.card == "a2ui" ? Color.clear : ownerMessage ? Color.surface(0xE2E3E4,0x2A2A2A) : Color.surface(0xFBFBFA,0x202020),in:RoundedRectangle(cornerRadius:0))
+                         .background {
+                             if line.body.card != "a2ui" {
+                                 if line.kind == "message" {
+                                     ZStack {
+                                         PixelBubbleShape(squareBottomRight: ownerMessage, inset: 0)
+                                             .fill(ownerMessage ? Color.surface(0xC5C7CA, 0x44464A) : Color.surface(0xC8C9CB, 0x353638))
+                                         PixelBubbleShape(squareBottomRight: ownerMessage, inset: 1)
+                                             .fill(ownerMessage ? Color.surface(0xE2E3E4, 0x303133) : Color.surface(0xFBFBFA, 0x202020))
+                                     }
+                                 } else {
+                                     Rectangle().fill(Color.surface(0xFBFBFA, 0x202020))
+                                 }
+                             }
+                         }
                          .modifier(MessageActions(enabled:line.kind == "message") {
                                  PanelAction("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(line.body.text ?? "",forType:.string) }
                                  for emoji in ["👍","❤️","😂","🎉","👀","✅"] { PanelAction(emoji) { Task {
@@ -257,6 +270,54 @@ struct TranscriptBubble: View {
                          .frame(maxWidth:680,alignment:ownerMessage ? .trailing : .leading)
                          .frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
         }
+    }
+}
+
+/// 3px pixel-grid quarter-circle arc corners (12pt depth), keeping only the bottom anchor corner square.
+private struct PixelBubbleShape: Shape {
+    let squareBottomRight: Bool
+    var step: CGFloat = 3
+    var inset: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let b = inset
+        let s = min(step, floor(max(0, min(rect.width, rect.height) - b * 2) / 8))
+        let u1 = s
+        let u2 = s * 2
+        let u4 = s * 4
+        let arc: [(CGFloat, CGFloat)] = s > 0
+            ? [(0, u4), (u1, u4), (u1, u2), (u2, u2), (u2, u1), (u4, u1), (u4, 0)]
+            : [(0, 0)]
+
+        var pts: [CGPoint] = []
+        for (dx, dy) in arc {
+            pts.append(CGPoint(x: rect.minX + dx + b, y: rect.minY + dy + b))
+        }
+        for (dx, dy) in arc.reversed() {
+            pts.append(CGPoint(x: rect.maxX - dx - b, y: rect.minY + dy + b))
+        }
+        if squareBottomRight {
+            pts.append(CGPoint(x: rect.maxX - b, y: rect.maxY - b))
+        } else {
+            for (dx, dy) in arc {
+                pts.append(CGPoint(x: rect.maxX - dx - b, y: rect.maxY - dy - b))
+            }
+        }
+        if !squareBottomRight {
+            pts.append(CGPoint(x: rect.minX + b, y: rect.maxY - b))
+        } else {
+            for (dx, dy) in arc.reversed() {
+                pts.append(CGPoint(x: rect.minX + dx + b, y: rect.maxY - dy - b))
+            }
+        }
+
+        var path = Path()
+        if let first = pts.first {
+            path.move(to: first)
+            for p in pts.dropFirst() { path.addLine(to: p) }
+            path.closeSubpath()
+        }
+        return path
     }
 }
 
