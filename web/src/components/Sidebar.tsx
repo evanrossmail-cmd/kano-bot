@@ -234,7 +234,7 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
             title={globalStatus.label}
             aria-label={globalStatus.label}
           >
-            <KanoMark state={globalStatus.state} size={44} />
+            <KanoMark state={globalStatus.state} size={52} />
           </button>
           <button type="button" className="sidebar__search" onClick={() => openModal({ kind: 'search' })} aria-label="Search conversations" title="Search conversations (⌘K)"><Search size={17} /></button>
           <IconButton label="New agent" onClick={() => openModal({ kind: 'new-agent' })}><Plus size={18} /></IconButton>

@@ -25,6 +25,8 @@ for size in 16 32 128 256 512; do
   done
 done
 iconutil -c icns "$tmp/Kano.iconset" -o "$app/Contents/Resources/Kano.icns"
+sips -s format png -z 512 512 assets/icon.svg --out "$app/Contents/Resources/Kano-light.png" >/dev/null
+sips -s format png -z 512 512 assets/icon-dark.svg --out "$app/Contents/Resources/Kano-dark.png" >/dev/null
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if [[ -e "$destination" ]]; then mv "$destination" "$stage/previous.app"; fi

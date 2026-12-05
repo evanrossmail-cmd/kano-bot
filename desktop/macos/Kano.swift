@@ -1039,6 +1039,7 @@ struct Root: View {
     }
     @AppStorage("nativeDestination") private var lastSelection = ""
     @AppStorage("nativeAppearance") private var appearance = "System"
+    @Environment(\.colorScheme) private var systemColorScheme
     @State private var selection: String?
     @State private var pass = ""
     @State private var name = ""
@@ -1185,7 +1186,7 @@ struct Root: View {
                                         sidebarOpen = false
                                     }
                                 } label: {
-                                    KanoPixelMark(state: status.state, size: 44)
+                                    KanoPixelMark(state: status.state, size: 52)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -1377,6 +1378,9 @@ struct Root: View {
             } else { ProgressView("Opening Kano Bot…") }
         }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil).frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }
         .onChange(of:selection) { _,value in if let value { lastSelection = value } }
+        .onChange(of: appearance == "Dark" ? true : appearance == "Light" ? false : (systemColorScheme == .dark), initial: true) { _, dark in
+            KanoDockIcon.apply(dark: dark)
+        }
         .onChange(of:model.workspace?.onboarding,initial:true) { _,pending in guide = pending != nil }.sheet(isPresented:$guide) { WelcomeGuide { guide = false }.environmentObject(model) }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {

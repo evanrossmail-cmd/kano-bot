@@ -18,59 +18,62 @@ interface PixelDef {
   w: number;
   h: number;
   c: string;
+  pigment: 'blue' | 'yellow' | 'green' | 'red' | 'ink';
   o: number;
   role: 'wash' | 'spine' | 'armUp' | 'armDn' | 'fleck' | 'anchor' | 'spark';
   idx: number;
 }
 
+const YELLOW = 'var(--kano-yellow, #C4962C)';
+
 // Exact 5A overlapping pixel-K geometry and four-pigment palette from web/public/favicon.svg.
 const PIXELS: readonly PixelDef[] = [
   // Atmospheric color washes (5)
-  { x: 10, y: 9, w: 14, h: 14, c: '#6F8FA8', o: 0.58, role: 'wash', idx: 0 },
-  { x: 11, y: 34, w: 15, h: 15, c: '#D2B368', o: 0.56, role: 'wash', idx: 1 },
-  { x: 35, y: 10, w: 14, h: 14, c: '#7E9B72', o: 0.60, role: 'wash', idx: 2 },
-  { x: 28, y: 21, w: 11, h: 11, c: '#6F8FA8', o: 0.34, role: 'wash', idx: 3 },
-  { x: 37, y: 40, w: 15, h: 15, c: '#C95E3C', o: 0.62, role: 'wash', idx: 4 },
+  { x: 10, y: 9, w: 14, h: 14, c: '#6F8FA8', pigment: 'blue', o: 0.58, role: 'wash', idx: 0 },
+  { x: 11, y: 34, w: 15, h: 15, c: YELLOW, pigment: 'yellow', o: 0.72, role: 'wash', idx: 1 },
+  { x: 35, y: 10, w: 14, h: 14, c: '#7E9B72', pigment: 'green', o: 0.60, role: 'wash', idx: 2 },
+  { x: 28, y: 21, w: 11, h: 11, c: '#6F8FA8', pigment: 'blue', o: 0.34, role: 'wash', idx: 3 },
+  { x: 37, y: 40, w: 15, h: 15, c: '#C95E3C', pigment: 'red', o: 0.62, role: 'wash', idx: 4 },
 
   // Core K spine ink blocks (7)
-  { x: 15, y: 8, w: 8, h: 8, c: 'var(--color-ink)', o: 0.86, role: 'spine', idx: 0 },
-  { x: 13, y: 14, w: 9, h: 9, c: 'var(--color-ink)', o: 0.76, role: 'spine', idx: 1 },
-  { x: 15, y: 21, w: 8, h: 8, c: 'var(--color-ink)', o: 0.84, role: 'spine', idx: 2 },
-  { x: 13, y: 27, w: 10, h: 10, c: 'var(--color-ink)', o: 0.80, role: 'spine', idx: 3 },
-  { x: 14, y: 35, w: 10, h: 10, c: 'var(--color-ink)', o: 0.82, role: 'spine', idx: 4 },
-  { x: 13, y: 44, w: 11, h: 11, c: 'var(--color-ink)', o: 0.86, role: 'spine', idx: 5 },
-  { x: 10, y: 49, w: 5, h: 5, c: 'var(--color-ink)', o: 0.42, role: 'spine', idx: 6 },
+  { x: 15, y: 8, w: 8, h: 8, c: 'var(--color-ink)', pigment: 'ink', o: 0.86, role: 'spine', idx: 0 },
+  { x: 13, y: 14, w: 9, h: 9, c: 'var(--color-ink)', pigment: 'ink', o: 0.76, role: 'spine', idx: 1 },
+  { x: 15, y: 21, w: 8, h: 8, c: 'var(--color-ink)', pigment: 'ink', o: 0.84, role: 'spine', idx: 2 },
+  { x: 13, y: 27, w: 10, h: 10, c: 'var(--color-ink)', pigment: 'ink', o: 0.80, role: 'spine', idx: 3 },
+  { x: 14, y: 35, w: 10, h: 10, c: 'var(--color-ink)', pigment: 'ink', o: 0.82, role: 'spine', idx: 4 },
+  { x: 13, y: 44, w: 11, h: 11, c: 'var(--color-ink)', pigment: 'ink', o: 0.86, role: 'spine', idx: 5 },
+  { x: 10, y: 49, w: 5, h: 5, c: 'var(--color-ink)', pigment: 'ink', o: 0.42, role: 'spine', idx: 6 },
 
   // Upper diagonal arm (5)
-  { x: 23, y: 26, w: 8, h: 8, c: 'var(--color-ink)', o: 0.80, role: 'armUp', idx: 0 },
-  { x: 29, y: 20, w: 8, h: 8, c: 'var(--color-ink)', o: 0.82, role: 'armUp', idx: 1 },
-  { x: 36, y: 15, w: 7, h: 7, c: 'var(--color-ink)', o: 0.84, role: 'armUp', idx: 2 },
-  { x: 42, y: 10, w: 9, h: 9, c: 'var(--color-ink)', o: 0.76, role: 'armUp', idx: 3 },
-  { x: 49, y: 9, w: 4, h: 4, c: 'var(--color-ink)', o: 0.88, role: 'armUp', idx: 4 },
+  { x: 23, y: 26, w: 8, h: 8, c: 'var(--color-ink)', pigment: 'ink', o: 0.80, role: 'armUp', idx: 0 },
+  { x: 29, y: 20, w: 8, h: 8, c: 'var(--color-ink)', pigment: 'ink', o: 0.82, role: 'armUp', idx: 1 },
+  { x: 36, y: 15, w: 7, h: 7, c: 'var(--color-ink)', pigment: 'ink', o: 0.84, role: 'armUp', idx: 2 },
+  { x: 42, y: 10, w: 9, h: 9, c: 'var(--color-ink)', pigment: 'ink', o: 0.76, role: 'armUp', idx: 3 },
+  { x: 49, y: 9, w: 4, h: 4, c: 'var(--color-ink)', pigment: 'ink', o: 0.88, role: 'armUp', idx: 4 },
 
   // Lower diagonal leg (3)
-  { x: 26, y: 33, w: 9, h: 9, c: 'var(--color-ink)', o: 0.82, role: 'armDn', idx: 0 },
-  { x: 33, y: 38, w: 9, h: 9, c: 'var(--color-ink)', o: 0.84, role: 'armDn', idx: 1 },
-  { x: 41, y: 45, w: 10, h: 10, c: 'var(--color-ink)', o: 0.80, role: 'armDn', idx: 2 },
+  { x: 26, y: 33, w: 9, h: 9, c: 'var(--color-ink)', pigment: 'ink', o: 0.82, role: 'armDn', idx: 0 },
+  { x: 33, y: 38, w: 9, h: 9, c: 'var(--color-ink)', pigment: 'ink', o: 0.84, role: 'armDn', idx: 1 },
+  { x: 41, y: 45, w: 10, h: 10, c: 'var(--color-ink)', pigment: 'ink', o: 0.80, role: 'armDn', idx: 2 },
 
   // Mid-layer pigment flecks (5)
-  { x: 19, y: 13, w: 6, h: 6, c: '#6F8FA8', o: 0.78, role: 'fleck', idx: 0 },
-  { x: 11, y: 32, w: 5, h: 5, c: '#7E9B72', o: 0.84, role: 'fleck', idx: 1 },
-  { x: 27, y: 28, w: 5, h: 5, c: '#D2B368', o: 0.82, role: 'fleck', idx: 2 },
-  { x: 40, y: 12, w: 6, h: 6, c: '#7E9B72', o: 0.78, role: 'fleck', idx: 3 },
-  { x: 43, y: 44, w: 9, h: 9, c: '#C95E3C', o: 0.84, role: 'fleck', idx: 4 },
+  { x: 19, y: 13, w: 6, h: 6, c: '#6F8FA8', pigment: 'blue', o: 0.78, role: 'fleck', idx: 0 },
+  { x: 11, y: 32, w: 5, h: 5, c: '#7E9B72', pigment: 'green', o: 0.84, role: 'fleck', idx: 1 },
+  { x: 27, y: 28, w: 5, h: 5, c: YELLOW, pigment: 'yellow', o: 0.90, role: 'fleck', idx: 2 },
+  { x: 40, y: 12, w: 6, h: 6, c: '#7E9B72', pigment: 'green', o: 0.78, role: 'fleck', idx: 3 },
+  { x: 43, y: 44, w: 9, h: 9, c: '#C95E3C', pigment: 'red', o: 0.84, role: 'fleck', idx: 4 },
 
   // Deep crisp anchors (5)
-  { x: 16, y: 10, w: 3, h: 3, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 0 },
-  { x: 15, y: 38, w: 5, h: 5, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 1 },
-  { x: 32, y: 22, w: 3, h: 3, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 2 },
-  { x: 46, y: 12, w: 3, h: 3, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 3 },
-  { x: 48, y: 49, w: 4, h: 4, c: 'var(--color-ink)', o: 1.0, role: 'anchor', idx: 4 },
+  { x: 16, y: 10, w: 3, h: 3, c: 'var(--color-ink)', pigment: 'ink', o: 1.0, role: 'anchor', idx: 0 },
+  { x: 15, y: 38, w: 5, h: 5, c: 'var(--color-ink)', pigment: 'ink', o: 1.0, role: 'anchor', idx: 1 },
+  { x: 32, y: 22, w: 3, h: 3, c: 'var(--color-ink)', pigment: 'ink', o: 1.0, role: 'anchor', idx: 2 },
+  { x: 46, y: 12, w: 3, h: 3, c: 'var(--color-ink)', pigment: 'ink', o: 1.0, role: 'anchor', idx: 3 },
+  { x: 48, y: 49, w: 4, h: 4, c: 'var(--color-ink)', pigment: 'ink', o: 1.0, role: 'anchor', idx: 4 },
 
   // Satellite colored sparks (3)
-  { x: 52, y: 15, w: 3, h: 3, c: '#7E9B72', o: 0.85, role: 'spark', idx: 0 },
-  { x: 53, y: 45, w: 2, h: 2, c: '#C95E3C', o: 1.0, role: 'spark', idx: 1 },
-  { x: 24, y: 49, w: 3, h: 3, c: '#D2B368', o: 0.85, role: 'spark', idx: 2 },
+  { x: 52, y: 15, w: 3, h: 3, c: '#7E9B72', pigment: 'green', o: 0.85, role: 'spark', idx: 0 },
+  { x: 53, y: 45, w: 2, h: 2, c: '#C95E3C', pigment: 'red', o: 1.0, role: 'spark', idx: 1 },
+  { x: 24, y: 49, w: 3, h: 3, c: YELLOW, pigment: 'yellow', o: 0.96, role: 'spark', idx: 2 },
 ];
 
 const snap = (v: number) => Math.round(v);
@@ -92,7 +95,7 @@ function evaluatePixel(
   if (state === 'idle') {
     // Completely still
   } else if (state === 'thinking') {
-    if (p.c === '#6F8FA8') {
+    if (p.pigment === 'blue') {
       if (reducedMotion) {
         op = Math.min(0.95, p.o + 0.28);
       } else {
@@ -172,7 +175,7 @@ function evaluatePixel(
         : (beatCycle > 0.24 && beatCycle < 0.37)
           ? 0.8
           : 0;
-    if (p.c === '#D2B368') {
+    if (p.pigment === 'yellow') {
       const swell = beat > 0.5 ? 2 : 0;
       dw = swell;
       dh = swell;
@@ -187,7 +190,7 @@ function evaluatePixel(
     }
   } else if (state === 'done') {
     const k = !reducedMotion && elapsed < 0.65 ? Math.sin((elapsed / 0.65) * Math.PI) : 0;
-    if (p.c === '#7E9B72') {
+    if (p.pigment === 'green') {
       const swell = k > 0.25 ? 2 : 0;
       dw = swell;
       dh = swell;
@@ -201,7 +204,7 @@ function evaluatePixel(
     }
   } else if (state === 'error') {
     const fault = !reducedMotion && (elapsed < 0.14 || (elapsed > 0.22 && elapsed < 0.34));
-    if (p.c === '#C95E3C') {
+    if (p.pigment === 'red') {
       op = fault ? 1 : Math.min(0.9, p.o + 0.22);
       dw = fault ? 2 : 1;
       dh = fault ? 2 : 1;
@@ -341,7 +344,7 @@ export function deriveGlobalKanoState(input: {
 
 export function KanoMark({
   state = 'idle',
-  size = 44,
+  size = 52,
 }: {
   state?: KanoMarkState;
   size?: number;
@@ -393,7 +396,7 @@ export function KanoMark({
     <svg
       width={size}
       height={size}
-      viewBox="6 5 54 54"
+      viewBox="8 6 50 50"
       shapeRendering="crispEdges"
       aria-hidden="true"
       className="kano-mark"

@@ -1,4 +1,14 @@
+import AppKit
 import SwiftUI
+
+enum KanoDockIcon {
+    static func apply(dark: Bool) {
+        let name = dark ? "Kano-dark" : "Kano-light"
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+              let image = NSImage(contentsOf: url) else { return }
+        NSApplication.shared.applicationIconImage = image
+    }
+}
 
 enum KanoMarkState: String, Equatable {
     case idle
@@ -133,7 +143,7 @@ extension Model {
 
 struct KanoPixelMark: View {
     let state: KanoMarkState
-    var size: CGFloat = 28
+    var size: CGFloat = 52
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -154,7 +164,7 @@ struct KanoPixelMark: View {
     private static let pixels: [PixelDef] = [
         // Atmospheric color washes (5)
         PixelDef(x: 10, y: 9, w: 14, h: 14, pigment: .blue, o: 0.58, role: .wash, idx: 0),
-        PixelDef(x: 11, y: 34, w: 15, h: 15, pigment: .yellow, o: 0.56, role: .wash, idx: 1),
+        PixelDef(x: 11, y: 34, w: 15, h: 15, pigment: .yellow, o: 0.72, role: .wash, idx: 1),
         PixelDef(x: 35, y: 10, w: 14, h: 14, pigment: .green, o: 0.60, role: .wash, idx: 2),
         PixelDef(x: 28, y: 21, w: 11, h: 11, pigment: .blue, o: 0.34, role: .wash, idx: 3),
         PixelDef(x: 37, y: 40, w: 15, h: 15, pigment: .red, o: 0.62, role: .wash, idx: 4),
@@ -183,7 +193,7 @@ struct KanoPixelMark: View {
         // Mid-layer pigment flecks (5)
         PixelDef(x: 19, y: 13, w: 6, h: 6, pigment: .blue, o: 0.78, role: .fleck, idx: 0),
         PixelDef(x: 11, y: 32, w: 5, h: 5, pigment: .green, o: 0.84, role: .fleck, idx: 1),
-        PixelDef(x: 27, y: 28, w: 5, h: 5, pigment: .yellow, o: 0.82, role: .fleck, idx: 2),
+        PixelDef(x: 27, y: 28, w: 5, h: 5, pigment: .yellow, o: 0.90, role: .fleck, idx: 2),
         PixelDef(x: 40, y: 12, w: 6, h: 6, pigment: .green, o: 0.78, role: .fleck, idx: 3),
         PixelDef(x: 43, y: 44, w: 9, h: 9, pigment: .red, o: 0.84, role: .fleck, idx: 4),
 
@@ -197,13 +207,15 @@ struct KanoPixelMark: View {
         // Satellite colored sparks (3)
         PixelDef(x: 52, y: 15, w: 3, h: 3, pigment: .green, o: 0.85, role: .spark, idx: 0),
         PixelDef(x: 53, y: 45, w: 2, h: 2, pigment: .red, o: 1.00, role: .spark, idx: 1),
-        PixelDef(x: 24, y: 49, w: 3, h: 3, pigment: .yellow, o: 0.85, role: .spark, idx: 2),
+        PixelDef(x: 24, y: 49, w: 3, h: 3, pigment: .yellow, o: 0.96, role: .spark, idx: 2),
     ]
 
     private static func color(for pigment: Pigment, dark: Bool) -> Color {
         switch pigment {
         case .blue: return Color(red: 111/255, green: 143/255, blue: 168/255)
-        case .yellow: return Color(red: 210/255, green: 179/255, blue: 104/255)
+        case .yellow: return dark
+            ? Color(red: 216/255, green: 184/255, blue: 102/255)
+            : Color(red: 196/255, green: 150/255, blue: 44/255)
         case .green: return Color(red: 126/255, green: 155/255, blue: 114/255)
         case .red: return Color(red: 201/255, green: 94/255, blue: 60/255)
         case .ink: return dark
@@ -223,8 +235,8 @@ struct KanoPixelMark: View {
         let isDark = colorScheme == .dark
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !shouldAnimate)) { timeline in
             Canvas { context, canvasSize in
-                // Tight 54x54 crop centered on the K glyph (origin 6, 5) with room for motion.
-                let scale = min(canvasSize.width, canvasSize.height) / 54.0
+                // Tight 50x50 crop centered on the K glyph (origin 8, 6) with room for motion.
+                let scale = min(canvasSize.width, canvasSize.height) / 50.0
 
                 let now = timeline.date
                 let t = now.timeIntervalSinceReferenceDate
@@ -382,8 +394,8 @@ struct KanoPixelMark: View {
                     }
 
                     let rect = CGRect(
-                        x: (p.x + dx - 6.0) * scale,
-                        y: (p.y + dy - 5.0) * scale,
+                        x: (p.x + dx - 8.0) * scale,
+                        y: (p.y + dy - 6.0) * scale,
                         width: (p.w + dw) * scale,
                         height: (p.h + dh) * scale
                     )
