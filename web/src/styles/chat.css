@@ -112,29 +112,48 @@
 .attachment-img img { display: block; max-width: 240px; max-height: 240px; border-radius: 0; }
 
 /* markdown inside agent bubbles and documents */
+.md { font-synthesis: weight style; }
 .md > * { margin: 0; }
 .md > * + * { margin-top: 10px; }
-.md ul, .md ol { padding-left: 22px; list-style: revert; }
-.md li + li { margin-top: 2px; }
+.md ul { padding-left: 1.9em; list-style-type: disc; list-style-position: outside; }
+.md ul ul { list-style-type: circle; }
+.md ul ul ul { list-style-type: square; }
+.md ol { padding-left: 2.8em; list-style-type: decimal; list-style-position: outside; }
+.md ol ol { list-style-type: lower-alpha; }
+.md ol ol ol { list-style-type: lower-roman; }
+.md li + li { margin-top: 4px; }
 .md li > p { margin: 0; }
-.md a { color: inherit; text-decoration: underline; text-decoration-color: var(--color-border-primary); text-underline-offset: 2px; }
+.md li > p + p { margin-top: 6px; }
+.md li > ul, .md li > ol { margin-top: 4px; margin-bottom: 2px; }
+.md a { color: inherit; text-decoration: underline; text-decoration-color: var(--color-border-primary); text-underline-offset: 2px; overflow-wrap: anywhere; }
 .chat a { color: var(--agent-action); text-decoration-color: currentColor; }
 :root[data-theme='dark'] .chat a { color: var(--agent-fill); }
 
 .md a:hover { text-decoration-color: currentColor; }
-.md strong { font-weight: 500; }
-.md h1, .md h2, .md h3, .md h4 { font-size: 15px; line-height: 22px; font-weight: 500; }
-.md h1 { font-size: 17px; line-height: 24px; }
-.md blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--color-border-primary); color: var(--color-text-secondary); }
-.md code { font-family: var(--font-mono-stack); font-size: 13px; background: var(--color-bg-tertiary); padding: 1px 4px; border-radius: 0; }
-.md pre { background: var(--color-bg-subtle); border-radius: var(--radius-sm); padding: 8px 12px; overflow-x: auto; font-family: var(--font-mono-stack); font-size: 13px; line-height: 20px; white-space: pre; scrollbar-width: thin; }
-.md pre code { background: none; padding: 0; font-size: inherit; }
-.md hr { border: 0; border-top: 1px solid var(--color-border-tertiary); }
-.md-table { overflow-x: auto; }
-.md table { border-collapse: collapse; font-size: 14px; line-height: 20px; }
-.md th, .md td { border-bottom: 0.5px solid var(--color-border-secondary); padding: 4px 10px 4px 0; text-align: left; vertical-align: top; }
-.md th { font-weight: 500; }
-.md img { max-width: 100%; border-radius: 0; }
+.md strong, .md b { font-weight: 700; }
+.md em, .md i { font-style: italic; }
+.md del, .md s { text-decoration: line-through; opacity: 0.72; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 700; line-height: 1.3; margin-top: 14px; color: var(--color-ink); }
+.md > :first-child { margin-top: 0; }
+.md h1 { font-size: 1.35em; line-height: 1.25; padding-bottom: 4px; border-bottom: 1px solid var(--edge); }
+.md h2 { font-size: 1.2em; }
+.md h3 { font-size: 1.08em; }
+.md h4 { font-size: 1em; }
+.md h5 { font-size: 0.94em; }
+.md h6 { font-size: 0.9em; color: var(--color-text-secondary); }
+.md blockquote { margin: 0; padding: 4px 12px; border-left: 3px solid var(--edge-strong); background: var(--color-bg-subtle); color: var(--color-text-secondary); }
+.md blockquote > * { margin: 0; }
+.md blockquote > * + * { margin-top: 6px; }
+.md code { font-family: var(--font-mono-stack); font-size: 0.92em; background: var(--color-bg-tertiary); border: 1px solid var(--edge-soft); padding: 1px 5px; border-radius: 0; }
+.md pre { background: var(--color-bg-subtle); border: 1px solid var(--edge); border-radius: var(--radius-sm); padding: 10px 12px; overflow-x: auto; font-family: var(--font-mono-stack); font-size: 13px; line-height: 1.55; white-space: pre; scrollbar-width: thin; }
+.md pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+.md hr { border: 0; border-top: 1px solid var(--edge-strong); margin: 12px 0; }
+.md-table { overflow-x: auto; max-width: 100%; }
+.md table { border-collapse: collapse; width: 100%; font-size: 13.5px; line-height: 1.5; border: 1px solid var(--edge); }
+.md th, .md td { border: 1px solid var(--edge-soft); padding: 6px 10px; vertical-align: top; }
+.md :where(th, td) { text-align: left; }
+.md thead th { font-weight: 700; background: var(--color-bg-subtle); border-bottom: 1px solid var(--edge-strong); }
+.md img { max-width: 100%; height: auto; border-radius: 0; }
 
 /* tool steps: collapsed by default, detail on demand */
 .steps { display: flex; flex-direction: column; align-items: center; align-self: center; max-width: 100%; }

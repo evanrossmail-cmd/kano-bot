@@ -9,7 +9,8 @@ interface ShowOptions {
 const el = document.getElementById('message')!;
 const root = createRoot(el);
 const postHeight = () => {
-  (window as any).webkit?.messageHandlers?.height?.postMessage(el.offsetHeight);
+  const h = Math.ceil(el.getBoundingClientRect().height);
+  (window as any).webkit?.messageHandlers?.height?.postMessage(h || el.offsetHeight);
 };
 Object.assign(window, {
   showMessage: (source: string, opts?: ShowOptions) => {

@@ -38,9 +38,15 @@ function buildComponents(onWikilink?: (target: string) => void): Components {
       }
       return <a {...props} href={href} onClick={onClick} target="_blank" rel="noreferrer noopener">{children}</a>;
     },
-    code: ({ node: _n, className, children, ...props }) => className === 'language-mermaid'
+    code: ({ node: _n, className, children, ...props }) => /\blanguage-mermaid\b/.test(className ?? '')
       ? <Diagram source={String(children).trimEnd()} />
       : <code {...props} className={className}>{children}</code>,
+    pre: ({ node, children, ...props }) => {
+      const first = node?.children?.[0];
+      const cls = first && first.type === 'element' ? first.properties?.className : undefined;
+      const isMermaid = Array.isArray(cls) && cls.some((c) => String(c) === 'language-mermaid');
+      return isMermaid ? <div className="md-diagram-wrap">{children}</div> : <pre {...props}>{children}</pre>;
+    },
     table: ({ node: _n, ...props }) => (
       <div className="md-table"><table {...props} /></div>
     ),
@@ -48,6 +54,20 @@ function buildComponents(onWikilink?: (target: string) => void): Components {
 }
 
 const defaultComponents = buildComponents();
+
+/** Converts LaTeX \\(...\\) and \\[...\\] delimiters to remark-math $ / $$ outside code fences and inline code. */
+function normalizeMathDelimiters(input: string): string {
+  if (!input.includes('\\(') && !input.includes('\\[')) return input;
+  const segments = input.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)/g);
+  return segments
+    .map((seg, idx) => {
+      if (idx % 2 === 1) return seg;
+      return seg
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_m, body: string) => `\n$$\n${body.trim()}\n$$\n`)
+        .replace(/\\\(([^\n]+?)\\\)/g, (_m, body: string) => `$${body.trim()}$`);
+    })
+    .join('');
+}
 
 /** Assistant message & Knowledge Vault markdown: GFM, tables, code highlighting, KaTeX math, Mermaid diagrams, and optional Obsidian wikilinks/embeds. */
 export const Markdown = memo(function Markdown({
@@ -61,10 +81,10 @@ export const Markdown = memo(function Markdown({
   attachmentBase?: string;
   onWikilink?: (target: string) => void;
 }) {
-  const source = useMemo(
-    () => (obsidian ? preprocessObsidianMarkdown(text, { attachmentBase }) : text),
-    [text, obsidian, attachmentBase],
-  );
+  const source = useMemo(() => {
+    const base = obsidian ? preprocessObsidianMarkdown(text, { attachmentBase }) : text;
+    return normalizeMathDelimiters(base);
+  }, [text, obsidian, attachmentBase]);
   const components = useMemo(
     () => (onWikilink ? buildComponents(onWikilink) : defaultComponents),
     [onWikilink],
@@ -73,7 +93,10 @@ export const Markdown = memo(function Markdown({
     <div className="md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex, [rehypeHighlight, { plainText: ['mermaid'] }]]}
+        rehypePlugins={[
+          [rehypeKatex, { throwOnError: false, strict: false }],
+          [rehypeHighlight, { plainText: ['mermaid'], ignoreMissing: true }],
+        ]}
         urlTransform={urlTransform}
         components={components}
       >

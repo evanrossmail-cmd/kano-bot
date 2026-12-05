@@ -1,10 +1,38 @@
-.md .md-diagram { display:block; max-width:100%; height:auto; margin:auto; }
-.md .katex-display { overflow-x:auto; overflow-y:hidden; padding:4px; }
-.md .task-list-item { list-style:none; }
-.md .task-list-item input { accent-color:currentColor; }
-.md .hljs-keyword,.md .hljs-built_in { color: light-dark(#006663,#81cfcb); }
-.md .hljs-string,.md .hljs-regexp { color: light-dark(#783673,#e7a6d8); }
-.md .hljs-title,.md .hljs-number,.md .hljs-literal { color: light-dark(#8b4b14,#efbd82); }
-.md .hljs-comment { color: light-dark(#666,#aaa); }
+.md .md-diagram-wrap { overflow-x: auto; padding: 4px 0; }
+.md .md-diagram { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.md .katex { font-size: 1.04em; }
+.md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 6px 2px; margin: 8px 0; }
+.md ul.contains-task-list { padding-left: 0; list-style: none; }
+.md .task-list-item { list-style: none; }
+.md .task-list-item input[type='checkbox'] { accent-color: currentColor; margin: 0 7px 0 0; vertical-align: -1px; }
+.md .footnotes { margin-top: 14px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); font-size: 0.88em; opacity: 0.86; }
+.md .footnotes ol { padding-left: 2.2em; }
 .md a.md-wikilink { padding: 0 4px; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: color-mix(in srgb, currentColor 7%, transparent); text-decoration: none; border-radius: 0; }
 .md a.md-wikilink:hover { background: color-mix(in srgb, currentColor 16%, transparent); text-decoration: underline; }
+
+/* Syntax highlighting tokens: light defaults, dark overrides for both Web data-theme and native WKWebView prefers-color-scheme */
+.md .hljs-keyword, .md .hljs-built_in, .md .hljs-selector-tag, .md .hljs-doctag { color: #006663; }
+.md .hljs-string, .md .hljs-regexp, .md .hljs-template-variable, .md .hljs-addition { color: #783673; }
+.md .hljs-title, .md .hljs-section, .md .hljs-number, .md .hljs-literal { color: #8b4b14; }
+.md .hljs-attr, .md .hljs-attribute, .md .hljs-property, .md .hljs-variable { color: #2b547e; }
+.md .hljs-type, .md .hljs-class .hljs-title, .md .hljs-name, .md .hljs-tag { color: #1b6535; }
+.md .hljs-meta, .md .hljs-symbol, .md .hljs-bullet, .md .hljs-deletion { color: #9c3a2b; }
+.md .hljs-comment, .md .hljs-quote { color: #666666; font-style: italic; }
+
+:root[data-theme='dark'] .md .hljs-keyword, :root[data-theme='dark'] .md .hljs-built_in, :root[data-theme='dark'] .md .hljs-selector-tag, :root[data-theme='dark'] .md .hljs-doctag { color: #81cfcb; }
+:root[data-theme='dark'] .md .hljs-string, :root[data-theme='dark'] .md .hljs-regexp, :root[data-theme='dark'] .md .hljs-template-variable, :root[data-theme='dark'] .md .hljs-addition { color: #e7a6d8; }
+:root[data-theme='dark'] .md .hljs-title, :root[data-theme='dark'] .md .hljs-section, :root[data-theme='dark'] .md .hljs-number, :root[data-theme='dark'] .md .hljs-literal { color: #efbd82; }
+:root[data-theme='dark'] .md .hljs-attr, :root[data-theme='dark'] .md .hljs-attribute, :root[data-theme='dark'] .md .hljs-property, :root[data-theme='dark'] .md .hljs-variable { color: #93c5fd; }
+:root[data-theme='dark'] .md .hljs-type, :root[data-theme='dark'] .md .hljs-class .hljs-title, :root[data-theme='dark'] .md .hljs-name, :root[data-theme='dark'] .md .hljs-tag { color: #86efac; }
+:root[data-theme='dark'] .md .hljs-meta, :root[data-theme='dark'] .md .hljs-symbol, :root[data-theme='dark'] .md .hljs-bullet, :root[data-theme='dark'] .md .hljs-deletion { color: #fca5a5; }
+:root[data-theme='dark'] .md .hljs-comment, :root[data-theme='dark'] .md .hljs-quote { color: #9ca3af; font-style: italic; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .md .hljs-keyword, :root:not([data-theme='light']) .md .hljs-built_in, :root:not([data-theme='light']) .md .hljs-selector-tag, :root:not([data-theme='light']) .md .hljs-doctag { color: #81cfcb; }
+  :root:not([data-theme='light']) .md .hljs-string, :root:not([data-theme='light']) .md .hljs-regexp, :root:not([data-theme='light']) .md .hljs-template-variable, :root:not([data-theme='light']) .md .hljs-addition { color: #e7a6d8; }
+  :root:not([data-theme='light']) .md .hljs-title, :root:not([data-theme='light']) .md .hljs-section, :root:not([data-theme='light']) .md .hljs-number, :root:not([data-theme='light']) .md .hljs-literal { color: #efbd82; }
+  :root:not([data-theme='light']) .md .hljs-attr, :root:not([data-theme='light']) .md .hljs-attribute, :root:not([data-theme='light']) .md .hljs-property, :root:not([data-theme='light']) .md .hljs-variable { color: #93c5fd; }
+  :root:not([data-theme='light']) .md .hljs-type, :root:not([data-theme='light']) .md .hljs-class .hljs-title, :root:not([data-theme='light']) .md .hljs-name, :root:not([data-theme='light']) .md .hljs-tag { color: #86efac; }
+  :root:not([data-theme='light']) .md .hljs-meta, :root:not([data-theme='light']) .md .hljs-symbol, :root:not([data-theme='light']) .md .hljs-bullet, :root:not([data-theme='light']) .md .hljs-deletion { color: #fca5a5; }
+  :root:not([data-theme='light']) .md .hljs-comment, :root:not([data-theme='light']) .md .hljs-quote { color: #9ca3af; font-style: italic; }
+}

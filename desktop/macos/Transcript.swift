@@ -158,7 +158,7 @@ struct TranscriptBubble: View {
                             if line.kind != "message" && line.body.card != "a2ui" { Text((line.body.card ?? line.kind).capitalized).font(.caption.bold()).foregroundStyle(.secondary) }
                             if line.kind == "message", line.body.role == "assistant" {
                                 if let text = line.body.text, line.body.streaming != true,
-                                   text.range(of:#"(?m)^\s*(?:#{1,6}\s|>|[-*+]\s|\d+\.\s|[|]|.*\|.*\n\s*[:|-]|```|~~~|(?:-{3,}|_{3,}|\*{3,})\s*$)|\$[^\s$][^\n$]*\$|\$\$"#,options:.regularExpression) != nil {
+                                   text.range(of:#"(?m)^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|[|]|.*\|.*\n\s*[:|-]|```|~~~|(?:-{3,}|_{3,}|\*{3,})\s*$)|\$[^\s$][^\n$]*\$|\$\$|\\\(|\\\[|!\[[^\]]*\]\(|\[\^[^\]]+\]"#,options:.regularExpression) != nil {
                                     RichMessage(source:text,accent:linkColour)
                                 } else {
                                 MessageText(source:line.body.text ?? "",tracksEnd:watchesStream && !reduced,endpoint:$textEnd,linkColour:linkColour)

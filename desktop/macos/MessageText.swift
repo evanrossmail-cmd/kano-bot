@@ -53,30 +53,51 @@ struct MessageText: NSViewRepresentable {
             var prefix = "", size:CGFloat = 14
             let inline = run.inlinePresentationIntent ?? []
             var bold = inline.contains(.stronglyEmphasized), code = inline.contains(.code)
+            var isCodeBlock = false, isQuote = false, isRule = false
+            var listDepth = 0
             var cell:Int?
             for level in components {
                 switch level.kind {
-                case .header(let rank): size = CGFloat(max(15,25-rank*2)); bold = true
-                case .codeBlock: code = true
+                case .header(let rank): size = CGFloat(max(14, 21 - rank)); bold = true
+                case .codeBlock: code = true; isCodeBlock = true
                 case .tableCell(let index): cell = index
                 case .tableHeaderRow: bold = true
                 case .listItem(let ordinal):
-                    let numbered = components.contains { $0.kind == .orderedList }
-                    prefix = numbered ? String(ordinal) + ". " : "• "
-                case .blockQuote: if prefix.isEmpty { prefix = "│ " }
+                    listDepth += 1
+                    if prefix.isEmpty {
+                        let listKind = components.first { $0.kind == .orderedList || $0.kind == .unorderedList }?.kind
+                        prefix = listKind == .orderedList ? String(ordinal) + ". " : "• "
+                    }
+                case .blockQuote:
+                    isQuote = true
+                    if prefix.isEmpty { prefix = "│ " }
+                case .thematicBreak:
+                    isRule = true
                 default: break
                 }
             }
+            if listDepth > 1 {
+                prefix = String(repeating: "  ", count: listDepth - 1) + prefix
+            }
             let weight:NSFont.Weight = bold ? .bold : .regular
-            var font = NSFont.monospacedSystemFont(ofSize:code ? size-1 : size,weight:weight)
+            var font = NSFont.monospacedSystemFont(ofSize:code ? max(12, size - 1) : size, weight:weight)
             if inline.contains(.emphasized) { font = NSFontManager.shared.convert(font,toHaveTrait:.italicFontMask) }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = 3
             paragraph.paragraphSpacing = prefix.isEmpty ? 7 : 4
-            var attrs:[NSAttributedString.Key:Any] = [.font:font,.foregroundColor:NSColor.labelColor,.paragraphStyle:paragraph]
+            if !prefix.isEmpty {
+                let indent = (prefix as NSString).size(withAttributes: [.font: font]).width
+                paragraph.headIndent = indent
+            } else if isCodeBlock {
+                paragraph.firstLineHeadIndent = 8
+                paragraph.headIndent = 8
+            }
+            let fg: NSColor = (isQuote || inline.contains(.strikethrough)) ? .secondaryLabelColor : .labelColor
+            var attrs:[NSAttributedString.Key:Any] = [.font:font,.foregroundColor:fg,.paragraphStyle:paragraph]
+            if code { attrs[.backgroundColor] = NSColor.labelColor.withAlphaComponent(isCodeBlock ? 0.06 : 0.10) }
             if inline.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let link = run.link, ["https","http","mailto"].contains(link.scheme?.lowercased()) { attrs[.link] = link }
-            var text = String(parsed[run.range].characters)
+            var text = isRule ? "────────────────" : String(parsed[run.range].characters)
             if block != previous {
                 if result.length > 0 { text = (cell.map { $0 > 0 ? "    " : "\n" } ?? "\n") + prefix + text }
                 else { text = prefix + text }

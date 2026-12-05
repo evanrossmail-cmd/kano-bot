@@ -8,11 +8,13 @@ struct RichMessage:View {
     var obsidian:Bool = false
     var attachmentBase:URL? = nil
     var onWikilink:((String) -> Void)? = nil
+    @Environment(\.colorScheme) private var colorScheme
     @State private var height:CGFloat = 28
     var body:some View {
         RichMessageSurface(
             source:source,
             accent:accent,
+            dark:colorScheme == .dark,
             obsidian:obsidian,
             attachmentBase:attachmentBase,
             onWikilink:onWikilink,
@@ -72,6 +74,7 @@ private final class VaultAttachmentSchemeHandler:NSObject, WKURLSchemeHandler {
 private struct RichMessageSurface:NSViewRepresentable {
     let source:String
     let accent:NSColor
+    let dark:Bool
     let obsidian:Bool
     let attachmentBase:URL?
     let onWikilink:((String) -> Void)?
@@ -90,13 +93,14 @@ private struct RichMessageSurface:NSViewRepresentable {
             guard ready else { return }
             let color = parent.accent.usingColorSpace(.sRGB) ?? .gray
             let rgb = String(format:"#%02x%02x%02x",Int(color.redComponent*255),Int(color.greenComponent*255),Int(color.blueComponent*255))
+            let theme = parent.dark ? "dark" : "light"
             let attachBase = parent.attachmentBase != nil ? "kano-vault://attachments" : ""
-            let key = "\(rgb)|\(parent.obsidian ? 1 : 0)|\(attachBase)|\(parent.source)"
+            let key = "\(theme)|\(rgb)|\(parent.obsidian ? 1 : 0)|\(attachBase)|\(parent.source)"
             guard displayed != key else { return }
             displayed = key
             view.callAsyncJavaScript(
-                "document.documentElement.style.setProperty('--accent',accent);window.showMessage(source,{obsidian:obsidian,attachmentBase:attachmentBase||undefined})",
-                arguments:["source":parent.source,"accent":rgb,"obsidian":parent.obsidian,"attachmentBase":attachBase],
+                "document.documentElement.dataset.theme=theme;document.documentElement.style.setProperty('--accent',accent);window.showMessage(source,{obsidian:obsidian,attachmentBase:attachmentBase||undefined})",
+                arguments:["source":parent.source,"accent":rgb,"theme":theme,"obsidian":parent.obsidian,"attachmentBase":attachBase],
                 in:nil,
                 in:.page,
                 completionHandler:nil
@@ -135,14 +139,68 @@ private struct RichMessageSurface:NSViewRepresentable {
         config.userContentController.addUserScript(WKUserScript(source:Self.script,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         let view = WKWebView(frame:.zero,configuration:config)
         view.setValue(false,forKey:"drawsBackground")
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         view.navigationDelegate = context.coordinator
         let css = """
-        :root{color-scheme:light dark}html,body{overflow-y:clip}body{margin:0;font:400 14px/1.6 ui-monospace,Menlo,monospace;color:CanvasText;overflow-wrap:anywhere}#message{display:flow-root}.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}strong,b,th,h1,h2,h3,h4{font-weight:500}h1,h2,h3{line-height:1.2}h1{font-size:1.55em}h2{font-size:1.28em}h3{font-size:1.12em}pre{padding:10px;background:#8882;overflow:auto}code{font-family:ui-monospace,monospace}blockquote{margin-left:0;padding-left:12px;border-left:3px solid #8888}ul,ol{padding-left:24px}.md-table{overflow:auto}table{border-collapse:collapse;width:100%}td,th{padding:6px;text-align:left;border-bottom:1px solid #8884}a{color:var(--accent)}.md a.md-wikilink{display:inline-block;padding:0 5px;border:1px solid #8885;background:#8882;color:CanvasText;text-decoration:none;font-family:ui-monospace,Menlo,monospace;font-size:.92em}.md a.md-wikilink:hover{background:CanvasText;color:Canvas}img{max-width:100%}hr{border:0;border-top:1px solid #8885}
+        *,*::before,*::after{box-sizing:border-box}
+        :root{color-scheme:light dark;--edge-soft:rgba(50,51,53,0.18);--edge:rgba(50,51,53,0.28);--edge-strong:rgba(50,51,53,0.42);--surface-code:rgba(50,51,53,0.08);--surface-pre:rgba(50,51,53,0.05);--text-muted:rgba(36,34,30,0.72)}
+        :root[data-theme='dark']{color-scheme:dark;--edge-soft:rgba(244,241,234,0.14);--edge:rgba(244,241,234,0.24);--edge-strong:rgba(244,241,234,0.38);--surface-code:rgba(255,255,255,0.10);--surface-pre:rgba(255,255,255,0.05);--text-muted:rgba(244,241,234,0.72)}
+        :root[data-theme='light']{color-scheme:light}
+        html,body{overflow-y:clip;margin:0;padding:0}
+        body{font:400 14px/1.6 "SF Mono",ui-monospace,Menlo,monospace;color:CanvasText;overflow-wrap:anywhere;font-synthesis:weight style;-webkit-font-smoothing:antialiased}
+        #message{display:flow-root}
+        .md>*{margin:0}
+        .md>*+*{margin-top:10px}
+        .md>:first-child{margin-top:0}
+        .md>:last-child{margin-bottom:0}
+        strong,b{font-weight:700}
+        em,i{font-style:italic}
+        del,s{text-decoration:line-through;opacity:0.72}
+        h1,h2,h3,h4,h5,h6{font-weight:700;line-height:1.3;margin-top:14px}
+        h1{font-size:1.35em;line-height:1.25;padding-bottom:4px;border-bottom:1px solid var(--edge)}
+        h2{font-size:1.2em}
+        h3{font-size:1.08em}
+        h4{font-size:1em}
+        h5{font-size:0.94em}
+        h6{font-size:0.9em;color:var(--text-muted)}
+        ul{margin:0;padding-left:1.9em;list-style-type:disc;list-style-position:outside}
+        ul ul{list-style-type:circle}
+        ul ul ul{list-style-type:square}
+        ol{margin:0;padding-left:2.8em;list-style-type:decimal;list-style-position:outside}
+        ol ol{list-style-type:lower-alpha}
+        ol ol ol{list-style-type:lower-roman}
+        li+li{margin-top:4px}
+        li>p{margin:0}
+        li>p+p{margin-top:6px}
+        li>ul,li>ol{margin-top:4px;margin-bottom:2px}
+        ul.contains-task-list{padding-left:0;list-style:none}
+        li.task-list-item{list-style:none}
+        li.task-list-item input[type='checkbox']{margin:0 7px 0 0;vertical-align:-1px;accent-color:currentColor}
+        blockquote{margin:0;padding:4px 12px;border-left:3px solid var(--edge-strong);background:var(--surface-pre);color:var(--text-muted)}
+        blockquote>*{margin:0}
+        blockquote>*+*{margin-top:6px}
+        code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:0.92em;background:var(--surface-code);border:1px solid var(--edge-soft);padding:1px 5px}
+        pre{margin:0;padding:10px 12px;background:var(--surface-pre);border:1px solid var(--edge);overflow-x:auto;line-height:1.55;font-size:13px}
+        pre code{background:none;border:0;padding:0;font-size:inherit}
+        .md-table{overflow-x:auto;max-width:100%}
+        table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.5;border:1px solid var(--edge)}
+        th,td{padding:6px 10px;border:1px solid var(--edge-soft);vertical-align:top}
+        :where(th,td){text-align:left}
+        thead th{font-weight:700;background:var(--surface-pre);border-bottom:1px solid var(--edge-strong)}
+        a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+        .md a.md-wikilink{display:inline-block;padding:0 5px;border:1px solid var(--edge-strong);background:var(--surface-code);color:CanvasText;text-decoration:none;font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.92em}
+        .md a.md-wikilink:hover{background:CanvasText;color:Canvas}
+        img{max-width:100%;height:auto}
+        hr{border:0;border-top:1px solid var(--edge-strong);margin:12px 0}
         """
         view.loadHTMLString("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src blob: data: kano-vault:; font-src data:; base-uri 'none'; form-action 'none'\"><style>"+Self.style+css+"</style><div id='message'></div>",baseURL:nil)
         return view
     }
-    func updateNSView(_ view:WKWebView,context:Context) { context.coordinator.parent = self; context.coordinator.render(view) }
+    func updateNSView(_ view:WKWebView,context:Context) {
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        context.coordinator.parent = self
+        context.coordinator.render(view)
+    }
     static func dismantleNSView(_ view:WKWebView,coordinator:Coordinator) { view.configuration.userContentController.removeScriptMessageHandler(forName:"height") }
 }
 
