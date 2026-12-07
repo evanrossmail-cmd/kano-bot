@@ -176,7 +176,7 @@ struct TranscriptBubble: View {
                                    text.range(of:#"(?m)^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|[|]|.*\|.*\n\s*[:|-]|```|~~~|(?:-{3,}|_{3,}|\*{3,})\s*$)|\$[^\s$][^\n$]*\$|\$\$|\\\(|\\\[|!\[[^\]]*\]\(|\[\^[^\]]+\]"#,options:.regularExpression) != nil {
                                     RichMessage(source:text,accent:linkColour)
                                 } else {
-                                MessageText(source:line.body.text ?? "",tracksEnd:watchesStream && !reduced,endpoint:$textEnd,linkColour:linkColour)
+                                MessageText(source:line.body.text ?? "",tracksEnd:watchesStream && !reduced,endpoint:$textEnd,linkColour:linkColour,fillWidth:line.body.streaming == true)
                                     .overlay(alignment:.topLeading) {
                                         // The reply is typed out behind a block cursor.
                                         if watchesStream, let textEnd {

@@ -8,6 +8,7 @@ struct MessageText: NSViewRepresentable {
     @Binding var endpoint:CGPoint?
 
     var linkColour:NSColor? = nil
+    var fillWidth:Bool = false
 
     final class MessageView:NSTextView {
         override func scrollWheel(with event:NSEvent) {
@@ -20,27 +21,72 @@ struct MessageText: NSViewRepresentable {
         var lastReported:CGPoint?
         var pending:DispatchWorkItem?
 
-        func measured(width:CGFloat,includeEndpoint:Bool = true) -> (size:CGSize, end:CGPoint?) {
+        func sync(_ source:String) {
+            guard cachedSource != source else { return }
+            cachedSource = source
+            textStorage?.setAttributedString(MessageText.formatted(source))
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+        }
+
+        func measured(width:CGFloat,includeEndpoint:Bool = true,fillWidth:Bool = false) -> (size:CGSize, end:CGPoint?) {
             guard let container = textContainer, let manager = layoutManager else { return (.zero,nil) }
-            container.containerSize = CGSize(width:max(1,width),height:.greatestFiniteMagnitude)
+            let targetWidth = max(1,width)
+            container.containerSize = CGSize(width:targetWidth,height:.greatestFiniteMagnitude)
             manager.ensureLayout(for:container)
             let used = manager.usedRect(for:container)
             let count = manager.numberOfGlyphs
+            var wrapped = false
+            if !fillWidth && count > 0 {
+                let firstLine = manager.lineFragmentUsedRect(forGlyphAt:0,effectiveRange:nil)
+                if used.height > firstLine.height + 1 {
+                    let nsText = (textStorage?.string ?? "") as NSString
+                    var index = 0
+                    while index < count {
+                        var range = NSRange()
+                        manager.lineFragmentRect(forGlyphAt:index,effectiveRange:&range)
+                        let next = NSMaxRange(range)
+                        if next < count {
+                            let charRange = manager.characterRange(forGlyphRange:range,actualGlyphRange:nil)
+                            let endIdx = NSMaxRange(charRange) - 1
+                            if charRange.length > 0 && endIdx < nsText.length {
+                                let lastChar = nsText.character(at:endIdx)
+                                if lastChar != 0x0A && lastChar != 0x0D {
+                                    wrapped = true
+                                    break
+                                }
+                            }
+                        }
+                        if next <= index { break }
+                        index = next
+                    }
+                }
+            }
+            let measuredWidth:CGFloat = (fillWidth || wrapped) ? targetWidth : min(targetWidth, max(24, ceil(used.width)))
             let last = includeEndpoint && count > 0 ? manager.boundingRect(forGlyphRange:NSRange(location:count-1,length:1),in:container) : .zero
-            return (CGSize(width:ceil(used.width),height:max(18,ceil(used.height))),includeEndpoint && count > 0 ? CGPoint(x:last.maxX,y:last.midY) : nil)
+            return (CGSize(width:measuredWidth,height:max(18,ceil(used.height))),includeEndpoint && count > 0 ? CGPoint(x:last.maxX,y:last.midY) : nil)
         }
         func updateTracking() {
             guard pending == nil, tracking else { return }
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }; pending = nil
                 guard tracking, bounds.width > 0 else { return }
-                let end = measured(width:bounds.width).end
+                let end = measured(width:bounds.width,includeEndpoint:true).end
                 if lastReported != end { lastReported = end; report?(end) }
             }
             pending = work
             DispatchQueue.main.asyncAfter(deadline:.now()+0.08,execute:work)
         }
-        override func layout() { super.layout(); updateTracking() }
+        override func layout() {
+            if let container = textContainer, bounds.width > 0 {
+                let target = CGSize(width:bounds.width,height:.greatestFiniteMagnitude)
+                if abs(container.containerSize.width - target.width) > 0.5 {
+                    container.containerSize = target
+                }
+            }
+            super.layout()
+            updateTracking()
+        }
     }
 
     static func formatted(_ source:String) -> NSAttributedString {
@@ -123,14 +169,21 @@ struct MessageText: NSViewRepresentable {
             attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
             view.linkTextAttributes = attributes
         }
-        if view.cachedSource != source { view.cachedSource = source; view.textStorage?.setAttributedString(Self.formatted(source)); view.needsLayout = true }
+        view.sync(source)
         view.tracking = tracksEnd
         view.report = { endpoint = $0 }
         view.updateTracking()
     }
     func sizeThatFits(_ proposal:ProposedViewSize,nsView:MessageView,context:Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        return nsView.measured(width:width,includeEndpoint:false).size
+        nsView.sync(source)
+        let width:CGFloat
+        if let proposed = proposal.width, proposed.isFinite {
+            if proposed <= 0 { return CGSize(width:24,height:18) }
+            width = proposed
+        } else {
+            width = 650
+        }
+        return nsView.measured(width:width,includeEndpoint:false,fillWidth:fillWidth).size
     }
     static func dismantleNSView(_ view:MessageView,coordinator:()) { view.pending?.cancel(); view.report = nil }
 }

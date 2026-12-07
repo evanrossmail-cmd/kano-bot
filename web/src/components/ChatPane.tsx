@@ -411,7 +411,7 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
         ) : media}
         <div className="msg__side">
           <span className="msg__time">{clock(row.createdAt)}</span>
-          {!body.streaming && (
+          {!body.streaming ? (
             <span className="react-anchor">
               <button type="button" className="react-btn" onClick={() => setPicking((p) => !p)} aria-label="React" title="React"><SmilePlus size={14} /></button>
               {picking && (
@@ -421,6 +421,8 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
                 </Modal>, document.body)
               )}
             </span>
+          ) : (
+            <span className="react-anchor is-placeholder" aria-hidden="true" />
           )}
         </div>
       </div>
