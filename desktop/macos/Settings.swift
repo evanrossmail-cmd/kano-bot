@@ -232,6 +232,7 @@ struct NativeSettings: View {
 
 struct AccountPanel:View {
     @EnvironmentObject private var model:Model
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("nativeAppearance") private var appearance = "System"
     @State private var current = ""
     @State private var next = ""
@@ -273,14 +274,14 @@ struct AccountPanel:View {
                         }
                     }.disabled(busy || current.isEmpty || next.count < 10 || confirmation != next)
                     Button("Sign out of this app") { Task {
-                        do { let _:Receipt = try await model.request("auth/logout",[:]); model.workspace = nil; await model.connect() }
+                        do { let _:Receipt = try await model.request("auth/logout",[:]); dismiss(); model.workspace = nil; await model.connect() }
                         catch { model.report(error) }
                     } }
                 }
                 Divider(); Text("Using it from your iPhone").font(.headline); Text("With Tailscale configured, open this Mac’s private HTTPS address on your iPhone and sign in with the same passphrase.").foregroundStyle(.secondary)
                 Divider(); Text("Welcome guide").font(.headline)
                 Button("Show the welcome guide again") { Task {
-                    do { let _:Receipt = try await model.request("onboarding/reopen",[:]); await model.connect() }
+                    do { let _:Receipt = try await model.request("onboarding/reopen",[:]); dismiss(); await model.connect() }
                     catch { model.report(error) }
                 } }
                 Text("Kano Bot " + (model.workspace?.config.version ?? "")).font(.caption)

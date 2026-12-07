@@ -181,16 +181,18 @@ function DayChart({ points, series, format, empty }: { points: UsagePoint[]; ser
   const [width, setWidth] = useState(640);
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
+  const total = (p: UsagePoint) => series.reduce((s, x) => s + p[x.key], 0);
+  const max = points.length ? Math.max(...points.map(total)) : 0;
+  const hasPlot = max > 0 && !table;
   useEffect(() => {
+    if (!hasPlot) return;
     const el = wrap.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setWidth(Math.max(280, el.clientWidth)));
     ro.observe(el);
     setWidth(Math.max(280, el.clientWidth));
     return () => ro.disconnect();
-  }, []);
-  const total = (p: UsagePoint) => series.reduce((s, x) => s + p[x.key], 0);
-  const max = Math.max(...points.map(total));
+  }, [hasPlot]);
   if (!(max > 0)) return <p className="muted">{empty}</p>;
 
   const H = 190, padL = 46, padR = 8, padT = 10, padB = 24;

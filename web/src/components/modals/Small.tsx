@@ -279,7 +279,10 @@ export function AttentionModal({ agentId, onClose }: { agentId:string; onClose: 
   const notifications = allNotices.filter(n => n.agentId === agentId || (!n.agentId && agent?.isMain));
   const act = useAction();
   const answer = (a: Approval, choice: 'once' | 'deny') => act.run(async () => { await api.post(`/approvals/${a.id}`, { choice }); useStore.setState((s) => ({ approvals: s.approvals.filter((x) => x.id !== a.id) })); });
-  const open = (agentId: string | null, chatId: string | null) => { if (agentId && chatId) { void useStore.getState().openChat(agentId, chatId); onClose(); } };
+  const open = (targetAgentId: string | null, chatId: string | null) => {
+    const resolvedAgentId = targetAgentId ?? agentId;
+    if (resolvedAgentId && chatId) { void useStore.getState().openChat(resolvedAgentId, chatId); onClose(); }
+  };
   const unread = notifications.filter((n) => !n.read);
   const markAll = () => act.run(async () => { await api.post('/notifications/read', { ids: unread.map((n) => n.id) }); useStore.setState((s) => ({ notifications: s.notifications.map((n) => unread.some(item => item.id === n.id) ? {...n,read:true} : n) })); });
   return (

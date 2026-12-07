@@ -281,6 +281,7 @@ struct ChatView: View {
     @State private var slashDismissed = false
     @State private var btwOpen = false
     @State private var btwInitialQuestion = ""
+    @State private var btwRequestId = 0
 
     private var filteredSlashCommands: [SlashCommandDTO] {
         guard !slashDismissed else { return [] }
@@ -323,11 +324,16 @@ struct ChatView: View {
             nextMode = orchestratorActive ? "default" : "orchestrator"
         }
         do {
-            if let nextMode {
-                let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": ["mode": nextMode]], method: "PATCH")
-            } else {
-                let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": NSNull()], method: "PATCH")
+            var override: [String: String] = [:]
+            if let existing = chat.modelOverride {
+                for key in ["provider", "model", "effort"] {
+                    let val = existing.string(key)
+                    if !val.isEmpty { override[key] = val }
+                }
             }
+            if let nextMode { override["mode"] = nextMode }
+            let payload: Any = override.isEmpty ? NSNull() : override
+            let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": payload], method: "PATCH")
             draft = ""; attachments = []; slashDismissed = false
             focusedSequence = nil
             scrollController.pinToBottom()
@@ -402,6 +408,7 @@ struct ChatView: View {
             draft = ""
             slashDismissed = false
             btwInitialQuestion = q
+            if !q.isEmpty { btwRequestId += 1 }
             btwOpen = true
             return
         }
@@ -742,7 +749,7 @@ struct ChatView: View {
                 VStack(spacing: 6) {
                     AutomationBarView(chatId: chat.id)
                     if btwOpen {
-                        BtwPopoutView(chat: chat, agentName: agent?.name ?? "Agent", initialQuestion: btwInitialQuestion) {
+                        BtwPopoutView(chat: chat, agentName: agent?.name ?? "Agent", initialQuestion: btwInitialQuestion, requestId: btwRequestId) {
                             btwOpen = false
                             btwInitialQuestion = ""
                             composing = true
@@ -1124,6 +1131,7 @@ struct Root: View {
     @State private var guide = false
     @State private var sidebarOpen = false
     @State private var editingAgent: AgentEditTarget?
+    @State private var pendingAgentEdit: AgentEditTarget?
     @Environment(\.controlActiveState) private var activeState
     @FocusState private var searching:Bool
     func show(_ chat:Chat, asAgent:Bool = false) {
@@ -1315,15 +1323,8 @@ struct Root: View {
                                 Image(systemName:model.paused ? "play" : "pause").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
                             }.contentShape(Rectangle()).help(model.paused ? "Resume agents" : "Pause agents")
                         }.buttonStyle(.plain)
-                    }.sheet(isPresented:$group) { if let owner = space.agents.first(where:{$0.isMain}) { NewGroup(owner:owner) } }.sheet(item:$attentionAgent) { AttentionView(agent:$0) }.sheet(item:$editingAgent) { AgentEditor(agent:$0.agent,initial:$0.tab) }
-                    .padding(12).frame(width:width).frame(maxHeight:.infinity).background(Color.sidebar)
-                    .sheet(isPresented: $creating) {
-                        NewNativeAgent(count:space.agents.count) { agent in
-                            creating = false
-                            if let main = model.workspace?.chats[agent.id]?.first(where:{$0.kind == "main"}) { show(main,asAgent:true) }
-                            if agent.status == "needs_model" { editingAgent = AgentEditTarget(agent: agent, tab: "Model") }
-                        }
                     }
+                    .padding(12).frame(width:width).frame(maxHeight:.infinity).background(Color.sidebar)
     }
     func detail(_ space:Workspace,_ chats:[Chat]) -> some View {
                     VStack(spacing:0) {
@@ -1398,6 +1399,21 @@ struct Root: View {
                         Button { settingsSheet = nil } label:{ Image(systemName:"xmark").frame(width:28,height:28) }
                             .buttonStyle(.plain).accessibilityLabel("Close settings").keyboardShortcut(.cancelAction).padding(12)
                     }.frame(minWidth:780,idealWidth:1020,minHeight:500,idealHeight:720)
+                }
+                .sheet(isPresented:$group) { if let owner = space.agents.first(where:{$0.isMain}) { NewGroup(owner:owner) } }
+                .sheet(item:$attentionAgent) { AttentionView(agent:$0) }
+                .sheet(item:$editingAgent) { AgentEditor(agent:$0.agent,initial:$0.tab) }
+                .sheet(isPresented: $creating, onDismiss: {
+                    if let next = pendingAgentEdit {
+                        pendingAgentEdit = nil
+                        editingAgent = next
+                    }
+                }) {
+                    NewNativeAgent(count:space.agents.count) { agent in
+                        if let main = model.workspace?.chats[agent.id]?.first(where:{$0.kind == "main"}) { show(main,asAgent:true) }
+                        if agent.status == "needs_model" { pendingAgentEdit = AgentEditTarget(agent: agent, tab: "Model") }
+                        creating = false
+                    }
                 }.onAppear {
                     if selection == nil {
                         if (sections + ["Settings","Connected apps"]).contains(lastSelection) || chats.contains(where:{$0.id == lastSelection || "agent:" + $0.id == lastSelection}) {
@@ -1439,12 +1455,12 @@ struct Root: View {
                     }.textFieldStyle(.plain).padding(32).frame(width:410).background(Color.floating).border(Color.primary.opacity(0.22))
                 }
             } else { ProgressView("Opening Kano Bot…") }
-        }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }
+        }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { settingsSheet = nil; if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.onChange(of:model.workspace == nil) { _,isNil in if isNil { settingsSheet = nil; group = false; creating = false; attentionAgent = nil; editingAgent = nil; pendingAgentEdit = nil } }.frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }
         .onChange(of:selection) { _,value in if let value { lastSelection = value } }
         .onChange(of: appearance == "Dark" ? true : appearance == "Light" ? false : (systemColorScheme == .dark), initial: true) { _, dark in
             KanoDockIcon.apply(dark: dark)
         }
-        .onChange(of:model.workspace?.onboarding,initial:true) { _,pending in guide = pending != nil }.sheet(isPresented:$guide) { WelcomeGuide { guide = false }.environmentObject(model) }
+        .onChange(of:model.workspace?.onboarding,initial:true) { _,pending in if pending != nil { settingsSheet = nil }; guide = pending != nil }.sheet(isPresented:$guide) { WelcomeGuide { guide = false }.environmentObject(model) }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 if !model.error.isEmpty {

@@ -49,7 +49,7 @@ export function Routines({ onBack }: { onBack?: () => void }) {
   const [pollingApps, setPollingApps] = useState(false);
   const [pollMsg, setPollMsg] = useState<string | null>(null);
   const loadingRef = useRef(list.loading);
-  loadingRef.current = list.loading;
+  loadingRef.current = mode === 'scheduled' ? list.loading : events.loading;
   useEffect(() => {
     const t = setInterval(() => {
       if (!document.hidden && !loadingRef.current) {
@@ -267,7 +267,11 @@ function EventRoutineForm({ routine: r, onDone }: { routine?: EventRoutine; onDo
         </Field>
       </div>
       <Field label="Trigger source">
-        <Choices value={triggerType} onChange={(e) => setTriggerType(e.target.value as EventRoutineTrigger)}>
+        <Choices value={triggerType} onChange={(e) => {
+          const next = e.target.value as EventRoutineTrigger;
+          setTriggerType(next);
+          setFilterVal(r?.triggerType === next ? (r.filter?.[TRIGGER_META[next].filterKey] ?? '') : '');
+        }}>
           {ALL_TRIGGERS.map((t) => <option key={t} value={t}>{TRIGGER_META[t].label}</option>)}
         </Choices>
       </Field>

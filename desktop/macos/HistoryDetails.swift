@@ -18,7 +18,11 @@ struct HistoryDetails: View {
     @State private var included = Set<String>()
     @State private var overwrite = Set<String>()
     @State private var changes: [Change]?
-    @State private var preview: [Preview]?
+    private struct UndoPreviewSheet: Identifiable {
+        let id = UUID()
+        let rows: [Preview]
+    }
+    @State private var previewSheet: UndoPreviewSheet?
     @State private var results: [Result] = []
     @State private var diff: Diff?
     @State private var busy = false
@@ -29,15 +33,15 @@ struct HistoryDetails: View {
     }
     private func run(_ op: @escaping () async throws -> Void) { guard !busy else { return }; busy = true; Task { defer { busy = false }; do { try await op() } catch { model.error = error.localizedDescription } } }
     private func membership(_ id:String,in set:Binding<Set<String>>) -> Binding<Bool> { Binding(get:{set.wrappedValue.contains(id)},set:{ on in var ids = set.wrappedValue; if on {ids.insert(id)} else {ids.remove(id)}; set.wrappedValue = ids }) }
-    private func review() { run { let rows:[Preview] = try await model.request("history/preview-undo",["ids":(changes ?? []).map(\.id).filter{picked.contains($0)}]); included = Set(rows.filter(\.canRestore).map(\.id)); overwrite = []; results = []; preview = rows } }
+    private func review() { run { let rows:[Preview] = try await model.request("history/preview-undo",["ids":(changes ?? []).map(\.id).filter{picked.contains($0)}]); included = Set(rows.filter(\.canRestore).map(\.id)); overwrite = []; results = []; previewSheet = UndoPreviewSheet(rows: rows) } }
     private func restore(_ rows:[Preview]) { run {
         let excluded = rows.filter { !included.contains($0.id) || ($0.conflict && !overwrite.contains($0.id)) }.map(\.id)
-        results = try await model.request("history/undo",["ids":rows.map(\.id),"exclude":excluded,"overwriteLater":Array(overwrite.intersection(included))]); preview = nil; picked = []; diff = nil; await load()
+        results = try await model.request("history/undo",["ids":rows.map(\.id),"exclude":excluded,"overwriteLater":Array(overwrite.intersection(included))]); previewSheet = nil; picked = []; diff = nil; await load()
     } }
     private func reviewView(_ rows:[Preview]) -> some View {
         VStack(alignment:.leading,spacing:12) { Text("Review undo").font(.title2.bold()); ScrollView { VStack(alignment:.leading,spacing:10) { ForEach(rows) { row in
             Text(row.change.targetLabel).bold(); Text(row.note); if row.canRestore { Toggle("Include",isOn:membership(row.id,in:$included)); if row.conflict && included.contains(row.id) { Toggle("Discard the later edit and restore this version",isOn:membership(row.id,in:$overwrite)) } }; Divider()
-        } }.frame(maxWidth:.infinity,alignment:.leading) }; HStack { Button("Cancel") { preview = nil }; Button("Put these back") { restore(rows) }.disabled(!rows.contains{ $0.canRestore && included.contains($0.id) && (!$0.conflict || overwrite.contains($0.id)) }) } }.padding(20).frame(minWidth:520,idealWidth:620,minHeight:360,idealHeight:460).disabled(busy)
+        } }.frame(maxWidth:.infinity,alignment:.leading) }; HStack { Button("Cancel") { previewSheet = nil }; Button("Put these back") { restore(rows) }.disabled(!rows.contains{ $0.canRestore && included.contains($0.id) && (!$0.conflict || overwrite.contains($0.id)) }) } }.padding(20).frame(minWidth:520,idealWidth:620,minHeight:360,idealHeight:460).disabled(busy)
     }
     @ViewBuilder private func entry(_ row:Change) -> some View {
         VStack(alignment:.leading,spacing:5) {
@@ -54,6 +58,6 @@ struct HistoryDetails: View {
             if !results.isEmpty { Text("\(results.filter(\.ok).count) put back").bold(); ForEach(results.filter{!$0.ok}) { Text($0.message) } }
             if !picked.isEmpty { HStack { Text("\(picked.count) selected"); Button("Preview undo",action:review); Button("Clear") { picked = [] } } }
             if let changes { if changes.isEmpty { Text("No changes recorded here yet.").foregroundStyle(.secondary) }; ForEach(changes) { entry($0) } } else { ProgressView() }
-        }.disabled(busy).task(id:kind) { picked = []; results = []; diff = nil; preview = nil; changes = nil; await load() }.sheet(isPresented:Binding(get:{preview != nil},set:{if !$0 {preview = nil}})) { if let preview { reviewView(preview) } }
+        }.disabled(busy).task(id:kind) { picked = []; results = []; diff = nil; previewSheet = nil; changes = nil; await load() }.sheet(item:$previewSheet) { reviewView($0.rows) }
     }
 }

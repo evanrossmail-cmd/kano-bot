@@ -1395,6 +1395,12 @@ function ProjectsTab({
     ['brain', 'memory', 'vault'],
   );
 
+  useEffect(() => {
+    setProjMemText('');
+  }, [selectedId]);
+
+  const activeDetail = detail.data && detail.data.project.id === selectedId ? detail.data : null;
+
   const createProject = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -1410,10 +1416,9 @@ function ProjectsTab({
     }, (m) => setError(m));
   };
 
-  const setAccess = (agentId: string, role: 'none' | 'read' | 'write') => {
-    if (!selectedId) return;
+  const setAccess = (projectId: string, agentId: string, role: 'none' | 'read' | 'write') => {
     void act.run(async () => {
-      await api.put(`/brain/projects/${selectedId}/access`, { agentId, role });
+      await api.put(`/brain/projects/${projectId}/access`, { agentId, role });
       notify('Project access updated', 'info');
       detail.reload();
       list.reload();
@@ -1422,9 +1427,10 @@ function ProjectsTab({
 
   const addProjectMemory = (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedId || !projMemText.trim()) return;
+    const projectId = activeDetail?.project.id;
+    if (!projectId || !projMemText.trim()) return;
     void act.run(async () => {
-      await api.post('/brain/memories', { content: projMemText.trim(), scope: 'project', projectId: selectedId, epistemicType: 'user_explicit', importance: 3 });
+      await api.post('/brain/memories', { content: projMemText.trim(), scope: 'project', projectId, epistemicType: 'user_explicit', importance: 3 });
       setProjMemText('');
       notify('Added project memory', 'info');
       detail.reload();
@@ -1480,28 +1486,28 @@ function ProjectsTab({
               </div>
 
               <div>
-                {detail.data && (
+                {activeDetail && (
                   <div className="brain-mem-list">
                     <div className="brain-card">
                       <div className="brain-mem-card__top">
                         <div>
-                          <b>{detail.data.project.name}</b>
+                          <b>{activeDetail.project.name}</b>
                           <div className="brain-mem-card__meta">
-                            <span>bank: <code>kano-project-{detail.data.project.id}</code></span>
-                            <span>vault: <code>{detail.data.project.vaultFolder}</code></span>
+                            <span>bank: <code>kano-project-{activeDetail.project.id}</code></span>
+                            <span>vault: <code>{activeDetail.project.vaultFolder}</code></span>
                           </div>
                         </div>
-                        <Button size="sm" onClick={() => onOpenVault(`${detail.data!.project.vaultFolder}/Overview.md`)}>Open Overview.md</Button>
+                        <Button size="sm" onClick={() => onOpenVault(`${activeDetail.project.vaultFolder}/Overview.md`)}>Open Overview.md</Button>
                       </div>
-                      {detail.data.project.summary && <p className="muted" style={{ margin: 0 }}>{detail.data.project.summary}</p>}
+                      {activeDetail.project.summary && <p className="muted" style={{ margin: 0 }}>{activeDetail.project.summary}</p>}
                     </div>
 
                     <div className="brain-card">
                       <h3>Agent access matrix (backend enforced)</h3>
-                      {detail.data.agents.map((a) => (
+                      {activeDetail.agents.map((a) => (
                         <div key={a.id} className="brain-mem-card__top">
                           <span><b>{a.name}</b> <span className="muted">{a.role}</span></span>
-                          <Choices value={a.access} onChange={(e) => setAccess(a.id, e.target.value as any)} aria-label={`Access for ${a.name}`}>
+                          <Choices value={a.access} onChange={(e) => setAccess(activeDetail.project.id, a.id, e.target.value as any)} aria-label={`Access for ${a.name}`}>
                             <option value="none">No access</option>
                             <option value="read">Read only</option>
                             <option value="write">Read &amp; write</option>
@@ -1511,16 +1517,16 @@ function ProjectsTab({
                     </div>
 
                     <div className="brain-card">
-                      <h3>Project memories ({detail.data.memories.length})</h3>
+                      <h3>Project memories ({activeDetail.memories.length})</h3>
                       <form className="brain-composer__row" onSubmit={addProjectMemory}>
                         <input className="text-input" value={projMemText} onChange={(e) => setProjMemText(e.target.value)} placeholder="Add a project requirement, decision, or constraint…" />
                         <Button type="submit" size="sm" variant="primary" busy={act.busy} disabled={!projMemText.trim()}>Add</Button>
                       </form>
-                      {detail.data.memories.length === 0 ? (
+                      {activeDetail.memories.length === 0 ? (
                         <p className="muted">No memories scoped to this project yet.</p>
                       ) : (
                         <ul className="brain-list">
-                          {detail.data.memories.map((m) => (
+                          {activeDetail.memories.map((m) => (
                             <li key={m.id} className="brain-list__item brain-list__item--static">
                               <div className="brain-list__meta">
                                 <span>{EPISTEMIC_LABELS[m.epistemicType]}</span>
@@ -1533,11 +1539,11 @@ function ProjectsTab({
                       )}
                     </div>
 
-                    {detail.data.documents.length > 0 && (
+                    {activeDetail.documents.length > 0 && (
                       <div className="brain-card">
-                        <h3>Project vault notes ({detail.data.documents.length})</h3>
+                        <h3>Project vault notes ({activeDetail.documents.length})</h3>
                         <div className="brain-wikilinks-row">
-                          {detail.data.documents.map((d) => (
+                          {activeDetail.documents.map((d) => (
                             <button key={d.path} type="button" className="brain-wikilink" onClick={() => onOpenVault(d.path)}>
                               <FileText size={11} /> {d.title}
                             </button>

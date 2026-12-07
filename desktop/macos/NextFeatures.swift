@@ -626,6 +626,7 @@ struct BtwPopoutView: View {
     let chat: Chat
     let agentName: String
     let initialQuestion: String
+    let requestId: Int
     let onClose: () -> Void
 
     @State private var messages: [BtwChatMessage] = []
@@ -633,7 +634,7 @@ struct BtwPopoutView: View {
     @State private var busy = false
     @State private var error = ""
     @State private var promotedIds: Set<UUID> = []
-    @State private var ranInitial = false
+    @State private var lastRequestId = -1
     @FocusState private var focused: Bool
 
     func ask(_ raw: String) {
@@ -767,8 +768,16 @@ struct BtwPopoutView: View {
         .onAppear {
             focused = true
             let q = initialQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !q.isEmpty && !ranInitial {
-                ranInitial = true
+            if !q.isEmpty && requestId != lastRequestId {
+                lastRequestId = requestId
+                ask(q)
+            }
+        }
+        .onChange(of: requestId) { _, newId in
+            focused = true
+            let q = initialQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !q.isEmpty && newId != lastRequestId {
+                lastRequestId = newId
                 ask(q)
             }
         }

@@ -605,7 +605,7 @@ struct DevicesSettingsView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Pair a remote machine").font(.subheadline.bold())
                             SquareSegments(label: "Kind", selection: $devKind, options: [
-                                ("mac", "Mac"), ("linux", "Linux"), ("server", "Server"), ("vps", "VPS"), ("other", "Other")
+                                ("mac", "Mac"), ("linux", "Linux"), ("windows", "Windows"), ("server", "Server"), ("vps", "VPS"), ("other", "Other")
                             ])
                             HStack(spacing: 8) {
                                 TextField("Name (e.g. MacBook Pro)", text: $devName)

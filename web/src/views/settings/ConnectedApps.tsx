@@ -73,7 +73,7 @@ export function ConnectedAppsSettings() {
                       {c.agentIds.length === 0 && <span className="muted">No agent may use this yet.</span>}
                     </div>
                     <div className="rowitem__actions">
-                      {c.status !== 'active' && <Button size="sm" busy={act.busy && pending === c.toolkit} onClick={() => connect(c.toolkit)}>Sign in again</Button>}
+                      {c.status !== 'active' && <Button size="sm" busy={pending === c.toolkit} onClick={() => connect(c.toolkit)}>Sign in again</Button>}
                       <Button size="sm" variant="ghost" busy={act.busy} onClick={() => act.run(async () => { await api.post(`/apps/recheck/${c.toolkit}`); apps.reload(); })}>Check now</Button>
                       <ConfirmButton variant="ghost" confirm={`Disconnect ${c.toolkitName}`} busy={act.busy} onConfirm={() => act.run(async () => { await api.del(`/apps/connections/${c.id}?toolkit=${c.toolkit}`); apps.reload(); })}>Disconnect</ConfirmButton>
                     </div>

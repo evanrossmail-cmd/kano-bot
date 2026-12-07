@@ -31,7 +31,7 @@ export function AgentSettingsModal({ agentId, initialTab, onClose }: { agentId: 
         {tab === 'profile' && <ProfileTab agent={agent} onClose={onClose} />}
         {tab === 'personality' && <PersonalityTab agent={agent} />}
         {tab === 'model' && <ModelTab agent={agent} />}
-        {tab === 'voice' && <VoiceTab agent={agent} />}
+        {tab === 'voice' && <VoiceTab agent={agent} onClose={onClose} />}
         {tab === 'skills' && <SkillsTab agent={agent} />}
         {tab === 'access' && <AccessTab agent={agent} />}
       </div>
@@ -117,8 +117,8 @@ function ModelTab({ agent }: { agent: Agent }) {
       <ModelPicker agentId={agent.id} value={choice} onChange={setChoice}>
         {({ provider, data, reload }) => (
           <>
-            {provider && !provider.authenticated && <ProviderSetup agent={agent} provider={provider} onDone={reload} />}
-            {choice.provider === 'custom' && <CustomEndpoint agent={agent} current={data.customBaseUrl} />}
+            {provider && !provider.authenticated && <ProviderSetup key={provider.slug} agent={agent} provider={provider} onDone={reload} />}
+            {choice.provider === 'custom' && <CustomEndpoint agent={agent} current={data.customBaseUrl} onDone={reload} />}
           </>
         )}
       </ModelPicker>
@@ -159,17 +159,18 @@ function ProviderSetup({ agent, provider, onDone }: { agent: Agent; provider: Pr
   );
 }
 
-function CustomEndpoint({ agent, current }: { agent: Agent; current: string | null }) {
+function CustomEndpoint({ agent, current, onDone }: { agent: Agent; current: string | null; onDone: () => void }) {
   const [url, setUrl] = useState(current ?? '');
+  useEffect(() => { setUrl(current ?? ''); }, [current]);
   const act = useAction();
   return (
     <Field label="Address of your own model server" hint="An OpenAI-compatible endpoint, for example a local server on this Mac. Requests go only to this address.">
-      <div className="row"><input className="text-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" spellCheck={false} /><Button size="sm" busy={act.busy} disabled={url === (current ?? '')} onClick={() => act.run(() => patchAgent(agent.id, { customBaseUrl: url.trim() || null }))}>Save</Button></div>
+      <div className="row"><input className="text-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" spellCheck={false} /><Button size="sm" busy={act.busy} disabled={url === (current ?? '')} onClick={() => act.run(async () => { await patchAgent(agent.id, { customBaseUrl: url.trim() || null }); onDone(); })}>Save</Button></div>
     </Field>
   );
 }
 
-function VoiceTab({ agent }: { agent: Agent }) {
+function VoiceTab({ agent, onClose }: { agent: Agent; onClose: () => void }) {
   const opts = useLoad<VoiceOptions>(() => voiceApi.options(), [], ['connections']);
   const [note, setNote] = useState<{ tone: 'error' | 'warn'; text: string } | null>(null);
   const act = useAction();
@@ -180,7 +181,7 @@ function VoiceTab({ agent }: { agent: Agent }) {
     <Async state={opts}>{(o) => (
       <div className="form">
         <p className="muted">Calls use xAI's realtime voice. The voice only speaks and listens: anything you ask for is handed to {agent.name} and done with its usual model, tools and permissions.</p>
-        {!o.configured && <Notice tone="warn" action={<Button size="sm" onClick={() => useStore.getState().setView('settings', 'platform')}>Open Platform</Button>}>Voice is not set up. Add an xAI key under Settings → Platform to make calls. You can still choose a voice now.</Notice>}
+        {!o.configured && <Notice tone="warn" action={<Button size="sm" onClick={() => { onClose(); useStore.getState().setView('settings', 'platform'); }}>Open Platform</Button>}>Voice is not set up. Add an xAI key under Settings → Platform to make calls. You can still choose a voice now.</Notice>}
         {o.configured && !o.voicesLive && <Notice>xAI's voice list could not be fetched, so a standard list is shown.</Notice>}
         <Field label="Voice"><Choices value={agent.voice} onChange={(e) => set({ voice: e.target.value })}>{!o.voices.some((v) => v.id === agent.voice) && <option value={agent.voice}>{agent.voice}</option>}{o.voices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.gender ? ` (${v.gender})` : ''}</option>)}</Choices></Field>
         <Field label="Speaking speed"><Choices value={String(agent.voiceSpeed)} onChange={(e) => set({ voiceSpeed: Number(e.target.value) })}>{o.speeds.map((s) => <option key={s} value={String(s)}>{s === 1 ? 'Normal' : `${s}×`}</option>)}</Choices></Field>

@@ -157,6 +157,9 @@ struct ChatDetails:View {
             var override:[String:String] = [:]
             if !provider.isEmpty { override["provider"] = provider; if !chosenModel.isEmpty { override["model"] = chosenModel } }
             if !effort.isEmpty { override["effort"] = effort }
+            if let existingMode = chat.modelOverride?["mode"].display, !existingMode.isEmpty, existingMode != "null" {
+                override["mode"] = existingMode
+            }
             fields["modelOverride"] = override.isEmpty ? NSNull() as Any : override
         }
         do { let _:Receipt = try await model.request("chats/" + chat.id,fields,method:"PATCH"); await model.connect(); dismiss() }

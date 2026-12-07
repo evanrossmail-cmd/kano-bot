@@ -640,6 +640,7 @@ function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: 
   const [slashIdx, setSlashIdx] = useState(0);
   const [btwOpen, setBtwOpen] = useState(false);
   const [btwInitial, setBtwInitial] = useState<string | undefined>(undefined);
+  const [btwRequestId, setBtwRequestId] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const shared = chat.kind === 'group' || chat.kind === 'team';
@@ -723,8 +724,10 @@ function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: 
     // Intercept /btw directly into the temporary floating pop-out side chat (never pollutes main transcript!)
     const btwMatch = body.match(/^\/btw(?:\s+([\s\S]*))?$/i);
     if (btwMatch && !sentFiles.length) {
+      const q = (btwMatch[1] ?? '').trim() || undefined;
       setDraft(chat.id, '');
-      setBtwInitial((btwMatch[1] ?? '').trim() || undefined);
+      setBtwInitial(q);
+      if (q) setBtwRequestId((n) => n + 1);
       setBtwOpen(true);
       return;
     }
@@ -816,6 +819,7 @@ function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: 
           chat={chat}
           agent={agent}
           initialQuestion={btwInitial}
+          requestId={btwRequestId}
           onClose={() => { setBtwOpen(false); setBtwInitial(undefined); input.current?.focus(); }}
         />
       )}

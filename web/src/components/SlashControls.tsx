@@ -110,11 +110,13 @@ export function BtwPopout({
   chat,
   agent,
   initialQuestion,
+  requestId,
   onClose,
 }: {
   chat: Chat;
   agent: Agent;
   initialQuestion?: string;
+  requestId?: number;
   onClose: () => void;
 }) {
   const [messages, setMessages] = useState<BtwMessage[]>([]);
@@ -124,7 +126,7 @@ export function BtwPopout({
   const [promotedIdx, setPromotedIdx] = useState<Set<number>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const ranInitial = useRef(false);
+  const lastRequestId = useRef(-1);
 
   const ask = async (raw: string) => {
     const q = raw.trim();
@@ -151,12 +153,13 @@ export function BtwPopout({
 
   useEffect(() => {
     inputRef.current?.focus();
-    if (initialQuestion?.trim() && !ranInitial.current) {
-      ranInitial.current = true;
+    const id = requestId ?? 0;
+    if (initialQuestion?.trim() && id !== lastRequestId.current) {
+      lastRequestId.current = id;
       void ask(initialQuestion);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialQuestion]);
+  }, [initialQuestion, requestId]);
 
   useEffect(() => {
     const el = bodyRef.current;

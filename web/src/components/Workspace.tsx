@@ -69,7 +69,7 @@ export function WorkspacePanel({ agent, mode }: { agent: Agent; mode: PanelMode 
   useEffect(() => {
     if (mode === 'side') return;
     ref.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.fullscreenElement && !document.querySelector('.modal-layer, .menu')) togglePanel(agent.id, false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.fullscreenElement && !document.querySelector('.modal-layer, .menu, .action-panel, .btw-popout')) togglePanel(agent.id, false); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -164,7 +164,7 @@ export function ConvoPanel({ chat, mode }: { chat: Chat; mode: PanelMode }) {
   useEffect(() => {
     if (mode === 'side') return;
     ref.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.fullscreenElement && !document.querySelector('.modal-layer, .menu')) togglePanel(chat.id, false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.fullscreenElement && !document.querySelector('.modal-layer, .menu, .action-panel, .btw-popout')) togglePanel(chat.id, false); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [mode, chat.id, togglePanel]);
