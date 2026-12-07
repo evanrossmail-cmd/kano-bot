@@ -14,7 +14,11 @@ app="$stage/Kano Bot.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -parse-as-library -target "$(uname -m)-apple-macos14.0" desktop/macos/*.swift -o "$app/Contents/MacOS/KanoBot"
 node_modules/.bin/tsx --tsconfig web/tsconfig.json desktop/macos/artwork.tsx "$app/Contents/Resources/Characters"
-node_modules/.bin/esbuild desktop/macos/rich-message.tsx --bundle --minify --jsx=automatic --loader:.woff2=dataurl --loader:.woff=dataurl --loader:.ttf=dataurl --outfile="$app/Contents/Resources/message.js"
+# Message views load message.js into every rich reply, so it stays small: Mermaid (about 5 MB) is a separate
+# script injected only into a reply that has a diagram, and KaTeX keeps only the woff2 fonts WebKit uses.
+node_modules/.bin/esbuild desktop/macos/rich-message.tsx --bundle --minify --jsx=automatic --alias:mermaid=./desktop/macos/mermaid-shim.ts --loader:.woff2=dataurl --loader:.woff=empty --loader:.ttf=empty --outfile="$app/Contents/Resources/message.js"
+sed -i '' -E 's/,url\(\) format\("(woff|truetype)"\)//g' "$app/Contents/Resources/message.css"
+node_modules/.bin/esbuild desktop/macos/mermaid-entry.ts --bundle --minify --outfile="$app/Contents/Resources/message-mermaid.js"
 cp desktop/macos/Info.plist "$app/Contents/"
 mkdir "$tmp/Kano.iconset"
 for size in 16 32 128 256 512; do

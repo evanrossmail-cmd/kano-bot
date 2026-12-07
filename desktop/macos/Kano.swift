@@ -327,8 +327,10 @@ struct ChatView: View {
 
     private var running: Bool {
         let activeStates = ["running", "queued", "waiting"]
-        if let entry = model.live.first(where: { $0.chatId == chat.id }) {
-            return activeStates.contains(entry.state ?? "")
+        // A group chat has one live entry per agent; any of them working counts.
+        let entries = model.live.filter { $0.chatId == chat.id }
+        if !entries.isEmpty {
+            return entries.contains { activeStates.contains($0.state ?? "") }
         }
         return snapshotRunning
     }

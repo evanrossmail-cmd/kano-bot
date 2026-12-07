@@ -6,6 +6,7 @@ import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { pauseState } from './policy.js';
+import { executeSlashCommand, type SlashResult } from './slash.js';
 import type { Attachment, QueuedPrompt, RunRecord } from './types.js';
 
 function parseAttachmentIds(raw: string | null | undefined): string[] {
@@ -116,41 +117,70 @@ export function armQueuedPrompts(chatId: string): void {
   if (res.changes > 0) emitQueue(chatId);
 }
 
-/** Dispatch a specific queued prompt (or the head of the queue) immediately as a real chat message. */
-export function dispatchQueuedPrompt(chatId: string, itemId?: string, armRemaining = false): { dispatched: QueuedPrompt | null; runs: RunRecord[] } {
+/**
+ * Dispatch a specific queued prompt (or the head of the queue) immediately as a real chat message.
+ * A queued slash command runs as that command, exactly as if it had been sent from the composer.
+ * The prompt is claimed (removed) before sending so two dispatchers cannot both send it, and put
+ * back where it was if the send fails, so a failed send never loses what the owner wrote.
+ */
+export async function dispatchQueuedPrompt(chatId: string, itemId?: string, armRemaining = false): Promise<{ dispatched: QueuedPrompt | null; runs: RunRecord[]; slash?: SlashResult }> {
   const chat = getChat(chatId);
   if (!chat) throw new Error('chat not found');
   const row = itemId
-    ? (db.prepare('SELECT * FROM prompt_queue WHERE id=? AND chat_id=?').get(itemId, chatId) as any)
-    : (db.prepare('SELECT * FROM prompt_queue WHERE chat_id=? ORDER BY created_at ASC, rowid ASC LIMIT 1').get(chatId) as any);
+    ? (db.prepare('SELECT rowid AS row_id, * FROM prompt_queue WHERE id=? AND chat_id=?').get(itemId, chatId) as any)
+    : (db.prepare('SELECT rowid AS row_id, * FROM prompt_queue WHERE chat_id=? ORDER BY created_at ASC, rowid ASC LIMIT 1').get(chatId) as any);
   if (!row) return { dispatched: null, runs: [] };
   const item = toQueuedPrompt(row);
-  db.prepare('DELETE FROM prompt_queue WHERE id=? AND chat_id=?').run(item.id, chatId);
+  if (db.prepare('DELETE FROM prompt_queue WHERE id=? AND chat_id=?').run(item.id, chatId).changes === 0) return { dispatched: null, runs: [] };
   if (armRemaining) {
     db.prepare('UPDATE prompt_queue SET auto_send=1 WHERE chat_id=? AND auto_send=0').run(chatId);
   }
   emitQueue(chatId);
-  const runs = sendMessage(chat, item.text, item.attachmentIds, {
-    agentId: item.agentId ?? undefined,
-    originDevice: item.originDevice ?? undefined,
-  });
-  return { dispatched: item, runs };
+  try {
+    const slash = item.text.startsWith('/') && !item.attachmentIds.length
+      ? await executeSlashCommand(chat, item.text, { agentId: item.agentId ?? undefined })
+      : null;
+    if (slash) return { dispatched: item, runs: slash.runs ?? [], slash };
+    const runs = sendMessage(chat, item.text, item.attachmentIds, {
+      agentId: item.agentId ?? undefined,
+      originDevice: item.originDevice ?? undefined,
+    });
+    return { dispatched: item, runs };
+  } catch (e) {
+    // Same rowid too, so it keeps its place even beside a prompt queued in the same millisecond.
+    const values = [row.id, row.chat_id, row.agent_id, row.text, row.attachment_ids, row.auto_send, row.origin_device, row.created_at];
+    const put = db.prepare('INSERT OR IGNORE INTO prompt_queue(rowid,id,chat_id,agent_id,text,attachment_ids,auto_send,origin_device,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(row.row_id, ...values);
+    if (put.changes === 0) db.prepare('INSERT OR IGNORE INTO prompt_queue(id,chat_id,agent_id,text,attachment_ids,auto_send,origin_device,created_at) VALUES (?,?,?,?,?,?,?,?)').run(...values);
+    emitQueue(chatId);
+    throw e;
+  }
 }
 
 /**
  * Called after a run finishes. If the chat has no active/queued runs remaining
  * and the next prompt_queue entry is armed (auto_send = 1), dispatch it automatically.
  */
-export function drainNextQueuedPrompt(chatId: string): boolean {
+export async function drainNextQueuedPrompt(chatId: string): Promise<boolean> {
   if (pauseState().paused) return false;
   if (hasActiveRunForChat(chatId)) return false;
   const row = db.prepare('SELECT * FROM prompt_queue WHERE chat_id=? AND auto_send=1 ORDER BY created_at ASC, rowid ASC LIMIT 1').get(chatId) as any;
   if (!row) return false;
   try {
-    const res = dispatchQueuedPrompt(chatId, row.id, false);
+    const res = await dispatchQueuedPrompt(chatId, row.id, false);
     return !!res.dispatched;
   } catch (e: any) {
     log.warn('queue', `failed to drain prompt queue for ${chatId}: ${e?.message ?? e}`);
     return false;
   }
+}
+
+/**
+ * After the owner resumes: chats that went idle while Kano was paused never got their
+ * run-finished drain, so each chat's next armed prompt is sent now.
+ */
+export async function drainAllQueuedPrompts(): Promise<number> {
+  const chats = db.prepare('SELECT DISTINCT chat_id FROM prompt_queue WHERE auto_send=1').all() as { chat_id: string }[];
+  let sent = 0;
+  for (const { chat_id } of chats) if (await drainNextQueuedPrompt(chat_id)) sent++;
+  return sent;
 }

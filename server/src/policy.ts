@@ -22,6 +22,8 @@ import type { Agent, Approval, ApprovalChoice, AutonomyMode, AutonomyProfile, Au
  *   5. One-time payload-bound approval
  */
 export type Risk = 'read' | 'internal' | 'external-send' | 'destructive' | 'purchase' | 'secret' | 'access';
+/** Shell commands that could wipe or stop a machine. A shell tool reports these as 'destructive' so they always need the owner's approval outside Full Auto. */
+export const DESTRUCTIVE_COMMAND = /\brm\s+-[a-z]*r[a-z]*f?\s+(\/|~|\$HOME)(\s|$)|\bmkfs\b|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b|:\(\)\s*\{|\bchmod\s+-R\s+0?00\b|>\s*\/dev\/sd/;
 const ASK: Risk[] = ['external-send', 'destructive', 'purchase', 'secret', 'access'];
 const WORKSPACE_AUTO_CATEGORIES: ToolCategory[] = ['terminal', 'files', 'computer', 'web', 'vault'];
 const WORKSPACE_AUTO_ASK_RISKS: Risk[] = ['external-send', 'purchase', 'secret', 'access'];

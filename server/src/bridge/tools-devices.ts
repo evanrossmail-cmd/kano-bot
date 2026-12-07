@@ -14,7 +14,7 @@ import {
   writeRemoteFile,
 } from '../devices.js';
 import { recordChange } from '../history.js';
-import type { ToolPolicy } from '../policy.js';
+import { DESTRUCTIVE_COMMAND, type ToolPolicy } from '../policy.js';
 import { defineTool } from './registry.js';
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -94,7 +94,7 @@ defineTool({
     const dev = findRemoteDevice(a.device);
     const label = dev ? `${dev.name} (${dev.host})` : a.device;
     return {
-      risk: 'internal',
+      risk: DESTRUCTIVE_COMMAND.test(a.command) ? 'destructive' : 'internal',
       facets: { device: (dev?.id ?? a.device).toLowerCase() },
       title: `Run command on ${label}`,
       detail: `${a.cwd ? `cd ${a.cwd} && ` : ''}${clip(a.command, 260)}`,

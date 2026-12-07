@@ -12,6 +12,7 @@ import { log } from '../lib/log.js';
 import { authorize, consumeApproval, decide, type ToolPolicy } from '../policy.js';
 import { routinesChat } from '../routines.js';
 import { activeRunForSession, noteToolActivity } from '../runs.js';
+import { collectTurnContext } from '../turn-context.js';
 import type { Agent } from '../types.js';
 import { getTool, type ToolCtx } from './registry.js';
 import './tools-core.js';
@@ -97,6 +98,14 @@ const builtinPolicy = (tool: string, args: Record<string, unknown>): ToolPolicy 
 async function policyOf(def: NonNullable<ReturnType<typeof getTool>>, data: any, ctx: ToolCtx): Promise<ToolPolicy> {
   return def.policy ? await def.policy(data, ctx) : { risk: 'read', title: `Use ${def.name}`, detail: preview(data), payload: data };
 }
+
+/** The plugin's pre_llm_call hook: this turn's context (time, devices, recalled memory), added to the user message. */
+bridge.post('/turn-context', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as BridgeBody;
+  const agent = identify(c, body);
+  if (!agent) return c.json({ context: '' }, 200);
+  return c.json({ context: collectTurnContext(agent.profile, String(body.session_id ?? '')) });
+});
 
 bridge.post('/policy', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as BridgeBody;

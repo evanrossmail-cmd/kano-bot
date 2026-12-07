@@ -61,6 +61,12 @@ if [ "$ACTUAL" != "$HERMES_PIN_COMMIT" ]; then
   echo "Hermes checkout is at $ACTUAL, expected $HERMES_PIN_COMMIT" >&2
   exit 1
 fi
+# Keyless web search and page reading (DuckDuckGo). Without a search backend Hermes has no
+# web_search / web_extract at all, and agents fall back to opening a browser on their computer to
+# look anything up. A keyed backend added later (Exa, Tavily, Firecrawl...) still takes precedence.
+echo "==> hermes optional extra: ddgs (keyless web search)"
+"$INSTALL_DIR/.hermes/bin/hermes" pm install --extra ddgs
+
 echo "Hermes $HERMES_PIN_TAG ($ACTUAL) installed in $INSTALL_DIR"
 echo "HERMES_HOME=$HERMES_HOME"
 "$INSTALL_DIR/.hermes/bin/hermes" --version || true

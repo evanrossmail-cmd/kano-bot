@@ -105,6 +105,46 @@ test('prompt queue defaults autoSend=true when chat has an active run', () => {
   }
 });
 
+test('a queued prompt whose send fails is put back exactly where it was', async () => {
+  const ts = now();
+  db.prepare(
+    `INSERT INTO chats(id,agent_id,kind,title,peer_agent_id,hermes_session_id,unread,archived,created_at,updated_at)
+     VALUES ('chat_team_q','ag_dev','team','Dev and Dev','ag_dev','sess_team_q',0,0,?,?)`,
+  ).run(ts, ts);
+  try {
+    const first = queue.enqueuePrompt('chat_team_q', { text: 'first', autoSend: true });
+    const second = queue.enqueuePrompt('chat_team_q', { text: 'second', autoSend: false });
+    // Sending into a team chat is refused, so the dispatch must fail without losing the prompt.
+    await assert.rejects(() => queue.dispatchQueuedPrompt('chat_team_q', first.id), /between the two agents/);
+    const after = queue.listQueuedPrompts('chat_team_q');
+    assert.deepEqual(after.map((i) => [i.id, i.text, i.autoSend]), [[first.id, 'first', true], [second.id, 'second', false]]);
+    // A drain after a finished run fails the same way and still keeps it.
+    assert.equal(await queue.drainNextQueuedPrompt('chat_team_q'), false);
+    assert.equal(queue.listQueuedPrompts('chat_team_q').length, 2);
+    // Nothing to dispatch is a clean no-op.
+    assert.deepEqual(await queue.dispatchQueuedPrompt('chat_team_q', 'pq_missing'), { dispatched: null, runs: [] });
+  } finally {
+    db.prepare(`DELETE FROM chats WHERE id='chat_team_q'`).run();
+  }
+});
+
+test('remote paths keep a leading ~ expandable and everything else quoted', () => {
+  assert.equal(devices.remotePathQuote('~'), '~');
+  assert.equal(devices.remotePathQuote('~/projects'), `~/'projects'`);
+  assert.equal(devices.remotePathQuote("~/it's here"), `~/'it'\\''s here'`);
+  assert.equal(devices.remotePathQuote('/tmp/a b'), `'/tmp/a b'`);
+  assert.equal(devices.remotePathQuote('~other/x'), `'~other/x'`);
+  assert.equal(devices.remotePathQuote('$(reboot)'), `'$(reboot)'`);
+});
+
+test('device_exec asks before a command that could wipe or stop the paired machine', () => {
+  const tool = registry.getTool('device_exec');
+  assert.ok(tool?.policy);
+  assert.equal(tool.policy({ device: 'x', command: 'ls -la', timeout_seconds: 45 }).risk, 'internal');
+  assert.equal(tool.policy({ device: 'x', command: 'sudo rm -rf / ', timeout_seconds: 45 }).risk, 'destructive');
+  assert.equal(tool.policy({ device: 'x', command: 'sudo shutdown -h now', timeout_seconds: 45 }).risk, 'destructive');
+});
+
 test('remote device CRUD, lookup, and strict SSH input validation', () => {
   const dev = devices.createRemoteDevice({
     name: 'Evan MacBook Pro',

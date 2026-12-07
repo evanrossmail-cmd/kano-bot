@@ -73,6 +73,7 @@ try {
   // On wide screens Settings is a sheet over the app, and everything behind it is inert until it closes.
   const closeSettings = async (page) => { const sheet = page.locator('.settings-sheet'); if (await sheet.count()) { await sheet.getByRole('button', { name: 'Close', exact: true }).click(); await sheet.waitFor({ state: 'detached' }); } };
   const settings = async (page, name) => { if (!(await page.locator('.settings-sheet').count())) await page.locator('.account').click(); await page.locator('.settings__tab', { hasText: new RegExp(`^${name}$`) }).click(); };
+  const brainMemories = async (page) => { await closeSettings(page); await page.locator('.navlink', { hasText: 'Brain' }).click(); await page.getByRole('tab', { name: 'Memories' }).click(); await page.locator('.brain-mem-list, .brain-card').first().waitFor({ timeout: 20_000 }); };
   const saved = (page) => page.waitForTimeout(900); // the remembered layout is written after a short pause
   const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
@@ -346,7 +347,7 @@ try {
     return 'Scout pinned from its menu; Quill created pinned and moved ahead of Scout; order Kano, Quill, Scout survived a reload; Quill unpinned and stayed unpinned; the main agent cannot be unpinned';
   });
 
-  await check('navigation: Feed, Goals, Routines, Experiments and Brain sit at the bottom of the sidebar; Related and History are in Settings', async () => {
+  await check('navigation: Feed, Goals, Routines, Experiments and Brain sit at the bottom of the sidebar; Related opens from a goal and History is in Settings', async () => {
     const nav = await page.locator('.sidebar__nav .navlink').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
     assert(await page.locator('.sidebar__top .brand, .sidebar__top [aria-label="Kano Bot"]').count() === 0, 'top-left branding removed');
     for (const label of nav) {
@@ -373,7 +374,10 @@ try {
     await page.getByRole('button', { name: 'Add goal' }).click();
     await page.locator('.goal-path', { hasText: 'Plan the Lisbon weekend' }).waitFor();
     await shot(page, '15-goals');
-    await settings(page, 'Related');
+    const goal = page.locator('.goal-path', { hasText: 'Plan the Lisbon weekend' });
+    await goal.getByRole('button', { name: 'Plan & evidence' }).click();
+    await goal.locator('summary', { hasText: 'Related work & conversations' }).click();
+    await goal.getByRole('button', { name: 'Manage links to documents & work' }).click();
     await page.locator('.embedded').waitFor();
     await page.locator('.settings__body .loading').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
     await shot(page, '16-settings-related');
@@ -381,7 +385,7 @@ try {
     await page.locator('.change').first().waitFor({ timeout: 20_000 });
     assert(await page.locator('.change').count() >= 3, 'history lists the changes made so far');
     await shot(page, '17-settings-history');
-    return `sidebar links: ${seen.join(', ')}; Related and History opened from Settings; history lists recorded changes; a goal can be added`;
+    return `sidebar links: ${seen.join(', ')}; Related opened from the goal's related work; History opened from Settings and lists recorded changes; a goal can be added`;
   });
 
   await check('connected apps: Kano Bot\'s own screen; the platform key behind it is set up separately and is not listed as an app', async () => {
@@ -414,11 +418,11 @@ try {
     await page.locator('.setting', { hasText: 'Status' }).locator('.badge', { hasText: 'Not set up yet' }).waitFor();
     await page.getByText(/This Mac has \d+ processor cores and \d+ GB of memory/).waitFor();
     await shot(page, '20-settings-computer');
-    await settings(page, 'Memory');
-    const fact = page.locator('.fact', { hasText: 'I prefer window seats on trains' });
-    await fact.waitFor();
-    assert(await fact.locator('.badge', { hasText: 'You said this' }).count() === 1 && await fact.locator('.badge', { hasText: 'All agents' }).count() === 1, 'fact shows its basis and scope');
-    await shot(page, '21-settings-memory');
+    await brainMemories(page);
+    const fact = page.locator('.brain-mem-card', { hasText: 'I prefer window seats on trains' });
+    await fact.waitFor({ timeout: 20_000 });
+    assert(await fact.locator('.badge', { hasText: /^User stated$/ }).count() === 1 && await fact.locator('.badge', { hasText: /^Global$/ }).count() === 1, 'fact shows its basis and scope');
+    await shot(page, '21-brain-memories');
     await settings(page, 'Usage');
     await page.locator('.viz__plot svg').first().waitFor();
     assert(await page.locator('.tile', { hasText: 'Cost recorded' }).getByText(/No price for any of the/).count() === 1, 'an unknown cost is called unavailable, not zero');
@@ -429,17 +433,18 @@ try {
     const rows = await page.locator('table tbody tr', { hasText: 'kano' }).count();
     assert(rows >= 2, 'the agents are listed with their Hermes profiles');
     await shot(page, '23-settings-runtime');
-    await settings(page, 'Permissions');
+    await settings(page, 'Permissions & Autonomy');
     await page.locator('.settings__body').getByRole('button', { name: 'Pause all agents' }).click();
     await page.locator('.banner.is-pause').waitFor();
     await closeSettings(page);
     await page.locator('.banner.is-pause').getByRole('button', { name: 'Resume' }).click();
     await page.locator('.banner.is-pause').waitFor({ state: 'detached' });
-    return 'computer settings show the local backend selected and not set up, with this Mac\'s capacity; the remembered fact shows scope and basis; usage has a chart and a labelled cost basis; runtime reports the pinned Hermes and each profile; pause shows a banner and resumes';
+    return 'computer settings show the local backend selected and not set up, with this Mac\'s capacity; the remembered fact shows scope and basis in Brain → Memories; usage has a chart and a labelled cost basis; runtime reports the pinned Hermes and each profile; pause shows a banner and resumes';
   });
 
   await check('approvals: a standing "always ask" rule produces an approval card bound to the exact action', async () => {
-    await settings(page, 'Permissions');
+    await settings(page, 'Permissions & Autonomy');
+    await page.getByRole('button', { name: 'Add custom rule' }).click();
     await page.getByLabel('Action', { exact: true }).fill('save_document');
     await page.getByRole('button', { name: 'Add rule' }).click();
     await page.locator('.rowitem', { hasText: 'save_document' }).locator('.badge', { hasText: 'Always ask me' }).waitFor();
@@ -460,11 +465,11 @@ try {
     await card.getByRole('button', { name: 'Allow once' }).click();
     await centre(page).locator('.card', { hasText: 'Shopping' }).getByRole('button', { name: 'Open' }).waitFor({ timeout: 60_000 });
     await idle(page);
-    await settings(page, 'Permissions');
+    await settings(page, 'Permissions & Autonomy');
     const rule = page.locator('.rowitem', { hasText: 'save_document' }).first();
     await rule.getByRole('button', { name: 'Remove' }).click();
     await rule.getByRole('button', { name: 'Remove rule' }).click();
-    await page.getByText('No standing rules').waitFor();
+    await page.getByText('No custom standing rules').waitFor();
     return 'rule added in Settings; the agent paused with a waiting bubble and an approval card showing the payload; Allow once let exactly that through; rule removed';
   });
 
@@ -559,23 +564,19 @@ try {
     return `profile ${profile.trim()}, session ${session.trim()}, with tool calls in Hermes's own transcript`;
   });
 
-  await check('memory: correct a fact, keep it to one agent, then forget it', async () => {
-    await settings(page, 'Memory');
-    let fact = page.locator('.fact', { hasText: 'window seats' });
-    await fact.getByRole('button', { name: 'Correct' }).click();
-    await fact.getByLabel('Fact', { exact: true }).fill('I prefer aisle seats on trains');
-    await fact.getByRole('button', { name: 'Save', exact: true }).click();
-    fact = page.locator('.fact', { hasText: 'aisle seats' });
-    await fact.waitFor();
-    await fact.getByRole('radio', { name: 'Keep to Scout', exact: true }).click();
-    await fact.locator('.badge', { hasText: 'Only Scout' }).waitFor();
-    await page.getByRole('radiogroup', { name: 'Agent', exact: true }).first().getByRole('radio', { name: 'What Kano can see', exact: true }).click();
-    await page.getByText('Nothing remembered yet').waitFor();
-    await page.getByRole('radiogroup', { name: 'Agent', exact: true }).first().getByRole('radio', { name: 'Every agent', exact: true }).click();
-    await fact.getByRole('button', { name: 'Forget' }).click();
-    await fact.getByRole('button', { name: 'Forget this' }).click();
-    await page.getByText('Nothing remembered yet').waitFor();
-    return 'fact corrected in place; re-scoped to Scout only, after which Kano could no longer see it; forgotten';
+  await check('memory: correct a remembered fact in Brain, then delete it', async () => {
+    await brainMemories(page);
+    await page.locator('.brain-mem-card', { hasText: 'window seats' }).first().getByRole('button', { name: 'Edit / Correct' }).click();
+    // While it is being edited the card holds a text box instead of the wording, so find it by that.
+    const editing = page.locator('.brain-mem-card', { has: page.locator('textarea') });
+    await editing.locator('textarea').fill('I prefer aisle seats on trains');
+    await editing.getByRole('button', { name: 'Save', exact: true }).click();
+    const fact = page.locator('.brain-mem-card', { hasText: 'aisle seats' }).first();
+    await fact.waitFor({ timeout: 20_000 });
+    await fact.getByRole('button', { name: 'Delete', exact: true }).click();
+    await fact.getByRole('button', { name: 'Delete permanently' }).click();
+    await page.locator('.brain-mem-card', { hasText: 'aisle seats' }).waitFor({ state: 'detached', timeout: 20_000 });
+    return 'fact corrected in Brain → Memories (the old wording kept as superseded history), then deleted';
   });
 
   await check('routines, feed and history: create a routine, follow a topic, undo a change', async () => {
@@ -620,7 +621,7 @@ try {
   });
 
   await check('dark theme: the same screen renders in dark', async () => {
-    await settings(page, 'Account');
+    await settings(page, 'General & Account');
     await page.getByRole('tab', { name: 'Dark' }).click();
     await pick(page, 'Kano');
     await page.locator('.weather').waitFor();
@@ -628,7 +629,7 @@ try {
     assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark theme applied');
     await shot(page, '33-dark-theme');
     await closePanel(page);
-    await settings(page, 'Account');
+    await settings(page, 'General & Account');
     await page.getByRole('tab', { name: 'Match this device' }).click();
     await pick(page, 'Kano');
     return 'dark theme applied and restored';
@@ -714,6 +715,7 @@ try {
 
   await check('iPhone: settings and sections fit the screen', async () => {
     await m.locator('.account').tap();
+    await m.locator('.settings__tab', { hasText: /^Connected apps$/ }).tap();
     await m.getByText('Connected apps are not switched on yet').waitFor();
     assert(await noSideScroll(m), 'settings fit');
     await shot(m, '44-iphone-settings');

@@ -40,12 +40,21 @@ export class HindsightProvider implements MemoryProvider {
     return { client: this.clientCache.client, baseUrl, apiKey };
   }
 
+  private unavailableUntil = 0;
+  private probing: Promise<boolean> | null = null;
+
   async isAvailable(): Promise<boolean> {
     const st = hindsightService.status();
     if (st.state === 'disabled') return false;
     if (st.state === 'running' || st.state === 'external') return true;
-    const h = await hindsightService.checkHealth(1_500);
-    return h.ok;
+    // While Hindsight is down, every message would otherwise wait up to 1.5 s for a health probe before
+    // using the local fallback. A failed probe is trusted for 20 s, and concurrent callers share one probe.
+    // A recovered service still counts at once, because its state above switches to running.
+    if (Date.now() < this.unavailableUntil) return false;
+    this.probing ??= hindsightService.checkHealth(1_500)
+      .then((h) => { if (!h.ok) this.unavailableUntil = Date.now() + 20_000; return h.ok; })
+      .finally(() => { this.probing = null; });
+    return this.probing;
   }
 
   async ensureBank(bankId: string, opts?: { name?: string; mission?: string }): Promise<void> {

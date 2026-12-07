@@ -593,8 +593,8 @@ try {
     const exp = await k.post('/experiments', {
       projectId: project.id, agentId: S.quill.id, title: 'Answer file', goal: 'Create answer.txt containing the number 42', checkCommand: 'grep -q 42 answer.txt',
       approaches: [
-        { label: 'right', approach: `Write it directly. ${tool('terminal', { command: 'cd experiments/*/right && echo 42 > answer.txt' })}` },
-        { label: 'wrong', approach: `Write a different number. ${tool('terminal', { command: 'cd experiments/*/wrong && echo 41 > answer.txt' })}` },
+        { label: 'right', approach: `Write it directly. ${tool('terminal', { command: 'cd experiments/*/right-1 && echo 42 > answer.txt' })}` },
+        { label: 'wrong', approach: `Write a different number. ${tool('terminal', { command: 'cd experiments/*/wrong-2 && echo 41 > answer.txt' })}` },
       ],
     });
     eq(exp.status, 'draft', 'draft first');
@@ -634,6 +634,49 @@ try {
   });
 
   // ------------------------------------------------------------------ group chat
+  await check('prompt queue: every change answers with the whole queue, and a queued slash command runs as that command', async () => {
+    const chatId = S.mainChat.id;
+    await k.del(`/chats/${chatId}/queue`);
+    // The web and macOS apps both replace their copy of the queue with `items` from each answer.
+    const a = await k.post(`/chats/${chatId}/queue`, { text: 'queued one' });
+    assert(a.item?.id && Array.isArray(a.items) && a.items.some((i) => i.id === a.item.id), `add answers with item and items: ${JSON.stringify(a).slice(0, 200)}`);
+    eq(a.item.autoSend, false, 'an idle chat stages the prompt');
+    const b = await k.post(`/chats/${chatId}/queue`, { text: 'queued two' });
+    eq(b.items.length, 2, 'queue length after two adds');
+    const edited = await k.patch(`/chats/${chatId}/queue/${b.item.id}`, { text: 'queued two, edited' });
+    eq(edited.items.find((i) => i.id === b.item.id)?.text, 'queued two, edited', 'edit answers with items');
+    const ran = await k.post(`/chats/${chatId}/queue/${a.item.id}/run`, {});
+    assert(ran.dispatched?.id === a.item.id && ran.runs?.length === 1, 'running one item starts its run');
+    eq(ran.items.map((i) => i.id).join(), b.item.id, 'run answers with the remaining items');
+    await k.waitRuns(ran.runs.map((r) => r.id));
+    const removed = await k.del(`/chats/${chatId}/queue/${b.item.id}`);
+    eq(removed.items.length, 0, 'remove answers with items');
+    const none = await k.post(`/chats/${chatId}/queue/run`, {});
+    assert(none.dispatched === null && Array.isArray(none.items) && none.items.length === 0, 'running an empty queue is a no-op');
+    const before = Math.max(0, ...(await k.rows(chatId)).map((r) => r.seq));
+    const slash = await k.post(`/chats/${chatId}/queue`, { text: '/orchestrator status' });
+    const sent = await k.post(`/chats/${chatId}/queue/${slash.item.id}/run`, {});
+    eq(sent.slash?.command, 'orchestrator', 'the queued slash command ran as a command');
+    eq(sent.runs.length, 0, 'no model run was started for it');
+    const after = (await k.rows(chatId)).filter((r) => r.seq > before);
+    assert(after.some((r) => r.body.type === 'notice' && /Orchestrator is currently/.test(r.body.text)), 'the command answered in the chat');
+    assert(!after.some((r) => r.body.type === 'message' && r.body.role === 'user'), 'it was not sent to the agent as a message');
+    // An armed prompt waits while Kano is paused, and goes out when the owner resumes.
+    await k.post('/pause', { paused: true });
+    let armed;
+    try {
+      armed = await k.post(`/chats/${chatId}/queue`, { text: 'sent after resume', autoSend: true });
+      eq((await k.get(`/chats/${chatId}/queue`)).length, 1, 'held while paused');
+    } finally {
+      await k.post('/pause', { paused: false });
+    }
+    eq((await k.get(`/chats/${chatId}/queue`)).length, 0, 'sent on resume');
+    const resumed = (await k.get(`/runs?chatId=${chatId}&limit=5`)).find((r) => r.inputPreview.includes('sent after resume'));
+    assert(resumed, `a run was started for prompt ${armed.item.id}`);
+    await k.waitRuns([resumed.id]);
+    return 'add, edit, run, remove and run-empty all answer with the queue; "/orchestrator status" from the queue ran as a command; an armed prompt went out on resume';
+  });
+
   await check('group chat: @mentions route to the named agents, each in its own Hermes session', async () => {
     const g = await k.post(`/agents/${S.main.id}/chats`, { kind: 'group', title: 'Team room', memberIds: [S.scout.id, S.quill.id] });
     const one = await k.say(g.id, '@Scout please check this');

@@ -32,6 +32,14 @@ try {
     child.on('exit',(code,signal)=>code === 0 && existsSync(marker) ? resolve() : reject(new Error('Native checks did not complete ('+(signal ?? code)+')')));
   });
   screen.verify();
+  // Rich replies: the real RichMessage views with the same bundles the installed app ships, checked for
+  // highlighted code, KaTeX maths, on-demand Mermaid, tables, and one shared WebKit process.
+  const rich = join(directory,'rich');
+  mkdirSync(rich,{recursive:true});
+  execFileSync('node_modules/.bin/esbuild',['desktop/macos/rich-message.tsx','--bundle','--minify','--jsx=automatic','--alias:mermaid=./desktop/macos/mermaid-shim.ts','--loader:.woff2=dataurl','--loader:.woff=empty','--loader:.ttf=empty','--log-level=error','--outfile='+join(rich,'message.js')]);
+  execFileSync('node_modules/.bin/esbuild',['desktop/macos/mermaid-entry.ts','--bundle','--minify','--log-level=error','--outfile='+join(rich,'message-mermaid.js')]);
+  execFileSync('swiftc',['-parse-as-library','-target',execFileSync('uname',['-m'],{encoding:'utf8'}).trim()+'-apple-macos14.0','desktop/macos/RichMessage.swift','tests/native/RichCheck.swift','-o',join(rich,'richcheck')]);
+  execFileSync(join(rich,'richcheck'),['3'],{stdio:'inherit'});
   if (process.env.KANO_NATIVE_SCREENSHOTS) {
     const browser = await chromium.launch({channel:'chrome',headless:true});
     try {
@@ -46,7 +54,7 @@ try {
         await page.screenshot({path:join(process.env.KANO_NATIVE_SCREENSHOTS,'Web-'+section+'.png')});
       }
       await page.getByTitle('Settings',{exact:true}).click();
-      await page.getByRole('button',{name:'Account',exact:true}).click();
+      await page.getByRole('button',{name:'General & Account',exact:true}).click();
       await page.getByText('Ways to sign in',{exact:true}).waitFor();
       await page.screenshot({path:join(process.env.KANO_NATIVE_SCREENSHOTS,'Web-Settings.png')});
       await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();

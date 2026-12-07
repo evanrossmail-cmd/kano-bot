@@ -369,6 +369,17 @@ export function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * Quotes a path for a remote shell while letting a leading `~` or `~/` expand to
+ * that machine's home folder. Fully quoting `~/projects` would make `cd` fail and
+ * `mkdir -p` create a literal folder named `~`.
+ */
+export function remotePathQuote(p: string): string {
+  if (p === '~') return '~';
+  if (p.startsWith('~/')) return `~/${shellQuote(p.slice(2))}`;
+  return shellQuote(p);
+}
+
 function classifySshError(stderr: string): RemoteDeviceStatus {
   if (/permission denied|publickey|authentication/i.test(stderr)) return 'auth_error';
   return 'offline';
@@ -416,7 +427,7 @@ export async function sshExecOnDevice(
   }
   const timeoutMs = Math.min(180_000, Math.max(3_000, (opts.timeoutSec ?? 45) * 1000));
   const workdir = (opts.cwd ?? device.workspacePath ?? '').trim();
-  const remoteCmd = workdir ? `cd -- ${shellQuote(workdir)} && ${command}` : command;
+  const remoteCmd = workdir ? `cd -- ${remotePathQuote(workdir)} && ${command}` : command;
   const args = [...buildSshBaseArgs(device, false), sshTarget(device), remoteCmd];
   const t0 = Date.now();
   try {
@@ -461,7 +472,7 @@ export async function readRemoteFile(
     throw new Error(`Remote file access is disabled for device "${device.name}". Enable it in Settings → Devices.`);
   }
   const limit = Math.min(MAX_REMOTE_FILE_BYTES, Math.max(1024, maxBytes));
-  const cmd = `p=${shellQuote(filePath)}; if [ ! -f "$p" ]; then echo "__KANO_MISSING__" >&2; exit 2; fi; wc -c < "$p"; head -c ${limit} -- "$p"`;
+  const cmd = `p=${remotePathQuote(filePath)}; if [ ! -f "$p" ]; then echo "__KANO_MISSING__" >&2; exit 2; fi; wc -c < "$p"; head -c ${limit} -- "$p"`;
   const args = [...buildSshBaseArgs(device, false), sshTarget(device), cmd];
   const { stdout } = await execFileAsync('ssh', args, { timeout: 20_000, maxBuffer: limit + 4096 });
   recordDeviceProbe(device.id, 'online', null);
@@ -488,7 +499,7 @@ export async function writeRemoteFile(
     // Ensure parent directory exists on remote before scp
     const dir = path.posix.dirname(filePath);
     if (dir && dir !== '.' && dir !== '/') {
-      await execFileAsync('ssh', [...buildSshBaseArgs(device, false), sshTarget(device), `mkdir -p -- ${shellQuote(dir)}`], { timeout: 12_000 });
+      await execFileAsync('ssh', [...buildSshBaseArgs(device, false), sshTarget(device), `mkdir -p -- ${remotePathQuote(dir)}`], { timeout: 12_000 });
     }
     await execFileAsync('scp', [...buildSshBaseArgs(device, true), tmpFile, `${sshTarget(device)}:${filePath}`], { timeout: 30_000 });
     recordDeviceProbe(device.id, 'online', null);
@@ -560,7 +571,7 @@ export async function transferFileAcrossDevices(opts: {
     } else if (opts.source.startsWith('vm:')) {
       const vmPath = opts.source.slice('vm:'.length).trim();
       const grant = await acquireInput(opts.agent.id, null);
-      const res = await provider().shell(grant.computerId, grant.screenId, grant.agent, `base64 -- ${shellQuote(vmPath)}`, 30);
+      const res = await provider().shell(grant.computerId, grant.screenId, grant.agent, `base64 -- ${remotePathQuote(vmPath)}`, 30);
       if (res.exit_code !== 0) throw new Error(`Failed reading VM file ${vmPath}: ${res.output}`);
       const buf = Buffer.from(String(res.output ?? '').replace(/\s+/g, ''), 'base64');
       fs.writeFileSync(stageFile, buf, { mode: 0o600 });
@@ -622,7 +633,7 @@ export async function transferFileAcrossDevices(opts: {
       const b64 = buf.toString('base64');
       const dir = path.posix.dirname(vmPath);
       const grant = await acquireInput(opts.agent.id, null);
-      const res = await provider().shell(grant.computerId, grant.screenId, grant.agent, `mkdir -p -- ${shellQuote(dir)} && printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(vmPath)}`, 30);
+      const res = await provider().shell(grant.computerId, grant.screenId, grant.agent, `mkdir -p -- ${remotePathQuote(dir)} && printf %s ${shellQuote(b64)} | base64 -d > ${remotePathQuote(vmPath)}`, 30);
       if (res.exit_code !== 0) throw new Error(`Failed writing VM file ${vmPath}: ${res.output}`);
       return { ok: true, bytes: stat.size, source: opts.source, destination: opts.destination };
     }
@@ -637,7 +648,7 @@ export async function transferFileAcrossDevices(opts: {
       if (!dev.allowFiles) throw new Error(`Remote file access is disabled for "${dev.name}".`);
       const dir = path.posix.dirname(remotePath);
       if (dir && dir !== '.' && dir !== '/') {
-        await execFileAsync('ssh', [...buildSshBaseArgs(dev, false), sshTarget(dev), `mkdir -p -- ${shellQuote(dir)}`], { timeout: 12_000 });
+        await execFileAsync('ssh', [...buildSshBaseArgs(dev, false), sshTarget(dev), `mkdir -p -- ${remotePathQuote(dir)}`], { timeout: 12_000 });
       }
       await execFileAsync('scp', [...buildSshBaseArgs(dev, true), stageFile, `${sshTarget(dev)}:${remotePath}`], { timeout: 60_000 });
       recordDeviceProbe(dev.id, 'online', null);
@@ -747,37 +758,49 @@ export async function getDevicesOverview(currentSessionId?: string | null): Prom
   };
 }
 
+const DEVICE_TOOLS_GUIDANCE = [
+  'Cross-device tools: devices_list (inspect host, online clients, paired SSH/Tailscale devices, and optional Tailscale discovery), device_exec (run commands on a paired remote machine over SSH), device_read_file / device_write_file (read/edit files on a paired remote machine), device_transfer_file (move files directly between host:, workspace:, remote:<device>:, vm:, attachment:<id>, and chat), device_handoff (open a URL, copy text to clipboard, or notify the owner\'s active or named connected device).',
+  'Cross-device posture: Be proactive and willing to work across devices! When the owner asks to check, build, grab a file, open a link, or run something on another Mac, server, VM, or phone, use these tools directly instead of declining. If a target machine is not paired yet, call devices_list(discover=true) to check Tailscale and tell the owner they can pair it with one click in Settings → Devices.',
+];
+const pairedLine = (d: RemoteDevice, withStatus: boolean) => {
+  const caps = [d.allowShell ? 'shell' : null, d.allowFiles ? 'files' : null].filter(Boolean).join('+') || 'read-only';
+  return `- ${d.name} (id:${d.id}, kind:${d.kind}, host:${d.username ? `${d.username}@` : ''}${d.host}:${d.port}, ${withStatus ? `status:${d.lastStatus}, ` : ''}perms:${caps}${d.workspacePath ? `, workspace:${d.workspacePath}` : ''}${d.notes ? `, note:${d.notes}` : ''})`;
+};
+const NO_PAIRED = 'Paired remote machines (SSH / Tailscale): none registered yet (owner can add or auto-discover Tailscale peers in Settings → Devices).';
+const onlineLine = (clients: ConnectedClient[]) => clients.length
+  ? `Online connected client devices: ${clients.map((c) => `${c.name} [${c.platform}] (id:${c.id})`).join(', ')}`
+  : 'Online connected client devices: none currently streaming live';
+
+/** Everything about devices in one block: the whole picture as of this moment. */
 export function devicesPromptSummary(originDevice?: string | null): string {
-  const hostName = os.hostname();
-  const onlineClients = listConnectedClients();
   const remoteDevices = listRemoteDevices();
-  const lines: string[] = [
-    '<devices>',
-    `Kano host machine: ${hostName} (${os.platform()}/${os.arch()})`,
-  ];
-  if (originDevice) {
-    lines.push(`Current message came from: ${originDevice}`);
-  }
-  if (onlineClients.length) {
-    lines.push(
-      `Online connected client devices: ${onlineClients.map((c) => `${c.name} [${c.platform}] (id:${c.id})`).join(', ')}`,
-    );
-  } else {
-    lines.push('Online connected client devices: none currently streaming live');
-  }
+  const lines: string[] = ['<devices>', `Kano host machine: ${os.hostname()} (${os.platform()}/${os.arch()})`];
+  if (originDevice) lines.push(`Current message came from: ${originDevice}`);
+  lines.push(onlineLine(listConnectedClients()));
   if (remoteDevices.length) {
     lines.push('Paired remote machines (SSH / Tailscale):');
-    for (const d of remoteDevices) {
-      const caps = [d.allowShell ? 'shell' : null, d.allowFiles ? 'files' : null].filter(Boolean).join('+') || 'read-only';
-      lines.push(`- ${d.name} (id:${d.id}, kind:${d.kind}, host:${d.username ? `${d.username}@` : ''}${d.host}:${d.port}, status:${d.lastStatus}, perms:${caps}${d.workspacePath ? `, workspace:${d.workspacePath}` : ''}${d.notes ? `, note:${d.notes}` : ''})`);
-    }
-  } else {
-    lines.push('Paired remote machines (SSH / Tailscale): none registered yet (owner can add or auto-discover Tailscale peers in Settings → Devices).');
-  }
-  lines.push(
-    'Cross-device tools: devices_list (inspect host, online clients, paired SSH/Tailscale devices, and optional Tailscale discovery), device_exec (run commands on a paired remote machine over SSH), device_read_file / device_write_file (read/edit files on a paired remote machine), device_transfer_file (move files directly between host:, workspace:, remote:<device>:, vm:, attachment:<id>, and chat), device_handoff (open a URL, copy text to clipboard, or notify the owner\'s active or named connected device).',
-    'Cross-device posture: Be proactive and willing to work across devices! When the owner asks to check, build, grab a file, open a link, or run something on another Mac, server, VM, or phone, use these tools directly instead of declining. If a target machine is not paired yet, call devices_list(discover=true) to check Tailscale and tell the owner they can pair it with one click in Settings → Devices.',
-    '</devices>',
-  );
+    for (const d of remoteDevices) lines.push(pairedLine(d, true));
+  } else lines.push(NO_PAIRED);
+  lines.push(...DEVICE_TOOLS_GUIDANCE, '</devices>');
   return lines.join('\n');
+}
+
+/**
+ * The same picture split by how often it changes. The stable part (host, paired machines, guidance) changes
+ * only when the owner edits devices, so it can sit in the agent's cached instructions; the live part (who
+ * is online, which device sent this message, each machine's last status) goes with each message.
+ */
+export function devicesPromptParts(originDevice?: string | null): { stable: string; live: string } {
+  const remoteDevices = listRemoteDevices();
+  const stable = ['<devices>', `Kano host machine: ${os.hostname()} (${os.platform()}/${os.arch()})`];
+  if (remoteDevices.length) {
+    stable.push('Paired remote machines (SSH / Tailscale):');
+    for (const d of remoteDevices) stable.push(pairedLine(d, false));
+  } else stable.push(NO_PAIRED);
+  stable.push(...DEVICE_TOOLS_GUIDANCE, '</devices>');
+  const live: string[] = [];
+  if (originDevice) live.push(`Current message came from: ${originDevice}`);
+  live.push(onlineLine(listConnectedClients()));
+  if (remoteDevices.length) live.push(`Paired machine status: ${remoteDevices.map((d) => `${d.name} ${d.lastStatus}`).join(', ')}`);
+  return { stable: stable.join('\n'), live: live.join('\n') };
 }

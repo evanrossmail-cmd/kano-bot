@@ -99,6 +99,8 @@ struct TranscriptBubble: View {
                     ChatView(chat:thread,compact:true,open:{ _ in })
                     Button("Close chat") { exchange = nil }.keyboardShortcut(.cancelAction).padding(.bottom)
                 }.frame(minWidth:600,idealWidth:680,minHeight:420).background(Color.canvas)
+                // A sheet is its own window, so it needs its own host for the messages' right-click menus.
+                .overlay { KanoDropdownHost() }
              }
         } else if line.kind == "event" || line.kind == "notice" {
             let label = line.body.text ?? line.body.title ?? line.body.label ?? line.body.detail ?? line.kind.capitalized

@@ -20,7 +20,7 @@ import { log } from '../lib/log.js';
 import { forgetModelCache, providerOptions, validateModel } from '../models.js';
 import { listNotifications, markNotificationsRead } from '../notifications.js';
 import { addRule, deleteRule, listApprovals, listRules, pauseState, resolveApproval, setPaused } from '../policy.js';
-import { armQueuedPrompts, clearQueuedPrompts, dispatchQueuedPrompt, enqueuePrompt, listQueuedPrompts, removeQueuedPrompt, updateQueuedPrompt } from '../prompt-queue.js';
+import { armQueuedPrompts, clearQueuedPrompts, dispatchQueuedPrompt, drainAllQueuedPrompts, enqueuePrompt, listQueuedPrompts, removeQueuedPrompt, updateQueuedPrompt } from '../prompt-queue.js';
 import { listRequests } from '../requests.js';
 import { activeRuns, getRun, hermesRunIdOf, limits, listRuns, pump, stopChat, stopRun, stopTree } from '../runs.js';
 import { installSkill, listSkills, listToolsets, readSkill, searchHub, setSkillEnabled } from '../skills.js';
@@ -220,6 +220,25 @@ coreApi.post('/onboarding/reopen', (c) => { setSetting('onboarding.state', 'agai
 
 // ---------- live events ----------
 const MAX_SSE_QUEUE = 2000;
+/** Every connected device gets the same event object, so it is serialised once and shared. */
+const sseJson = new WeakMap<ServerEvent, string>();
+const sseData = (ev: ServerEvent) => { let s = sseJson.get(ev); if (s === undefined) { s = JSON.stringify(ev); sseJson.set(ev, s); } return s; };
+/**
+ * Events that carry a whole snapshot (one row's latest body, an agent's live state, a chat's queue,
+ * the computer, the pause): a newer one makes an unsent older one redundant. A slow device, such as a
+ * phone streaming a long reply every 90 ms, then receives the latest state instead of every interim one
+ * and is not dropped for falling behind. Clients already keep only the newest version of each.
+ */
+function snapshotKey(ev: ServerEvent): string | null {
+  switch (ev.type) {
+    case 'rows': return ev.rows.length === 1 ? `r:${ev.chatId}:${ev.rows[0].seq}` : null;
+    case 'live': return `l:${ev.state.chatId}:${ev.state.agentId}`;
+    case 'queue': return `q:${ev.chatId}`;
+    case 'computer': return 'c';
+    case 'pause': return 'p';
+    default: return null;
+  }
+}
 coreApi.get('/events', (c) => {
   const clientId = str(c.req.query('deviceId'), 80) || token(6);
   const clientName = str(c.req.query('deviceName'), 80) || undefined;
@@ -231,14 +250,22 @@ coreApi.get('/events', (c) => {
     let head = 0;
     let wake: (() => void) | null = null;
     let open = true;
+    /** Unsent snapshot events by key, as positions in `queue`. Cleared whenever the queue is compacted. */
+    const unsent = new Map<string, number>();
     const enqueue = (ev: ServerEvent) => {
       if (!open) return;
+      const key = snapshotKey(ev);
+      if (key) {
+        const at = unsent.get(key);
+        if (at !== undefined && at >= head && queue[at] && snapshotKey(queue[at]) === key) { queue[at] = ev; return; }
+      }
       if (queue.length - head >= MAX_SSE_QUEUE) {
         open = false;
         wake?.();
         return;
       }
       queue.push(ev);
+      if (key) unsent.set(key, queue.length - 1);
       wake?.();
     };
     const unsub = hub.subscribe(enqueue);
@@ -249,11 +276,11 @@ coreApi.get('/events', (c) => {
       while (open) {
         while (open && head < queue.length) {
           const ev = queue[head++];
-          await stream.writeSSE({ data: JSON.stringify(ev) });
+          await stream.writeSSE({ data: sseData(ev) });
         }
         if (head > 0) {
-          if (head >= queue.length) { queue = []; head = 0; }
-          else if (head > 64) { queue = queue.slice(head); head = 0; }
+          if (head >= queue.length) { queue = []; head = 0; unsent.clear(); }
+          else if (head > 64) { queue = queue.slice(head); head = 0; unsent.clear(); }
         }
         if (!open) break;
         await new Promise<void>((r) => { wake = r; });
@@ -536,7 +563,7 @@ coreApi.post('/chats/:id/queue', async (c) => {
       autoSend: b.autoSend !== undefined ? Boolean(b.autoSend) : undefined,
       originDevice,
     });
-    return c.json(item, 201);
+    return c.json({ ...item, item, items: listQueuedPrompts(chat.id) }, 201);
   } catch (e) { return fail(c, e, 400); }
 });
 
@@ -549,37 +576,37 @@ coreApi.patch('/chats/:id/queue/:itemId', async (c) => {
       ...(b.text !== undefined ? { text: str(b.text, 60_000) } : {}),
       ...(b.autoSend !== undefined ? { autoSend: Boolean(b.autoSend) } : {}),
     });
-    return updated ? c.json(updated) : notFound(c);
+    return updated ? c.json({ ...updated, item: updated, items: listQueuedPrompts(chat.id) }) : notFound(c);
   } catch (e) { return fail(c, e, 400); }
 });
 
 coreApi.delete('/chats/:id/queue/:itemId', (c) => {
   const chat = chatOf(c);
   if (!chat) return notFound(c);
-  return removeQueuedPrompt(chat.id, c.req.param('itemId')) ? c.json({ ok: true }) : notFound(c);
+  return removeQueuedPrompt(chat.id, c.req.param('itemId')) ? c.json({ ok: true, items: listQueuedPrompts(chat.id) }) : notFound(c);
 });
 
 coreApi.delete('/chats/:id/queue', (c) => {
   const chat = chatOf(c);
   if (!chat) return notFound(c);
-  return c.json({ ok: true, removed: clearQueuedPrompts(chat.id) });
+  return c.json({ ok: true, removed: clearQueuedPrompts(chat.id), items: listQueuedPrompts(chat.id) });
 });
 
-coreApi.post('/chats/:id/queue/run', (c) => {
+coreApi.post('/chats/:id/queue/run', async (c) => {
   const chat = chatOf(c);
   if (!chat) return notFound(c);
   try {
-    const res = dispatchQueuedPrompt(chat.id, undefined, true);
-    return c.json(res, 202);
+    const res = await dispatchQueuedPrompt(chat.id, undefined, true);
+    return c.json({ ...res, items: listQueuedPrompts(chat.id) }, 202);
   } catch (e) { return fail(c, e, 400); }
 });
 
-coreApi.post('/chats/:id/queue/:itemId/run', (c) => {
+coreApi.post('/chats/:id/queue/:itemId/run', async (c) => {
   const chat = chatOf(c);
   if (!chat) return notFound(c);
   try {
-    const res = dispatchQueuedPrompt(chat.id, c.req.param('itemId'), false);
-    return res.dispatched ? c.json(res, 202) : notFound(c);
+    const res = await dispatchQueuedPrompt(chat.id, c.req.param('itemId'), false);
+    return res.dispatched ? c.json({ ...res, items: listQueuedPrompts(chat.id) }, 202) : notFound(c);
   } catch (e) { return fail(c, e, 400); }
 });
 
@@ -683,7 +710,10 @@ coreApi.post('/pause', async (c) => {
   const b = await body(c);
   await setPaused(!!b.paused, str(b.reason, 200) || null);
   if (b.paused && b.stopRunning) for (const r of activeRuns()) await stopRun(r.id, 'paused by you');
-  if (!b.paused) pump();
+  if (!b.paused) {
+    pump();
+    await drainAllQueuedPrompts().catch((e) => log.warn('queue', `drain after resume failed: ${e?.message ?? e}`));
+  }
   return c.json(pauseState());
 });
 

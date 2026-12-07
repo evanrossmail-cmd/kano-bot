@@ -13,6 +13,22 @@ db.pragma('temp_store = MEMORY');
 db.pragma('cache_size = -32000');
 db.pragma('mmap_size = 268435456');
 
+// better-sqlite3 parses the SQL again on every prepare(), and the server prepares inline at hundreds of
+// call sites, so statements are reused by their text: about 15x faster for a simple lookup. This is safe
+// because no caller changes a statement's mode (pluck/raw/expand/safeIntegers) or iterates one, either of
+// which would carry over to the next user of the same SQL. Built-up SQL with varying text is bounded.
+const prepareUncached = db.prepare.bind(db);
+const statements = new Map<string, Database.Statement>();
+(db as { prepare: (sql: string) => Database.Statement }).prepare = (sql: string) => {
+  let stmt = statements.get(sql);
+  if (!stmt) {
+    stmt = prepareUncached(sql);
+    if (statements.size >= 2000) statements.clear();
+    statements.set(sql, stmt);
+  }
+  return stmt;
+};
+
 /**
  * Before this version changes the shape of the owner's account (sign-in methods,
  * a stable account id), an existing database is copied aside, untouched, into the

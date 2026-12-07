@@ -9,7 +9,13 @@ struct RichMessage:View {
     var attachmentBase:URL? = nil
     var onWikilink:((String) -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
-    @State private var height:CGFloat = 28
+    @State private var height:CGFloat
+    init(source:String,accent:NSColor,obsidian:Bool = false,attachmentBase:URL? = nil,onWikilink:((String) -> Void)? = nil) {
+        self.source = source; self.accent = accent; self.obsidian = obsidian; self.attachmentBase = attachmentBase; self.onWikilink = onWikilink
+        // The transcript is lazy, so scrolling recreates bubbles. Starting from the last measured height keeps
+        // the list from jumping while the view renders again.
+        _height = State(initialValue:RichMessageRuntime.height(for:source) ?? 28)
+    }
     var body:some View {
         RichMessageSurface(
             source:source,
@@ -20,6 +26,36 @@ struct RichMessage:View {
             onWikilink:onWikilink,
             height:$height
         ).frame(height:height)
+    }
+}
+
+/// What every rich message view shares. All of them run in one WebKit content process instead of one
+/// process each (about 90 MB apiece), and the 5 MB diagram renderer is only injected into a view that
+/// actually shows a diagram.
+private enum RichMessageRuntime {
+    // Required for related views: WebKit refuses (and throws) when two related views use different pools.
+    static let processPool = WKProcessPool()
+    static let dataStore = WKWebsiteDataStore.nonPersistent()
+    static let live = NSHashTable<WKWebView>.weakObjects()
+    private static let relate = NSSelectorFromString("_setRelatedWebView:")
+    static let mermaidScript:String = Bundle.main.url(forResource:"message-mermaid",withExtension:"js").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? ""
+    private static var heights:[String:CGFloat] = [:]
+
+    static func configuration() -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.processPool = processPool
+        config.websiteDataStore = dataStore
+        // Join the process of a message view that is already open. If WebKit drops this hook, each
+        // view simply gets its own process again, as before.
+        if config.responds(to:relate), let peer = live.allObjects.first(where:{ $0.configuration.processPool === processPool }) {
+            config.perform(relate, with:peer)
+        }
+        return config
+    }
+    static func height(for source:String) -> CGFloat? { heights[source] }
+    static func remember(_ height:CGFloat, for source:String) {
+        if heights.count > 600 { heights.removeAll(keepingCapacity:true) }
+        heights[source] = height
     }
 }
 
@@ -106,9 +142,25 @@ private struct RichMessageSurface:NSViewRepresentable {
                 completionHandler:nil
             )
         }
+        var mermaidInjected = false
         func webView(_ view:WKWebView,didFinish navigation:WKNavigation!) { ready = true; render(view) }
         func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
-            if let value = message.body as? Double, value.isFinite, value > 0, parent.height != ceil(value) { parent.height = ceil(value) }
+            if message.name == "mermaid" {
+                guard !mermaidInjected, let view = message.webView else { return }
+                mermaidInjected = true
+                view.evaluateJavaScript(RichMessageRuntime.mermaidScript, completionHandler:nil)
+                return
+            }
+            if let value = message.body as? Double, value.isFinite, value > 0 {
+                let measured = ceil(value)
+                RichMessageRuntime.remember(measured, for:parent.source)
+                if parent.height != measured { parent.height = measured }
+            }
+        }
+        /// Message views share one content process, so if it ever ends, each view loads itself again.
+        func webViewWebContentProcessDidTerminate(_ view:WKWebView) {
+            ready = false; displayed = nil; mermaidInjected = false
+            view.loadHTMLString(RichMessageSurface.document,baseURL:nil)
         }
         func webView(_ view:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void) {
             if action.navigationType == .linkActivated, let url = action.request.url {
@@ -130,18 +182,23 @@ private struct RichMessageSurface:NSViewRepresentable {
     }
     func makeCoordinator()->Coordinator { Coordinator(self) }
     func makeNSView(context:Context)->WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        let config = RichMessageRuntime.configuration()
         if let base = attachmentBase {
             config.setURLSchemeHandler(VaultAttachmentSchemeHandler(base:base), forURLScheme:"kano-vault")
         }
         config.userContentController.add(context.coordinator,name:"height")
+        config.userContentController.add(context.coordinator,name:"mermaid")
         config.userContentController.addUserScript(WKUserScript(source:Self.script,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         let view = WKWebView(frame:.zero,configuration:config)
         view.setValue(false,forKey:"drawsBackground")
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         view.navigationDelegate = context.coordinator
-        let css = """
+        RichMessageRuntime.live.add(view)
+        view.loadHTMLString(Self.document,baseURL:nil)
+        return view
+    }
+    static let document = "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src blob: data: kano-vault:; font-src data:; base-uri 'none'; form-action 'none'\"><style>"+style+css+"</style><div id='message'></div>"
+    static let css = """
         *,*::before,*::after{box-sizing:border-box}
         :root{color-scheme:light dark;--edge-soft:rgba(50,51,53,0.18);--edge:rgba(50,51,53,0.28);--edge-strong:rgba(50,51,53,0.42);--surface-code:rgba(50,51,53,0.08);--surface-pre:rgba(50,51,53,0.05);--text-muted:rgba(36,34,30,0.72)}
         :root[data-theme='dark']{color-scheme:dark;--edge-soft:rgba(244,241,234,0.14);--edge:rgba(244,241,234,0.24);--edge-strong:rgba(244,241,234,0.38);--surface-code:rgba(255,255,255,0.10);--surface-pre:rgba(255,255,255,0.05);--text-muted:rgba(244,241,234,0.72)}
@@ -193,15 +250,16 @@ private struct RichMessageSurface:NSViewRepresentable {
         img{max-width:100%;height:auto}
         hr{border:0;border-top:1px solid var(--edge-strong);margin:12px 0}
         """
-        view.loadHTMLString("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src blob: data: kano-vault:; font-src data:; base-uri 'none'; form-action 'none'\"><style>"+Self.style+css+"</style><div id='message'></div>",baseURL:nil)
-        return view
-    }
     func updateNSView(_ view:WKWebView,context:Context) {
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         context.coordinator.parent = self
         context.coordinator.render(view)
     }
-    static func dismantleNSView(_ view:WKWebView,coordinator:Coordinator) { view.configuration.userContentController.removeScriptMessageHandler(forName:"height") }
+    static func dismantleNSView(_ view:WKWebView,coordinator:Coordinator) {
+        view.configuration.userContentController.removeScriptMessageHandler(forName:"height")
+        view.configuration.userContentController.removeScriptMessageHandler(forName:"mermaid")
+        RichMessageRuntime.live.remove(view)
+    }
 }
 
 // Mark the conversation's actual scroll view. Embedded WebKit and selectable

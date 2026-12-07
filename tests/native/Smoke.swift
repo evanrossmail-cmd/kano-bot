@@ -286,7 +286,7 @@ import WebKit
         try await Task.sleep(for:.milliseconds(500))
         let undoTitles = ["Review the outline", "Review the appendix"]
         for title in undoTitles { let _:Value = try await model.request("documents",["agentId":owner.id,"kind":"note","title":title,"content":"First draft"]) }
-        for section in ["Computer","Permissions","Vault","Usage","History","Memory","Related","Platform","Runtime","Account"] {
+        for section in ["Computer","Permissions","Secrets","Usage","History","Related","Platform","Runtime","Account"] {
             try await press(section,in:window)
             if section == "History" {
                 for title in undoTitles { try await press("Select " + title,in:window) }
@@ -328,7 +328,7 @@ import WebKit
         let settingsCompact = NSHostingView(rootView:Root(model:model,selection:"Settings"))
         window.contentView = settingsCompact; try await Task.sleep(for:.milliseconds(400))
         try capture(settingsCompact,name:"Settings-dark-compact")
-        try await press("Vault",in:window)
+        try await press("Secrets",in:window)
         precondition(find(label:"Store a password or token",in:window) != nil)
 
         let _:Receipt = try await model.request("ui",["theme":"light","workspaces":[owner.id:["tabs":savedTabs,"active":"main","open":false]]],method:"PUT")

@@ -4,7 +4,7 @@ import { SetupRequired, acquireInput, provider, type InputGrant } from '../compu
 import { appendRow } from '../chats.js';
 import { recordChange } from '../history.js';
 import { registerRedaction } from '../lib/log.js';
-import type { ToolPolicy } from '../policy.js';
+import { DESTRUCTIVE_COMMAND, type ToolPolicy } from '../policy.js';
 import { secretsFor, useSecret } from '../vault.js';
 import { defineTool, type ToolCtx, type ToolOutput } from './registry.js';
 
@@ -99,7 +99,7 @@ defineTool({
   }),
 });
 
-const DESTRUCTIVE = /\brm\s+-[a-z]*r[a-z]*f?\s+(\/|~|\$HOME)(\s|$)|\bmkfs\b|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b|:\(\)\s*\{|\bchmod\s+-R\s+0?00\b|>\s*\/dev\/sd/;
+const DESTRUCTIVE = DESTRUCTIVE_COMMAND;
 defineTool({
   name: 'computer_shell',
   description: 'Run a shell command on your computer, in your own working folder. This is a separate Linux machine set aside for agents; it is not the owner\'s Mac and has none of their files. You are an ordinary user there (no sudo). Output is returned (truncated if long).',

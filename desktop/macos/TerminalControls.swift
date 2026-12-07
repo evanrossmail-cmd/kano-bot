@@ -235,6 +235,18 @@ struct KanoDropdownHost: View {
     @State private var hostBox = AnchorBox()
     @State private var measuredHeight: CGFloat = 0
 
+    /// Every window that can show a dropdown has its own host (the main window, and sheets that hold menus).
+    /// A host shows only the dropdowns that belong to its window; otherwise a menu opened inside a sheet would
+    /// appear in the main window, hidden behind the modal sheet.
+    private func owns(_ anchor: DropdownAnchor) -> Bool {
+        guard let window = hostBox.view?.window else { return false }
+        switch anchor {
+        case .view(let trigger): return trigger.window === window
+        case .windowPoint(_, let win): return win.map { $0 === window } ?? window.isKeyWindow
+        case .center: return window.isKeyWindow || (NSApp.keyWindow == nil && window.sheetParent == nil)
+        }
+    }
+
     private func resolveAnchor(_ anchor: DropdownAnchor, in size: CGSize) -> CGRect {
         if let hostView = hostBox.view {
             switch anchor {
@@ -264,7 +276,7 @@ struct KanoDropdownHost: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
 
-                if let item = controller.active {
+                if let item = controller.active, owns(item.anchor) {
                     let width: CGFloat = 260
                     let estHeight = min(340, CGFloat(item.actions.reduce(0) { $0 + ($1.separator ? 1 : 34) }) + 4)
                     let height = measuredHeight > 0 ? measuredHeight : estHeight
@@ -307,7 +319,7 @@ struct KanoDropdownHost: View {
                 measuredHeight = 0
             }
         }
-        .allowsHitTesting(controller.active != nil)
+        .allowsHitTesting(controller.active.map { owns($0.anchor) } ?? false)
     }
 }
 

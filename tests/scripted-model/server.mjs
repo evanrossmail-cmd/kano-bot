@@ -81,7 +81,8 @@ function plan(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === 'user') { lastUser = i; break; }
   }
-  const userText = lastUser >= 0 ? textOf(messages[lastUser].content) : '';
+  // Hermes appends Kano's per-turn context (<kano_turn>…</kano_turn>) to the user message; match on what the owner wrote.
+  const userText = lastUser >= 0 ? textOf(messages[lastUser].content).replace(/\s*<kano_turn>[\s\S]*?<\/kano_turn>\s*/g, '\n').trim() : '';
   const { tools, say } = parseDirectives(userText);
   const after = messages.slice(lastUser + 1);
   const results = after.filter((m) => m.role === 'tool').map((m) => textOf(m.content));

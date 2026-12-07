@@ -10,6 +10,9 @@ enabled in:
    (built-in Hermes tools included) through the ``pre_tool_call`` hook. Kano can
    allow it, block it, or escalate it to Hermes's own human-approval gate.
 3. Reports finished tool calls so Kano can record change history and activity.
+4. Adds each turn's context from Kano (the time, devices online, recalled memory) to the
+   user message through the ``pre_llm_call`` hook, so the instructions Hermes puts in the
+   system prompt stay identical from turn to turn and the provider's prompt cache holds.
 
 If the Kano server cannot be reached the hook blocks the call: permission
 checks fail closed.
@@ -34,6 +37,7 @@ _HERE = Path(__file__).resolve().parent
 _POLICY_TIMEOUT_S = 12
 _TOOL_TIMEOUT_S = 930  # the server answers long waits (approvals, agent requests) well inside this
 _EVENT_TIMEOUT_S = 5
+_CONTEXT_TIMEOUT_S = 8
 _RESULT_REPORT_LIMIT = 20000
 
 
@@ -164,6 +168,22 @@ def _on_post_tool_call(tool_name: str = "", args: dict | None = None, result: An
     return None
 
 
+def _on_pre_llm_call(session_id: str = "", **kwargs: Any):
+    """This turn's context from Kano, added to the user message. Never blocks a turn: without it,
+    Kano notices the context was not collected and puts it back in the instructions."""
+    try:
+        reply = _post(
+            "/bridge/turn-context",
+            {"profile": _profile_name(), "session_id": session_id or kwargs.get("session_id") or ""},
+            _CONTEXT_TIMEOUT_S,
+        )
+    except Exception as err:
+        logger.warning("kano-bridge turn context failed: %s", err)
+        return None
+    context = reply.get("context")
+    return {"context": context} if isinstance(context, str) and context.strip() else None
+
+
 def _load_tools() -> list[dict]:
     path = _HERE / "tools.json"
     try:
@@ -195,3 +215,4 @@ def register(ctx) -> None:
         )
     ctx.register_hook("pre_tool_call", _on_pre_tool_call)
     ctx.register_hook("post_tool_call", _on_post_tool_call)
+    ctx.register_hook("pre_llm_call", _on_pre_llm_call)

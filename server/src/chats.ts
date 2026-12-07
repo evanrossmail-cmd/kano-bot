@@ -83,23 +83,21 @@ export function toChat(r: any): Chat {
 
 function batchToChats(rows: any[]): Chat[] {
   if (!rows.length) return [];
-  const ids = rows.map((r) => r.id as string);
-  const placeholders = ids.map(() => '?').join(',');
+  const ids = JSON.stringify(rows.map((r) => r.id as string));
   const pins = new Map<string, number>();
-  for (const p of db.prepare(`SELECT chat_id, position FROM chat_pins WHERE chat_id IN (${placeholders})`).all(...ids) as { chat_id: string; position: number }[]) {
+  for (const p of db.prepare('SELECT chat_id, position FROM chat_pins WHERE chat_id IN (SELECT value FROM json_each(?))').all(ids) as { chat_id: string; position: number }[]) {
     pins.set(p.chat_id, p.position);
   }
+  // Each chat's newest message, card or event, found by walking that chat's (chat_id, seq) index backwards.
+  // Grouping over every row instead made each agent listing scan the whole timeline table.
   const latest = new Map<string, { body: string; created_at: number }>();
   for (const l of db.prepare(
-    `SELECT r.chat_id, r.body, r.created_at
-     FROM rows r
-     JOIN (
-       SELECT chat_id, MAX(seq) AS max_seq
-       FROM rows
-       WHERE chat_id IN (${placeholders}) AND kind IN ('message','card','event')
-       GROUP BY chat_id
-     ) m ON r.chat_id = m.chat_id AND r.seq = m.max_seq`,
-  ).all(...ids) as { chat_id: string; body: string; created_at: number }[]) {
+    `SELECT r.chat_id, r.body, r.created_at FROM rows r
+     WHERE r.rowid IN (
+       SELECT (SELECT rowid FROM rows WHERE chat_id = c.value AND kind IN ('message','card','event') ORDER BY seq DESC LIMIT 1)
+       FROM json_each(?) c
+     )`,
+  ).all(ids) as { chat_id: string; body: string; created_at: number }[]) {
     latest.set(l.chat_id, { body: l.body, created_at: l.created_at });
   }
   return rows.map((r) => buildChat(r, pins.get(r.id) ?? null, latest.get(r.id)));

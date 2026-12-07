@@ -73,7 +73,7 @@ onRunFinished.push((run) => {
 });
 onRunFinished.push((run) => {
   if (run?.chat_id && run.status !== 'cancelled') {
-    queueMicrotask(() => drainNextQueuedPrompt(run.chat_id));
+    queueMicrotask(() => { drainNextQueuedPrompt(run.chat_id).catch((e) => log.warn('queue', `drain failed for ${run.chat_id}: ${e?.message ?? e}`)); });
   }
 });
 
