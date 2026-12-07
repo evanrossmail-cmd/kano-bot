@@ -128,6 +128,11 @@ fi
 
 echo "==> Target: $REMOTE_HOST:$REMOTE_DIR"
 
+normalize_origin() {
+  printf '%s' "$1" \
+    | sed -E 's|^git@([^:]+):|https://\1/|; s|^ssh://git@([^/]+)/|https://\1/|; s|\.git$||; s|/$||'
+}
+
 # Decide between GitHub mode and direct rsync mode.
 MODE="rsync"
 LOCAL_ORIGIN="$(git -C "$REPO" remote get-url origin 2>/dev/null || true)"
@@ -135,8 +140,10 @@ LOCAL_BRANCH="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || echo m
 
 if [ "$FORCE_RSYNC" -eq 0 ] && [ -n "$LOCAL_ORIGIN" ] && [ "$LOCAL_BRANCH" != "HEAD" ]; then
   REMOTE_ORIGIN="$(ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" "git -C $(printf '%q' "$REMOTE_DIR") remote get-url origin 2>/dev/null || true")"
-  if [ -n "$REMOTE_ORIGIN" ]; then
+  if [ -n "$REMOTE_ORIGIN" ] && [ "$(normalize_origin "$REMOTE_ORIGIN")" = "$(normalize_origin "$LOCAL_ORIGIN")" ]; then
     MODE="github"
+  elif [ -n "$REMOTE_ORIGIN" ]; then
+    echo "==> Remote origin ($REMOTE_ORIGIN) differs from local origin ($LOCAL_ORIGIN); using direct SSH rsync."
   else
     echo "==> Local repo has GitHub remote, but $REMOTE_HOST:$REMOTE_DIR does not yet; falling back to direct rsync."
   fi
