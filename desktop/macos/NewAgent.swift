@@ -15,25 +15,36 @@ struct CharacterPicker:View {
         }.compositingGroup().frame(width:size,height:size)
     }
     var body:some View {
-        HStack {
+        HStack(alignment:.center,spacing:20) {
             portrait(shape,colour,size:72)
-            VStack(alignment:.leading,spacing:8) {
-                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:2),count:6),spacing:3) {
+            VStack(alignment:.leading,spacing:14) {
+                LazyVGrid(columns:Array(repeating:GridItem(.fixed(48),spacing:10),count:6),alignment:.leading,spacing:10) {
                     ForEach(Self.shapes,id:\.self) { item in
-                        Button { shape = item } label:{ portrait(item,colour,size:36).background(item == shape ? Color.primary.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:0)) }
+                        Button { shape = item } label:{
+                            portrait(item,colour,size:36)
+                                .frame(width:48,height:48)
+                                .background(item == shape ? Color.primary.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:0))
+                                .overlay { if item == shape { Rectangle().stroke(Color.primary.opacity(0.45),lineWidth:1) } }
+                                .contentShape(Rectangle())
+                        }
                             .buttonStyle(.plain).help(item.capitalized).accessibilityLabel(item.capitalized)
                             .accessibilityAddTraits(item == shape ? .isSelected : [])
                     }
                 }
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:24,maximum:26),spacing:3)],alignment:.leading,spacing:4) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:28,maximum:28),spacing:8)],alignment:.leading,spacing:8) {
                     ForEach(Self.colours,id:\.self) { item in
-                        Button { colour = item } label:{ portrait("orb",item,size:24).overlay { if item == colour { Rectangle().stroke(Color.primary,lineWidth:1) } } }
+                        Button { colour = item } label:{
+                            portrait("orb",item,size:22)
+                                .frame(width:28,height:28)
+                                .overlay { if item == colour { Rectangle().stroke(Color.primary,lineWidth:1) } }
+                                .contentShape(Rectangle())
+                        }
                             .buttonStyle(.plain).help(item.capitalized).accessibilityLabel(item.capitalized)
                             .accessibilityAddTraits(item == colour ? .isSelected : [])
                     }
                 }
             }
-        }.frame(maxWidth:390)
+        }.frame(maxWidth:480,alignment:.leading).padding(.vertical,4)
     }
 }
 struct NewNativeAgent:View {

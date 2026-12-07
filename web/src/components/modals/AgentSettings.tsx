@@ -20,6 +20,9 @@ const TABS: { value: Tab; label: string }[] = [
 export function AgentSettingsModal({ agentId, initialTab, onClose }: { agentId: string; initialTab?: string; onClose: () => void }) {
   const agent = useStore((s) => s.agents.find((a) => a.id === agentId));
   const [tab, setTab] = useState<Tab>(TABS.some((t) => t.value === initialTab) ? (initialTab as Tab) : 'profile');
+  useEffect(() => {
+    setTab(TABS.some((t) => t.value === initialTab) ? (initialTab as Tab) : 'profile');
+  }, [agentId, initialTab]);
   if (!agent) return null;
   return (
     <Modal title={`${agent.name} · settings`} onClose={onClose} wide className="modal--tall agent-editor">

@@ -12,8 +12,11 @@ struct AgentWorkspace: View {
     @State private var documentTitles:[String:String] = [:]
     @State private var composingChat = false
     @State private var newChat = ""
-    @State private var settings = false
-    @State private var settingsTab = "Identity"
+    private struct AgentSettingsTarget: Identifiable {
+        let id = UUID()
+        let tab: String
+    }
+    @State private var settingsTarget: AgentSettingsTarget?
     @State private var schedule:[Item] = []
     @State private var showAllRoutines = false
     @State private var scheduleLoaded = false
@@ -101,7 +104,7 @@ struct AgentWorkspace: View {
         VStack(alignment:.leading,spacing:0) {
             HStack {
                 Spacer()
-                Button { settingsTab = "Identity"; settings = true } label:{ Image(systemName:"gearshape").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)) }.accessibilityLabel("Agent settings")
+                Button { settingsTarget = AgentSettingsTarget(tab: "Identity") } label:{ Image(systemName:"gearshape").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)) }.accessibilityLabel("Agent settings")
                 Button(action:closePanel) { Image(systemName:"xmark").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)) }.accessibilityLabel("Close workspace")
             }.buttonStyle(.plain).padding(12)
             VStack(spacing:3) { CharacterPortrait(agent:agent,size:58,still:true).padding(.bottom,8); Text(agent.name.uppercased()).font(.system(size:17,weight:.semibold)); Text(agent.role.isEmpty ? (agent.isMain ? "Main agent" : "Agent") : agent.role).font(.systemLabel).foregroundStyle(.secondary) }.frame(maxWidth:.infinity).padding(.bottom,16).help(agent.description)
@@ -156,11 +159,11 @@ struct AgentWorkspace: View {
                         }
                         .interfaceMotion(showAllRoutines)
                         InspectorSection(name:"Computer") { Button { select("Computer") } label:{ DetailRow(title:["remote","host"].contains(agent.execTarget) ? agent.name + "’s desktop" : agent.execTarget == "local" ? "Folder on this Mac" : "No workspace",subtitle:["remote","host"].contains(agent.execTarget) ? "Open the agent’s computer" : "No desktop to show",icon:"desktopcomputer") } }
-                        InspectorSection(name:"Voice") { Button { settingsTab = "Voice"; settings = true } label:{ DetailRow(title:agent.voice.isEmpty ? "Default voice" : agent.voice,subtitle:(agent.voiceLanguage == "auto" ? "Language detected automatically" : agent.voiceLanguage) + " · " + String(agent.voiceSpeed) + "×",icon:"waveform") } }
+                        InspectorSection(name:"Voice") { Button { settingsTarget = AgentSettingsTarget(tab: "Voice") } label:{ DetailRow(title:agent.voice.isEmpty ? "Default voice" : agent.voice,subtitle:(agent.voiceLanguage == "auto" ? "Language detected automatically" : agent.voiceLanguage) + " · " + String(agent.voiceSpeed) + "×",icon:"waveform") } }
                         InspectorSection(name:"Main chat") {
                             DetailRow(title:model.live.first(where:{$0.agentId == agent.id && $0.state == "running"})?.activity?.text ?? (agent.status == "needs_model" ? "Needs a model before it can answer" : model.mood(agent) == "idle" ? "Ready" : model.mood(agent).capitalized),subtitle:"The conversation in the centre. It is permanent and always open.",icon:nil,link:false)
                             Divider()
-                            Button { settingsTab = "Model"; settings = true } label:{ DetailRow(title:agent.model.isEmpty ? "Choose a model" : agent.provider + " · " + agent.model,subtitle:"Model" + (agent.effort.isEmpty ? "" : " · " + agent.effort + " effort"),icon:nil) }
+                            Button { settingsTarget = AgentSettingsTarget(tab: "Model") } label:{ DetailRow(title:agent.model.isEmpty ? "Choose a model" : agent.provider + " · " + agent.model,subtitle:"Model" + (agent.effort.isEmpty ? "" : " · " + agent.effort + " effort"),icon:nil) }
                             if let session = chats.first(where:{$0.kind == "main"})?.hermesSessionId { Divider(); Text("Session  " + session).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(session).textSelection(.enabled).padding(6) }
                         }
                         InspectorSection(name:"Other chats",actionTitle:composingChat ? "Cancel" : "+ New",action:{composingChat.toggle()}) {
@@ -200,7 +203,7 @@ struct AgentWorkspace: View {
             for removed in old where !new.contains(removed) && tabs.contains(removed) { close(removed) }
         }
         .onChange(of:model.requestedTab) { _,id in if let id, chats.contains(where:{$0.id == id}) { select(id); model.requestedTab = nil } }
-        .sheet(isPresented:$settings) { AgentEditor(agent:agent,initial:settingsTab) }
+        .sheet(item:$settingsTarget) { target in AgentEditor(agent:agent,initial:target.tab) }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).background(Color.detailPanel)
     }
 }

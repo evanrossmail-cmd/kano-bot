@@ -868,12 +868,23 @@ struct WorkList: View {
     @State private var focusedItem:Item?
     @State private var scheduleIssues = ""
     @State private var loadError = ""
-    @State private var edit:Item?
-    @State private var editor = false
-    @State private var adopt:Item.Variant?
-    @State private var experiment = ""
-    @State private var reviewing:Item?
-    @State private var stepID = ""
+    private struct WorkEditTarget: Identifiable {
+        let id = UUID()
+        let item: Item?
+    }
+    private struct AdoptTarget: Identifiable {
+        let id = UUID()
+        let experiment: String
+        let variant: Item.Variant
+    }
+    private struct MilestoneReviewTarget: Identifiable {
+        let id = UUID()
+        let item: Item
+        let step: Item.Step
+    }
+    @State private var editorTarget: WorkEditTarget?
+    @State private var adoptTarget: AdoptTarget?
+    @State private var reviewTarget: MilestoneReviewTarget?
     @State private var evidence = ""
     @State private var addingStep:Item?
     @State private var stepText = ""
@@ -898,10 +909,10 @@ struct WorkList: View {
     @ViewBuilder func controls(_ item: Item) -> some View {
         if section == "Goals" {
             ForEach(item.nextSteps ?? []) { step in VStack(alignment:.leading) {
-                Button { stepID = step.id; evidence = step.evidence ?? ""; reviewing = item } label: { Label(step.text,systemImage:step.done ? "checkmark.circle.fill" : "circle") }.disabled(operating)
+                Button { evidence = step.evidence ?? ""; reviewTarget = MilestoneReviewTarget(item: item, step: step) } label: { Label(step.text,systemImage:step.done ? "checkmark.circle.fill" : "circle") }.disabled(operating)
                 if let evidence = step.evidence, !evidence.isEmpty { DisclosureGroup("Evidence") { Text(evidence).textSelection(.enabled) } }
             } }
-            HStack { Button("Add milestone") { addingStep = item; stepText = "" }; Button("Edit goal") { edit = item; editor = true } }
+            HStack { Button("Add milestone") { addingStep = item; stepText = "" }; Button("Edit goal") { editorTarget = WorkEditTarget(item: item) } }
             HStack {
                 action(item.status == "done" ? "Reopen goal" : "Complete goal","goals/\(item.id)",["status":item.status == "done" ? "active" : "done"],method:"PATCH")
                 action("Suggest next step","goals/\(item.id)/suggest")
@@ -919,7 +930,7 @@ struct WorkList: View {
             if let execution = item.execution { Label(execution.string("status"),systemImage:"clock") }
             if let error = item.lastError { Text(error).foregroundStyle(.red) }
             HStack {
-                Button("Edit") { edit = item; editor = true }; action("Run now","routines/\(item.id)/run?agentId=\(agent)")
+                Button("Edit") { editorTarget = WorkEditTarget(item: item) }; action("Run now","routines/\(item.id)/run?agentId=\(agent)")
                 action(item.enabled == true ? "Pause" : "Resume","routines/\(item.id)?agentId=\(agent)",["enabled": item.enabled != true],method:"PATCH")
                 action(item.continuity == true ? "Continuity: On" : "Continuity: Off","routines/\(item.id)?agentId=\(agent)",["continuity": item.continuity != true],method:"PATCH")
             }
@@ -929,7 +940,7 @@ struct WorkList: View {
                 action(item.saved == true ? "Unsave" : "Save","feed/items/\(item.id)",["saved":item.saved != true],method:"PATCH")
             }
         } else if section == "Experiments" {
-            ExperimentComparison(item:item,onApply:{ variant in experiment = item.id; adopt = variant },reload:{ _ = await load() })
+            ExperimentComparison(item:item,onApply:{ variant in adoptTarget = AdoptTarget(experiment: item.id, variant: variant) },reload:{ _ = await load() })
             if item.status == "draft" { action("Start experiment","experiments/\(item.id)/start") }
             if item.status == "running" { action("Cancel experiment","experiments/\(item.id)/cancel") }
         }
@@ -960,7 +971,7 @@ struct WorkList: View {
         }
     }
     var singular:String { section == "Goals" ? "goal" : section == "Routines" ? "routine" : "experiment" }
-    func create() { edit = nil; editor = true }
+    func create() { editorTarget = WorkEditTarget(item: nil) }
     @ViewBuilder func entry(_ item:Item) -> some View {
         let companionName = section == "Goals" ? model.workspace?.agents.first(where:{$0.id == item.agentId})?.name : nil
         VStack(alignment:.leading,spacing:14) {
@@ -1052,18 +1063,16 @@ struct WorkList: View {
                     try? await Task.sleep(for:.seconds(interval))
                 } while !Task.isCancelled
             }
-        .sheet(isPresented:$editor) { WorkEditor(section:section,existing:edit,owner:model.workspace?.agents.first?.id ?? "",saved:{ _ = await load() }) }
-        .sheet(item:$reviewing) { item in
-            if let step = item.nextSteps?.first(where:{$0.id == stepID}) {
-                VStack(alignment:.leading,spacing:14) {
-                    Text(step.done ? "Milestone evidence" : "Complete a milestone").font(.title2.bold()); Text(step.text)
-                    TextField("Evidence or a note",text:$evidence,axis:.vertical)
-                    HStack {
-                        Button("Cancel") { reviewing = nil }.keyboardShortcut(.cancelAction)
-                        Button(step.done ? "Reopen milestone" : "Confirm completion") { saveSteps(item,toggle:step.id); reviewing = nil }.keyboardShortcut(.defaultAction)
-                    }
-                }.padding(24).frame(width:540)
-            }
+        .sheet(item:$editorTarget) { target in WorkEditor(section:section,existing:target.item,owner:model.workspace?.agents.first?.id ?? "",saved:{ _ = await load() }) }
+        .sheet(item:$reviewTarget) { target in
+            VStack(alignment:.leading,spacing:14) {
+                Text(target.step.done ? "Milestone evidence" : "Complete a milestone").font(.title2.bold()); Text(target.step.text)
+                TextField("Evidence or a note",text:$evidence,axis:.vertical)
+                HStack {
+                    Button("Cancel") { reviewTarget = nil }.keyboardShortcut(.cancelAction)
+                    Button(target.step.done ? "Reopen milestone" : "Confirm completion") { saveSteps(target.item,toggle:target.step.id); reviewTarget = nil }.keyboardShortcut(.defaultAction)
+                }
+            }.padding(24).frame(width:540)
         }
         .sheet(item:$addingStep) { item in
             VStack(alignment:.leading,spacing:12) {
@@ -1075,10 +1084,19 @@ struct WorkList: View {
                 }
             }.padding(20).frame(width:460)
         }
-        .sheet(item:$adopt) { variant in AdoptReview(experiment:experiment,variant:variant,saved:{ _ = await load() }) }
+        .sheet(item:$adoptTarget) { target in AdoptReview(experiment:target.experiment,variant:target.variant,saved:{ _ = await load() }) }
     }
 }
 struct Root: View {
+    private struct SettingsSheetTarget: Identifiable {
+        let id = UUID()
+        let section: String
+    }
+    private struct AgentEditTarget: Identifiable {
+        let id = UUID()
+        let agent: Agent
+        let tab: String
+    }
     @StateObject private var model: Model
     init(model:Model? = nil, selection:String? = nil) {
         _model = StateObject(wrappedValue:model ?? Model())
@@ -1095,8 +1113,7 @@ struct Root: View {
     @State private var confirmation = ""
     let sections = ["Feed","Goals","Routines","Experiments","Brain"]
     @State private var search = ""
-    @State private var showingSettings = false
-    @State private var settingsSection = "Permissions"
+    @State private var settingsSheet: SettingsSheetTarget?
     @AppStorage("kano.sidebar.width") private var sidebarWidth = 296.0
     @State private var draggingWidth:Double?
     @State private var hoveringDivider = false
@@ -1106,10 +1123,9 @@ struct Root: View {
     @State private var attentionAgent:Agent?
     @State private var guide = false
     @State private var sidebarOpen = false
-    @State private var editingAgent:Agent?
+    @State private var editingAgent: AgentEditTarget?
     @Environment(\.controlActiveState) private var activeState
     @FocusState private var searching:Bool
-    @State private var agentEditorTab = "Identity"
     func show(_ chat:Chat, asAgent:Bool = false) {
         sidebarOpen = false
         if chat.kind == "main" {
@@ -1167,7 +1183,7 @@ struct Root: View {
             } } }
             if isAgent {
                 PanelAction("Open workspace") { model.requestedWorkspace = chat.id; show(chat,asAgent:true) }
-                PanelAction("Agent settings") { agentEditorTab = "Identity"; editingAgent = agent }
+                PanelAction("Agent settings") { editingAgent = AgentEditTarget(agent: agent, tab: "Identity") }
                 if !agent.isMain {
                     PanelAction("Make main agent") { Task { do { let _:Receipt = try await model.request("agents/" + agent.id + "/main",[:]); await model.connect() } catch { model.report(error) } } }
                     if agent.pinned, let peers = model.workspace?.agents.filter({$0.pinned || $0.isMain}), let index = peers.firstIndex(where:{$0.id == agent.id}) {
@@ -1286,26 +1302,26 @@ struct Root: View {
                         }
                         Divider()
                         HStack(spacing:8) {
-                            Button { settingsSection = "Permissions"; showingSettings = true; sidebarOpen = false } label: {
+                            Button { settingsSheet = SettingsSheetTarget(section: "Permissions"); sidebarOpen = false } label: {
                                 HStack {
                                     Text(space.owner.name.split(separator:" ").prefix(2).compactMap(\.first).map(String.init).joined()).frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22))
                                     Text(space.owner.name).fontWeight(.medium); Spacer(); Image(systemName:"gearshape")
                                 }.frame(maxWidth:.infinity,minHeight:34).contentShape(Rectangle())
                             }.contentShape(Rectangle()).help("Settings")
-                            Button { settingsSection = "Connected apps"; showingSettings = true; sidebarOpen = false } label: {
+                            Button { settingsSheet = SettingsSheetTarget(section: "Connected apps"); sidebarOpen = false } label: {
                                 Image(systemName:"square.grid.2x2").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
                             }.contentShape(Rectangle()).help("Connected apps")
                             Button { Task { do { let _:Receipt = try await model.request("pause",["paused":!model.paused]); await model.connect() } catch { model.report(error) } } } label:{
                                 Image(systemName:model.paused ? "play" : "pause").frame(width:34,height:34).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
                             }.contentShape(Rectangle()).help(model.paused ? "Resume agents" : "Pause agents")
                         }.buttonStyle(.plain)
-                    }.sheet(isPresented:$group) { if let owner = space.agents.first(where:{$0.isMain}) { NewGroup(owner:owner) } }.sheet(item:$attentionAgent) { AttentionView(agent:$0) }.sheet(item:$editingAgent) { AgentEditor(agent:$0,initial:agentEditorTab) }
+                    }.sheet(isPresented:$group) { if let owner = space.agents.first(where:{$0.isMain}) { NewGroup(owner:owner) } }.sheet(item:$attentionAgent) { AttentionView(agent:$0) }.sheet(item:$editingAgent) { AgentEditor(agent:$0.agent,initial:$0.tab) }
                     .padding(12).frame(width:width).frame(maxHeight:.infinity).background(Color.sidebar)
                     .sheet(isPresented: $creating) {
                         NewNativeAgent(count:space.agents.count) { agent in
                             creating = false
                             if let main = model.workspace?.chats[agent.id]?.first(where:{$0.kind == "main"}) { show(main,asAgent:true) }
-                            if agent.status == "needs_model" { agentEditorTab = "Model"; editingAgent = agent }
+                            if agent.status == "needs_model" { editingAgent = AgentEditTarget(agent: agent, tab: "Model") }
                         }
                     }
     }
@@ -1376,10 +1392,10 @@ struct Root: View {
                         FullDesktop(screen:expanded.screen,changeControl:expanded.changeControl,report:{ model.error = $0 },close:{ model.expandedDesktop = nil })
                     }
                 }
-                .sheet(isPresented:$showingSettings) {
+                .sheet(item:$settingsSheet) { target in
                     ZStack(alignment:.topTrailing) {
-                        NativeSettings(initial:settingsSection)
-                        Button { showingSettings = false } label:{ Image(systemName:"xmark").frame(width:28,height:28) }
+                        NativeSettings(initial:target.section)
+                        Button { settingsSheet = nil } label:{ Image(systemName:"xmark").frame(width:28,height:28) }
                             .buttonStyle(.plain).accessibilityLabel("Close settings").keyboardShortcut(.cancelAction).padding(12)
                     }.frame(minWidth:780,idealWidth:1020,minHeight:500,idealHeight:720)
                 }.onAppear {
