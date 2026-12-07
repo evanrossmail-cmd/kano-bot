@@ -263,8 +263,15 @@ import WebKit
         }
         final class PinProbeState: ObservableObject {
             @Published var loaded = false
-            @Published var heights: [CGFloat] = []
+            @Published var rows: [(Int, String, Bool)] = []
             @Published var scrollNonce = 0
+            @Published var jumpTopNonce = 0
+        }
+        struct PinRowMarker: NSViewRepresentable {
+            let seq: Int
+            final class Box: NSView { var seq = 0 }
+            func makeNSView(context: Context) -> Box { let b = Box(); b.seq = seq; return b }
+            func updateNSView(_ v: Box, context: Context) { v.seq = seq }
         }
         struct PinProbeView: View {
             @ObservedObject var state: PinProbeState
@@ -272,69 +279,128 @@ import WebKit
             var body: some View {
                 ScrollViewReader { reader in
                     let jump: () -> Void = {
-                        reader.scrollTo("transcript-bottom", anchor: .bottom)
+                        if !controller.hasLiveBottomSentinel {
+                            reader.scrollTo("transcript-bottom", anchor: .bottom)
+                        }
                         controller.scrollToBottomNow()
                         controller.scheduleScrollToBottom()
                         DispatchQueue.main.async {
                             guard controller.pinned else { return }
-                            reader.scrollTo("transcript-bottom", anchor: .bottom)
+                            if !controller.hasLiveBottomSentinel {
+                                reader.scrollTo("transcript-bottom", anchor: .bottom)
+                            }
                             controller.scrollToBottomNow()
                         }
                     }
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             if !state.loaded { ProgressView("Loading…") }
-                            ForEach(Array(state.heights.enumerated()), id: \.offset) { idx, h in
-                                if idx == state.heights.count - 1 {
-                                    RichMessage(source: "### Summary\n\n- First bullet point\n- Second bullet point\n- Third bullet point\n\n```swift\nlet x = \(idx)\n```", accent: .labelColor)
-                                        .frame(minHeight: h)
-                                } else {
-                                    Color.clear.frame(height: h)
+                            ForEach(state.rows, id: \.0) { seq, text, isRich in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if isRich {
+                                        RichMessage(source: text, accent: .labelColor)
+                                    } else {
+                                        Text(text).font(.system(size: 14))
+                                    }
                                 }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .overlay(PinRowMarker(seq: seq))
+                                .id(seq)
                             }
-                            Color.clear.frame(height: 1).id("transcript-bottom")
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(16).background(TranscriptScrollAnchor(controller: controller))
+                            Color.clear.frame(height: 12)
+                                .background(TranscriptBottomAnchor(controller: controller))
+                                .id("transcript-bottom")
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12).background(TranscriptScrollAnchor(controller: controller))
                     }.defaultScrollAnchor(.bottom)
-                        .onChange(of: state.heights.count) { _, _ in if state.loaded, controller.pinned { jump() } }
+                        .onChange(of: state.rows.count) { _, _ in if state.loaded, controller.pinned { jump() } }
                         .onChange(of: state.scrollNonce) { _, _ in controller.pinToBottom(); jump() }
+                        .onChange(of: state.jumpTopNonce) { _, _ in
+                            controller.unpin()
+                            if let first = state.rows.first?.0 {
+                                reader.scrollTo(first, anchor: .top)
+                            }
+                        }
                 }
             }
+        }
+        func assertPinnedFlushAtBottom(_ label: String, host: NSView, scroll: NSScrollView, controller: TranscriptScrollController, expectedSeq: Int) {
+            let clip = scroll.contentView
+            let clipWin = clip.convert(clip.bounds, to: nil)
+            let sentinels = views(TranscriptBottomAnchor.Sentinel.self, in: host)
+            guard let sentinel = sentinels.first(where: { $0.window != nil }) else {
+                fatalError("\(label): bottom sentinel not mounted")
+            }
+            let botWin = sentinel.convert(sentinel.bounds, to: nil)
+            let rowBoxes = views(PinRowMarker.Box.self, in: host)
+            guard let lastBox = rowBoxes.first(where: { $0.seq == expectedSeq }) else {
+                fatalError("\(label): last message seq=\(expectedSeq) not mounted (mounted=\(rowBoxes.map(\.seq)))")
+            }
+            let lastWin = lastBox.convert(lastBox.bounds, to: nil)
+            let botDrift = abs(botWin.minY - clipWin.minY)
+            // Spacer is 12pt tall + 12pt LazyVStack spacing = 24pt above viewport bottom.
+            let msgDrift = abs(lastWin.minY - (clipWin.minY + 24))
+            precondition(
+                controller.pinned && !controller.away && botDrift <= 3 && msgDrift <= 3,
+                "\(label): expected flush at bottom (botDrift=\(botDrift), msgDrift=\(msgDrift), clipWinY=[\(clipWin.minY)..\(clipWin.maxY)], botWinY=[\(botWin.minY)..\(botWin.maxY)], lastWinY=[\(lastWin.minY)..\(lastWin.maxY)], pinned=\(controller.pinned), away=\(controller.away))"
+            )
         }
         let pinState = PinProbeState()
         let pinController = TranscriptScrollController()
         let pinHost = NSHostingView(rootView: PinProbeView(state: pinState, controller: pinController))
         window.contentView = pinHost
         try await Task.sleep(for: .milliseconds(250))
-        // Simulate async snapshot load after ProgressView had already laid out
+        // Simulate cold async snapshot load of 80 mixed plain & RichMessage rows after ProgressView laid out
+        var coldRows: [(Int, String, Bool)] = []
+        for i in 1...80 {
+            if i % 2 == 1 {
+                coldRows.append((i, "Smoke user question #\(i) with enough text to wrap across multiple lines in the conversation view.", false))
+            } else {
+                coldRows.append((i, "### Smoke Answer #\(i)\n\n1. First point with **bold** and `code_\(i)`.\n2. Second point with details.\n\n```swift\nlet v\(i) = \(i) * 2\nprint(v\(i))\n```\n\n- Alpha\n- Beta\n- Gamma", true))
+            }
+        }
+        pinState.rows = coldRows
         pinState.loaded = true
-        pinState.heights = Array(repeating: CGFloat(120), count: 24) + [CGFloat(40)]
-        try await Task.sleep(for: .milliseconds(900))
+        try await Task.sleep(for: .milliseconds(1000))
         let pinAnchor = views(TranscriptScrollAnchor.Anchor.self, in: pinHost).first!
         guard let pinScroll = pinAnchor.enclosingScrollView else { fatalError("Pin probe missing scroll owner") }
-        let distOnOpen = TranscriptScrollController.distanceFromBottom(in: pinScroll)
-        precondition(pinController.pinned && !pinController.away && distOnOpen <= 2, "Initial open must land at exact bottom (dist=\(distOnOpen), pinned=\(pinController.pinned), away=\(pinController.away))")
-        // Simulate sending / receiving a tall (>85pt) message
-        pinState.heights.append(260)
-        try await Task.sleep(for: .milliseconds(600))
-        let distAfterAppend = TranscriptScrollController.distanceFromBottom(in: pinScroll)
-        precondition(pinController.pinned && !pinController.away && distAfterAppend <= 2, "Appending tall message must stay pinned at bottom (dist=\(distAfterAppend), pinned=\(pinController.pinned), away=\(pinController.away))")
+        assertPinnedFlushAtBottom("Initial cold open (80 mixed rows)", host: pinHost, scroll: pinScroll, controller: pinController, expectedSeq: 80)
+        // Simulate sending / receiving a tall rich message (> viewport height)
+        let tallMd = "### Tall Response\n\n" + (1...24).map { "- Bullet \($0) with **markdown** and `symbol_\($0)`" }.joined(separator: "\n")
+        pinState.rows.append((81, tallMd, true))
+        try await Task.sleep(for: .milliseconds(700))
+        assertPinnedFlushAtBottom("After tall RichMessage append", host: pinHost, scroll: pinScroll, controller: pinController, expectedSeq: 81)
+        // Downward wheel at bottom must NOT scroll past sentinel into LazyVStack phantom void
+        let downCg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -240, wheel2: 0, wheel3: 0)!
+        TranscriptScrollAnchor.Anchor.scrollTranscript(pinScroll, event: NSEvent(cgEvent: downCg)!)
+        try await Task.sleep(for: .milliseconds(150))
+        assertPinnedFlushAtBottom("After downward wheel at bottom", host: pinHost, scroll: pinScroll, controller: pinController, expectedSeq: 81)
         // Simulate user scrolling upward with wheel
         let upCg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 240, wheel2: 0, wheel3: 0)!
         TranscriptScrollAnchor.Anchor.scrollTranscript(pinScroll, event: NSEvent(cgEvent: upCg)!)
         try await Task.sleep(for: .milliseconds(250))
-        let distAfterUp = TranscriptScrollController.distanceFromBottom(in: pinScroll)
+        let distAfterUp = pinController.distanceFromBottom(in: pinScroll)
         precondition(!pinController.pinned && pinController.away && distAfterUp > 120, "Upward wheel must unpin transcript (dist=\(distAfterUp), pinned=\(pinController.pinned), away=\(pinController.away))")
         // Appending another message while scrolled up must NOT yank user back to bottom
-        pinState.heights.append(260)
-        try await Task.sleep(for: .milliseconds(400))
-        let distStillUp = TranscriptScrollController.distanceFromBottom(in: pinScroll)
-        precondition(!pinController.pinned && distStillUp > 300, "New message while scrolled up must preserve reading position (dist=\(distStillUp))")
-        // Sending a new message while scrolled up re-pins and scrolls cleanly to bottom
+        pinState.rows.append((82, "Background message while scrolled up", false))
+        try await Task.sleep(for: .milliseconds(350))
+        let distStillUp = pinController.distanceFromBottom(in: pinScroll)
+        precondition(!pinController.pinned && distStillUp > 150, "New message while scrolled up must preserve reading position (dist=\(distStillUp))")
+        // Sending / jumping to latest while scrolled up returns flush to bottom
         pinState.scrollNonce += 1
+        try await Task.sleep(for: .milliseconds(450))
+        assertPinnedFlushAtBottom("After jump to latest from scrolled up", host: pinHost, scroll: pinScroll, controller: pinController, expectedSeq: 82)
+        // Unpinning and jumping to message #1 must stay unpinned, away, and far above the bottom
+        pinState.jumpTopNonce += 1
         try await Task.sleep(for: .milliseconds(400))
-        let distAfterSend = TranscriptScrollController.distanceFromBottom(in: pinScroll)
-        precondition(pinController.pinned && !pinController.away && distAfterSend <= 2, "Sending while scrolled up must return cleanly to bottom (dist=\(distAfterSend), pinned=\(pinController.pinned), away=\(pinController.away))")
-        print("PASS transcript bottom pinning on initial open, rich expansion, tall append, user scroll-up, and send")
+        let distAtTop = pinController.distanceFromBottom(in: pinScroll)
+        let firstMounted = views(PinRowMarker.Box.self, in: pinHost).contains { $0.seq == 1 }
+        precondition(!pinController.pinned && pinController.away && firstMounted && distAtTop > 1000, "Jumping to message #1 must stay unpinned and away at top (pinned=\(pinController.pinned), away=\(pinController.away), firstMounted=\(firstMounted), distAtTop=\(distAtTop))")
+        // Jumping back to latest from message #1 (unmounted sentinel) must remount sentinel and land flush at bottom
+        pinState.scrollNonce += 1
+        try await Task.sleep(for: .milliseconds(500))
+        assertPinnedFlushAtBottom("After jump to latest from top of history", host: pinHost, scroll: pinScroll, controller: pinController, expectedSeq: 82)
+        print("PASS transcript bottom pinning on cold 80-row open, rich expansion, tall append, wheel clamp/unpin, top jump, and return")
         window.contentView = rootHost
         let openWindows = windows.windows.filter(\.isVisible).count
         model.expandedDesktop = DesktopPresentation(screen:screen,changeControl:{})

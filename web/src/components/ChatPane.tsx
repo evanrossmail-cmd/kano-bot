@@ -191,20 +191,22 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   }, [chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
-    if (stick.current && !focus && !loadingOlderRef.current) toBottom();
+    const focusingHere = !!(focus && focus.chatId === chat.id);
+    if (stick.current && !focusingHere && !loadingOlderRef.current) toBottom();
   }, [chat.id, rows, state, toBottom, focus]);
 
   useEffect(() => {
     const el = scroller.current;
     const content = contentRef.current;
     if (!el || !content) return;
+    const focusingHere = !!(focus && focus.chatId === chat.id);
     const observer = new ResizeObserver(() => {
-      if (stick.current && !focus && !loadingOlderRef.current) toBottom();
+      if (stick.current && !focusingHere && !loadingOlderRef.current) toBottom();
     });
     observer.observe(content);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [toBottom, focus]);
+  }, [chat.id, toBottom, focus]);
 
   // Animate only newly appended rows once. Stream patches keep the same element;
   // initial history, paging backwards and remounts never replay entrances.

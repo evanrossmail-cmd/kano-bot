@@ -161,7 +161,12 @@ private struct RichMessageSurface:NSViewRepresentable {
             if let value = message.body as? Double, value.isFinite, value > 0 {
                 let measured = ceil(value)
                 RichMessageRuntime.remember(measured, for:parent.source)
-                if parent.height != measured { parent.height = measured }
+                if parent.height != measured {
+                    parent.height = measured
+                    if let view = message.webView {
+                        TranscriptScrollAnchor.notifyContentHeightChanged(from: view)
+                    }
+                }
             }
         }
         /// Message views share one content process, so if it ever ends, each view loads itself again.
@@ -271,17 +276,24 @@ private struct RichMessageSurface:NSViewRepresentable {
     }
 }
 
-// Keeps a conversation scroll view anchored to the bottom on open, send,
-// streaming, and async RichMessage / image height growth, while immediately
-// yielding control when the user scrolls upward.
+// Keeps a conversation scroll view anchored to the live bottom sentinel view on
+// open, send, streaming, and async RichMessage / image height growth, while
+// immediately yielding control when the user scrolls upward.
+//
+// Important: SwiftUI's macOS LazyVStack frequently overestimates `documentView.frame.height`
+// beyond the actual bottom item, so scrolling to `documentView.frame.maxY` pushes
+// messages far too high up with blank void below. Anchoring to the actual mounted
+// `"transcript-bottom"` sentinel view keeps the latest message flush above the composer.
 final class TranscriptScrollController: ObservableObject {
     @Published private(set) var away = false
     private(set) var pinned = true
 
     private weak var scrollView: NSScrollView?
     private weak var observedDocument: NSView?
+    private weak var bottomView: NSView?
     private var observers: [NSObjectProtocol] = []
     private var docObserver: NSObjectProtocol?
+    private var bottomObserver: NSObjectProtocol?
     private var inLiveScroll = false
     private var handlingWheel = false
     private var programmaticScroll = false
@@ -290,6 +302,14 @@ final class TranscriptScrollController: ObservableObject {
 
     deinit {
         detachObservers()
+    }
+
+    var hasLiveBottomSentinel: Bool {
+        guard let scroll = scrollView, let doc = scroll.documentView,
+              let bv = bottomView, bv.window != nil, bv.isDescendant(of: doc) else {
+            return false
+        }
+        return true
     }
 
     static func bottomOriginY(in scroll: NSScrollView) -> CGFloat {
@@ -309,6 +329,39 @@ final class TranscriptScrollController: ObservableObject {
         return clip.isFlipped
             ? max(0, bottomY - clip.bounds.origin.y)
             : max(0, clip.bounds.origin.y - bottomY)
+    }
+
+    func bottomOriginY(in scroll: NSScrollView) -> CGFloat {
+        guard let doc = scroll.documentView else { return 0 }
+        let clip = scroll.contentView
+        let insets = scroll.contentInsets
+        let rawY: CGFloat
+        if let bv = bottomView, bv.window != nil, bv.isDescendant(of: doc) {
+            let rect = bv.convert(bv.bounds, to: doc)
+            rawY = clip.isFlipped
+                ? rect.maxY + insets.bottom - clip.bounds.height
+                : rect.minY - insets.bottom
+        } else {
+            rawY = clip.isFlipped
+                ? doc.frame.maxY + insets.bottom - clip.bounds.height
+                : doc.frame.minY - insets.bottom
+        }
+        let proposed = NSRect(x: clip.bounds.origin.x, y: rawY, width: clip.bounds.width, height: clip.bounds.height)
+        return clip.constrainBoundsRect(proposed).origin.y
+    }
+
+    func distanceFromBottom(in scroll: NSScrollView) -> CGFloat {
+        let clip = scroll.contentView
+        let bottomY = bottomOriginY(in: scroll)
+        return clip.isFlipped
+            ? max(0, bottomY - clip.bounds.origin.y)
+            : max(0, clip.bounds.origin.y - bottomY)
+    }
+
+    func clampedOriginY(_ y: CGFloat, in scroll: NSScrollView) -> CGFloat {
+        guard hasLiveBottomSentinel else { return y }
+        let limit = bottomOriginY(in: scroll)
+        return scroll.contentView.isFlipped ? min(y, limit) : max(y, limit)
     }
 
     func resetForChat(pinned: Bool) {
@@ -377,10 +430,49 @@ final class TranscriptScrollController: ObservableObject {
         observedDocument = nil
     }
 
+    func attachBottom(_ view: NSView) {
+        if bottomView === view { return }
+        if let bottomObserver {
+            NotificationCenter.default.removeObserver(bottomObserver)
+            self.bottomObserver = nil
+        }
+        bottomView = view
+        view.postsFrameChangedNotifications = true
+        bottomObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self] _ in
+            self?.handleContentOrViewportResize()
+        }
+        if pinned {
+            scrollToBottomNow()
+            scheduleScrollToBottom()
+        } else {
+            syncAwayState()
+        }
+    }
+
+    func detachBottom(_ view: NSView) {
+        guard bottomView === view else { return }
+        if let bottomObserver {
+            NotificationCenter.default.removeObserver(bottomObserver)
+            self.bottomObserver = nil
+        }
+        bottomView = nil
+        if !pinned {
+            syncAwayState()
+        }
+    }
+
     func handleAnchorResize() {
         if let scroll = scrollView, observedDocument !== scroll.documentView {
             attachDocumentObserver(for: scroll)
         }
+        if pinned {
+            scheduleScrollToBottom()
+        } else {
+            syncAwayState()
+        }
+    }
+
+    func handleContentGrowth() {
         if pinned {
             scheduleScrollToBottom()
         } else {
@@ -398,10 +490,10 @@ final class TranscriptScrollController: ObservableObject {
         let clip = scroll.contentView
         lastOriginY = clip.bounds.origin.y
         let movedUp = clip.isFlipped ? deltaY < -0.5 : deltaY > 0.5
-        let dist = Self.distanceFromBottom(in: scroll)
-        if movedUp && dist > 4 {
+        let dist = distanceFromBottom(in: scroll)
+        if movedUp && (dist > 4 || !hasLiveBottomSentinel) {
             pinned = false
-        } else if !movedUp && dist <= 20 {
+        } else if !movedUp && hasLiveBottomSentinel && dist <= 20 {
             pinned = true
         }
         syncAwayState()
@@ -413,7 +505,7 @@ final class TranscriptScrollController: ObservableObject {
             attachDocumentObserver(for: scroll)
         }
         let clip = scroll.contentView
-        let targetY = Self.bottomOriginY(in: scroll)
+        let targetY = bottomOriginY(in: scroll)
         if abs(clip.bounds.origin.y - targetY) > 0.5 {
             programmaticScroll = true
             clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY))
@@ -455,9 +547,13 @@ final class TranscriptScrollController: ObservableObject {
             nc.removeObserver(docObserver)
             self.docObserver = nil
         }
+        if let bottomObserver {
+            nc.removeObserver(bottomObserver)
+            self.bottomObserver = nil
+        }
     }
 
-    private func handleContentOrViewportResize() {
+    func handleContentOrViewportResize() {
         if pinned {
             scrollToBottomNow()
             scheduleScrollToBottom()
@@ -471,13 +567,18 @@ final class TranscriptScrollController: ObservableObject {
         let clip = scroll.contentView
         let currentY = clip.bounds.origin.y
         let movedUp = clip.isFlipped ? (currentY < lastOriginY - 1) : (currentY > lastOriginY + 1)
+        let movedDown = clip.isFlipped ? (currentY > lastOriginY + 1) : (currentY < lastOriginY - 1)
         lastOriginY = currentY
-        let dist = Self.distanceFromBottom(in: scroll)
+        let targetY = bottomOriginY(in: scroll)
+        let dist = distanceFromBottom(in: scroll)
 
         if !pinned {
-            if dist <= 20 {
+            if movedDown && hasLiveBottomSentinel && dist <= 20 {
                 pinned = true
                 setAway(false)
+                if abs(currentY - targetY) > 1 {
+                    scheduleScrollToBottom()
+                }
             } else {
                 syncAwayState()
             }
@@ -486,25 +587,36 @@ final class TranscriptScrollController: ObservableObject {
 
         let userDriven = isUserScrollInteraction(in: scroll)
         if movedUp && userDriven {
-            if dist > 4 {
+            if dist > 4 || !hasLiveBottomSentinel {
                 pinned = false
                 syncAwayState()
             }
-        } else if !userDriven && dist > 1 {
+        } else if !userDriven && abs(currentY - targetY) > 1 {
             scheduleScrollToBottom()
         }
     }
 
     private func isUserScrollInteraction(in scroll: NSScrollView) -> Bool {
         if inLiveScroll { return true }
-        guard let event = NSApp.currentEvent else { return false }
+        guard let event = NSApp.currentEvent,
+              event.window === scroll.window,
+              ProcessInfo.processInfo.systemUptime - event.timestamp < 0.25 else {
+            return false
+        }
         switch event.type {
-        case .scrollWheel, .leftMouseDragged:
-            return true
+        case .scrollWheel:
+            let pt = scroll.convert(event.locationInWindow, from: nil)
+            return scroll.bounds.contains(pt)
         case .leftMouseDown:
             if let scroller = scroll.verticalScroller {
                 let pt = scroller.convert(event.locationInWindow, from: nil)
                 if scroller.bounds.contains(pt) { return true }
+            }
+            return false
+        case .leftMouseDragged:
+            if let scroller = scroll.verticalScroller {
+                let pt = scroller.convert(event.locationInWindow, from: nil)
+                if abs(pt.x - scroller.bounds.midX) <= 120 { return true }
             }
             return false
         case .keyDown:
@@ -515,28 +627,67 @@ final class TranscriptScrollController: ObservableObject {
         }
     }
 
+    private func computeAway() -> Bool {
+        guard !pinned, let scroll = scrollView else { return false }
+        if !hasLiveBottomSentinel { return true }
+        return distanceFromBottom(in: scroll) > 80
+    }
+
     private func syncAwayState() {
-        guard let scroll = scrollView else {
-            setAway(false)
-            return
-        }
-        let dist = Self.distanceFromBottom(in: scroll)
-        if dist <= 20 {
-            if !pinned { pinned = true }
-            setAway(false)
-            return
-        }
-        setAway(!pinned && dist > 80)
+        setAway(computeAway())
     }
 
     private func setAway(_ next: Bool) {
         guard away != next else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let dist = self.scrollView.map(Self.distanceFromBottom(in:)) ?? 0
-            let resolved = !self.pinned && dist > 80
+            let resolved = self.computeAway()
             if self.away != resolved { self.away = resolved }
         }
+    }
+}
+
+// Tracks the live bottom sentinel view (`"transcript-bottom"`) inside the transcript
+// LazyVStack so the scroll controller always pins to the real last message rather
+// than LazyVStack's overestimated document frame.
+struct TranscriptBottomAnchor: NSViewRepresentable {
+    var controller: TranscriptScrollController? = nil
+
+    final class Sentinel: NSView {
+        weak var controller: TranscriptScrollController?
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            if window != nil { controller?.attachBottom(self) }
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                controller?.attachBottom(self)
+            } else {
+                controller?.detachBottom(self)
+            }
+        }
+        override func setFrameOrigin(_ newOrigin: NSPoint) {
+            let changed = abs(newOrigin.y - frame.origin.y) > 0.5
+            super.setFrameOrigin(newOrigin)
+            if changed { controller?.handleContentOrViewportResize() }
+        }
+        override func setFrameSize(_ newSize: NSSize) {
+            let changed = abs(newSize.height - frame.size.height) > 0.5
+            super.setFrameSize(newSize)
+            if changed { controller?.handleContentOrViewportResize() }
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Sentinel {
+        let view = Sentinel()
+        view.controller = controller
+        return view
+    }
+    func updateNSView(_ view: Sentinel, context: Context) {
+        view.controller = controller
+        if view.window != nil { controller?.attachBottom(view) }
     }
 }
 
@@ -544,6 +695,14 @@ final class TranscriptScrollController: ObservableObject {
 // text can own additional scroll views between the hit view and this one.
 struct TranscriptScrollAnchor:NSViewRepresentable {
     var controller: TranscriptScrollController? = nil
+
+    static func notifyContentHeightChanged(from view: NSView) {
+        guard let scroll = Anchor.target(for: view),
+              let anchor = Anchor.anchors.allObjects.first(where: { $0.enclosingScrollView === scroll }) else {
+            return
+        }
+        anchor.controller?.handleContentGrowth()
+    }
 
     final class Anchor:NSView {
         weak var controller: TranscriptScrollController?
@@ -568,8 +727,12 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
             let dy = event.scrollingDeltaY * step * (clip.isFlipped ? -1 : 1)
             let proposed = clip.bounds.offsetBy(dx:0,dy:dy)
             let anchor = anchors.allObjects.first(where: { $0.enclosingScrollView === scroll })
+            var targetOrigin = clip.constrainBoundsRect(proposed).origin
+            if let controller = anchor?.controller {
+                targetOrigin.y = controller.clampedOriginY(targetOrigin.y, in: scroll)
+            }
             anchor?.controller?.willUserWheelScroll()
-            clip.scroll(to:clip.constrainBoundsRect(proposed).origin)
+            clip.scroll(to:targetOrigin)
             scroll.reflectScrolledClipView(clip)
             anchor?.controller?.didUserWheelScroll(in: scroll, deltaY: dy)
         }

@@ -530,12 +530,16 @@ struct ChatView: View {
             let watched = streamingSequence
             ScrollViewReader { reader in
                 let scrollToLatest: () -> Void = {
-                    reader.scrollTo("transcript-bottom", anchor: .bottom)
+                    if !scrollController.hasLiveBottomSentinel {
+                        reader.scrollTo("transcript-bottom", anchor: .bottom)
+                    }
                     scrollController.scrollToBottomNow()
                     scrollController.scheduleScrollToBottom()
                     DispatchQueue.main.async {
                         guard scrollController.pinned, !loading, model.searchChat != chat.id else { return }
-                        reader.scrollTo("transcript-bottom", anchor: .bottom)
+                        if !scrollController.hasLiveBottomSentinel {
+                            reader.scrollTo("transcript-bottom", anchor: .bottom)
+                        }
                         scrollController.scrollToBottomNow()
                     }
                 }
@@ -580,7 +584,9 @@ struct ChatView: View {
                             else { TranscriptSteps(rows:item.steps,focused:focusedSequence) }
                         }.frame(maxWidth:.infinity,alignment:.leading).id(item.id)
                     }
-                    Color.clear.frame(height:12).id("transcript-bottom")
+                    Color.clear.frame(height:12)
+                        .background(TranscriptBottomAnchor(controller: scrollController))
+                        .id("transcript-bottom")
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.top,12).background(TranscriptScrollAnchor(controller: scrollController))
             }.defaultScrollAnchor(.bottom)
                 .onChange(of: transcriptTail) { _, tail in
