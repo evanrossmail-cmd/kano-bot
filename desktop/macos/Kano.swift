@@ -263,8 +263,18 @@ struct ChatView: View {
     @State private var earlier = true
     @State private var loading = false
     @State private var snapshotRunning = false
-    @State private var away = false
+    @StateObject private var scrollController = TranscriptScrollController()
+    @State private var scrollToBottomNonce = 0
     @State private var focusedSequence:Int?
+    private var away: Bool { scrollController.away }
+    private struct TranscriptTail: Equatable {
+        let loaded: Bool
+        let seq: Int?
+        let updatedSeq: Int?
+    }
+    private var transcriptTail: TranscriptTail {
+        TranscriptTail(loaded: loaded, seq: lines.last?.seq, updatedSeq: lines.last?.updatedSeq)
+    }
     @State private var slashCommands: [SlashCommandDTO] = SlashCatalog.fallback
     @State private var serverSupportsOrchestratorSlash = true
     @State private var slashSelectedIndex = 0
@@ -319,8 +329,12 @@ struct ChatView: View {
                 let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": NSNull()], method: "PATCH")
             }
             draft = ""; attachments = []; slashDismissed = false
+            focusedSequence = nil
+            scrollController.pinToBottom()
+            scrollToBottomNonce += 1
             model.scheduleBootstrapRefresh()
             await fetchSnapshot()
+            if scrollController.pinned { scrollToBottomNonce += 1 }
         } catch {
             model.report(error)
         }
@@ -398,12 +412,16 @@ struct ChatView: View {
             await applyLegacyOrchestrator(arg)
             return
         }
+        focusedSequence = nil
+        scrollController.pinToBottom()
+        scrollToBottomNonce += 1
         busy = true
         defer { busy = false; composing = true }
         do {
             let _: Receipt = try await model.request("chats/\(chat.id)/messages", ["text":draft,"attachmentIds":attachments.map(\.id)])
             draft = ""; attachments = []; slashDismissed = false
             await fetchSnapshot()
+            if scrollController.pinned { scrollToBottomNonce += 1 }
         } catch { model.report(error) }
     }
     func queuePrompt() async {
@@ -503,7 +521,18 @@ struct ChatView: View {
     }
     @ViewBuilder var transcript:some View {
             let watched = streamingSequence
-            ScrollViewReader { reader in ScrollView {
+            ScrollViewReader { reader in
+                let scrollToLatest: () -> Void = {
+                    reader.scrollTo("transcript-bottom", anchor: .bottom)
+                    scrollController.scrollToBottomNow()
+                    scrollController.scheduleScrollToBottom()
+                    DispatchQueue.main.async {
+                        guard scrollController.pinned, !loading, model.searchChat != chat.id else { return }
+                        reader.scrollTo("transcript-bottom", anchor: .bottom)
+                        scrollController.scrollToBottomNow()
+                    }
+                }
+                ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if !loaded { ProgressView("Loading the conversation…").foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.center) }
                     if loaded && missing {
@@ -522,7 +551,7 @@ struct ChatView: View {
                         }.frame(maxWidth:.infinity,minHeight:max(200,viewport.height - 36)).padding(.horizontal,10)
                     }
                     if let first = lines.first, first.seq > 1, earlier {
-                        Button { loading = true; Task {
+                        Button { loading = true; scrollController.unpin(); Task {
                             defer { loading = false }
                             do {
                                 let old:[Line] = try await model.request("chats/\(chat.id)/rows?before=\(first.seq)")
@@ -544,12 +573,20 @@ struct ChatView: View {
                             else { TranscriptSteps(rows:item.steps,focused:focusedSequence) }
                         }.frame(maxWidth:.infinity,alignment:.leading).id(item.id)
                     }
-                    Color.clear.frame(height:1).id("transcript-bottom")
-                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,12).background(TranscriptScrollAnchor()).background { GeometryReader { geo in Color.clear.preference(key:TranscriptBottom.self,value:geo.frame(in:.global).maxY) } }
+                    Color.clear.frame(height:12).id("transcript-bottom")
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.top,12).background(TranscriptScrollAnchor(controller: scrollController))
             }.defaultScrollAnchor(.bottom)
-                .onPreferenceChange(TranscriptBottom.self) { end in if viewport.height > 0 { away = end > viewport.maxY + 85 } }
-                .onChange(of:lines.last?.updatedSeq) { _,_ in if !away, model.searchChat != chat.id { reader.scrollTo("transcript-bottom",anchor:.bottom) } }
-                .overlay(alignment:.bottom) { if away { Button { reader.scrollTo("transcript-bottom",anchor:.bottom); away = false } label:{ Image(systemName:"arrow.down").padding(7).background(Color.floating).border(Color.primary.opacity(0.22)) }.buttonStyle(.plain).accessibilityLabel("Jump to latest").padding(7) } }
+                .onChange(of: transcriptTail) { _, tail in
+                    if tail.loaded, scrollController.pinned, !loading, model.searchChat != chat.id {
+                        scrollToLatest()
+                    }
+                }
+                .onChange(of: scrollToBottomNonce) { _, _ in
+                    guard !loading, model.searchChat != chat.id else { return }
+                    scrollController.pinToBottom()
+                    scrollToLatest()
+                }
+                .overlay(alignment:.bottom) { if away { Button { scrollController.pinToBottom(); scrollToLatest() } label:{ Image(systemName:"arrow.down").padding(7).background(Color.floating).border(Color.primary.opacity(0.22)) }.buttonStyle(.plain).accessibilityLabel("Jump to latest").padding(7) } }
                 .task(id:loaded && model.searchChat == chat.id ? model.searchSequence : nil) {
                     guard loaded, model.searchChat == chat.id, let seq = model.searchSequence else { return }
                     do {
@@ -561,6 +598,7 @@ struct ChatView: View {
                             let older = page.filter { $0.seq < start }; guard !older.isEmpty else { break }; lines.insert(contentsOf:older,at:0)
                         }
                         if let found = TranscriptEntry.entries(lines).first(where:{$0.id == seq || $0.steps.contains(where:{$0.seq == seq})}) {
+                            scrollController.unpin()
                             focusedSequence = seq; reader.scrollTo(found.id,anchor:.center)
                         }
                         model.searchChat = nil; model.searchSequence = nil
@@ -803,6 +841,12 @@ struct ChatView: View {
             } catch {}
         }
         .task(id: chat.id) {
+            lines = []
+            loaded = false
+            missing = false
+            earlier = true
+            focusedSequence = nil
+            scrollController.resetForChat(pinned: model.searchChat != chat.id)
             let token = model.subscribeChat(chat.id, onRows: { updates in
                 applyRowUpdates(updates)
             }, onReconnect: {

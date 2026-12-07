@@ -74,7 +74,11 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   const loadOlder = useStore((s) => s.loadOlder);
   const openModal = useStore((s) => s.openModal);
   const scroller = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const lastScrollTop = useRef(0);
+  const autoScrolling = useRef(false);
+  const loadingOlderRef = useRef(false);
   const seenSeq = useRef<number | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [nearBottom, setNearBottom] = useState(true);
@@ -132,16 +136,75 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
-    const away = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stick.current = away < 80;
-    setNearBottom(away < 80);
-    setShowJump(away > 400);
+    const prevTop = lastScrollTop.current;
+    const top = el.scrollTop;
+    lastScrollTop.current = top;
+    const away = el.scrollHeight - top - el.clientHeight;
+    if (away <= 24) {
+      autoScrolling.current = false;
+      stick.current = true;
+      setNearBottom(true);
+      setShowJump(false);
+      return;
+    }
+    if (autoScrolling.current) {
+      if (top < prevTop - 2) {
+        autoScrolling.current = false;
+      } else {
+        return;
+      }
+    }
+    // Only unstick on upward user scrolling (or if already unstuck). Content
+    // growing asynchronously leaves scrollTop unchanged and must keep sticking.
+    if (top < prevTop - 2 || !stick.current) {
+      stick.current = away < 48;
+      setNearBottom(away < 80);
+      setShowJump(away > 400);
+    }
   };
   const toBottom = useCallback((smooth = false) => {
     const el = scroller.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    if (!el) return;
+    if (smooth) {
+      autoScrolling.current = true;
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      autoScrolling.current = true;
+      el.scrollTop = el.scrollHeight;
+      lastScrollTop.current = el.scrollTop;
+      requestAnimationFrame(() => { autoScrolling.current = false; });
+    }
   }, []);
-  useLayoutEffect(() => { if (stick.current && !focus) toBottom(); }, [rows, toBottom, focus]);
+  const pinToBottom = useCallback(() => {
+    stick.current = true;
+    setNearBottom(true);
+    setShowJump(false);
+    toBottom();
+  }, [toBottom]);
+
+  useLayoutEffect(() => {
+    stick.current = !(focus && focus.chatId === chat.id);
+    autoScrolling.current = false;
+    seenSeq.current = null;
+    setNearBottom(true);
+    setShowJump(false);
+  }, [chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useLayoutEffect(() => {
+    if (stick.current && !focus && !loadingOlderRef.current) toBottom();
+  }, [chat.id, rows, state, toBottom, focus]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current && !focus && !loadingOlderRef.current) toBottom();
+    });
+    observer.observe(content);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [toBottom, focus]);
 
   // Animate only newly appended rows once. Stream patches keep the same element;
   // initial history, paging backwards and remounts never replay entrances.
@@ -165,8 +228,10 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
     const el = scroller.current?.querySelector<HTMLElement>(`[data-seq="${focus.seq}"]`);
     if (el) {
       stick.current = false;
+      autoScrolling.current = false;
       setNearBottom(false);
       el.scrollIntoView({ block: 'center' });
+      if (scroller.current) lastScrollTop.current = scroller.current.scrollTop;
       el.classList.add('is-found');
       setTimeout(() => el.classList.remove('is-found'), 2400);
     }
@@ -176,10 +241,18 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   const older = async () => {
     const el = scroller.current;
     const before = el?.scrollHeight ?? 0;
+    stick.current = false;
+    loadingOlderRef.current = true;
     setLoadingOlder(true);
     try { await loadOlder(chat.id); } catch (e) { useStore.getState().notify(errorText(e), 'error'); }
     setLoadingOlder(false);
-    requestAnimationFrame(() => { if (el) el.scrollTop += el.scrollHeight - before; });
+    requestAnimationFrame(() => {
+      if (el) {
+        el.scrollTop += el.scrollHeight - before;
+        lastScrollTop.current = el.scrollTop;
+      }
+      loadingOlderRef.current = false;
+    });
   };
 
   const empty = state === 'ready' && (rows?.length ?? 0) === 0;
@@ -188,7 +261,7 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
     <div className={`chat${pill ? ' has-pill' : ''}${compact ? ' is-compact' : ''}`} style={agentVars(agent.avatarColor)} data-chat-id={chat.id} data-session={chat.hermesSessionId}>
       <div className="transcript-wrap">
         <div className="transcript" ref={scroller} onScroll={onScroll}>
-          <div className="transcript__col">
+          <div className="transcript__col" ref={contentRef}>
             {isPrivate && (
               <div className="mem-private-banner">
                 <Lock size={12} /> Private chat — messages here are excluded from long-term memory retention.
@@ -219,7 +292,7 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
             )}
           </div>
         </div>
-        {showJump && <button type="button" className="jump-btn" onClick={() => { stick.current = true; setNearBottom(true); toBottom(true); }} aria-label="Jump to latest"><ArrowDown size={16} /></button>}
+        {showJump && <button type="button" className="jump-btn" onClick={() => { stick.current = true; setNearBottom(true); setShowJump(false); toBottom(true); }} aria-label="Jump to latest"><ArrowDown size={16} /></button>}
       </div>
       {chat.kind !== 'team' && agent.status === 'needs_model' && (
         <div className="composer-note">
@@ -228,7 +301,7 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
           </Notice>
         </div>
       )}
-      {chat.kind !== 'team' && <Composer agent={agent} chat={chat} members={members} compact={compact} focusRef={composerFocus} />}
+      {chat.kind !== 'team' && <Composer agent={agent} chat={chat} members={members} compact={compact} focusRef={composerFocus} onSent={pinToBottom} />}
     </div>
   );
 }
@@ -552,7 +625,7 @@ function PromptQueueTray({
 }
 
 // ---------- composer ----------
-function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; chat: Chat; members: Agent[]; compact?: boolean; focusRef: React.MutableRefObject<(() => void) | null> }) {
+function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: Agent; chat: Chat; members: Agent[]; compact?: boolean; focusRef: React.MutableRefObject<(() => void) | null>; onSent?: () => void }) {
   const text = useStore((s) => s.drafts[chat.id] ?? '');
   const queued = useStore((s) => s.queues[chat.id] ?? EMPTY_QUEUE);
   const setDraft = useStore((s) => s.setDraft);
@@ -659,6 +732,7 @@ function Composer({ agent, chat, members, compact, focusRef }: { agent: Agent; c
     setSending(true); setError(null);
     setDraft(chat.id, '');
     if (!overrideText) setFiles([]);
+    onSent?.();
     try {
       await useStore.getState().send(chat.id, body, sentFiles.map((f) => f.id));
     } catch (e) {

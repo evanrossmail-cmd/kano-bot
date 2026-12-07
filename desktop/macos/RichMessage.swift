@@ -271,10 +271,282 @@ private struct RichMessageSurface:NSViewRepresentable {
     }
 }
 
+// Keeps a conversation scroll view anchored to the bottom on open, send,
+// streaming, and async RichMessage / image height growth, while immediately
+// yielding control when the user scrolls upward.
+final class TranscriptScrollController: ObservableObject {
+    @Published private(set) var away = false
+    private(set) var pinned = true
+
+    private weak var scrollView: NSScrollView?
+    private weak var observedDocument: NSView?
+    private var observers: [NSObjectProtocol] = []
+    private var docObserver: NSObjectProtocol?
+    private var inLiveScroll = false
+    private var handlingWheel = false
+    private var programmaticScroll = false
+    private var pendingBottomSync = false
+    private var lastOriginY: CGFloat = 0
+
+    deinit {
+        detachObservers()
+    }
+
+    static func bottomOriginY(in scroll: NSScrollView) -> CGFloat {
+        guard let doc = scroll.documentView else { return 0 }
+        let clip = scroll.contentView
+        let insets = scroll.contentInsets
+        let rawY = clip.isFlipped
+            ? doc.frame.maxY + insets.bottom - clip.bounds.height
+            : doc.frame.minY - insets.bottom
+        let proposed = NSRect(x: clip.bounds.origin.x, y: rawY, width: clip.bounds.width, height: clip.bounds.height)
+        return clip.constrainBoundsRect(proposed).origin.y
+    }
+
+    static func distanceFromBottom(in scroll: NSScrollView) -> CGFloat {
+        let clip = scroll.contentView
+        let bottomY = bottomOriginY(in: scroll)
+        return clip.isFlipped
+            ? max(0, bottomY - clip.bounds.origin.y)
+            : max(0, clip.bounds.origin.y - bottomY)
+    }
+
+    func resetForChat(pinned: Bool) {
+        self.pinned = pinned
+        if pinned {
+            setAway(false)
+            scheduleScrollToBottom()
+        } else {
+            syncAwayState()
+        }
+    }
+
+    func pinToBottom() {
+        pinned = true
+        setAway(false)
+        scrollToBottomNow()
+        scheduleScrollToBottom()
+    }
+
+    func unpin() {
+        pinned = false
+        syncAwayState()
+    }
+
+    func attach(anchor: TranscriptScrollAnchor.Anchor) {
+        guard let scroll = anchor.enclosingScrollView else { return }
+        if scrollView === scroll {
+            if observedDocument !== scroll.documentView {
+                attachDocumentObserver(for: scroll)
+            }
+            return
+        }
+        detachObservers()
+        scrollView = scroll
+        let clip = scroll.contentView
+        clip.postsBoundsChangedNotifications = true
+        clip.postsFrameChangedNotifications = true
+        lastOriginY = clip.bounds.origin.y
+
+        let nc = NotificationCenter.default
+        observers = [
+            nc.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+                self?.handleClipBoundsChanged()
+            },
+            nc.addObserver(forName: NSView.frameDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+                self?.handleContentOrViewportResize()
+            },
+            nc.addObserver(forName: NSScrollView.willStartLiveScrollNotification, object: scroll, queue: .main) { [weak self] _ in
+                self?.inLiveScroll = true
+            },
+            nc.addObserver(forName: NSScrollView.didEndLiveScrollNotification, object: scroll, queue: .main) { [weak self] _ in
+                self?.inLiveScroll = false
+                self?.syncAwayState()
+            },
+        ]
+        attachDocumentObserver(for: scroll)
+        if pinned {
+            scheduleScrollToBottom()
+        }
+    }
+
+    func detach(anchor: TranscriptScrollAnchor.Anchor) {
+        if let scroll = anchor.enclosingScrollView, scroll !== scrollView { return }
+        detachObservers()
+        scrollView = nil
+        observedDocument = nil
+    }
+
+    func handleAnchorResize() {
+        if let scroll = scrollView, observedDocument !== scroll.documentView {
+            attachDocumentObserver(for: scroll)
+        }
+        if pinned {
+            scheduleScrollToBottom()
+        } else {
+            syncAwayState()
+        }
+    }
+
+    func willUserWheelScroll() {
+        handlingWheel = true
+    }
+
+    func didUserWheelScroll(in scroll: NSScrollView, deltaY: CGFloat) {
+        handlingWheel = false
+        guard scroll === scrollView else { return }
+        let clip = scroll.contentView
+        lastOriginY = clip.bounds.origin.y
+        let movedUp = clip.isFlipped ? deltaY < -0.5 : deltaY > 0.5
+        let dist = Self.distanceFromBottom(in: scroll)
+        if movedUp && dist > 4 {
+            pinned = false
+        } else if !movedUp && dist <= 20 {
+            pinned = true
+        }
+        syncAwayState()
+    }
+
+    func scrollToBottomNow() {
+        guard pinned, let scroll = scrollView else { return }
+        if observedDocument !== scroll.documentView {
+            attachDocumentObserver(for: scroll)
+        }
+        let clip = scroll.contentView
+        let targetY = Self.bottomOriginY(in: scroll)
+        if abs(clip.bounds.origin.y - targetY) > 0.5 {
+            programmaticScroll = true
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY))
+            scroll.reflectScrolledClipView(clip)
+            lastOriginY = clip.bounds.origin.y
+            programmaticScroll = false
+        }
+        setAway(false)
+    }
+
+    func scheduleScrollToBottom() {
+        guard pinned, !pendingBottomSync else { return }
+        pendingBottomSync = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingBottomSync = false
+            self.scrollToBottomNow()
+        }
+    }
+
+    private func attachDocumentObserver(for scroll: NSScrollView) {
+        if let docObserver {
+            NotificationCenter.default.removeObserver(docObserver)
+            self.docObserver = nil
+        }
+        observedDocument = scroll.documentView
+        guard let doc = observedDocument else { return }
+        doc.postsFrameChangedNotifications = true
+        docObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: doc, queue: .main) { [weak self] _ in
+            self?.handleContentOrViewportResize()
+        }
+    }
+
+    private func detachObservers() {
+        let nc = NotificationCenter.default
+        for o in observers { nc.removeObserver(o) }
+        observers.removeAll()
+        if let docObserver {
+            nc.removeObserver(docObserver)
+            self.docObserver = nil
+        }
+    }
+
+    private func handleContentOrViewportResize() {
+        if pinned {
+            scrollToBottomNow()
+            scheduleScrollToBottom()
+        } else {
+            syncAwayState()
+        }
+    }
+
+    private func handleClipBoundsChanged() {
+        guard !programmaticScroll, !handlingWheel, let scroll = scrollView else { return }
+        let clip = scroll.contentView
+        let currentY = clip.bounds.origin.y
+        let movedUp = clip.isFlipped ? (currentY < lastOriginY - 1) : (currentY > lastOriginY + 1)
+        lastOriginY = currentY
+        let dist = Self.distanceFromBottom(in: scroll)
+
+        if !pinned {
+            if dist <= 20 {
+                pinned = true
+                setAway(false)
+            } else {
+                syncAwayState()
+            }
+            return
+        }
+
+        let userDriven = isUserScrollInteraction(in: scroll)
+        if movedUp && userDriven {
+            if dist > 4 {
+                pinned = false
+                syncAwayState()
+            }
+        } else if !userDriven && dist > 1 {
+            scheduleScrollToBottom()
+        }
+    }
+
+    private func isUserScrollInteraction(in scroll: NSScrollView) -> Bool {
+        if inLiveScroll { return true }
+        guard let event = NSApp.currentEvent else { return false }
+        switch event.type {
+        case .scrollWheel, .leftMouseDragged:
+            return true
+        case .leftMouseDown:
+            if let scroller = scroll.verticalScroller {
+                let pt = scroller.convert(event.locationInWindow, from: nil)
+                if scroller.bounds.contains(pt) { return true }
+            }
+            return false
+        case .keyDown:
+            if let tv = scroll.window?.firstResponder as? NSTextView, tv.isEditable { return false }
+            return [115, 116, 126].contains(event.keyCode)
+        default:
+            return false
+        }
+    }
+
+    private func syncAwayState() {
+        guard let scroll = scrollView else {
+            setAway(false)
+            return
+        }
+        let dist = Self.distanceFromBottom(in: scroll)
+        if dist <= 20 {
+            if !pinned { pinned = true }
+            setAway(false)
+            return
+        }
+        setAway(!pinned && dist > 80)
+    }
+
+    private func setAway(_ next: Bool) {
+        guard away != next else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let dist = self.scrollView.map(Self.distanceFromBottom(in:)) ?? 0
+            let resolved = !self.pinned && dist > 80
+            if self.away != resolved { self.away = resolved }
+        }
+    }
+}
+
 // Mark the conversation's actual scroll view. Embedded WebKit and selectable
 // text can own additional scroll views between the hit view and this one.
 struct TranscriptScrollAnchor:NSViewRepresentable {
+    var controller: TranscriptScrollController? = nil
+
     final class Anchor:NSView {
+        weak var controller: TranscriptScrollController?
         static let anchors = NSHashTable<Anchor>.weakObjects()
         static let monitor = NSEvent.addLocalMonitorForEvents(matching:.scrollWheel) { event in
             guard abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX),
@@ -295,8 +567,11 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
             let step = event.hasPreciseScrollingDeltas ? CGFloat(1) : max(1,scroll.verticalLineScroll)
             let dy = event.scrollingDeltaY * step * (clip.isFlipped ? -1 : 1)
             let proposed = clip.bounds.offsetBy(dx:0,dy:dy)
+            let anchor = anchors.allObjects.first(where: { $0.enclosingScrollView === scroll })
+            anchor?.controller?.willUserWheelScroll()
             clip.scroll(to:clip.constrainBoundsRect(proposed).origin)
             scroll.reflectScrolledClipView(clip)
+            anchor?.controller?.didUserWheelScroll(in: scroll, deltaY: dy)
         }
         static func target(for hit:NSView)->NSScrollView? {
             let owners = anchors.allObjects.compactMap { $0.enclosingScrollView }
@@ -307,13 +582,36 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
             }
             return nil
         }
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            if superview != nil { controller?.attach(anchor: self) }
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window != nil { Self.anchors.add(self); _ = Self.monitor }
-            else { Self.anchors.remove(self) }
+            if window != nil {
+                Self.anchors.add(self)
+                _ = Self.monitor
+                controller?.attach(anchor: self)
+            } else {
+                Self.anchors.remove(self)
+                controller?.detach(anchor: self)
+            }
+        }
+        override func setFrameSize(_ newSize: NSSize) {
+            let changed = abs(newSize.height - frame.size.height) > 0.5 || abs(newSize.width - frame.size.width) > 0.5
+            super.setFrameSize(newSize)
+            if changed { controller?.handleAnchorResize() }
         }
         override func hitTest(_ point:NSPoint)->NSView? { nil }
     }
-    func makeNSView(context:Context)->Anchor { Anchor() }
-    func updateNSView(_ view:Anchor,context:Context) {}
+    func makeNSView(context:Context)->Anchor {
+        let view = Anchor()
+        view.controller = controller
+        return view
+    }
+    func updateNSView(_ view:Anchor,context:Context) {
+        view.controller = controller
+        if view.window != nil { controller?.attach(anchor: view) }
+    }
 }
+

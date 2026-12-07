@@ -261,6 +261,80 @@ import WebKit
             try await Task.sleep(for:.milliseconds(200))
             precondition(outer.contentView.bounds.origin.y > old,"Vertical wheel should move conversation")
         }
+        final class PinProbeState: ObservableObject {
+            @Published var loaded = false
+            @Published var heights: [CGFloat] = []
+            @Published var scrollNonce = 0
+        }
+        struct PinProbeView: View {
+            @ObservedObject var state: PinProbeState
+            @ObservedObject var controller: TranscriptScrollController
+            var body: some View {
+                ScrollViewReader { reader in
+                    let jump: () -> Void = {
+                        reader.scrollTo("transcript-bottom", anchor: .bottom)
+                        controller.scrollToBottomNow()
+                        controller.scheduleScrollToBottom()
+                        DispatchQueue.main.async {
+                            guard controller.pinned else { return }
+                            reader.scrollTo("transcript-bottom", anchor: .bottom)
+                            controller.scrollToBottomNow()
+                        }
+                    }
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            if !state.loaded { ProgressView("Loading…") }
+                            ForEach(Array(state.heights.enumerated()), id: \.offset) { idx, h in
+                                if idx == state.heights.count - 1 {
+                                    RichMessage(source: "### Summary\n\n- First bullet point\n- Second bullet point\n- Third bullet point\n\n```swift\nlet x = \(idx)\n```", accent: .labelColor)
+                                        .frame(minHeight: h)
+                                } else {
+                                    Color.clear.frame(height: h)
+                                }
+                            }
+                            Color.clear.frame(height: 1).id("transcript-bottom")
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(16).background(TranscriptScrollAnchor(controller: controller))
+                    }.defaultScrollAnchor(.bottom)
+                        .onChange(of: state.heights.count) { _, _ in if state.loaded, controller.pinned { jump() } }
+                        .onChange(of: state.scrollNonce) { _, _ in controller.pinToBottom(); jump() }
+                }
+            }
+        }
+        let pinState = PinProbeState()
+        let pinController = TranscriptScrollController()
+        let pinHost = NSHostingView(rootView: PinProbeView(state: pinState, controller: pinController))
+        window.contentView = pinHost
+        try await Task.sleep(for: .milliseconds(250))
+        // Simulate async snapshot load after ProgressView had already laid out
+        pinState.loaded = true
+        pinState.heights = Array(repeating: CGFloat(120), count: 24) + [CGFloat(40)]
+        try await Task.sleep(for: .milliseconds(900))
+        let pinAnchor = views(TranscriptScrollAnchor.Anchor.self, in: pinHost).first!
+        guard let pinScroll = pinAnchor.enclosingScrollView else { fatalError("Pin probe missing scroll owner") }
+        let distOnOpen = TranscriptScrollController.distanceFromBottom(in: pinScroll)
+        precondition(pinController.pinned && !pinController.away && distOnOpen <= 2, "Initial open must land at exact bottom (dist=\(distOnOpen), pinned=\(pinController.pinned), away=\(pinController.away))")
+        // Simulate sending / receiving a tall (>85pt) message
+        pinState.heights.append(260)
+        try await Task.sleep(for: .milliseconds(600))
+        let distAfterAppend = TranscriptScrollController.distanceFromBottom(in: pinScroll)
+        precondition(pinController.pinned && !pinController.away && distAfterAppend <= 2, "Appending tall message must stay pinned at bottom (dist=\(distAfterAppend), pinned=\(pinController.pinned), away=\(pinController.away))")
+        // Simulate user scrolling upward with wheel
+        let upCg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 240, wheel2: 0, wheel3: 0)!
+        TranscriptScrollAnchor.Anchor.scrollTranscript(pinScroll, event: NSEvent(cgEvent: upCg)!)
+        try await Task.sleep(for: .milliseconds(250))
+        let distAfterUp = TranscriptScrollController.distanceFromBottom(in: pinScroll)
+        precondition(!pinController.pinned && pinController.away && distAfterUp > 120, "Upward wheel must unpin transcript (dist=\(distAfterUp), pinned=\(pinController.pinned), away=\(pinController.away))")
+        // Appending another message while scrolled up must NOT yank user back to bottom
+        pinState.heights.append(260)
+        try await Task.sleep(for: .milliseconds(400))
+        let distStillUp = TranscriptScrollController.distanceFromBottom(in: pinScroll)
+        precondition(!pinController.pinned && distStillUp > 300, "New message while scrolled up must preserve reading position (dist=\(distStillUp))")
+        // Sending a new message while scrolled up re-pins and scrolls cleanly to bottom
+        pinState.scrollNonce += 1
+        try await Task.sleep(for: .milliseconds(400))
+        let distAfterSend = TranscriptScrollController.distanceFromBottom(in: pinScroll)
+        precondition(pinController.pinned && !pinController.away && distAfterSend <= 2, "Sending while scrolled up must return cleanly to bottom (dist=\(distAfterSend), pinned=\(pinController.pinned), away=\(pinController.away))")
+        print("PASS transcript bottom pinning on initial open, rich expansion, tall append, user scroll-up, and send")
         window.contentView = rootHost
         let openWindows = windows.windows.filter(\.isVisible).count
         model.expandedDesktop = DesktopPresentation(screen:screen,changeControl:{})
