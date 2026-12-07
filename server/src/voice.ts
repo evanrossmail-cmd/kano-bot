@@ -23,7 +23,8 @@ import { recordVoice } from './usage.js';
 
 export const voiceApi = new Hono();
 
-const XAI = 'https://api.x.ai/v1';
+// Tests point this at a local stand-in; nothing else can change where speech is sent.
+const XAI = config.testMode && process.env.KANO_TEST_XAI_URL ? process.env.KANO_TEST_XAI_URL : 'https://api.x.ai/v1';
 const VOICE_MODEL = process.env.XAI_VOICE_MODEL ?? 'grok-voice-latest';
 const STT_MODEL = process.env.XAI_STT_MODEL ?? 'grok-voice-transcribe-2.0';
 const SAMPLE_RATE = 24000;
@@ -71,6 +72,20 @@ async function listVoices(): Promise<{ voices: VoiceOption[]; live: boolean }> {
 const clampSpeed = (s: unknown) => { const n = Number(s); return Number.isFinite(n) ? Math.min(1.5, Math.max(0.7, n)) : 1; };
 const langName = (code: string) => LANGUAGES.find((l) => l.code.toLowerCase() === code?.toLowerCase())?.name;
 const settingsOf = (a: Agent) => ({ voice: a.voice || 'eve', speed: clampSpeed(a.voiceSpeed), language: langName(a.voiceLanguage) ? a.voiceLanguage : 'auto' });
+
+/** Speak text in the agent's own voice (as set in its settings). Used for voice memos. */
+export async function synthesizeSpeech(agent: Agent, text: string): Promise<Buffer> {
+  const headers = await xaiHeaders();
+  if (!headers) throw Object.assign(new Error(NOT_SET_UP.error), { need: 'xai' });
+  const s = settingsOf(agent);
+  const r = await fetch(`${XAI}/tts`, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, voice_id: s.voice, language: s.language, speed: s.speed, output_format: { codec: 'mp3', sample_rate: SAMPLE_RATE } }),
+    signal: AbortSignal.timeout(60_000),
+  }).catch(() => null);
+  if (!r?.ok) throw new Error(`Speech is unavailable right now (xAI ${r?.status ?? 'unreachable'}).`);
+  return Buffer.from(await r.arrayBuffer());
+}
 
 // ---------- context the voice agent is allowed to see ----------
 const ago = (t: number) => { const s = Math.round((now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`; };

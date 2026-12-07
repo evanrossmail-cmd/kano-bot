@@ -54,7 +54,7 @@ export class Kano {
       KANO_SCRIPTED_MODEL_URL: `http://127.0.0.1:${this.modelPort}/v1`, KANO_PUBLIC_URL: this.base,
       // If this test process dies without cleaning up, the server notices and stops itself.
       KANO_TEST_PARENT_PID: String(process.pid),
-      ...(this.standinBase ? { KANO_TEST_OIDC_ISSUER: `${this.standinBase}/idp`, KANO_TEST_COMPOSIO_URL: this.standinBase } : {}),
+      ...(this.standinBase ? { KANO_TEST_OIDC_ISSUER: `${this.standinBase}/idp`, KANO_TEST_COMPOSIO_URL: this.standinBase, KANO_TEST_XAI_URL: `${this.standinBase}/xai` } : {}),
       ...this.extraEnv,
     };
   }

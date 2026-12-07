@@ -1,5 +1,7 @@
 .md .md-diagram-wrap { overflow-x: auto; padding: 4px 0; }
 .md .md-diagram { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+/* Diagrams are drawn in Mermaid's light theme on a transparent background; in dark mode their labels would be dark on dark, so they sit on a light panel. */
+:root[data-theme='dark'] .md .md-diagram { box-sizing: border-box; padding: 10px; background: #f4f1ea; }
 .md .katex { font-size: 1.04em; }
 .md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 6px 2px; margin: 8px 0; }
 .md ul.contains-task-list { padding-left: 0; list-style: none; }
@@ -9,6 +11,23 @@
 .md .footnotes ol { padding-left: 2.2em; }
 .md a.md-wikilink { padding: 0 4px; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); background: color-mix(in srgb, currentColor 7%, transparent); text-decoration: none; border-radius: 0; }
 .md a.md-wikilink:hover { background: color-mix(in srgb, currentColor 16%, transparent); text-decoration: underline; }
+
+/* Web links carry a small globe, so a link reads as one at a glance. */
+.md a[href^='http']:not(.md-wikilink):not(:has(img))::before {
+  content: ''; display: inline-block; width: 0.82em; height: 0.82em; margin-right: 0.24em; vertical-align: -0.1em;
+  background: currentColor; opacity: 0.8;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Code blocks and diagrams: the language on the left, a copy button in the top corner. */
+.md .md-code { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); max-width: 100%; }
+.md .md-code__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 2px 4px 2px 10px; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); font-size: 12px; line-height: 1.2; }
+.md .md-code__lang { display: inline-flex; align-items: center; gap: 6px; opacity: 0.72; }
+.md .md-copy { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: 0.72; }
+.md .md-copy:hover, .md .md-copy:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+.md .md-copy:focus-visible { outline: 2px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: -2px; }
+.md .md-code pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
+.md .md-code--diagram .md-diagram-wrap { padding: 8px; }
 
 /* Syntax highlighting tokens: light defaults, dark overrides for both Web data-theme and native WKWebView prefers-color-scheme */
 .md .hljs-keyword, .md .hljs-built_in, .md .hljs-selector-tag, .md .hljs-doctag { color: #006663; }

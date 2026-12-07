@@ -7,8 +7,17 @@ import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
 import './rich-markdown.css';
+import { normalizeMathDelimiters } from '../lib/math-delimiters';
 import { preprocessObsidianMarkdown } from '../lib/vault-markdown';
+import { CodeBlock } from './CodeBlock';
 import { Diagram } from './Diagram';
+
+/** The plain text of a rendered (possibly highlighted) node, for copying exactly what was written. */
+function hastText(node: any): string {
+  if (!node) return '';
+  if (node.type === 'text') return String(node.value ?? '');
+  return Array.isArray(node.children) ? node.children.map(hastText).join('') : '';
+}
 
 function urlTransform(url: string): string {
   if (/^kano-(?:wikilink|vault):/i.test(url)) return url;
@@ -41,11 +50,15 @@ function buildComponents(onWikilink?: (target: string) => void): Components {
     code: ({ node: _n, className, children, ...props }) => /\blanguage-mermaid\b/.test(className ?? '')
       ? <Diagram source={String(children).trimEnd()} />
       : <code {...props} className={className}>{children}</code>,
+    // Every code block and diagram gets a header with its language and a copy button in the top corner.
     pre: ({ node, children, ...props }) => {
       const first = node?.children?.[0];
       const cls = first && first.type === 'element' ? first.properties?.className : undefined;
-      const isMermaid = Array.isArray(cls) && cls.some((c) => String(c) === 'language-mermaid');
-      return isMermaid ? <div className="md-diagram-wrap">{children}</div> : <pre {...props}>{children}</pre>;
+      const lang = Array.isArray(cls) ? (cls.map(String).find((c) => c.startsWith('language-'))?.slice('language-'.length) ?? null) : null;
+      const code = first ? hastText(first).replace(/\n$/, '') : '';
+      return lang === 'mermaid'
+        ? <CodeBlock lang="mermaid" code={code}><div className="md-diagram-wrap">{children}</div></CodeBlock>
+        : <CodeBlock lang={lang} code={code}><pre {...props}>{children}</pre></CodeBlock>;
     },
     table: ({ node: _n, ...props }) => (
       <div className="md-table"><table {...props} /></div>
@@ -54,20 +67,6 @@ function buildComponents(onWikilink?: (target: string) => void): Components {
 }
 
 const defaultComponents = buildComponents();
-
-/** Converts LaTeX \\(...\\) and \\[...\\] delimiters to remark-math $ / $$ outside code fences and inline code. */
-function normalizeMathDelimiters(input: string): string {
-  if (!input.includes('\\(') && !input.includes('\\[')) return input;
-  const segments = input.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)/g);
-  return segments
-    .map((seg, idx) => {
-      if (idx % 2 === 1) return seg;
-      return seg
-        .replace(/\\\[([\s\S]+?)\\\]/g, (_m, body: string) => `\n$$\n${body.trim()}\n$$\n`)
-        .replace(/\\\(([^\n]+?)\\\)/g, (_m, body: string) => `$${body.trim()}$`);
-    })
-    .join('');
-}
 
 /** Assistant message & Knowledge Vault markdown: GFM, tables, code highlighting, KaTeX math, Mermaid diagrams, and optional Obsidian wikilinks/embeds. */
 export const Markdown = memo(function Markdown({

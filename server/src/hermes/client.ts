@@ -20,6 +20,8 @@ export type RunEvent =
   | { event: 'tool.completed'; tool: string; duration?: number; error?: boolean; preview?: string; tool_call_id?: string; seq: number }
   | { event: 'approval.request'; kind?: string; prompt_id: string; execution_generation: number; command?: string; description?: string; choices?: string[]; seq: number }
   | { event: 'approval.responded'; prompt_id?: string; choice?: string; seq: number }
+  | { event: 'clarify.request'; kind?: string; prompt_id: string; execution_generation: number; question: string; choices?: string[]; multi_select?: boolean; timeout_s?: number; seq: number }
+  | { event: 'clarify.settled' | 'clarify.responded'; prompt_id?: string; execution_generation?: number; seq: number }
   | { event: 'reasoning.available'; seq: number }
   | { event: 'subagent.start'; goal?: string; subagent_id?: string; delegation_id?: string; seq: number }
   | { event: 'subagent.complete'; status?: string; summary?: string; duration?: number; child_session_id?: string; delegation_id?: string; seq: number }
@@ -34,7 +36,7 @@ export interface HermesUsage { input_tokens?: number; output_tokens?: number; to
 export interface HermesRuntime { provider?: string; model?: string; route_source?: string }
 export interface HermesRunStatus {
   run_id: string; status: string; session_id?: string; output?: string; error?: string; usage?: HermesUsage; runtime?: HermesRuntime;
-  pending_controls?: { kind: string; prompt_id: string; execution_generation: number; command?: string; description?: string; choices?: string[] }[];
+  pending_controls?: { kind: string; prompt_id: string; execution_generation: number; command?: string; description?: string; choices?: string[]; question?: string; multi_select?: boolean }[];
   admission_id?: string; execution_generation?: number;
 }
 export interface HermesSession {
@@ -100,6 +102,10 @@ export class HermesClient {
   steerRun(runId: string, text: string) { return this.request('POST', `/v1/runs/${runId}/steer`, { text }); }
   approve(runId: string, body: { request_id: string; execution_generation: number; choice: 'once' | 'session' | 'always' | 'deny' }) {
     return this.request<{ status: string }>('POST', `/v1/runs/${runId}/approval`, body);
+  }
+  /** Answer a clarify question: the chosen label, a JSON list of labels for multi-select, or free text. */
+  clarify(runId: string, body: { request_id: string; execution_generation: number; answer: string }) {
+    return this.request<{ status: string }>('POST', `/v1/runs/${runId}/clarify`, body);
   }
   resolveUnknown(runId: string, body: { admission_id: string; execution_generation: number }) {
     return this.request('POST', `/v1/runs/${runId}/resolve-unknown`, body);

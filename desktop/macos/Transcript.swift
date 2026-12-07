@@ -155,9 +155,22 @@ struct TranscriptBubble: View {
             }.font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary).padding(.vertical,2).frame(maxWidth:.infinity,alignment:.center)
         } else {
                         let sections = ownerSections
+                        // Pictures stand on their own below the message, without a bubble; other files stay in it.
+                        let pictures = (line.body.attachments ?? []).filter { $0.mime?.hasPrefix("image/") == true }
+                        let audios = (line.body.attachments ?? []).filter { $0.mime?.hasPrefix("audio/") == true }
+                        let otherFiles = (line.body.attachments ?? []).filter { $0.mime?.hasPrefix("image/") != true && $0.mime?.hasPrefix("audio/") != true }
+                        let imageOnly = line.kind == "message" && line.body.role == "assistant" && line.body.streaming != true
+                            && (line.body.text ?? "").range(of:#"^\s*(?:!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"\n]*")?\)\s*)+$"#,options:.regularExpression) != nil
+                        let needsBubble = line.kind != "message" || !otherFiles.isEmpty || line.body.streaming == true
+                            || (!(line.body.text ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !imageOnly && !(line.body.voice == true && !audios.isEmpty))
+                        VStack(alignment:ownerMessage ? .trailing : .leading,spacing:6) {
+                        if needsBubble {
                         VStack(alignment: .leading, spacing: 7) {
                             if let sender = line.body.from { Text(sender.string("name")).font(.caption.bold()) }
-                            if line.kind != "message" && line.body.card != "a2ui" { Text((line.body.card ?? line.kind).capitalized).font(.caption.bold()).foregroundStyle(.secondary) }
+                            if line.kind != "message" && line.body.card != "a2ui" {
+                                let richLabel = ["product":"Products","flight":"Flights","hotel":"Hotels","event":"Calendar"][line.body.kind ?? ""] ?? "Cards"
+                                Text(line.body.card == "items" ? (line.body.title ?? richLabel) : (line.body.card ?? line.kind).capitalized).font(.caption.bold()).foregroundStyle(.secondary)
+                            }
                             if line.kind == "message", line.body.role == "assistant" {
                                 if let text = line.body.text, line.body.streaming != true,
                                    text.range(of:#"(?m)^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|[|]|.*\|.*\n\s*[:|-]|```|~~~|(?:-{3,}|_{3,}|\*{3,})\s*$)|\$[^\s$][^\n$]*\$|\$\$|\\\(|\\\[|!\[[^\]]*\]\(|\[\^[^\]]+\]"#,options:.regularExpression) != nil {
@@ -211,10 +224,12 @@ struct TranscriptBubble: View {
                                     }.font(.callout)
                                 }
                             }
-                            if let subtitle = line.body.excerpt ?? line.body.answer ?? line.body.summary { Text(subtitle).textSelection(.enabled) }
+                            if line.body.card == "question" { QuestionCardView(chatId:chat.id,seq:line.seq,card:line.body) }
+                            if line.body.card == "items", let items = line.body.items { RichCardsView(kind:line.body.kind ?? "",items:items) }
+                            if line.body.card != "question", let subtitle = line.body.excerpt ?? line.body.answer ?? line.body.summary { Text(subtitle).textSelection(.enabled) }
                             if let preview = line.body.preview { DisclosureGroup("Arguments") { Text(preview).textSelection(.enabled) } }
                             if let reactions = line.body.reactions, !reactions.isEmpty { Text(reactions.map(\.emoji).joined(separator:" ")) }
-                            if let files = line.body.attachments { ForEach(files) { AttachmentButton(file:$0) } }
+                            if !otherFiles.isEmpty { ForEach(otherFiles) { AttachmentButton(file:$0) } }
                             if line.body.card == "approval", let id = line.body.approvalId {
                                 if line.body.status == "pending" {
                                     ApprovalActions(id:id,choices:line.body.choices ?? [],payload:line.body.payload)
@@ -271,6 +286,11 @@ struct TranscriptBubble: View {
                          })
                          .frame(maxWidth:680,alignment:ownerMessage ? .trailing : .leading)
                          .frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
+                        }
+                        if imageOnly, let text = line.body.text { RichMessage(source:text,accent:linkColour).frame(maxWidth:480,alignment:.leading) }
+                        if !pictures.isEmpty { MessageImages(files:pictures,trailing:ownerMessage) }
+                        ForEach(audios) { VoiceMemoView(file:$0,transcript:line.body.voice == true ? line.body.text : nil) }
+                        }.frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
         }
     }
 }
@@ -435,4 +455,51 @@ struct TranscriptSteps:View {
 struct TranscriptBottom:PreferenceKey {
     static let defaultValue = CGFloat.zero
     static func reduce(value:inout CGFloat,nextValue:()->CGFloat) { value = nextValue() }
+}
+
+/// Pictures in a message, shown on their own at their natural size (never stretched), without a bubble.
+/// Right-click, or the VoiceOver actions, offer Save and Copy.
+struct MessageImages:View {
+    let files:[FileAttachment]
+    let trailing:Bool
+    var body:some View {
+        VStack(alignment:trailing ? .trailing : .leading,spacing:6) { ForEach(files) { MessageImage(file:$0) } }
+    }
+}
+private struct MessageImage:View {
+    let file:FileAttachment
+    @EnvironmentObject private var model:Model
+    @State private var image:NSImage?
+    @State private var data:Data?
+    @State private var failed = false
+    var body:some View {
+        Group {
+            if let image {
+                Image(nsImage:image).resizable().interpolation(.high).aspectRatio(contentMode:.fit)
+                    .frame(maxWidth:min(480,image.size.width),maxHeight:min(420,image.size.height))
+            } else if failed {
+                AttachmentButton(file:file)
+            } else {
+                Rectangle().fill(Color.primary.opacity(0.06)).frame(width:180,height:110)
+            }
+        }
+        .accessibilityElement(children:.ignore).accessibilityLabel(file.name).accessibilityAddTraits(.isImage)
+        .secondaryActions(file.name) {
+            PanelAction("Save image…") { save() }.disabled(data == nil)
+            PanelAction("Copy image") { if let image { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]) } }.disabled(image == nil)
+        }
+        .task(id:file.id) {
+            do {
+                let (bytes,response) = try await URLSession.shared.data(from:model.endpoint("attachments/" + file.id))
+                guard (response as? HTTPURLResponse)?.statusCode == 200, let picture = NSImage(data:bytes) else { failed = true; return }
+                data = bytes; image = picture
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+    }
+    private func save() {
+        guard let data else { return }
+        let panel = NSSavePanel(); panel.nameFieldStringValue = URL(fileURLWithPath:file.name).lastPathComponent
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do { try data.write(to:destination,options:.atomic) } catch { model.report(error) }
+    }
 }

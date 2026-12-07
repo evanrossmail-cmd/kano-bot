@@ -13,6 +13,7 @@ import { takeChatNotes } from './notes.js';
 import { notify } from './notifications.js';
 import { resolveRunOrchestrator, runPlannerPass, runReviewerPass } from './orchestrator.js';
 import { autoDecisionForHermesApproval, expireApprovalsForRun, openApproval, pauseState, recordAutoApproval } from './policy.js';
+import { expireQuestionsForRun, openQuestion, settleQuestion } from './questions.js';
 import { bindRunAttributionsToRow, buildPreTurnMemoryContext, schedulePostTurnRetention } from './memory/orchestrator.js';
 import { isChatPrivate } from './memory/policies.js';
 import type { Agent, Chat, Limits, MessageBody, RunRecord, ToolBody } from './types.js';
@@ -174,6 +175,7 @@ function instructionsFor(agent: Agent, chat: Chat, run: any, memoryBlock = '', s
     `This conversation is "${chat.title}".`,
     'Keep replies short by default: the answer first, then only the detail that is needed. The owner can ask for more.',
     'Kano tools: show_briefing for structured visual summaries and plans; show_weather for forecasts; draft_email for any email (it is shown for review and is only ever sent by the owner); task_update to show progress on longer work; save_document for anything worth keeping.',
+    'Presenting: show_cards for products, flights, hotels or calendar events (real details only); clarify to ask the owner a question with tappable choices when you need their decision; react_with_emoji to answer with a single emoji when nothing more is needed; send_voice_memo when the owner wants to hear something.',
     'Choosing tools: answer from what you already know when that is enough. To look something up online, use web_search and web_extract; open a browser on a computer only for a site that has to be used by hand (signing in, clicking through, filling in a form) or when web search cannot get it. Use a computer (the computer_* tools or computer_use) when the task needs commands, code, files or a desktop app, not to check or demonstrate something you can answer directly.',
     'Memory & Knowledge Vault tools: remember_fact (or save to project/global/agent scope), memory_update (correct/supersede outdated info), forget_fact (delete authorized memories), recall_facts / brain_recall (search long-term memory & Obsidian vault), brain_reflect (reason across accumulated knowledge), memory_explain (inspect exact memory sources used in this chat), vault_list / vault_read / vault_write / vault_search / vault_delete (Obsidian Markdown knowledge base).',
     'When the owner gives natural-language memory instructions ("Remember this", "Forget this", "Save this to the project", "Add this to my knowledge base", "What do you remember about...", "Where did you get that?", "Update what you know"), ALWAYS execute the corresponding tool rather than only acknowledging conversationally.',
@@ -445,6 +447,19 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         }
         setActivity('working', 'Continuing');
         return;
+      case 'clarify.request': {
+        flush();
+        db.prepare("UPDATE runs SET status='waiting' WHERE id=? AND status='running'").run(run.id);
+        openQuestion({ run, chat, agent }, ev);
+        setLive(chat.id, agent.id, { state: 'waiting', activity: { kind: 'waiting', text: `Waiting for your answer: ${clip(ev.question || 'a question', 80)}`, since: now() } });
+        return;
+      }
+      case 'clarify.settled':
+      case 'clarify.responded':
+        if (ev.prompt_id) settleQuestion(chat.id, ev.prompt_id);
+        db.prepare("UPDATE runs SET status='running' WHERE id=? AND status='waiting'").run(run.id);
+        setActivity('working', 'Continuing');
+        return;
       case 'subagent.start':
         setActivity('messaging', ev.goal ? `A helper is working on: ${clip(ev.goal, 60)}` : 'A helper is working');
         return;
@@ -541,7 +556,10 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         await settle(run, agent, chat, before, 'interrupted', { error: 'Outcome unknown after a gateway restart.' });
         return;
       }
-      if (st.status === 'waiting_for_approval') for (const c of st.pending_controls ?? []) if (c.kind === 'approval') await handle({ event: 'approval.request', ...c, seq: afterSeq } as RunEvent);
+      for (const c of st.pending_controls ?? []) {
+        if (c.kind === 'approval' && st.status === 'waiting_for_approval') await handle({ event: 'approval.request', ...c, seq: afterSeq } as RunEvent);
+        if (c.kind === 'clarify') await handle({ event: 'clarify.request', ...c, question: c.question ?? '', seq: afterSeq } as RunEvent);
+      }
       await new Promise((r) => setTimeout(r, 800));
     }
   } finally {
@@ -586,6 +604,7 @@ function finish(runId: string, status: string, r: { output?: string; error?: str
   for (const key of pendingActivity.keys()) if (key.startsWith(`${run.session_id}:`)) pendingActivity.delete(key);
   db.prepare('UPDATE runs SET status=?, ended_at=?, output=COALESCE(?, output), error=? WHERE id=?').run(status, now(), r.output ?? null, r.error ?? null, runId);
   expireApprovalsForRun(runId);
+  expireQuestionsForRun(run.chat_id, runId);
   settleTurnContext(run.session_id, runId, !!run.hermes_run_id);
   for (const row of db.prepare("SELECT seq, body FROM rows WHERE chat_id=? AND kind='tool' AND json_extract(body,'$.runId')=? AND json_extract(body,'$.status') IN ('running','awaiting-approval')").all(run.chat_id, runId) as any[]) {
     updateRow(run.chat_id, row.seq, { ...JSON.parse(row.body), status: status === 'completed' ? 'done' : 'error' });

@@ -373,6 +373,28 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
   };
   const counts = new Map<string, number>();
   for (const r of body.reactions ?? []) counts.set(r.emoji, (counts.get(r.emoji) ?? 0) + 1);
+  // Pictures stand on their own, without a bubble around them; other files stay in the bubble as chips.
+  const images = (body.attachments ?? []).filter(isPicture);
+  const audios = (body.attachments ?? []).filter((a) => a.mime.startsWith('audio/'));
+  const files = (body.attachments ?? []).filter((a) => !isPicture(a) && !a.mime.startsWith('audio/'));
+  const imageOnly = !user && !body.streaming && IMAGE_ONLY.test(body.text ?? '');
+  // A voice memo is its audio, with the transcript a tap away, so its text is not repeated in a bubble.
+  const showBubble = files.length > 0 || !!body.streaming || (!!body.text?.trim() && !imageOnly && !(body.voice && audios.length));
+  const media = images.length > 0 || audios.length > 0 || imageOnly ? (
+    <div className="msg__media">
+      {imageOnly && <div className="msg__media-md"><Markdown text={body.text!} /></div>}
+      {images.map((a) => <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="msg-image"><img src={`/api/attachments/${a.id}`} alt={a.name} loading="lazy" /></a>)}
+      {audios.map((a) => (
+        <div key={a.id} className="voice-memo">
+          <span className="voice-memo__label"><Mic size={13} aria-hidden /> {body.voice ? 'Voice memo' : a.name}</span>
+          <audio controls preload="metadata" src={`/api/attachments/${a.id}`} aria-label={body.voice ? 'Voice memo' : a.name} />
+          {body.voice && body.text && <details className="voice-memo__transcript"><summary>Transcript</summary><p>{body.text}</p></details>}
+        </div>
+      ))}
+    </div>
+  ) : null;
+  const reactors = new Map<string, string[]>();
+  for (const r of body.reactions ?? []) reactors.set(r.emoji, [...(reactors.get(r.emoji) ?? []), r.by === 'owner' ? 'You' : (members.find((m) => m.id === r.by)?.name ?? (r.by === agent.id ? agent.name : 'An agent'))]);
 
   return (
     <div className={`msg ${user ? 'is-user' : 'is-agent'}`} style={author ? agentVars(author.avatarColor) : undefined} data-seq={row.seq}>
@@ -381,10 +403,12 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
         <div className="msg__author"><Avatar shape={author.avatarShape} color={author.avatarColor} size={18} /> {author.name}</div>
       )}
       <div className="msg__line">
-        <div className={`bubble ${user ? 'is-user' : 'is-agent'}${body.streaming ? ' is-streaming' : ''}`}>
-          {!!body.attachments?.length && <Attachments list={body.attachments} />}
-          {user ? <div className="bubble__plain">{sections.length > 1 ? sections.map((section, i) => <div className="bubble__section" key={i}>{section}</div>) : body.text}</div> : <Markdown text={body.text || (body.streaming ? '…' : '')} />}
-        </div>
+        {showBubble ? (
+          <div className={`bubble ${user ? 'is-user' : 'is-agent'}${body.streaming ? ' is-streaming' : ''}`}>
+            {files.length > 0 && <Attachments list={files} />}
+            {user ? (body.text ? <div className="bubble__plain">{sections.length > 1 ? sections.map((section, i) => <div className="bubble__section" key={i}>{section}</div>) : body.text}</div> : null) : (imageOnly ? null : <Markdown text={body.text || (body.streaming ? '…' : '')} />)}
+          </div>
+        ) : media}
         <div className="msg__side">
           <span className="msg__time">{clock(row.createdAt)}</span>
           {!body.streaming && (
@@ -400,15 +424,20 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
           )}
         </div>
       </div>
+      {showBubble && media}
       {!user && !body.streaming && attributions && attributions.length > 0 && (
         <MemoryCitations items={attributions} onFlag={onFlagAttr} />
       )}
       {counts.size > 0 && (
-        <div className="reactions">{[...counts].map(([e, n]) => <button key={e} type="button" className="reaction" onClick={() => react(e)} title="Remove your reaction">{e}{n > 1 ? ` ${n}` : ''}</button>)}</div>
+        <div className="reactions">{[...counts].map(([e, n]) => <button key={e} type="button" className="reaction" onClick={() => react(e)} title={`${(reactors.get(e) ?? []).join(', ')}${(reactors.get(e) ?? []).includes('You') ? ' · click to remove yours' : ' · click to add yours'}`}>{e}{n > 1 ? ` ${n}` : ''}</button>)}</div>
       )}
     </div>
   );
 }
+
+const isPicture = (a: Attachment) => /^image\/(png|jpeg|gif|webp)$/.test(a.mime);
+/** A reply that is nothing but Markdown images. */
+const IMAGE_ONLY = /^\s*(?:!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"\n]*")?\)\s*)+$/;
 
 function Attachments({ list }: { list: Attachment[] }) {
   return (

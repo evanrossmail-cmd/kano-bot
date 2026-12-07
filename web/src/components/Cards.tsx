@@ -1,8 +1,8 @@
 // Typed chat cards. The server decides which card to show and validates every
 // action; nothing here renders model-written markup or runs model-written code.
 import { useEffect, useState } from 'react';
-import { Check, CloudSun, Droplets, FileText, FlaskConical, ListChecks, Mail, Plug, ShieldAlert, Wind, Wrench } from 'lucide-react';
-import type { Agent, ApprovalChoice, CardBody, Chat, EmailDraft, Row, Task } from '@shared/types';
+import { BedDouble, CalendarDays, Check, CircleHelp, Clock, CloudSun, Droplets, ExternalLink, FileText, FlaskConical, ListChecks, Mail, MapPin, Plane, Plug, ShieldAlert, ShoppingBag, Star, Wind, Wrench } from 'lucide-react';
+import type { Agent, ApprovalChoice, CardBody, Chat, EmailDraft, RichItem, Row, Task } from '@shared/types';
 import { api, ApiError } from '../lib/api';
 import { AppLogo, useConnect } from './apps';
 import { ago, dateTime } from '../lib/format';
@@ -53,6 +53,8 @@ export function Card({ row, body, agent, chatId, chatAgentId, task }: Props) {
     case 'request': return <RequestCard body={body} />;
     case 'experiment': return <ExperimentCard body={body} />;
     case 'setup': return <SetupCard body={body} agent={agent} />;
+    case 'question': return <QuestionCard body={body} row={row} chatId={chatId} />;
+    case 'items': return <ItemsCard body={body} />;
   }
 }
 
@@ -323,5 +325,114 @@ function SetupCard({ body, agent }: { body: CardOf<'setup'>; agent: Agent }) {
       <p className="card__text">{body.detail}</p>
       <div className="card__actions"><Button size="sm" variant="agent" onClick={go}>{body.need === 'model' ? 'Choose a model' : 'Set it up'}</Button></div>
     </Shell>
+  );
+}
+
+// ---------- question (the agent asks; tap a choice, pick several, or type an answer) ----------
+function QuestionCard({ body, row, chatId }: { body: CardOf<'question'>; row: Row; chatId: string }) {
+  const { busy, run } = useAction();
+  const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [other, setOther] = useState('');
+  const pending = body.status === 'pending';
+  const send = (answer: string | string[]) => run(async () => { setError(null); await api.post(`/chats/${chatId}/rows/${row.seq}/answer`, { answer }); }, (m) => setError(m));
+  const toggle = (c: string) => setPicked((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]));
+  return (
+    <Shell icon={<CircleHelp size={16} />} title="Question" tone={pending ? 'attention' : body.status === 'expired' ? 'muted' : undefined}>
+      <p className="card__text question__text">{body.question}</p>
+      {pending ? (
+        <>
+          {body.choices.length > 0 && (
+            <div className="question__choices" role={body.multiSelect ? 'group' : undefined} aria-label="Choices">
+              {body.choices.map((c, i) => body.multiSelect ? (
+                <label key={c} className={`question__choice is-check${picked.includes(c) ? ' is-on' : ''}`}>
+                  <input type="checkbox" checked={picked.includes(c)} onChange={() => toggle(c)} disabled={busy} />
+                  <span>{c}</span>{body.recommended === i && <Badge>Recommended</Badge>}
+                </label>
+              ) : (
+                <button key={c} type="button" className="question__choice" onClick={() => void send(c)} disabled={busy}>
+                  <span>{c}</span>{body.recommended === i && <Badge>Recommended</Badge>}
+                </button>
+              ))}
+            </div>
+          )}
+          <form className="question__other" onSubmit={(e) => { e.preventDefault(); if (other.trim()) void send(other.trim()); }}>
+            <input className="text-input" value={other} onChange={(e) => setOther(e.target.value)} placeholder={body.choices.length ? 'Or type your own answer' : 'Type your answer'} aria-label="Your answer" maxLength={4000} disabled={busy} />
+            <Button size="sm" variant="agent" type="submit" disabled={busy || !other.trim()}>Send</Button>
+          </form>
+          {(body.multiSelect || body.skippable) && (
+            <div className="card__actions">
+              {body.multiSelect && <Button size="sm" variant="agent" busy={busy} disabled={!picked.length} onClick={() => void send(body.choices.filter((c) => picked.includes(c)))}>Send {picked.length || ''} {picked.length === 1 ? 'choice' : 'choices'}</Button>}
+              {body.skippable && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send('skip')}>Skip</Button>}
+            </div>
+          )}
+        </>
+      ) : body.status === 'answered' ? (
+        <p className="card__answer"><Check size={13} /> {body.answer}</p>
+      ) : (
+        <p className="card__fine">No longer waiting for an answer.</p>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+    </Shell>
+  );
+}
+
+// ---------- rich cards: products, flights, hotels, calendar events ----------
+const ITEMS_META: Record<CardOf<'items'>['kind'], { icon: React.ReactNode; label: string }> = {
+  product: { icon: <ShoppingBag size={16} />, label: 'Products' },
+  flight: { icon: <Plane size={16} />, label: 'Flights' },
+  hotel: { icon: <BedDouble size={16} />, label: 'Hotels' },
+  event: { icon: <CalendarDays size={16} />, label: 'Calendar' },
+};
+function Rating({ value, reviews }: { value?: number; reviews?: number }) {
+  if (value == null) return null;
+  return <span className="rich__rating" aria-label={`Rated ${value} out of 5${reviews ? ` from ${reviews} reviews` : ''}`}><Star size={12} aria-hidden /> {value.toFixed(1)}{reviews != null && <i> ({reviews.toLocaleString('en-GB')})</i>}</span>;
+}
+const Link = ({ url, label = 'View' }: { url?: string; label?: string }) => url ? <a className="rich__link" href={url} target="_blank" rel="noreferrer noopener">{label} <ExternalLink size={12} aria-hidden /></a> : null;
+
+function ItemsCard({ body }: { body: CardOf<'items'> }) {
+  const meta = ITEMS_META[body.kind];
+  return (
+    <Shell icon={meta.icon} title={body.title || meta.label}>
+      <div className={`rich rich--${body.kind}`}>
+        {body.items.map((it, i) => <RichEntry key={i} kind={body.kind} it={it} />)}
+      </div>
+    </Shell>
+  );
+}
+function RichEntry({ kind, it }: { kind: CardOf<'items'>['kind']; it: RichItem }) {
+  if (kind === 'flight') return (
+    <article className="rich__item rich__flight">
+      <div className="rich__route"><b>{it.from}</b><Plane size={13} aria-hidden /><b>{it.to}</b></div>
+      <div className="rich__times"><span>{it.depart}</span>{it.arrive && <span>→ {it.arrive}</span>}</div>
+      <div className="rich__meta">{[it.airline, it.flightNumber, it.duration, it.stops == null ? null : it.stops === 0 ? 'Nonstop' : `${it.stops} stop${it.stops > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</div>
+      {it.detail && <p className="rich__detail">{it.detail}</p>}
+      <div className="rich__foot">{it.price && <span className="rich__price">{it.price}</span>}<Link url={it.url} label="Book" /></div>
+    </article>
+  );
+  if (kind === 'event') return (
+    <article className="rich__item rich__event">
+      <div className="rich__when"><Clock size={13} aria-hidden /> {it.allDay ? `${it.start} · All day` : `${it.start}${it.end ? ` – ${it.end}` : ''}`}</div>
+      <b className="rich__title">{it.title}</b>
+      {(it.location || it.calendar) && <div className="rich__meta">{it.location && <span><MapPin size={12} aria-hidden /> {it.location}</span>}{it.calendar && <span>{it.calendar}</span>}</div>}
+      {it.detail && <p className="rich__detail">{it.detail}</p>}
+      <Link url={it.url} label="Open" />
+    </article>
+  );
+  return (
+    <article className="rich__item rich__tile">
+      {it.image && <img className="rich__image" src={it.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+      <div className="rich__body">
+        <b className="rich__title">{it.url ? <a href={it.url} target="_blank" rel="noreferrer noopener">{it.title}</a> : it.title}</b>
+        <div className="rich__meta">
+          {it.price && <span className="rich__price">{it.price}</span>}
+          <Rating value={it.rating} reviews={it.reviews} />
+          {kind === 'product' && it.store && <span>{it.store}</span>}
+          {kind === 'hotel' && it.location && <span><MapPin size={12} aria-hidden /> {it.location}</span>}
+        </div>
+        {kind === 'hotel' && (it.checkIn || it.checkOut) && <div className="rich__meta">{[it.checkIn && `In ${it.checkIn}`, it.checkOut && `Out ${it.checkOut}`].filter(Boolean).join(' · ')}</div>}
+        {it.detail && <p className="rich__detail">{it.detail}</p>}
+      </div>
+    </article>
   );
 }

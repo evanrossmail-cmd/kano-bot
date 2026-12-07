@@ -94,7 +94,29 @@ export interface MessageBody {
   runId?: string;
   attachments?: Attachment[];
   reactions?: Reaction[];
+  /** A voice memo: the attachment is the spoken audio and `text` is its transcript. */
+  voice?: boolean;
 }
+
+/** One entry of a rich card. Which fields apply depends on the card's kind; the server checks them. */
+export interface RichItem {
+  title: string;
+  url?: string;
+  image?: string;
+  detail?: string;
+  price?: string;
+  rating?: number;
+  reviews?: number;
+  /** product */
+  store?: string;
+  /** flight */
+  airline?: string; flightNumber?: string; from?: string; to?: string; depart?: string; arrive?: string; duration?: string; stops?: number;
+  /** hotel */
+  location?: string; checkIn?: string; checkOut?: string;
+  /** calendar event */
+  start?: string; end?: string; allDay?: boolean; calendar?: string;
+}
+export type RichKind = 'product' | 'flight' | 'hotel' | 'event';
 
 export interface ToolBody {
   type: 'tool';
@@ -139,6 +161,15 @@ export type CardBody =
   | { type: 'card'; card: 'connect'; toolkit: string; toolkitName: string; logo?: string; reason: string; status: 'pending' | 'connected' | 'skipped' | 'unavailable'; /** The agent that asked, and whether connecting from this card gave it access. */ agentId?: string; granted?: boolean; resumeError?: string; resumeRunId?: string }
   | { type: 'card'; card: 'request'; requestId: string; fromAgentId: string; toAgentId: string; teamChatId: string; summary: string; status: 'running' | 'answered' | 'failed' | 'refused'; answer?: string }
   | { type: 'card'; card: 'experiment'; experimentId: string; title: string }
+  | {
+      /** A question from the agent (Hermes's clarify tool): tap a choice, pick several, or type an answer. */
+      type: 'card'; card: 'question'; promptId: string; generation: number; runId: string;
+      question: string; choices: string[]; multiSelect: boolean;
+      /** Hermes's exact labels, sent back when a choice is picked; `choices` are the same without its "(Recommended)" tag. */
+      rawChoices?: string[]; recommended?: number; skippable?: boolean;
+      status: 'pending' | 'answered' | 'expired'; answer?: string;
+    }
+  | { type: 'card'; card: 'items'; kind: RichKind; title?: string; items: RichItem[] }
   | { type: 'card'; card: 'setup'; need: 'model' | 'computer' | 'orgo' | 'composio' | 'xai' | 'honcho'; title: string; detail: string };
 
 export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny';

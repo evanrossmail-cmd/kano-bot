@@ -43,6 +43,7 @@ struct Line: Decodable, Identifiable {
         struct Reaction:Decodable { let emoji:String }
         let reactions:[Reaction]?
         let interim:Bool?; let streaming:Bool?; let payload: Value?; let choices: [String]?; let attachments: [FileAttachment]?
+        let question:String?; let multiSelect,skippable,voice:Bool?; let recommended:Int?; let kind:String?; let items:[Value]?
     }
     let createdAt:Double
     let updatedSeq: Int

@@ -163,6 +163,8 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
   // Dangerous actions always ask the owner; no auxiliary model decides on their behalf.
   setPath(doc, ['approvals', 'mode'], 'manual');
   setPath(doc, ['approvals', 'timeout'], 900);
+  // A question card (the clarify tool) waits for the owner as long as a run may last, not Hermes's 90-second default.
+  setPath(doc, ['clarify', 'timeout'], 1800);
   setPath(doc, ['security', 'redact_secrets'], true);
   setPath(doc, ['delegation', 'max_spawn_depth'], 1);
   setPath(doc, ['delegation', 'max_concurrent_children'], 3);

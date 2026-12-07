@@ -20,9 +20,10 @@ import { log } from '../lib/log.js';
 import { forgetModelCache, providerOptions, validateModel } from '../models.js';
 import { listNotifications, markNotificationsRead } from '../notifications.js';
 import { addRule, deleteRule, listApprovals, listRules, pauseState, resolveApproval, setPaused } from '../policy.js';
+import { answerQuestion } from '../questions.js';
 import { armQueuedPrompts, clearQueuedPrompts, dispatchQueuedPrompt, drainAllQueuedPrompts, enqueuePrompt, listQueuedPrompts, removeQueuedPrompt, updateQueuedPrompt } from '../prompt-queue.js';
 import { listRequests } from '../requests.js';
-import { activeRuns, getRun, hermesRunIdOf, limits, listRuns, pump, stopChat, stopRun, stopTree } from '../runs.js';
+import { activeRuns, getRun, getRunRow, hermesRunIdOf, limits, listRuns, pump, stopChat, stopRun, stopTree } from '../runs.js';
 import { installSkill, listSkills, listToolsets, readSkill, searchHub, setSkillEnabled } from '../skills.js';
 import { executeSlashCommand, stopAllChatAutomations } from '../slash.js';
 import { terminalTarget } from '../terminal.js';
@@ -618,6 +619,19 @@ coreApi.post('/chats/:id/stop', async (c) => {
   return c.json({ ok: true });
 });
 coreApi.post('/chats/:id/read', (c) => { const chat = chatOf(c); if (!chat) return notFound(c); markRead(chat.id); return c.json({ ok: true }); });
+
+/** Answer an agent's question card: `answer` is the chosen or typed text, or a list of labels for multi-select. */
+coreApi.post('/chats/:id/rows/:seq/answer', async (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  const b = await body(c);
+  const raw = Array.isArray(b.answer) ? strList(b.answer, 4).map((x) => x.slice(0, 200)) : str(b.answer, 4000);
+  const r = await answerQuestion(chat.id, Number(c.req.param('seq')), raw, {
+    profileOf: (id) => getAgent(id)?.profile ?? null,
+    runOf: (id) => getRunRow(id) ?? null,
+  });
+  return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status);
+});
 
 coreApi.post('/chats/:id/rows/:seq/react', async (c) => {
   const chat = chatOf(c);

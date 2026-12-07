@@ -111,6 +111,7 @@ function effectiveToolsets(r: any): string[] {
   const stored: string[] = JSON.parse(r.toolsets || '[]');
   const set = new Set(stored.length ? stored : BASE_TOOLSETS);
   set.add('kano');
+  set.add('clarify'); // question cards: ask the owner with tappable choices
   for (const t of LOCAL_TOOLSETS) { if (r.exec_target === 'local' || r.exec_target === 'host') set.add(t); else set.delete(t); }
   if (r.exec_target === 'host') set.add('computer_use'); else set.delete('computer_use');
   return [...set];

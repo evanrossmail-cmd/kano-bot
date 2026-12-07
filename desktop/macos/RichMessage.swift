@@ -145,6 +145,13 @@ private struct RichMessageSurface:NSViewRepresentable {
         var mermaidInjected = false
         func webView(_ view:WKWebView,didFinish navigation:WKNavigation!) { ready = true; render(view) }
         func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
+            if message.name == "copy" {
+                // The copy button on a code block or diagram: the page cannot reach the clipboard itself.
+                guard let text = message.body as? String else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType:.string)
+                return
+            }
             if message.name == "mermaid" {
                 guard !mermaidInjected, let view = message.webView else { return }
                 mermaidInjected = true
@@ -188,6 +195,7 @@ private struct RichMessageSurface:NSViewRepresentable {
         }
         config.userContentController.add(context.coordinator,name:"height")
         config.userContentController.add(context.coordinator,name:"mermaid")
+        config.userContentController.add(context.coordinator,name:"copy")
         config.userContentController.addUserScript(WKUserScript(source:Self.script,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         let view = WKWebView(frame:.zero,configuration:config)
         view.setValue(false,forKey:"drawsBackground")
@@ -258,6 +266,7 @@ private struct RichMessageSurface:NSViewRepresentable {
     static func dismantleNSView(_ view:WKWebView,coordinator:Coordinator) {
         view.configuration.userContentController.removeScriptMessageHandler(forName:"height")
         view.configuration.userContentController.removeScriptMessageHandler(forName:"mermaid")
+        view.configuration.userContentController.removeScriptMessageHandler(forName:"copy")
         RichMessageRuntime.live.remove(view)
     }
 }

@@ -19,6 +19,7 @@ import './tools-core.js';
 import './tools-computer.js';
 import './tools-secrets.js';
 import './tools-devices.js';
+import './tools-present.js';
 
 /**
  * Endpoints the kano-bridge Hermes plugin calls. Loopback only, and each call

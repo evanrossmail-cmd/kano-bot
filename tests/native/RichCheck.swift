@@ -53,6 +53,15 @@ func webViews(in view: NSView) -> [WKWebView] {
                 default: ok = h > 40 && (r["table"] as? Bool ?? false)
                 }
                 if !ok { failures.append("\(kind)#\(i): \(raw)") }
+                // The copy button in a code block's top corner puts exactly that code on the Mac clipboard.
+                if kind == "code" && i == 0 {
+                    NSPasteboard.general.clearContents()
+                    _ = try? await view.evaluateJavaScript("document.querySelector('.md-copy').click(); true")
+                    try? await Task.sleep(for: .milliseconds(300))
+                    let copied = NSPasteboard.general.string(forType: .string)
+                    if copied != "let x = 42\nprint(x)" { failures.append("copy button copied \(String(describing: copied))") }
+                    else { print("PASS copy button copies the code block to the clipboard") }
+                }
             }
             let pids = Set(views.compactMap { $0.value(forKey: "_webProcessIdentifier") as? Int32 })
             print("views=\(views.count) webProcesses=\(pids.count) elapsed=\(Int(Date().timeIntervalSince(started) * 1000))ms")

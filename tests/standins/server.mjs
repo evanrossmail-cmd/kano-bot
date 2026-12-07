@@ -55,10 +55,21 @@ const acctOut = (a) => ({
 });
 const sessionOut = (id) => ({ session_id: id, mcp: { type: 'http', url: `${BASE}/mcp/${id}` }, tool_router_tools: [], config: { user_id: sessions.get(id) } });
 
+const spoken = []; // what Kano asked the speech stand-in to say
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, BASE);
   const p = url.pathname;
   try {
+    // ----- speech (stands in for xAI text-to-speech, used by voice memos) -----
+    if (p === '/xai/tts/voices') return json(res, 200, { voices: [{ voice_id: 'eve', name: 'Eve' }] });
+    if (p === '/xai/tts' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      spoken.push({ text: body.text, voice: body.voice_id, auth: req.headers.authorization ?? '' });
+      // A real, tiny MPEG audio frame header followed by silence; enough for players to accept it.
+      const frame = Buffer.concat([Buffer.from([0xff, 0xf3, 0x14, 0xc4]), Buffer.alloc(140)]);
+      res.writeHead(200, { 'content-type': 'audio/mpeg' });
+      return res.end(Buffer.concat(Array(20).fill(frame)));
+    }
     // ----- identity provider -----
     if (p === '/idp/.well-known/openid-configuration') {
       return json(res, 200, { issuer: `${BASE}/idp`, authorization_endpoint: `${BASE}/idp/authorize`, token_endpoint: `${BASE}/idp/token`, jwks_uri: `${BASE}/idp/jwks`, response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic'], scopes_supported: ['openid', 'email', 'profile'] });
@@ -108,7 +119,7 @@ const server = http.createServer(async (req, res) => {
       accounts.set(a.id, a);
       return json(res, 200, { id: a.id });
     }
-    if (p === '/__test/state') return json(res, 200, { accounts: [...accounts.values()], sessions: [...sessions], executed, client: CLIENT, key: KEY });
+    if (p === '/__test/state') return json(res, 200, { accounts: [...accounts.values()], sessions: [...sessions], executed, client: CLIENT, key: KEY, spoken });
 
     // ----- connection platform: API -----
     if (p.startsWith('/api/v3')) {
