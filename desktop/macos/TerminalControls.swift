@@ -76,7 +76,7 @@ struct SquareChoices<Value:Hashable>:View {
         let option = row.element, on = row.offset == chosen
         return Button { if option.value != selection { selection = option.value } } label:{
             Text(option.title).font(.system(size:12,weight:on ? .semibold : .regular,design:.monospaced)).multilineTextAlignment(.leading)
-                .padding(.horizontal,9).padding(.vertical,6).frame(maxWidth:fill ? .infinity : nil,alignment:.leading)
+                .padding(.horizontal,9).padding(.vertical,fill ? 0 : 6).frame(maxWidth:fill ? .infinity : nil,minHeight:fill ? 28 : nil,alignment:.leading)
                 .foregroundStyle(on ? Color.canvas : Color.primary).background(on ? Color.primary : Color.floating)
                 .overlay { if !fill { Rectangle().strokeBorder(Color.primary.opacity(0.28)).allowsHitTesting(false) } }
                 .contentShape(Rectangle())
@@ -96,7 +96,7 @@ struct SquareChoices<Value:Hashable>:View {
                     }
                     ScrollViewReader { reader in
                         ScrollView { LazyVStack(spacing:0) { ForEach(shown,id:\.offset) { choice($0,fill:true) } } }
-                            .frame(height:170).onAppear { if let chosen { reader.scrollTo(chosen,anchor:.center) } }
+                            .frame(height:168).onAppear { if let chosen { reader.scrollTo(chosen,anchor:chosen < 3 ? .top : .center) } }
                     }
                 }.background(Color.floating).border(Color.primary.opacity(0.28))
             }

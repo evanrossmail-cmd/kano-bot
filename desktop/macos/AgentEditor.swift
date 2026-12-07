@@ -24,6 +24,7 @@ struct AgentEditor:View {
     @State private var pendingLocal = false
     @State private var busy = false
     @State private var loadedSoul = false
+    @State private var loadedSkills = false
     init(agent:Agent,initial:String = "Identity") {
         _tab = State(initialValue:initial)
         self.agent = agent; _speed = State(initialValue:agent.voiceSpeed)
@@ -71,8 +72,44 @@ struct AgentEditor:View {
         let data:Value = try await model.request(path + "/models?refresh=1")
         providers = data["providers"].elements; customEndpoint = data.string("customBaseUrl")
     }
+    var providerOptions:[(value:String,title:String)] {
+        var seen = Set<String>()
+        var list:[(value:String,title:String)] = []
+        for item in providers {
+            let slug = item.string("slug")
+            guard !slug.isEmpty, seen.insert(slug).inserted else { continue }
+            let name = item.string("name")
+            list.append((value:slug,title:name.isEmpty ? slug : name))
+        }
+        if !agent.provider.isEmpty, seen.insert(agent.provider).inserted {
+            list.append((value:agent.provider,title:agent.provider))
+        }
+        return list
+    }
+    var unavailableProviders:Set<String> {
+        Set(providers.filter { $0.string("access") == "unsupported" }.map { $0.string("slug") })
+    }
+    func voiceOptions(from data:Value) -> [(value:String,title:String)] {
+        var seen = Set<String>()
+        var list:[(value:String,title:String)] = []
+        for item in data["voices"].elements {
+            let id = item.identifier
+            guard !id.isEmpty, seen.insert(id).inserted else { continue }
+            let name = item.string("name")
+            list.append((value:id,title:name.isEmpty ? id.capitalized : name))
+        }
+        if !agent.voice.isEmpty, seen.insert(agent.voice).inserted {
+            list.append((value:agent.voice,title:agent.voice.capitalized))
+        }
+        return list.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
     var skillsPanel:some View {
-        VStack(alignment:.leading) {
+        VStack(alignment:.leading,spacing:10) {
+            if !loadedSkills {
+                ProgressView("Loading skills…").controlSize(.small)
+            } else if skills.isEmpty {
+                Text("No skills installed for " + agent.name + " yet.").foregroundStyle(.secondary)
+            }
             ForEach(Array(skills.enumerated()),id:\.offset) { _, skill in
                 HStack { Toggle(skill.string("name"),isOn:Binding(get:{skill["enabled"].display == "true"},set:{ enabled in operate {
                     skills = try await model.request(path + "/skills/toggle",["name":skill.string("name"),"enabled":enabled])
@@ -81,7 +118,7 @@ struct AgentEditor:View {
                     var query = URLComponents(); query.queryItems = [URLQueryItem(name:"path",value:skill.string("path"))]
                     let result:Value = try await model.request(path + "/skills/read?" + (query.percentEncodedQuery ?? "")); skillOutput = result.string("text")
                 } }.disabled(skill.string("path").isEmpty) }
-                Text(skill.string("description")).font(.caption)
+                Text(skill.string("description")).font(.caption).foregroundStyle(.secondary)
             }
             TextField("Search skill hub",text:$skillQuery)
             Button("Search") { operate { var query = URLComponents(); query.queryItems = [URLQueryItem(name:"q",value:skillQuery)]; let r:Value = try await model.request(path + "/skills/search?" + (query.percentEncodedQuery ?? "")); skillOutput = r.string("output") } }.disabled(skillQuery.count < 2)
@@ -109,9 +146,14 @@ struct AgentEditor:View {
                 case "Identity":
                     LabelledField(label:"Name",text:binding("name")); LabelledField(label:"Role",text:binding("role")); LabelledField(label:"Description",text:binding("description"),axis:.vertical)
                     CharacterPicker(shape:binding("avatarShape"),colour:binding("avatarColor"))
-                case "Personality": TextEditor(text:$soul).scrollContentBackground(.hidden).frame(minHeight:180)
+                case "Personality":
+                    if !loadedSoul {
+                        ProgressView("Loading personality…").controlSize(.small)
+                    } else {
+                        TextEditor(text:$soul).scrollContentBackground(.hidden).padding(8).frame(minHeight:180).background(Color.floating).border(Color.primary.opacity(0.22))
+                    }
                 case "Model":
-                    picker("Provider","provider",Array(Set(providers.map { $0.string("slug") } + [agent.provider])).sorted())
+                    SquareChoices(label:"Provider",selection:binding("provider"),options:providerOptions,unavailable:unavailableProviders)
                     if let provider = providers.first(where:{$0.string("slug") == fields["provider"]}) {
                         if provider["authenticated"].display != "true" {
                             Text(provider.string("setupHint")).font(.caption).textSelection(.enabled)
@@ -121,15 +163,15 @@ struct AgentEditor:View {
                                 Button("Store key in Keychain") { operate {
                                     let _:Receipt = try await model.request("vault/env",["name":provider.string("keyEnv"),"scope":onlyAgent ? agent.profile : "shared","value":providerKey],method:"PUT"); providerKey = ""; try await loadModels()
                                 } }.disabled(providerKey.count < 8 || busy)
-                            } else { Button("Check sign-in again") { operate { try await loadModels() } } }
+                            } else { Button("Check sign-in again") { operate { try await loadModels() } }.disabled(busy) }
                         }
                     }
                     if fields["provider"] == "custom", customEndpoint != nil { LabelledField(label:"Model server URL",text:Binding(get:{customEndpoint ?? ""},set:{customEndpoint = $0})) }
                     LabelledField(label:"Model",text:binding("model"))
                     SquareChoices(label:"Available models",selection:binding("model"),options:(providers.first(where:{ $0.string("slug") == fields["provider"] })?["models"].elements ?? []).map { ($0.display,$0.display) })
-                    picker("Effort","effort",["none","minimal","low","medium","high","xhigh"])
+                    SquareChoices(label:"Effort",selection:binding("effort"),options:[("none","None"),("minimal","Minimal"),("low","Low"),("medium","Medium"),("high","High"),("xhigh","Extra high")])
                 case "Access":
-                    picker("Execution target","execTarget",["remote","local","host","none"])
+                    SquareChoices(label:"Execution target",selection:binding("execTarget"),options:[("remote","Remote desktop"),("local","Mac folder"),("host","This Mac (Host)"),("none","None")])
                     if fields["execTarget"] == "host" { Text("Host grants Hermes terminal, file and desktop access on the Mac running Kano. Linux remains available separately.").font(.caption) }; if let sets = toolsets {
                         let enabled = sets["enabled"].elements.map(\.display), local = sets["local"].elements.map(\.display)
                         ForEach(sets["base"].elements.map(\.display) + sets["optional"].elements.map(\.display) + local,id:\.self) { group in
@@ -139,10 +181,10 @@ struct AgentEditor:View {
                             } })).disabled(group == "kano" || local.contains(group) || busy)
                         }
                     }
-                    Button("Rewrite Hermes profile") { operate { let _:Receipt = try await model.request(path + "/reprovision",[:]) } }
+                    Button("Rewrite Hermes profile") { operate { let _:Receipt = try await model.request(path + "/reprovision",[:]) } }.disabled(busy)
                 case "Voice":
                     if let voices {
-                        picker("Voice","voice",Array(Set(voices["voices"].elements.map(\.identifier) + [agent.voice])).sorted())
+                        SquareChoices(label:"Voice",selection:binding("voice"),options:voiceOptions(from:voices))
                         SquareChoices(label:"Language",selection:binding("voiceLanguage"),options:voices["languages"].elements.map { ($0.string("code"),$0.string("name")) })
                         SquareChoices(label:"Speaking speed",selection:$speed,options:voices["speeds"].elements.map { (Double($0.display) ?? 1,$0.display + "×") })
                         Button("Hear a sample") { operate {
@@ -156,8 +198,15 @@ struct AgentEditor:View {
                 default: skillsPanel
                 }
             }.formStyle(SquareForm())
-            Divider()
-            if tab != "Skills" { Button("Save") { Task { await save() } }.disabled(busy || (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (tab == "Personality" && (!loadedSoul || soul.isEmpty))) }
+            if tab != "Skills" {
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Save") { Task { await save() } }
+                        .buttonStyle(RoomControlStyle(primary:true))
+                        .disabled(busy || (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (tab == "Personality" && (!loadedSoul || soul.isEmpty)))
+                }
+            }
         }.settingsTypography().padding(22).background(Color.detailBody).frame(minWidth:580,idealWidth:780,minHeight:460,idealHeight:680)
         .onDisappear { sample?.stop(); sample = nil }
         .task(id:tab) {
@@ -167,7 +216,7 @@ struct AgentEditor:View {
                 case "Model": try await loadModels()
                 case "Voice": voices = try await model.request("voice/options")
                 case "Access": toolsets = try await model.request(path + "/toolsets")
-                case "Skills": skills = try await model.request(path + "/skills")
+                case "Skills": skills = try await model.request(path + "/skills"); loadedSkills = true
                 default: break
                 }
             } catch { if !Task.isCancelled { model.report(error) } }

@@ -150,10 +150,10 @@ export function Section({ title, hint, action, children }: { title: string; hint
 }
 
 /** A button that asks once more before doing something that cannot be taken back. */
-export function ConfirmButton({ children, confirm, onConfirm, variant = 'secondary', size = 'sm', busy, icon, disabled }: { children: ReactNode; confirm: string; onConfirm: () => void; variant?: BtnProps['variant']; size?: 'sm' | 'md'; busy?: boolean; icon?: ReactNode; disabled?: boolean }) {
+export function ConfirmButton({ children, confirm, onConfirm, variant = 'secondary', size = 'sm', busy, icon, disabled, 'aria-label': ariaLabel, title }: { children: ReactNode; confirm: string; onConfirm: () => void; variant?: BtnProps['variant']; size?: 'sm' | 'md'; busy?: boolean; icon?: ReactNode; disabled?: boolean; 'aria-label'?: string; title?: string }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 5000); return () => clearTimeout(t); }, [armed]);
-  if (!armed) return <Button variant={variant} size={size} busy={busy} icon={icon} disabled={disabled} onClick={() => setArmed(true)}>{children}</Button>;
+  if (!armed) return <Button variant={variant} size={size} busy={busy} icon={icon} disabled={disabled} aria-label={ariaLabel} title={title} onClick={() => setArmed(true)}>{children}</Button>;
   return (
     <span className="confirm">
       <Button variant="danger" size={size} busy={busy} onClick={() => { setArmed(false); onConfirm(); }}>{confirm}</Button>

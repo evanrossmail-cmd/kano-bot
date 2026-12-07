@@ -203,7 +203,7 @@ export function CuratorSettings() {
                       {snap.counts.managed} managed, {snap.counts.stale} stale, {snap.counts.archived} archived, {snap.backups.length} snapshot{snap.backups.length === 1 ? '' : 's'}
                     </span>
                     {snap.state.lastRunSummary && (
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{snap.state.lastRunSummary}</span>
+                      <span style={{ fontFamily: 'var(--font-mono-stack)', fontSize: 12 }}>{snap.state.lastRunSummary}</span>
                     )}
                   </div>
                   <Badge tone={statusTone}>{statusLabel}</Badge>
@@ -266,21 +266,21 @@ export function CuratorSettings() {
                 </div>
 
                 {outputLog && (
-                  <div style={{ border: '1px solid var(--line)', padding: 10, background: 'var(--bg-0)' }}>
+                  <div style={{ border: '1px solid var(--edge-soft)', padding: 10, background: 'var(--surface-base)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <b style={{ fontSize: 12, fontFamily: 'var(--font-mono)' }}>{outputLog.title}</b>
+                      <b style={{ fontSize: 12, fontFamily: 'var(--font-mono-stack)' }}>{outputLog.title}</b>
                       <Button size="sm" variant="ghost" onClick={() => setOutputLog(null)}>Clear</Button>
                     </div>
-                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12, fontFamily: 'var(--font-mono)', maxHeight: 240, overflow: 'auto' }}>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12, fontFamily: 'var(--font-mono-stack)', maxHeight: 240, overflow: 'auto' }}>
                       {outputLog.text}
                     </pre>
                   </div>
                 )}
 
                 {showReport && snap.lastReport && (
-                  <div style={{ border: '1px solid var(--line)', padding: 10, background: 'var(--bg-0)' }}>
-                    <div style={{ fontSize: 12, fontFamily: 'var(--font-mono)', marginBottom: 6 }}><b>Last curator report</b></div>
-                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12, fontFamily: 'var(--font-mono)', maxHeight: 260, overflow: 'auto' }}>
+                  <div style={{ border: '1px solid var(--edge-soft)', padding: 10, background: 'var(--surface-base)' }}>
+                    <div style={{ fontSize: 12, fontFamily: 'var(--font-mono-stack)', marginBottom: 6 }}><b>Last curator report</b></div>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12, fontFamily: 'var(--font-mono-stack)', maxHeight: 260, overflow: 'auto' }}>
                       {snap.lastReport}
                     </pre>
                   </div>
@@ -555,7 +555,7 @@ export function CuratorSettings() {
                   {snap.backups.map((b) => (
                     <li key={b.id} className="rowitem">
                       <div className="rowitem__main">
-                        <b style={{ fontFamily: 'var(--font-mono)' }}>{b.id}</b>
+                        <b style={{ fontFamily: 'var(--font-mono-stack)' }}>{b.id}</b>
                         <span>
                           Reason: {b.reason} · {b.skillFiles} file{b.skillFiles === 1 ? '' : 's'} · {bytes(b.archiveBytes)}
                           {b.createdAt ? ` · ${isoAgo(b.createdAt)}` : ''}
@@ -591,7 +591,7 @@ export function CuratorSettings() {
                           <b>{e.action}</b>
                           <span>{e.skill}</span>
                           <Badge tone={e.actor === 'curator' ? 'agent' : 'neutral'}>{e.actor}</Badge>
-                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{e.id}</span>
+                          <span style={{ fontFamily: 'var(--font-mono-stack)', fontSize: 11 }}>{e.id}</span>
                         </div>
                         <span>
                           {isoAgo(e.ts)}

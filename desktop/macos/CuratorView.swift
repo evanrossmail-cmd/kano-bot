@@ -416,6 +416,7 @@ struct CuratorSettingsView: View {
                     Spacer()
                     Button("Refresh") { Task { await load() } }
                         .buttonStyle(RoomControlStyle())
+                        .disabled(busy)
                 }
 
                 if !loadError.isEmpty {
@@ -446,6 +447,7 @@ struct CuratorSettingsView: View {
                                         Task { await load(agentId: a.agentId) }
                                     }
                                     .buttonStyle(RoomControlStyle(primary: isSel))
+                                    .disabled(busy)
                                 }
                             }
                         }.scrollIndicators(.hidden)
@@ -460,7 +462,7 @@ struct CuratorSettingsView: View {
                             Spacer()
                         }
 
-                        Text("\(snap.state.runCount) run(s) · Last run: \(formatIso(snap.state.lastRunAt)) · \(snap.counts.managed) managed, \(snap.counts.stale) stale, \(snap.counts.archived) archived, \(snap.backups.count) snapshot(s)")
+                        Text("\(snap.state.runCount) \(snap.state.runCount == 1 ? "run" : "runs") · Last run: \(formatIso(snap.state.lastRunAt)) · \(snap.counts.managed) managed, \(snap.counts.stale) stale, \(snap.counts.archived) archived, \(snap.backups.count) \(snap.backups.count == 1 ? "snapshot" : "snapshots")")
                             .font(.caption).foregroundStyle(.secondary)
 
                         if let summary = snap.state.lastRunSummary, !summary.isEmpty {
@@ -470,7 +472,7 @@ struct CuratorSettingsView: View {
                                 .textSelection(.enabled)
                         }
 
-                        HStack(spacing: 8) {
+                        FlowLayout(spacing: 8) {
                             Button("Preview (Dry run)") { triggerRun(snap, dryRun: true, consolidate: false) }
                                 .buttonStyle(RoomControlStyle())
                                 .disabled(busy || !data.hermesInstalled)
@@ -595,18 +597,20 @@ struct CuratorSettingsView: View {
                             }
                         }
 
-                        SquareSegments(
-                            label: "Skill filter",
-                            selection: $filter,
-                            options: [
-                                ("all", "All (\(snap.counts.total))"),
-                                ("managed", "Managed (\(snap.counts.managed))"),
-                                ("unmanaged", "Unmanaged (\(snap.counts.unmanaged))"),
-                                ("pinned", "Pinned (\(snap.counts.pinned))"),
-                                ("locked", "Locked (\(snap.counts.locked))"),
-                                ("archived", "Archived (\(snap.counts.archived))"),
-                            ]
-                        )
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SquareSegments(
+                                label: "Skill filter",
+                                selection: $filter,
+                                options: [
+                                    ("all", "All (\(snap.counts.total))"),
+                                    ("managed", "Managed (\(snap.counts.managed))"),
+                                    ("unmanaged", "Unmanaged (\(snap.counts.unmanaged))"),
+                                    ("pinned", "Pinned (\(snap.counts.pinned))"),
+                                    ("locked", "Locked (\(snap.counts.locked))"),
+                                    ("archived", "Archived (\(snap.counts.archived))"),
+                                ]
+                            )
+                        }
 
                         TextField("Filter skills by name…", text: $searchText)
 
@@ -681,7 +685,7 @@ struct CuratorSettingsView: View {
                                 HStack(spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(b.id).font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                                        Text("Reason: \(b.reason) · \(b.skillFiles) file(s) · \(formatBytes(b.archiveBytes)) · \(formatIso(b.createdAt))")
+                                        Text("Reason: \(b.reason) · \(b.skillFiles) \(b.skillFiles == 1 ? "file" : "files") · \(formatBytes(b.archiveBytes)) · \(formatIso(b.createdAt))")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()

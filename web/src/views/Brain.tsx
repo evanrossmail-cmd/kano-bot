@@ -429,6 +429,7 @@ function OverviewTab({
                 value={quickText}
                 onChange={(e) => setQuickText(e.target.value)}
                 placeholder="Write a durable fact, preference, decision, or core instruction…"
+                aria-label="Quick remember"
                 maxLength={1200}
               />
               <Choices value={quickScope} onChange={(e) => setQuickScope(e.target.value as MemoryScope)} aria-label="Quick memory scope">
@@ -784,8 +785,8 @@ function MemoriesTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
               {recallResults.results.map((r: any, idx: number) => (
                 <div key={r.id || idx} className="brain-mem-card">
                   <div className="brain-mem-card__badges">
-                    <Badge>{r.scope}</Badge>
-                    <Badge tone="neutral">{r.epistemicType}</Badge>
+                    <Badge>{SCOPE_LABELS[r.scope as MemoryScope] ?? r.scope}</Badge>
+                    <Badge tone="neutral">{EPISTEMIC_LABELS[r.epistemicType as EpistemicType] ?? r.epistemicType}</Badge>
                     <span className="muted">score {(r.score ?? 0).toFixed(2)}</span>
                     {r.vaultPath && (
                       <button type="button" className="brain-wikilink" onClick={() => onOpenVault(r.vaultPath)}>
@@ -1255,7 +1256,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
                         Versions ({noteVersions.length})
                       </Button>
                       {dirty && <Button size="sm" variant="primary" busy={act.busy} onClick={saveNote}>Save</Button>}
-                      <ConfirmButton size="sm" variant="ghost" confirm="Delete note" busy={act.busy} onConfirm={deleteNote}>
+                      <ConfirmButton size="sm" variant="ghost" confirm="Delete note" busy={act.busy} aria-label="Delete note" title="Delete note" onConfirm={deleteNote}>
                         <Trash2 size={13} />
                       </ConfirmButton>
                     </div>
@@ -1629,10 +1630,10 @@ function ConnectionsTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
                   <aside className="brain-inspector">
                     <div className="brain-inspector__head">
                       <div>
-                        <Badge>{selected.type}</Badge>
+                        <Badge>{selected.type.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())}</Badge>
                         <div className="brain-inspector__title">{selected.label}</div>
                       </div>
-                      <Button size="sm" variant="ghost" onClick={() => setSelectedId(null)}><X size={13} /></Button>
+                      <Button size="sm" variant="ghost" aria-label="Close inspector" title="Close inspector" onClick={() => setSelectedId(null)}><X size={13} /></Button>
                     </div>
                     {selected.subtitle && <div className="muted">{selected.subtitle}</div>}
                     <div className="brain-inspector__detail">{selected.detail}</div>
@@ -1963,7 +1964,7 @@ function BrainSettingsTab() {
                     {mcp.data.tokens.map((t) => (
                       <li key={t.id} className="brain-list__item brain-list__item--static">
                         <div className="brain-mem-card__top">
-                          <span><b>{t.name}</b> · <code>{t.tokenPrefix}…</code> · <Badge>{t.scope}</Badge></span>
+                          <span><b>{t.name}</b> · <code>{t.tokenPrefix}…</code> · <Badge>{t.scope === 'read_write' ? 'Read & write' : t.scope === 'read' ? 'Read only' : t.scope}</Badge></span>
                           <div className="brain-mem-card__actions">
                             <span className="muted">{t.requestCount} reqs{t.lastUsedAt ? ` · ${ago(t.lastUsedAt)}` : ''}</span>
                             {t.revokedAt ? <Badge tone="error">Revoked</Badge> : (

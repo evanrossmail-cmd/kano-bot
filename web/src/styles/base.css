@@ -192,9 +192,7 @@ select.text-input { padding-right: 6px; }
 
 @media (max-width: 860px) {
   .grid2 { grid-template-columns: minmax(0, 1fr); }
-  /* Inside anything that floats, raised controls step up from the floating surface, not from the page. */
-.modal, .viz__tip, .selection-bar { --surface-raised: var(--surface-float-raised); --surface-raised-hover: var(--surface-float-raised-hover); }
-.modal-layer { padding: 0; align-items: flex-end; }
+  .modal-layer { padding: 0; align-items: flex-end; }
   .modal, .modal--wide { max-width: none; max-height: 92dvh; border-radius: var(--radius-card) var(--radius-card) 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .modal--tall { height: 92dvh; }
   .text-input, .composer__input, .email__input, .email__body, .term__input input, .tab__input, .search__bar input { font-size: 16px; } /* stops iOS zooming into fields */

@@ -46,6 +46,7 @@
 .term__running { color: #FFFFFF80; animation: breathe 1.2s ease-in-out infinite; }
 .term__err .link-btn { color: #FFFFFFCC; }
 .term__input { display: flex; align-items: center; gap: 8px; margin: 0 10px calc(10px + env(safe-area-inset-bottom)); padding: 10px 14px; border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--color-screen-raised); border-top: 0.5px solid #F4F1EA1F; font-family: var(--font-mono-stack); font-size: 12.5px; color: #E6E6E6; flex-shrink: 0; }
+.term__input:focus-within { box-shadow: inset 0 0 0 1px #FFFFFF59; }
 .term__cwd { color: #A9C1D8; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
 .term__input input { flex: 1 1 0; min-width: 0; border: 0; outline: none; background: transparent; color: #FFFFFF; font: inherit; }
 .term__input input::placeholder { color: #FFFFFF59; }

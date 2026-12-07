@@ -54,7 +54,7 @@ struct InspectorSection<Content:View>:View {
     @ViewBuilder let content:()->Content
     var body:some View { VStack(alignment:.leading,spacing:7) {
         HStack { Text("# " + name).accessibilityLabel(name).font(.systemLabel).foregroundStyle(.secondary); Spacer()
-            if let actionTitle { Button(actionTitle,action:action).buttonStyle(.plain).font(.system(size:13)).foregroundStyle(.secondary) }
+            if let actionTitle { Button(actionTitle,action:action).buttonStyle(.plain).font(.system(size:13)).foregroundStyle(.secondary).contentShape(Rectangle()) }
         }.padding(.horizontal,9)
         VStack(alignment:.leading,spacing:1,content:content).padding(4).detailSurface()
     } }
@@ -70,6 +70,7 @@ extension View {
     func inspectorTab(_ active:Bool) -> some View { font(.system(size:13,weight:active ? .semibold : .regular)).padding(.horizontal,10).frame(height:32)
         .foregroundStyle(active ? Color.canvas : Color.primary)
         .background(active ? Color.primary : .clear)
+        .contentShape(Rectangle())
         .interfaceMotion(active) }
 }
 

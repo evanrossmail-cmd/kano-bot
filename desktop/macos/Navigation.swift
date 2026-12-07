@@ -65,18 +65,31 @@ struct SearchMatches: View {
     let query:String
     @EnvironmentObject var model:Model
     @State private var results:[Hit] = []
+    @State private var loading = false
+    @State private var searched = false
     var body:some View {
-        VStack(alignment:.leading,spacing:8) {
+        VStack(alignment:.leading,spacing:6) {
+            if loading && results.isEmpty {
+                ProgressView("Searching…").controlSize(.small).padding(.vertical,4)
+            } else if searched && results.isEmpty {
+                Text("No messages found.").font(.caption).foregroundStyle(.secondary).padding(.vertical,4)
+            }
             ForEach(Array(results.enumerated()),id:\.offset) { _,hit in
                 Button {
                     model.destination = hit.chatId
                     model.searchChat = hit.chatId; model.searchSequence = hit.seq
-                } label: { VStack(alignment:.leading) { Text(hit.chatTitle).bold(); Text(hit.text).lineLimit(2).font(.caption) } }.buttonStyle(.plain)
+                } label: {
+                    VStack(alignment:.leading,spacing:2) { Text(hit.chatTitle).bold(); Text(hit.text).lineLimit(2).font(.caption).foregroundStyle(.secondary) }
+                        .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4).padding(.horizontal,6).contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
         }.task(id:query) {
+            loading = true; searched = false
+            defer { loading = false }
             do {
                 try await Task.sleep(for:.milliseconds(180)); var c = URLComponents(); c.queryItems = [URLQueryItem(name:"q",value:query)]
-                let hits:[Hit] = try await model.request("search?" + (c.percentEncodedQuery ?? "")); if !Task.isCancelled { results = hits }
+                let hits:[Hit] = try await model.request("search?" + (c.percentEncodedQuery ?? ""))
+                if !Task.isCancelled { results = hits; searched = true }
             } catch { if !Task.isCancelled { model.report(error) } }
         }
     }
@@ -176,7 +189,7 @@ struct ChatDetails:View {
                     TextField("Model",text:$chosenModel)
                     SquareChoices(label:"Available models",selection:$chosenModel,options:(providers.first(where:{$0.string("slug") == provider})?["models"].elements ?? []).map { ($0.display,$0.display) })
                 }
-                SquareChoices(label:"Reasoning effort",selection:$effort,options:[(value:"",title:"Use agent’s effort")] + ["none","minimal","low","medium","high","xhigh"].map { (value:$0,title:$0.capitalized) })
+                SquareChoices(label:"Reasoning effort",selection:$effort,options:[(value:"",title:"Use agent’s effort"),(value:"none",title:"None"),(value:"minimal",title:"Minimal"),(value:"low",title:"Low"),(value:"medium",title:"Medium"),(value:"high",title:"High"),(value:"xhigh",title:"Extra high")])
             } else {
                 let members = Set(chat.memberIds + [chat.agentId] + [chat.peerAgentId].compactMap{$0})
                 Text((model.workspace?.agents.filter { members.contains($0.id) }.map(\.name) ?? []).joined(separator:", "))
@@ -190,8 +203,8 @@ struct ChatDetails:View {
                     }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }.frame(maxHeight:180)
                 } else { ProgressView() }
             }.task(id:showTrace) { if showTrace { do { trace = try await model.request("chats/" + chat.id + "/trace?agentId=" + chat.agentId) } catch { if !Task.isCancelled { model.report(error) } } } }
-            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Save") { Task { await save() } }.keyboardShortcut(.defaultAction).disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
-        }.padding(24).frame(width:580).task {
+            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Save") { Task { await save() } }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction).disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
+        }.settingsTypography().padding(24).background(Color.detailBody).frame(width:580).task {
             guard single else { return }
             do { let p:Value = try await model.request("agents/" + chat.agentId + "/models"); providers = p["providers"].elements }
             catch { if !Task.isCancelled { model.report(error) } }

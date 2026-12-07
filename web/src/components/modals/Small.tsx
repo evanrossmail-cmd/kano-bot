@@ -18,7 +18,10 @@ export function AvatarPicker({ shape, color, onChange }: { shape: string; color:
     <div className="avatar-picker">
       <div className="avatar-picker__preview"><Avatar shape={shape} color={color} size={72} /></div>
       <div className="avatar-picker__grid" role="radiogroup" aria-label="Shape">
-        {AVATAR_SHAPES.map((s) => <button key={s} type="button" role="radio" aria-checked={s === shape} aria-label={s} className={`avatar-picker__shape${s === shape ? ' is-on' : ''}`} onClick={() => onChange({ shape: s })}><Avatar shape={s} color={color} size={30} /></button>)}
+        {AVATAR_SHAPES.map((s) => {
+          const label = s.charAt(0).toUpperCase() + s.slice(1);
+          return <button key={s} type="button" role="radio" aria-checked={s === shape} aria-label={label} title={label} className={`avatar-picker__shape${s === shape ? ' is-on' : ''}`} onClick={() => onChange({ shape: s })}><Avatar shape={s} color={color} size={30} /></button>;
+        })}
       </div>
       <div className="avatar-picker__colors" role="radiogroup" aria-label="Colour">
         {AGENT_COLORS.map((c) => <button key={c} type="button" role="radio" aria-checked={c === color} aria-label={palette(c).name} title={palette(c).name} className={`swatch${c === color ? ' is-on' : ''}`} style={{ background: palette(c).fill }} onClick={() => onChange({ color: c })} />)}
@@ -139,7 +142,10 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
               else if (e.key === 'Enter') { e.preventDefault(); const pick = hits[activeIdx]; if (pick) go(pick); }
             }}
           />
-          <Choices value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Which agent"><option value="">All agents</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Choices></div>
+        </div>
+        {agents.length > 1 && (
+          <Choices small value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Filter by agent"><option value="">All agents</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Choices>
+        )}
         {error && <Notice tone="error">{error}</Notice>}
         {searching && hits === null ? <p className="muted search__hint">Searching…</p>
           : hits === null ? <p className="muted search__hint">Type at least two letters.</p>

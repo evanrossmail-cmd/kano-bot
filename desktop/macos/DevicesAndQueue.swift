@@ -128,6 +128,7 @@ struct PromptQueueTray: View {
     let onRemove: (QueuedPromptItem) -> Void
     let onRunAll: () -> Void
     let onClearAll: () -> Void
+    @State private var confirmingClear = false
 
     var body: some View {
         if !items.isEmpty {
@@ -153,18 +154,20 @@ struct PromptQueueTray: View {
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .foregroundStyle(Color.canvas)
                             .background(Color.primary)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                     if items.count > 1 {
                         Button {
-                            onClearAll()
+                            confirmingClear = true
                         } label: {
                             Text("Clear")
                                 .font(.system(size: 11, design: .monospaced))
                                 .padding(.horizontal, 7).padding(.vertical, 3)
                                 .background(Color.canvas)
                                 .border(Color.primary.opacity(0.28))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -189,6 +192,8 @@ struct PromptQueueTray: View {
                                         Text("from \(origin)")
                                             .font(.system(size: 10.5, design: .monospaced))
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
                                     }
                                     Spacer()
                                     Button {
@@ -202,6 +207,7 @@ struct PromptQueueTray: View {
                                         .padding(.horizontal, 6).padding(.vertical, 2)
                                         .background(Color.canvas)
                                         .border(Color.primary.opacity(0.28))
+                                        .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                     .help("Run now")
@@ -217,6 +223,7 @@ struct PromptQueueTray: View {
                                         .padding(.horizontal, 6).padding(.vertical, 2)
                                         .background(Color.canvas)
                                         .border(Color.primary.opacity(0.28))
+                                        .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                     .help("Move back to composer to edit")
@@ -229,6 +236,7 @@ struct PromptQueueTray: View {
                                             .frame(width: 22, height: 20)
                                             .background(Color.canvas)
                                             .border(Color.primary.opacity(0.28))
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("Remove queued prompt")
@@ -241,17 +249,22 @@ struct PromptQueueTray: View {
                                         .textSelection(.enabled)
                                 }
                                 if !item.attachments.isEmpty {
-                                    HStack(spacing: 6) {
-                                        ForEach(item.attachments) { file in
-                                            HStack(spacing: 4) {
-                                                Image(systemName: "doc").font(.system(size: 10))
-                                                Text(file.name).font(.system(size: 11, design: .monospaced))
-                                            }
-                                            .foregroundStyle(.secondary)
-                                            .padding(.horizontal, 6).padding(.vertical, 2)
-                                            .overlay {
-                                                Rectangle()
-                                                    .strokeBorder(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 6) {
+                                            ForEach(item.attachments) { file in
+                                                HStack(spacing: 4) {
+                                                    Image(systemName: "doc").font(.system(size: 10))
+                                                    Text(file.name)
+                                                        .font(.system(size: 11, design: .monospaced))
+                                                        .lineLimit(1)
+                                                        .truncationMode(.middle)
+                                                }
+                                                .foregroundStyle(.secondary)
+                                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                                .overlay {
+                                                    Rectangle()
+                                                        .strokeBorder(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                                                }
                                             }
                                         }
                                     }
@@ -271,6 +284,9 @@ struct PromptQueueTray: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
+            .confirmationDialog("Clear all \(items.count) queued prompts?", isPresented: $confirmingClear) {
+                Button("Clear queue", role: .destructive) { onClearAll() }
+            }
         }
     }
 }
@@ -311,10 +327,11 @@ struct DeviceHandoffBanner: View {
             Button {
                 onDismiss()
             } label: {
-                Image(systemName: "xmark").frame(width: 24, height: 24)
+                Image(systemName: "xmark").frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss handoff")
+            .help("Dismiss handoff")
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Color.floating)
@@ -347,6 +364,16 @@ struct DevicesSettingsView: View {
     @State private var devAllowShell = true
     @State private var devAllowFiles = true
     @State private var busy = false
+    @State private var removingDevice: DevicesOverviewDTO.RemoteDeviceDTO?
+
+    private func statusLabel(_ raw: String) -> String {
+        switch raw.lowercased() {
+        case "ok", "online", "connected": return "CONNECTED"
+        case "error", "failed", "offline": return "UNREACHABLE"
+        case "unknown", "": return "NOT TESTED"
+        default: return raw.replacingOccurrences(of: "_", with: " ").uppercased()
+        }
+    }
 
     private func reload() async {
         loading = true
@@ -506,7 +533,7 @@ struct DevicesSettingsView: View {
                                         VStack(alignment: .leading, spacing: 3) {
                                             HStack(spacing: 6) {
                                                 Text(dev.name).font(.system(size: 13.5, weight: .semibold, design: .monospaced))
-                                                Text(dev.lastStatus.uppercased())
+                                                Text(statusLabel(dev.lastStatus))
                                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                                     .padding(.horizontal, 5).padding(.vertical, 1)
                                                     .border(Color.primary.opacity(0.35))
@@ -530,15 +557,8 @@ struct DevicesSettingsView: View {
                                         Spacer()
                                         HStack(spacing: 6) {
                                             Button("Test SSH") { testSsh(dev.id) }.disabled(busy)
-                                            Button("Remove") {
-                                                busy = true
-                                                Task {
-                                                    defer { busy = false }
-                                                    do {
-                                                        let _: Receipt = try await model.request("devices/\(dev.id)", nil, method: "DELETE")
-                                                        await reload()
-                                                    } catch { model.report(error) }
-                                                }
+                                            Button("Remove", role: .destructive) {
+                                                removingDevice = dev
                                             }.disabled(busy)
                                         }
                                     }
@@ -546,25 +566,29 @@ struct DevicesSettingsView: View {
                                         Toggle("Allow shell", isOn: Binding(
                                             get: { dev.allowShell },
                                             set: { val in
+                                                busy = true
                                                 Task {
+                                                    defer { busy = false }
                                                     do {
                                                         let _: Receipt = try await model.request("devices/\(dev.id)", ["allowShell": val], method: "PATCH")
                                                         await reload()
                                                     } catch { model.report(error) }
                                                 }
                                             }
-                                        ))
+                                        )).disabled(busy)
                                         Toggle("Allow files", isOn: Binding(
                                             get: { dev.allowFiles },
                                             set: { val in
+                                                busy = true
                                                 Task {
+                                                    defer { busy = false }
                                                     do {
                                                         let _: Receipt = try await model.request("devices/\(dev.id)", ["allowFiles": val], method: "PATCH")
                                                         await reload()
                                                     } catch { model.report(error) }
                                                 }
                                             }
-                                        ))
+                                        )).disabled(busy)
                                     }
                                     .font(.caption)
                                 }
@@ -578,7 +602,7 @@ struct DevicesSettingsView: View {
                             ForEach(d.tailscale.peers) { peer in
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(peer.hostname) · \(peer.online ? "online" : "offline")\(peer.alreadyPaired ? " · paired" : "")")
+                                        Text("\(peer.hostname) · \(peer.online ? "Online" : "Offline")\(peer.alreadyPaired ? " · Paired" : "")")
                                             .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                                         Text((peer.dnsName.isEmpty ? (peer.ips.first ?? "") : peer.dnsName) + (peer.os.isEmpty ? "" : " · \(peer.os)"))
                                             .font(.caption).foregroundStyle(.secondary)
@@ -604,9 +628,11 @@ struct DevicesSettingsView: View {
                         // Add form
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Pair a remote machine").font(.subheadline.bold())
-                            SquareSegments(label: "Kind", selection: $devKind, options: [
-                                ("mac", "Mac"), ("linux", "Linux"), ("windows", "Windows"), ("server", "Server"), ("vps", "VPS"), ("other", "Other")
-                            ])
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                SquareSegments(label: "Kind", selection: $devKind, options: [
+                                    ("mac", "Mac"), ("linux", "Linux"), ("windows", "Windows"), ("server", "Server"), ("vps", "VPS"), ("other", "Other")
+                                ])
+                            }
                             HStack(spacing: 8) {
                                 TextField("Name (e.g. MacBook Pro)", text: $devName)
                                 TextField("Host or Tailscale DNS", text: $devHost)
@@ -629,6 +655,25 @@ struct DevicesSettingsView: View {
                         }
                         .padding(12)
                         .detailSurface()
+                    }
+                    .confirmationDialog(
+                        "Remove \(removingDevice?.name ?? "this machine")?",
+                        isPresented: Binding(get: { removingDevice != nil }, set: { if !$0 { removingDevice = nil } }),
+                        presenting: removingDevice
+                    ) { dev in
+                        Button("Remove machine", role: .destructive) {
+                            busy = true
+                            Task {
+                                defer { busy = false }
+                                do {
+                                    let _: Receipt = try await model.request("devices/\(dev.id)", nil, method: "DELETE")
+                                    statusMessage = "Removed \(dev.name)."
+                                    await reload()
+                                } catch { model.report(error) }
+                            }
+                        }
+                    } message: { dev in
+                        Text("Agents will no longer be able to connect to \(dev.name) over SSH.")
                     }
 
                     // Sessions

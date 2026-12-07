@@ -37,6 +37,6 @@ export function agentVars(c: string | undefined): CSSProperties {
     ['--agent-fill' as string]: p.fill, ['--agent-bubble' as string]: p.bubble, ['--agent-action' as string]: p.action, ['--agent-action-hover' as string]: p.hover,
     ['--agent-on-action' as string]: ink ? 'var(--color-on-primary)' : '#FFFFFF',
     ['--agent-soft' as string]: ink ? 'var(--color-bg-tertiary)' : `color-mix(in srgb, ${p.fill} 20%, transparent)`,
-    ['--agent-text' as string]: ink ? 'var(--color-text-primary)' : `color-mix(in srgb, ${p.action} 82%, var(--color-text-primary))`,
+    ['--agent-text' as string]: ink ? 'var(--color-text-primary)' : `color-mix(in srgb, ${p.fill} 55%, var(--color-text-primary))`,
   };
 }

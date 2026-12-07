@@ -27,13 +27,15 @@ struct WorkEditor: View {
         _agent = State(initialValue:existing?.agentId ?? owner)
     }
     func save() async {
+        let trimmedTitle = title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty else { return }
         busy = true; defer { busy = false }
         let path = section.lowercased() + (existing.map { "/" + $0.id } ?? "")
         let fields:[String:Any]
         switch section {
-        case "Goals": fields = ["title":title,"detail":detail,"agentId":agent,"kind":kind]
-        case "Routines": fields = ["name":title,"prompt":detail,"schedule":schedule,"agentId":agent,"continuity":continuity]
-        default: fields = ["title":title,"goal":detail,"agentId":agent,"projectId":project,"checkCommand":check,"approaches":approaches.enumerated().map { ["label":["A","B","C","D"][$0.offset],"approach":$0.element] }]
+        case "Goals": fields = ["title":trimmedTitle,"detail":detail,"agentId":agent,"kind":kind]
+        case "Routines": fields = ["name":trimmedTitle,"prompt":detail,"schedule":schedule,"agentId":agent,"continuity":continuity]
+        default: fields = ["title":trimmedTitle,"goal":detail,"agentId":agent,"projectId":project,"checkCommand":check,"approaches":approaches.enumerated().map { ["label":["A","B","C","D"][$0.offset],"approach":$0.element] }]
         }
         do {
             let _:Receipt = try await model.request(path + (existing != nil && section == "Routines" ? "?agentId=" + agent : ""),fields,method:existing == nil ? "POST" : "PATCH")
@@ -59,9 +61,9 @@ struct WorkEditor: View {
                 if approaches.count < 4 { Button("Add another approach") { approaches.append("") } }
                 TextField("Check command",text:$check)
             }
-            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("Save") { Task { await save() } }.keyboardShortcut(.defaultAction)
-                .disabled(busy || title.isEmpty || (section == "Experiments" && (project.isEmpty || approaches[0].isEmpty || approaches[1].isEmpty)) || (section == "Routines" && (schedule.isEmpty || detail.isEmpty))) }
-        }.padding(24).frame(width:600).task {
+            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Save") { Task { await save() } }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction)
+                .disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (section == "Experiments" && (project.isEmpty || approaches[0].isEmpty || approaches[1].isEmpty)) || (section == "Routines" && (schedule.isEmpty || detail.isEmpty))) }
+        }.formStyle(SquareForm()).settingsTypography().padding(24).background(Color.detailBody).frame(width:600).task {
             guard section == "Experiments" else { return }
             do { let related:Value = try await model.request("related"); projects = related["projects"].elements.filter { !$0.string("repoPath").isEmpty }; project = projects.first?.identifier ?? "" }
             catch { model.report(error) }
@@ -74,21 +76,30 @@ struct AdoptReview: View {
     @Environment(\.dismiss) var dismiss
     let experiment:String, variant:Item.Variant, saved:() async -> Void
     @State var diff:Diff?
+    @State var diffError = ""
     @State var busy = false
+    func loadDiff() async {
+        diffError = ""
+        do { diff = try await model.request("experiments/" + experiment + "/variants/" + variant.id + "/diff") }
+        catch { if !Task.isCancelled { diffError = error.localizedDescription } }
+    }
     var body: some View {
-        VStack(alignment:.leading) {
-            Text("Adopt " + variant.label + "?").font(.title2.bold()); Text(variant.approach)
-            if let diff { ScrollView { Text(diff.diff.isEmpty ? "No file changes reported." : diff.diff).font(.system(.caption,design:.monospaced)).textSelection(.enabled) }; if diff.truncated { Text("Showing the first part of the diff.") } }
-            else { ProgressView() }
-            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("Approve and apply") {
+        VStack(alignment:.leading,spacing:12) {
+            Text("Adopt " + variant.label + "?").font(.title2.bold()); Text(variant.approach).foregroundStyle(.secondary)
+            if let diff {
+                ScrollView { Text(diff.diff.isEmpty ? "No file changes reported." : diff.diff).font(.system(.caption,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }
+                if diff.truncated { Text("Showing the first part of the diff.").font(.caption).foregroundStyle(.secondary) }
+            } else if !diffError.isEmpty {
+                Text(diffError).foregroundStyle(.secondary)
+                Button("Retry") { Task { await loadDiff() } }
+            } else { ProgressView("Loading diff…").controlSize(.small) }
+            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Approve and apply") {
                 busy = true; Task {
                     defer { busy = false }
                     do { let _:Receipt = try await model.request("experiments/" + experiment + "/merge",["variantId":variant.id]); await saved(); dismiss() } catch { model.report(error) }
                 }
-            }.disabled(busy || diff == nil) }
-        }.padding().frame(width:700,height:480).task {
-            do { diff = try await model.request("experiments/" + experiment + "/variants/" + variant.id + "/diff") } catch { model.report(error) }
-        }
+            }.buttonStyle(RoomControlStyle(primary:true)).disabled(busy || diff == nil) }
+        }.settingsTypography().padding(22).background(Color.detailBody).frame(width:700,height:480).task { await loadDiff() }
     }
 }
 struct DiscussItem:View {

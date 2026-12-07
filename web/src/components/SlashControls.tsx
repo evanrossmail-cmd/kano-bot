@@ -168,22 +168,30 @@ export function BtwPopout({
 
   useEffect(() => {
     const onEsc = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.modal-layer, .action-panel-backdrop')) return;
+      e.preventDefault();
+      onClose();
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
   }, [onClose]);
 
+  const [promotingIdx, setPromotingIdx] = useState<number | null>(null);
   const promote = async (idx: number) => {
+    if (promotingIdx !== null || promotedIdx.has(idx)) return;
     const answer = messages[idx]?.text;
     const question = messages[idx - 1]?.role === 'user' ? messages[idx - 1].text : 'Side question';
     if (!answer) return;
+    setPromotingIdx(idx);
     try {
       await api.post(`/chats/${chat.id}/btw/promote`, { question, answer });
       setPromotedIdx((s) => new Set([...s, idx]));
       useStore.getState().notify('Promoted /btw answer into the main chat.');
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setPromotingIdx(null);
     }
   };
 
@@ -229,8 +237,8 @@ export function BtwPopout({
                 {promotedIdx.has(idx) ? (
                   <span className="btw-msg__promoted">Promoted to chat</span>
                 ) : (
-                  <button type="button" className="btw-msg__promote" onClick={() => void promote(idx)}>
-                    <CornerDownRight size={11} /> Promote to chat
+                  <button type="button" className="btw-msg__promote" disabled={promotingIdx !== null} onClick={() => void promote(idx)}>
+                    <CornerDownRight size={11} /> {promotingIdx === idx ? 'Promoting…' : 'Promote to chat'}
                   </button>
                 )}
               </div>
@@ -250,9 +258,10 @@ export function BtwPopout({
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKey}
           placeholder="Ask a quick side question…"
+          aria-label="Side chat question"
           disabled={busy}
         />
-        <button type="submit" className="btw-popout__send" disabled={busy || !input.trim()} aria-label="Ask side question">
+        <button type="submit" className="btw-popout__send" disabled={busy || !input.trim()} aria-label="Ask side question" title="Ask side question">
           <ArrowUp size={13} />
         </button>
       </form>

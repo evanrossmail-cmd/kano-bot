@@ -20,7 +20,7 @@ struct AttentionView:View {
     func open(_ chatId:String) { model.destination = chatId; dismiss() }
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
-            HStack { Text(agent.name + " · Notices").font(.title2.bold()); Spacer(); Button("Done") { dismiss() } }
+            HStack { Text(agent.name + " · Notices").font(.title2.bold()); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
             if let space = model.workspace {
                 let approvals = space.pendingApprovals.filter { $0.agentId == agent.id }
                 let notices = space.notifications.filter { $0.agentId == agent.id || ($0.agentId == nil && agent.isMain) }
@@ -52,10 +52,10 @@ struct AttentionView:View {
                                 if let id = notice.chatId, space.chats.values.joined().contains(where:{ $0.id == id && !$0.archived }) { Button("Open conversation") { open(id) } }
                             }.roomCard()
                         }
-                        if notices.isEmpty && approvals.isEmpty { Text("Nothing needs you. Approvals and notices from your agents show up here.") }
+                        if notices.isEmpty && approvals.isEmpty { Text("Nothing needs you. Approvals and notices from your agents show up here.").foregroundStyle(.secondary) }
                     }
                 }
             }
-        }.padding(24).frame(width:640,height:500).background(Color.canvas)
+        }.settingsTypography().padding(24).frame(width:640,height:500).background(Color.canvas)
     }
 }

@@ -94,7 +94,7 @@ export function UsageSettings() {
                     </span>
                   </div>
                 </div>
-                <div style={{ marginTop: 10, border: '1px solid var(--border)', background: 'var(--bg-subtle)' }}>
+                <div style={{ marginTop: 10, border: '1px solid var(--edge-soft)', background: 'var(--surface-well)' }}>
                   <div style={{ display: 'flex', height: 10, width: '100%' }} role="img" aria-label={`Planner ${planPct}%, Executor ${execPct}%`}>
                     <div style={{ width: `${planPct}%`, background: 'var(--viz-1)' }} title={`Planner: ${tokens(planToks)} (${planPct}%)`} />
                     <div style={{ width: `${execPct}%`, background: 'var(--viz-2)' }} title={`Executor: ${tokens(execToks)} (${execPct}%)`} />

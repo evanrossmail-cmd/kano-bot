@@ -161,11 +161,31 @@ final class Model: ObservableObject {
             } catch {}
         }
     }
+    func friendlyError(_ err:Error) -> String {
+        if let urlErr = err as? URLError {
+            switch urlErr.code {
+            case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet:
+                return "Couldn’t reach Kano Bot. Check that the server is running."
+            case .timedOut:
+                return "The request timed out. Please try again."
+            case .badServerResponse:
+                return "Kano Bot returned an unexpected response."
+            default: break
+            }
+        }
+        if let cocoa = err as? CocoaError, cocoa.code == .fileReadTooLarge {
+            return "That file is too large to upload."
+        }
+        if err is DecodingError {
+            return "Received an unexpected response from Kano Bot."
+        }
+        return err.localizedDescription
+    }
     func report(_ err:Error) {
         if Task.isCancelled || err is CancellationError || err is AuthExpiredError { return }
         let ns = err as NSError
         if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
-        self.error = err.localizedDescription
+        self.error = friendlyError(err)
     }
     func request<T: Decodable>(_ path: String, _ body: [String:Any]? = nil, method: String? = nil) async throws -> T {
         var req = URLRequest(url: endpoint(path))
@@ -517,12 +537,14 @@ struct ChatView: View {
                 Button { profile.toggle() } label: {
                     HStack(spacing:9) {
                         ChatPortrait(chat:chat,agent:agent,size:29,still:true)
-                        Text("~/").foregroundStyle(.secondary).accessibilityHidden(true).padding(.trailing,-9)
-                        Text((["group","team"].contains(chat.kind) ? chat.title : agent.name).uppercased())
-                            .font(.system(size:15,weight:.regular)).lineLimit(1).truncationMode(.tail)
+                        HStack(spacing:0) {
+                            Text("~/").foregroundStyle(.secondary).accessibilityHidden(true)
+                            Text((["group","team"].contains(chat.kind) ? chat.title : agent.name).uppercased())
+                                .font(.system(size:15,weight:.regular)).lineLimit(1).truncationMode(.tail)
+                        }
                     }.padding(.leading,10).padding(.trailing,15).padding(.vertical,7)
                      .background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Open " + agent.name + " workspace").padding(.vertical, 10)
+                }.buttonStyle(.plain).accessibilityLabel("Open " + agent.name + " workspace").help("Open " + agent.name + " workspace").padding(.vertical, 10).padding(.horizontal, 52)
 
             }
     }
@@ -545,7 +567,7 @@ struct ChatView: View {
                 }
                 ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if !loaded { ProgressView("Loading the conversation…").foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.center) }
+                    if !loaded { ProgressView("Loading the conversation…").foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.center).padding(.vertical,28) }
                     if loaded && missing {
                         VStack(spacing:10) {
                             Text("This conversation is no longer available.").font(.headline)
@@ -599,7 +621,7 @@ struct ChatView: View {
                     scrollController.pinToBottom()
                     scrollToLatest()
                 }
-                .overlay(alignment:.bottom) { if away { Button { scrollController.pinToBottom(); scrollToLatest() } label:{ Image(systemName:"arrow.down").padding(7).background(Color.floating).border(Color.primary.opacity(0.22)) }.buttonStyle(.plain).accessibilityLabel("Jump to latest").padding(7) } }
+                .overlay(alignment:.bottom) { if away { Button { scrollController.pinToBottom(); scrollToLatest() } label:{ Image(systemName:"arrow.down").padding(7).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Jump to latest").help("Jump to latest").padding(7) } }
                 .task(id:loaded && model.searchChat == chat.id ? model.searchSequence : nil) {
                     guard loaded, model.searchChat == chat.id, let seq = model.searchSequence else { return }
                     do {
@@ -737,12 +759,12 @@ struct ChatView: View {
                     .help("Add to prompt queue (⌘↩)")
                     .disabled(busy || dictation.recording || recordingAction)
                 }
-                if running && !canSend { Button { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/stop",[:]); await fetchSnapshot() } catch { model.report(error) } } } label:{ Image(systemName:"stop.fill").frame(width:32,height:32).contentShape(Rectangle()) }.help("Stop") }
+                if running && !canSend { Button { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/stop",[:]); await fetchSnapshot() } catch { model.report(error) } } } label:{ Image(systemName:"stop.fill").frame(width:32,height:32).contentShape(Rectangle()) }.help("Stop").disabled(busy) }
                 else if let agent, ["main","chat"].contains(chat.kind), !canSend {
                     Button { calling = true } label: { Image(systemName:"waveform").frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.help("Call " + agent.name).disabled(dictation.recording || recordingAction)
                 } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Send").help("Send (↩)").disabled(busy || dictation.recording || recordingAction || !canSend) }
             }
-        }.fixedSize(horizontal:false,vertical:true).layoutPriority(1).buttonStyle(.plain).textFieldStyle(.plain).padding(.horizontal,8).padding(.vertical,7).background(Color.floating).border(Color.primary.opacity(0.22))
+        }.fixedSize(horizontal:false,vertical:true).layoutPriority(1).buttonStyle(.plain).textFieldStyle(.plain).padding(.horizontal,8).padding(.vertical,7).background(Color.floating)
              .overlay { Rectangle().strokeBorder(Color.primary.opacity(composing ? 0.85 : 0.3),lineWidth:1).allowsHitTesting(false) }
              .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 6)
     }
@@ -925,7 +947,7 @@ struct WorkList: View {
                 Button { evidence = step.evidence ?? ""; reviewTarget = MilestoneReviewTarget(item: item, step: step) } label: { Label(step.text,systemImage:step.done ? "checkmark.circle.fill" : "circle") }.disabled(operating)
                 if let evidence = step.evidence, !evidence.isEmpty { DisclosureGroup("Evidence") { Text(evidence).textSelection(.enabled) } }
             } }
-            HStack { Button("Add milestone") { addingStep = item; stepText = "" }; Button("Edit goal") { editorTarget = WorkEditTarget(item: item) } }
+            HStack { Button("Add milestone") { addingStep = item; stepText = "" }.disabled(operating); Button("Edit goal") { editorTarget = WorkEditTarget(item: item) }.disabled(operating) }
             HStack {
                 action(item.status == "done" ? "Reopen goal" : "Complete goal","goals/\(item.id)",["status":item.status == "done" ? "active" : "done"],method:"PATCH")
                 action("Suggest next step","goals/\(item.id)/suggest")
@@ -943,7 +965,7 @@ struct WorkList: View {
             if let execution = item.execution { Label(execution.string("status"),systemImage:"clock") }
             if let error = item.lastError { Text(error).foregroundStyle(.red) }
             HStack {
-                Button("Edit") { editorTarget = WorkEditTarget(item: item) }; action("Run now","routines/\(item.id)/run?agentId=\(agent)")
+                Button("Edit") { editorTarget = WorkEditTarget(item: item) }.disabled(operating); action("Run now","routines/\(item.id)/run?agentId=\(agent)")
                 action(item.enabled == true ? "Pause" : "Resume","routines/\(item.id)?agentId=\(agent)",["enabled": item.enabled != true],method:"PATCH")
                 action(item.continuity == true ? "Continuity: On" : "Continuity: Off","routines/\(item.id)?agentId=\(agent)",["continuity": item.continuity != true],method:"PATCH")
             }
@@ -1177,6 +1199,7 @@ struct Root: View {
               .background(selected ? Color.floating : .clear, in: RoundedRectangle(cornerRadius:0))
               .overlay { if selected { Rectangle().strokeBorder(Color.primary.opacity(0.85)).allowsHitTesting(false) } }
               .overlay(alignment:.leading) { if selected && !pinned { Rectangle().fill(Color.secondary).frame(width:4,height:14).allowsHitTesting(false) } }
+              .contentShape(Rectangle())
               .interfaceMotion(selected)
         }.buttonStyle(.plain).help(title)
          .overlay(alignment:pinned ? .topLeading : .topTrailing) {
@@ -1319,7 +1342,7 @@ struct Root: View {
                             Button { settingsSheet = SettingsSheetTarget(section: "Permissions"); sidebarOpen = false } label: {
                                 HStack {
                                     Text(space.owner.name.split(separator:" ").prefix(2).compactMap(\.first).map(String.init).joined()).frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22))
-                                    Text(space.owner.name).fontWeight(.medium); Spacer(); Image(systemName:"gearshape")
+                                    Text(space.owner.name).fontWeight(.medium).lineLimit(1).truncationMode(.tail); Spacer(); Image(systemName:"gearshape")
                                 }.frame(maxWidth:.infinity,minHeight:34).contentShape(Rectangle())
                             }.contentShape(Rectangle()).help("Settings")
                             Button { settingsSheet = SettingsSheetTarget(section: "Connected apps"); sidebarOpen = false } label: {
@@ -1374,7 +1397,7 @@ struct Root: View {
                             }
                             VStack(alignment:.leading,spacing:0) {
                                 if narrow {
-                                    Button { sidebarOpen.toggle() } label:{ Label("Agents and conversations",systemImage:"sidebar.left") }.buttonStyle(.plain).padding(9)
+                                    Button { sidebarOpen.toggle() } label:{ Label("Agents and conversations",systemImage:"sidebar.left").padding(9).contentShape(Rectangle()) }.buttonStyle(.plain).contentShape(Rectangle())
                                 }
                                 detail(space,chats).environment(\.workspaceWindowWidth,geometry.size.width)
                             }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.canvas)
@@ -1402,8 +1425,8 @@ struct Root: View {
                 .sheet(item:$settingsSheet) { target in
                     ZStack(alignment:.topTrailing) {
                         NativeSettings(initial:target.section)
-                        Button { settingsSheet = nil } label:{ Image(systemName:"xmark").frame(width:28,height:28) }
-                            .buttonStyle(.plain).accessibilityLabel("Close settings").keyboardShortcut(.cancelAction).padding(12)
+                        Button { settingsSheet = nil } label:{ Image(systemName:"xmark").frame(width:28,height:28).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }
+                            .buttonStyle(.plain).contentShape(Rectangle()).accessibilityLabel("Close settings").help("Close settings").keyboardShortcut(.cancelAction).padding(12)
                     }.frame(minWidth:780,idealWidth:1020,minHeight:500,idealHeight:720)
                 }
                 .sheet(isPresented:$group) { if let owner = space.agents.first(where:{$0.isMain}) { NewGroup(owner:owner) } }
@@ -1431,6 +1454,7 @@ struct Root: View {
                     }
                 }
             } else if model.login {
+                let submitDisabled = signing || pass.isEmpty || (model.setup && (pass.count < 10 || confirmation != pass || name.isEmpty || agentName.isEmpty))
                 ZStack {
                     Color.canvas
                     VStack(alignment: .leading, spacing: 16) {
@@ -1448,17 +1472,17 @@ struct Root: View {
                                     do { try await model.googleAuth.run(model:model) }
                                     catch { model.report(error) }
                                 }
-                            } label: { HStack { Text("G").font(.headline.bold()); Text("Continue with Google").bold() }.frame(maxWidth:.infinity,minHeight:42).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)) }.buttonStyle(.plain).disabled(signing)
+                            } label: { HStack { Text("G").font(.headline.bold()); Text("Continue with Google").bold() }.frame(maxWidth:.infinity,minHeight:42).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(signing).opacity(signing ? 0.45 : 1)
                             HStack { Rectangle().frame(height:0.5); Text("or").font(.caption); Rectangle().frame(height:0.5) }.foregroundStyle(.secondary)
                         }
                         Text("Passphrase").font(.subheadline.bold())
-                        SecureField("Passphrase", text: $pass).padding(10).background(Color.canvas, in: RoundedRectangle(cornerRadius:0))
+                        SecureField("Passphrase", text: $pass)
                         if model.setup { SecureField("Passphrase again", text: $confirmation) }
                         Button { Task { await signIn() } } label: {
                             Text(model.setup ? "Create and continue" : "Sign in with passphrase").fontWeight(.semibold)
-                                .frame(maxWidth:.infinity).padding(9).foregroundStyle(Color.canvas).background(Color.primary, in: RoundedRectangle(cornerRadius:0))
-                        }.buttonStyle(.plain).keyboardShortcut(.defaultAction).disabled(signing || pass.isEmpty || (model.setup && (pass.count < 10 || confirmation != pass || name.isEmpty || agentName.isEmpty)))
-                    }.textFieldStyle(.plain).padding(32).frame(width:410).background(Color.floating).border(Color.primary.opacity(0.22))
+                                .frame(maxWidth:.infinity).padding(9).foregroundStyle(Color.canvas).background(Color.primary, in: RoundedRectangle(cornerRadius:0)).contentShape(Rectangle())
+                        }.buttonStyle(.plain).keyboardShortcut(.defaultAction).disabled(submitDisabled).opacity(submitDisabled ? 0.45 : 1)
+                    }.textFieldStyle(DetailField()).padding(32).frame(width:410).background(Color.floating).border(Color.primary.opacity(0.22))
                 }
             } else { ProgressView("Opening Kano Bot…") }
         }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { settingsSheet = nil; if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.onChange(of:model.workspace == nil) { _,isNil in if isNil { settingsSheet = nil; group = false; creating = false; attentionAgent = nil; editingAgent = nil; pendingAgentEdit = nil } }.frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }
@@ -1476,8 +1500,8 @@ struct Root: View {
                         if model.workspace == nil && !model.login {
                             Button("Retry") { model.error = ""; Task { await model.connect() } }
                         }
-                        Button { model.error = "" } label: { Image(systemName: "xmark").frame(width: 24, height: 24) }
-                            .buttonStyle(.plain).accessibilityLabel("Dismiss error")
+                        Button { model.error = "" } label: { Image(systemName: "xmark").frame(width: 24, height: 24).contentShape(Rectangle()) }
+                            .buttonStyle(.plain).contentShape(Rectangle()).accessibilityLabel("Dismiss error").help("Dismiss error")
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Color.floating)

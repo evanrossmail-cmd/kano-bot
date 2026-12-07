@@ -1,8 +1,8 @@
 import { Choices } from '../components/Choices';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CalendarClock, Play, ArrowRight, Zap, Copy, RefreshCw } from 'lucide-react';
+import { CalendarClock, Play, Plus, ArrowRight, Zap, Copy, RefreshCw } from 'lucide-react';
 import type { EventRoutine, EventRoutineRun, EventRoutineTrigger, Routine, RoutineRun } from '@shared/types';
-import { api } from '../lib/api';
+import { api, errorText } from '../lib/api';
 import { dateTime, until } from '../lib/format';
 import { useAction, useLoad } from '../lib/hooks';
 import { useStore } from '../store';
@@ -27,6 +27,7 @@ const TRIGGER_META: Record<EventRoutineTrigger, { label: string; filterKey: stri
 const ALL_TRIGGERS: EventRoutineTrigger[] = ['webhook', 'vault_change', 'feed_match', 'run_completed', 'task_completed', 'librarian_proposal', 'composio_event'];
 
 const failed = (r: Routine) => !!r.lastError || ['error', 'failed', 'interrupted', 'blocked_config', 'delivery_failed'].includes(r.lastStatus ?? '');
+const formatStatus = (s: string) => s === 'ok' ? 'Completed' : s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 const formatters = new Map<string, Intl.DateTimeFormat>();
 function fmtInTz(t: number, tz: string, kind: 'full' | 'hm' = 'full') {
   const key = `${kind}:${tz}`;
@@ -68,14 +69,14 @@ export function Routines({ onBack }: { onBack?: () => void }) {
     try {
       const res = await api.post<ComposioPollResult>('/event-routines/poll-composio', {});
       if (res.skipped) {
-        setPollMsg(res.skipped === 'not_configured' ? 'Composio is not configured yet (add key in Settings → Platform).' : `Skipped: ${res.skipped}.`);
+        setPollMsg(res.skipped === 'not_configured' ? 'Composio is not configured yet (add key in Settings → Platform).' : `Skipped: ${formatStatus(res.skipped)}.`);
       } else {
         const tk = res.checkedToolkits.length ? res.checkedToolkits.join(', ') : 'no connected Gmail/Calendar toolkits';
-        setPollMsg(`Checked ${tk} · ${res.emitted} triggered${res.seeded ? ` · ${res.seeded} existing items seeded` : ''}${res.errors.length ? ` · ${res.errors.length} error(s)` : ''}.`);
+        setPollMsg(`Checked ${tk} · ${res.emitted} triggered${res.seeded ? ` · ${res.seeded} existing items seeded` : ''}${res.errors.length ? ` · ${res.errors.length} ${res.errors.length === 1 ? 'error' : 'errors'}` : ''}.`);
       }
       events.reload();
-    } catch (e: any) {
-      setPollMsg(e?.message ?? 'Poll failed.');
+    } catch (e) {
+      setPollMsg(errorText(e));
     } finally {
       setPollingApps(false);
     }
@@ -90,12 +91,12 @@ export function Routines({ onBack }: { onBack?: () => void }) {
         <div className="row">
           <div className="autonomy-seg" role="group" aria-label="Routine type">
             <button type="button" className={mode === 'scheduled' ? 'is-on' : ''} onClick={() => { setMode('scheduled'); setAdding(false); }}>Scheduled</button>
-            <button type="button" className={mode === 'events' ? 'is-on' : ''} onClick={() => { setMode('events'); setAdding(false); }}>Event Triggers{eventCount ? ` (${eventCount})` : ''}</button>
+            <button type="button" className={mode === 'events' ? 'is-on' : ''} onClick={() => { setMode('events'); setAdding(false); }}>Event triggers{eventCount ? ` (${eventCount})` : ''}</button>
           </div>
           {mode === 'events' && hasComposioTrigger && (
             <Button size="sm" busy={pollingApps} onClick={() => void pollNow()}>Poll connected apps</Button>
           )}
-          <Button size="sm" variant="primary" onClick={() => setAdding(!adding)}>
+          <Button size="sm" variant="primary" icon={adding ? undefined : <Plus size={14} />} onClick={() => setAdding(!adding)}>
             {adding ? 'Close' : mode === 'scheduled' ? 'New routine' : 'New trigger'}
           </Button>
         </div>
@@ -427,7 +428,7 @@ function RoutineEntry({ routine: r, tz, reload }: { routine: Routine; tz: string
           {failed(r) ? 'Retry run' : 'Run now'}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide details' : 'Details & history'} <ArrowRight size={13} /></Button>
-        <span className="room-meta">{r.lastStatus && !r.execution ? `Last result: ${r.lastStatus}` : r.nextRunAt ? until(r.nextRunAt) : ''}</span>
+        <span className="room-meta">{r.lastStatus && !r.execution ? `Last result: ${formatStatus(r.lastStatus)}` : r.nextRunAt ? until(r.nextRunAt) : ''}</span>
       </div>
       {open && (
         <div className="routine-detail">
@@ -447,7 +448,7 @@ function RoutineEntry({ routine: r, tz, reload }: { routine: Routine; tz: string
               {r.continuity ? 'On — each run sees the previous output to avoid repeating work.' : 'Off — each run starts fresh.'}
             </dd>
             <dt>Conditions</dt><dd>Conditions are evaluated from the request above; there is no separate trigger rule.</dd>
-            <dt>Permissions</dt><dd>Uses {agent?.name}’s existing tool and app grants. Any required approvals still apply.</dd>
+            <dt>Permissions</dt><dd>Uses {agent?.name ?? 'this agent'}’s existing tool and app grants. Any required approvals still apply.</dd>
           </dl>
           <div className="room-toolbar">
             <Button size="sm" onClick={() => setEditing(!editing)}>Edit routine</Button>
@@ -462,7 +463,7 @@ function RoutineEntry({ routine: r, tz, reload }: { routine: Routine; tz: string
               <ol className="routine-history">
                 {history.map((x) => (
                   <li key={x.id}>
-                    <div><Badge tone={x.status === 'ok' ? 'ok' : 'error'}>{x.status === 'ok' ? 'Completed' : x.status}</Badge><time>{dateTime(x.finishedAt ?? x.startedAt)}</time></div>
+                    <div><Badge tone={x.status === 'ok' ? 'ok' : 'error'}>{formatStatus(x.status)}</Badge><time>{dateTime(x.finishedAt ?? x.startedAt)}</time></div>
                     <p>{x.summary || 'No result text recorded.'}</p>
                   </li>
                 ))}

@@ -6,7 +6,14 @@ import { useStore } from '../../store';
 import { Async, Badge, Button, Field, Notice, Section, Toggle } from '../../components/ui';
 import { Choices } from '../../components/Choices';
 
-const EFFORTS: Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+const EFFORTS: { value: Effort; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'minimal', label: 'Minimal' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'xhigh', label: 'Extra high' },
+];
 
 export function OrchestratorSettings() {
   const agents = useStore((s) => s.agents);
@@ -40,7 +47,7 @@ export function OrchestratorSettings() {
     <>
       <Section
         title="Two-Model Orchestrator"
-        hint="Antigravity-style Planner + Executor pairing: a strong frontier model plans and diagnoses errors, while a fast model executes routine tool calls inside the same chat. You can also toggle it per chat with /orchestrator."
+        hint="Two-model Planner + Executor pairing: a strong frontier model plans and diagnoses errors, while a fast model executes routine tool calls inside the same chat. You can also toggle it per chat with /orchestrator."
       >
         {error && <Notice tone="error">{error}</Notice>}
         {saved && <Notice tone="info">{saved}</Notice>}
@@ -105,12 +112,12 @@ export function OrchestratorSettings() {
                 <div className="grid2">
                   <Field label="Planner reasoning effort">
                     <Choices value={cur.plannerEffort} onChange={(e) => setDraft({ ...draft, plannerEffort: e.target.value as Effort })}>
-                      {EFFORTS.map((ef) => <option key={ef} value={ef}>{ef}</option>)}
+                      {EFFORTS.map((ef) => <option key={ef.value} value={ef.value}>{ef.label}</option>)}
                     </Choices>
                   </Field>
                   <Field label="Executor reasoning effort">
                     <Choices value={cur.executorEffort} onChange={(e) => setDraft({ ...draft, executorEffort: e.target.value as Effort })}>
-                      {EFFORTS.map((ef) => <option key={ef} value={ef}>{ef}</option>)}
+                      {EFFORTS.map((ef) => <option key={ef.value} value={ef.value}>{ef.label}</option>)}
                     </Choices>
                   </Field>
                 </div>

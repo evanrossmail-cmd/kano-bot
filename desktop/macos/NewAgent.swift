@@ -78,8 +78,8 @@ struct NewNativeAgent:View {
             TextField("Name",text:$name); TextField("Role",text:$role)
             TextField("What it is for",text:$purpose,axis:.vertical).lineLimit(2...4)
             Toggle("Pin to the top of the sidebar",isOn:$pinned)
-            if !error.isEmpty { Text(error) }
-            HStack { Button("Cancel") { dismiss() }; Spacer(); Button("Create agent") { Task { await create() } }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
-        }.padding(24).frame(width:540).disabled(busy)
+            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
+            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Create agent") { Task { await create() } }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
+        }.settingsTypography().padding(24).background(Color.detailBody).frame(width:540).disabled(busy)
     }
 }

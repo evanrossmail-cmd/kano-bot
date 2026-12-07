@@ -53,12 +53,12 @@ export function TasksPanel({ agent }: { agent: Agent }) {
               <li key={t.id} className="task">
                 <div className="task__top"><span className="task__title">{t.title}</span><Badge tone={st.tone}>{st.label}</Badge></div>
                 {t.note && <div className="task__note">{t.note}</div>}
-                {t.progress != null && isOpen && <div className="progress"><span style={{ width: `${Math.round(t.progress * 100)}%` }} /></div>}
+                {t.progress != null && isOpen && <div className="progress" role="progressbar" aria-valuenow={Math.round(t.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={`${t.title} progress`}><span style={{ width: `${Math.round(t.progress * 100)}%` }} /></div>}
                 <div className="task__foot">
                   <span>Updated {ago(t.updatedAt)}</span>
-                  {isOpen ? <button type="button" className="link-btn" onClick={() => patch(t.id, 'done')}>Mark done</button> : <button type="button" className="link-btn" onClick={() => patch(t.id, 'todo')}>Reopen</button>}
-                  {isOpen && <button type="button" className="link-btn" onClick={() => patch(t.id, 'cancelled')}>Cancel</button>}
-                  <ConfirmButton variant="ghost" confirm="Delete" icon={<Trash2 size={12} />} onConfirm={() => remove(t.id)}>Delete</ConfirmButton>
+                  {isOpen ? <button type="button" className="link-btn" disabled={act.busy} onClick={() => patch(t.id, 'done')}>Mark done</button> : <button type="button" className="link-btn" disabled={act.busy} onClick={() => patch(t.id, 'todo')}>Reopen</button>}
+                  {isOpen && <button type="button" className="link-btn" disabled={act.busy} onClick={() => patch(t.id, 'cancelled')}>Cancel</button>}
+                  <ConfirmButton variant="ghost" confirm="Delete" busy={act.busy} icon={<Trash2 size={12} />} onConfirm={() => remove(t.id)}>Delete</ConfirmButton>
                 </div>
               </li>
             );

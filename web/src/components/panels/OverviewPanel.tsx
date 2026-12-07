@@ -75,7 +75,7 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
         <h3 className="ov-label">Voice</h3>
         <div className="ov-card">
           <button type="button" className="ov-row ov-row--link" onClick={() => openModal({ kind: 'agent-settings', agentId: agent.id, tab: 'voice' })}>
-            <span className="ov-row__text"><span className="ov-row__title">{agent.voice || 'Default voice'}</span><span className="ov-row__sub">{agent.voiceLanguage && agent.voiceLanguage !== 'auto' ? agent.voiceLanguage : 'Language detected automatically'} · speed {agent.voiceSpeed ?? 1}×</span></span>
+            <span className="ov-row__text"><span className="ov-row__title">{agent.voice ? agent.voice.charAt(0).toUpperCase() + agent.voice.slice(1) : 'Default voice'}</span><span className="ov-row__sub">{agent.voiceLanguage && agent.voiceLanguage !== 'auto' ? agent.voiceLanguage : 'Language detected automatically'} · speed {agent.voiceSpeed ?? 1}×</span></span>
             <ChevronRight size={14} className="ov-row__chev" />
           </button>
         </div>
@@ -86,7 +86,7 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
           <div className="ov-row">
             <span className="ov-row__text">
               <span className="ov-row__title">{doing ?? (agent.status === 'needs_model' ? 'Needs a model before it can answer' : agent.status === 'error' ? agent.statusDetail ?? 'Needs attention' : 'Ready')}</span>
-              <span className="ov-row__sub">The conversation in the centre. It is permanent and always open.</span>
+              <span className="ov-row__sub">The conversation in the center. It is permanent and always open.</span>
             </span>
             {doing && <span className="dot is-working" />}
           </div>

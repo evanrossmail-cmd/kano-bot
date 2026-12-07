@@ -26,6 +26,13 @@ function guessKindFromOs(os: string): RemoteDeviceKind {
   return 'server';
 }
 
+const STATUS_LABELS: Record<RemoteDevice['lastStatus'], string> = {
+  online: 'Online',
+  offline: 'Offline',
+  auth_error: 'Auth error',
+  unknown: 'Unknown',
+};
+
 function statusTone(status: RemoteDevice['lastStatus']): 'ok' | 'warn' | 'error' | 'neutral' {
   if (status === 'online') return 'ok';
   if (status === 'auth_error') return 'error';
@@ -139,7 +146,7 @@ export function DevicesSettings() {
     e.preventDefault();
     const updated = setClientDeviceName(localLabel);
     setLocalLabel(updated.name);
-    useStore.getState().notify(`Device named "${updated.name}". Reload to announce the new name on SSE.`);
+    useStore.getState().notify(`Device renamed to "${updated.name}". Reload to update across connected devices.`);
   };
 
   const localId = getClientDevice().id;
@@ -240,7 +247,7 @@ export function DevicesSettings() {
                     <div className="rowitem__main">
                       <b>
                         {dev.name}{' '}
-                        <Badge tone={statusTone(dev.lastStatus)}>{dev.lastStatus}</Badge>{' '}
+                        <Badge tone={statusTone(dev.lastStatus)}>{STATUS_LABELS[dev.lastStatus] ?? dev.lastStatus}</Badge>{' '}
                         <Badge>{KIND_LABELS[dev.kind] ?? dev.kind}</Badge>
                       </b>
                       <span>
@@ -305,8 +312,8 @@ export function DevicesSettings() {
                     <div className="rowitem__main">
                       <b>
                         {p.hostname}{' '}
-                        <Badge tone={p.online ? 'ok' : 'neutral'}>{p.online ? 'online' : 'offline'}</Badge>
-                        {p.alreadyPaired && <Badge tone="ok">paired</Badge>}
+                        <Badge tone={p.online ? 'ok' : 'neutral'}>{p.online ? 'Online' : 'Offline'}</Badge>
+                        {p.alreadyPaired && <Badge tone="ok">Paired</Badge>}
                       </b>
                       <span>
                         <code>{p.dnsName || p.ips[0]}</code>

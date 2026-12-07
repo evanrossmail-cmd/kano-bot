@@ -32,7 +32,17 @@ struct Briefing: View {
     @State private var personalising = false
     @State private var saved = false
     @State private var tasks:[Value] = []
+    @State private var loadError = ""
+    private func taskStateLabel(_ state:String) -> String {
+        switch state {
+        case "done": return "Done"
+        case "needs_input": return "Needs input"
+        case "failed": return "Failed"
+        default: return state.replacingOccurrences(of:"_",with:" ").capitalized
+        }
+    }
     func load() async throws {
+        loadError = ""
         async let stories:News = model.request("news")
         async let updates:Feed = model.request("feed")
         async let work:[Value] = model.request("tasks")
@@ -119,7 +129,7 @@ struct Briefing: View {
                                     Text(story.publisher + " · " + story.topic).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                                     Text(story.title).font(i == 0 ? .system(size:28,weight:.semibold,design:.serif) : .title3.bold())
                                     if i == 0 { Text(story.excerpt) }
-                                }.frame(maxWidth:.infinity,alignment:.leading)
+                                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             Divider()
                         }
@@ -128,7 +138,7 @@ struct Briefing: View {
                     }
                     VStack(alignment:.leading,spacing:10) {
                         RoomEyebrow(text:"From your agents"); Text("Work & findings").font(.title3.bold())
-                        ForEach(tasks.prefix(6),id:\.identifier) { task in Text(task.string("title")).bold(); Text(task.string("state")).font(.caption) }
+                        ForEach(tasks.prefix(6),id:\.identifier) { task in Text(task.string("title")).bold(); Text(taskStateLabel(task.string("state"))).font(.caption).foregroundStyle(.secondary) }
                         ForEach(feed.filter { !saved || $0.saved == true }.prefix(limit)) { item in
                             Text(item.title ?? "").bold(); Text(item.summary ?? "")
                             if let link = item.url, let url = URL(string:link), ["http","https"].contains(url.scheme) { Link(item.source ?? "Original source",destination:url) }
@@ -138,8 +148,11 @@ struct Briefing: View {
                         if feed.isEmpty && tasks.isEmpty { Text("No updates yet. Completed tasks, findings and requests for your input appear here.").foregroundStyle(.secondary) }
                     }.frame(maxWidth:filter == "Agent updates" ? .infinity : 220,alignment:.leading)
                     }
+                } else if !loadError.isEmpty {
+                    Text(loadError).foregroundStyle(.secondary)
+                    Button("Retry") { Task { do { try await load() } catch { if !Task.isCancelled { loadError = error.localizedDescription; model.report(error) } } } }
                 } else { ProgressView() }
-        }.task { do { try await load() } catch { if !Task.isCancelled { model.report(error) } } }
+        }.task { do { try await load() } catch { if !Task.isCancelled { loadError = error.localizedDescription; model.report(error) } } }
         .sheet(item:$focusedUpdate) { item in
             VStack(alignment:.leading,spacing:12) {
                 Text(item.title ?? "Agent update").font(.title2.bold())

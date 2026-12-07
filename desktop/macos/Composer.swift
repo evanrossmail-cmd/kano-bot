@@ -17,7 +17,8 @@ struct DraftAttachment:View {
             } else {
                 Image(systemName:"doc"); Text(file.name).lineLimit(1).truncationMode(.middle).frame(maxWidth:140)
             }
-            Button(action:remove) { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }
+            Button(action:remove) { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help("Remove " + file.name)
                 .accessibilityLabel("Remove " + file.name)
         }.padding(4).background(Color.canvas.opacity(0.7),in:RoundedRectangle(cornerRadius:0)).help(file.name)
     }
@@ -79,6 +80,6 @@ struct AttachmentButton:View {
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 try await Task.detached(priority:.userInitiated) { try data.write(to:destination,options:.atomic) }.value
             } catch { model.report(error) } }
-        } label: { Label(file.name,systemImage:"paperclip") }.buttonStyle(.plain).disabled(saving).help("Save attachment")
+        } label: { Label(file.name,systemImage:"paperclip").contentShape(Rectangle()) }.buttonStyle(.plain).disabled(saving).help("Save attachment")
     }
 }

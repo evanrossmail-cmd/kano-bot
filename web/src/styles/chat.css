@@ -143,7 +143,7 @@
 .md li > ul, .md li > ol { margin-top: 4px; margin-bottom: 2px; }
 .md a { color: inherit; text-decoration: underline; text-decoration-color: var(--color-border-primary); text-underline-offset: 2px; overflow-wrap: anywhere; }
 .chat a { color: var(--agent-action); text-decoration-color: currentColor; }
-:root[data-theme='dark'] .chat a { color: var(--agent-fill); }
+:root[data-theme='dark'] .chat a { color: color-mix(in srgb, var(--agent-fill, var(--color-ink)) 62%, var(--color-ink)); }
 
 .md a:hover { text-decoration-color: currentColor; }
 .md strong, .md b { font-weight: 700; }

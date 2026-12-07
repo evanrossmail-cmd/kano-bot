@@ -69,7 +69,7 @@
 .settings__nav { display: flex; flex-direction: column; gap: 14px; width: 200px; flex-shrink: 0; position: sticky; top: 0; }
 .settings__group { display: flex; flex-direction: column; gap: 1px; }
 .settings__group-title { padding: 0 10px 4px; font-size: 11px; color: var(--color-text-tertiary); }
-.settings__tab { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 14px; color: var(--color-text-secondary); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
+.settings__tab { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 14px; color: var(--color-text-secondary); white-space: nowrap; }
 .settings__tab:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
 .settings__tab.is-on { background: var(--surface-raised); box-shadow: var(--shadow-resting); color: var(--color-ink); font-weight: 500; }
 .settings__body { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -162,8 +162,8 @@
 .fact__quote { font-size: 12.5px; color: var(--color-text-secondary); font-style: italic; padding-left: 10px; border-left: 2px solid var(--color-border-secondary); overflow-wrap: anywhere; }
 .fact__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: -6px; }
 .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
-.app-find { display: flex; gap: 8px; align-items: center; }
-.app-find .search__bar { flex: 1 1 0; }
+.app-find { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.app-find .search__bar { flex: 1 1 240px; }
 .app-tile { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-resting); min-width: 0; }
 .app-tile__text { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
 .app-tile__desc { font-size: 12.5px; line-height: 17px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

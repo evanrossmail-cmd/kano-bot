@@ -42,19 +42,21 @@ struct NativeDocumentTab: View {
                 if mode == "History" {
                     ScrollView { VStack(alignment:.leading,spacing:8) { ForEach(Array(document["versions"].elements.enumerated()),id:\.offset) { _, row in
                         Button { version = Int(row["version"].display); mode = "Read" } label:{
-                            VStack(alignment:.leading) { Text("Version " + row["version"].display); Text(row.string("actor") + " · " + row.string("reason")).font(.caption) }
+                            VStack(alignment:.leading,spacing:2) { Text("Version " + row["version"].display).fontWeight(.medium); Text(row.string("actor") + " · " + row.string("reason")).font(.caption).foregroundStyle(.secondary) }
+                                .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel("Version " + row["version"].display)
                     } } }
                     Button("Delete document",role:.destructive) { remove = true }
                 } else if mode == "Edit" {
-                    TextField("Title",text:$title)
-                    TextEditor(text:$content).scrollContentBackground(.hidden)
+                    TextField("Title",text:$title).textFieldStyle(DetailField())
+                    TextEditor(text:$content).scrollContentBackground(.hidden).padding(8).background(Color.floating).border(Color.primary.opacity(0.22))
                     HStack {
-                        Button("Cancel") { mode = "Read" }
+                        Button("Cancel") { mode = "Read" }.buttonStyle(RoomControlStyle())
+                        Spacer()
                         Button("Save as a new version") { action {
                             let _:Receipt = try await model.request(path,["title":title,"content":content,"baseVersion":base],method:"PUT")
                             mode = "Read"; version = nil; revision += 1
-                        } }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        } }.buttonStyle(RoomControlStyle(primary:true)).disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }
                 } else {
                     if document["version"].display != document["shownVersion"].display {

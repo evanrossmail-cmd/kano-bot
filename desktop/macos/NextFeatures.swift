@@ -323,10 +323,18 @@ struct AutonomySettingsView: View {
                             let ov = st.agents[agent.id] ?? nil
                             let current = ov?.mode ?? "inherit"
                             let eff = st.effective[agent.id]?.mode ?? st.global.mode
+                            let modeLabel: (String) -> String = { raw in
+                                switch raw {
+                                case "ask": return "Ask"
+                                case "workspace_auto": return "Workspace"
+                                case "full_auto": return "Full Auto"
+                                default: return raw.replacingOccurrences(of: "_", with: " ").capitalized
+                                }
+                            }
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(agent.name).font(.system(size: 13, weight: .medium))
-                                    Text("Effective: \(eff.replacingOccurrences(of: "_", with: " "))").font(.caption).foregroundStyle(.secondary)
+                                    Text("Effective: \(modeLabel(eff))").font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8)
                                 SquareSegments(
@@ -337,7 +345,7 @@ struct AutonomySettingsView: View {
                                             if choice == "inherit" {
                                                 update("autonomy/" + agent.id, ["inherit": true], note: "\(agent.name) now inherits global autonomy.")
                                             } else {
-                                                update("autonomy/" + agent.id, ["mode": choice], note: "\(agent.name) set to \(choice).")
+                                                update("autonomy/" + agent.id, ["mode": choice], note: "\(agent.name) set to \(modeLabel(choice)).")
                                             }
                                         }
                                     ),
@@ -375,7 +383,14 @@ struct OrchestratorSettingsView: View {
     @State private var loadError = ""
     @State private var statusMessage = ""
 
-    private let efforts: [(String, String)] = ["none", "minimal", "low", "medium", "high", "xhigh"].map { ($0, $0) }
+    private let efforts: [(String, String)] = [
+        ("none", "None"),
+        ("minimal", "Minimal"),
+        ("low", "Low"),
+        ("medium", "Medium"),
+        ("high", "High"),
+        ("xhigh", "Extra high"),
+    ]
 
     func syncFields(_ cfg: OrchestratorConfigDTO) {
         enabled = cfg.enabled
@@ -446,7 +461,7 @@ struct OrchestratorSettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Two-Model Orchestrator").font(.headline)
-                        Text("Antigravity-style Planner + Executor pairing: a strong frontier model plans and diagnoses errors while a fast model executes routine tool calls. Also toggleable per chat via /orchestrator.")
+                        Text("Two-model Planner + Executor pairing: a strong frontier model plans and diagnoses errors while a fast model executes routine tool calls. Also toggleable per chat via /orchestrator.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -486,8 +501,12 @@ struct OrchestratorSettingsView: View {
                             }
                         }
 
-                        SquareSegments(label: "Planner reasoning effort", selection: $plannerEffort, options: efforts)
-                        SquareSegments(label: "Executor reasoning effort", selection: $executorEffort, options: efforts)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SquareSegments(label: "Planner reasoning effort", selection: $plannerEffort, options: efforts)
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SquareSegments(label: "Executor reasoning effort", selection: $executorEffort, options: efforts)
+                        }
 
                         Toggle("Escalate Executor failures to Planner for recovery diagnosis", isOn: $escalateOnError)
 
@@ -562,9 +581,10 @@ struct SlashPaletteView: View {
                 Text("↑↓ navigate · Tab complete · Enter run · Esc close")
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 11)).frame(width: 20, height: 20)
-                }.buttonStyle(.plain)
+                    Image(systemName: "xmark").font(.system(size: 11)).frame(width: 20, height: 20).contentShape(Rectangle())
+                }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityLabel("Close commands").help("Close")
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(Color.canvas)
@@ -634,6 +654,7 @@ struct BtwPopoutView: View {
     @State private var busy = false
     @State private var error = ""
     @State private var promotedIds: Set<UUID> = []
+    @State private var promotingIds: Set<UUID> = []
     @State private var lastRequestId = -1
     @FocusState private var focused: Bool
 
@@ -659,8 +680,11 @@ struct BtwPopoutView: View {
     func promote(_ idx: Int) {
         guard idx < messages.count else { return }
         let msg = messages[idx]
+        guard !promotedIds.contains(msg.id), !promotingIds.contains(msg.id) else { return }
         let question = idx > 0 && messages[idx - 1].role == "user" ? messages[idx - 1].text : "Side question"
+        promotingIds.insert(msg.id)
         Task {
+            defer { promotingIds.remove(msg.id) }
             do {
                 let _: Receipt = try await model.request("chats/\(chat.id)/btw/promote", ["question": question, "answer": msg.text])
                 promotedIds.insert(msg.id)
@@ -679,12 +703,12 @@ struct BtwPopoutView: View {
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 if !messages.isEmpty {
-                    Button("Clear") { messages = []; promotedIds = []; error = "" }
+                    Button("Clear") { messages = []; promotedIds = []; promotingIds = []; error = "" }
                         .font(.system(size: 11, design: .monospaced))
                 }
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 11)).frame(width: 22, height: 22)
-                }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                    Image(systemName: "xmark").font(.system(size: 11)).frame(width: 22, height: 22).contentShape(Rectangle())
+                }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityLabel("Close side chat").help("Close").keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(Color.canvas)
@@ -713,8 +737,9 @@ struct BtwPopoutView: View {
                                         if promotedIds.contains(msg.id) {
                                             Text("Promoted to chat").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                                         } else {
-                                            Button("Promote to chat ↵") { promote(idx) }
+                                            Button(promotingIds.contains(msg.id) ? "Promoting…" : "Promote to chat ↵") { promote(idx) }
                                                 .font(.system(size: 11, design: .monospaced))
+                                                .disabled(promotingIds.contains(msg.id))
                                         }
                                     }
                                 }
@@ -753,8 +778,12 @@ struct BtwPopoutView: View {
                 Button { ask(input) } label: {
                     Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold)).frame(width: 24, height: 24)
                         .background(Color.primary).foregroundStyle(Color.canvas)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Send side question")
+                .help("Send")
                 .disabled(busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
@@ -874,6 +903,7 @@ struct EventRoutinesPanel: View {
     @State private var statusBanner = ""
     @State private var expandedId: String?
     @State private var runsByRoutine: [String: [EventRoutineRunDTO]] = [:]
+    @State private var deletingRoutine: EventRoutineDTO?
 
     // Creation form fields
     @State private var newName = ""
@@ -1068,7 +1098,7 @@ struct EventRoutinesPanel: View {
                                         } catch { model.report(error) }
                                     }
                                 }
-                            )).labelsHidden()
+                            )).labelsHidden().disabled(busy)
                         }
 
                         Text(r.prompt).font(.system(size: 13)).foregroundStyle(.secondary)
@@ -1092,7 +1122,7 @@ struct EventRoutinesPanel: View {
                                             await load()
                                         } catch { model.report(error) }
                                     }
-                                }
+                                }.disabled(busy)
                             }
                             .padding(8)
                             .background(Color.canvas)
@@ -1124,14 +1154,7 @@ struct EventRoutinesPanel: View {
                             Spacer()
 
                             Button("Delete", role: .destructive) {
-                                busy = true
-                                Task {
-                                    defer { busy = false }
-                                    do {
-                                        let _: Receipt = try await model.request("event-routines/\(r.id)", method: "DELETE")
-                                        await load()
-                                    } catch { model.report(error) }
-                                }
+                                deletingRoutine = r
                             }.disabled(busy)
                         }
 
@@ -1158,6 +1181,27 @@ struct EventRoutinesPanel: View {
                     .roomCard()
                 }
             }
+        }
+        .confirmationDialog(
+            "Delete event trigger?",
+            isPresented: Binding(get: { deletingRoutine != nil }, set: { if !$0 { deletingRoutine = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let r = deletingRoutine else { return }
+                deletingRoutine = nil
+                busy = true
+                Task {
+                    defer { busy = false }
+                    do {
+                        let _: Receipt = try await model.request("event-routines/\(r.id)", method: "DELETE")
+                        await load()
+                    } catch { model.report(error) }
+                }
+            }
+            Button("Cancel", role: .cancel) { deletingRoutine = nil }
+        } message: {
+            Text("Delete \"\(deletingRoutine?.name ?? "this trigger")\"? This action cannot be undone.")
         }
         .task { await load() }
     }

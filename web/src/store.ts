@@ -173,7 +173,7 @@ export function applyTheme(theme: Theme) {
   }
   const dark = theme === 'dark' || (theme === 'system' && mq.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1A1917' : '#F1EFE8');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#121212' : '#E8E9EA');
   document.querySelector('link[rel="icon"]')?.setAttribute('href', dark ? '/favicon-dark.svg' : '/favicon.svg');
 }
 

@@ -20,10 +20,13 @@ struct NativeEmail:View {
     var dirty:Bool { list(to) != draft.to || list(cc) != draft.cc || subject != draft.subject || message != draft.body }
     func run(_ action:@escaping () async throws -> Void) { busy = true; Task { defer { busy = false }; do { try await action() } catch { model.error = error.localizedDescription } } }
     var body:some View {
-        VStack(alignment:.leading) {
+        VStack(alignment:.leading,spacing:10) {
             Text("Email draft · " + status.capitalized).font(.headline)
             Group {
-                TextField("To",text:$to); TextField("Cc",text:$cc); TextField("Subject",text:$subject); TextField("Message",text:$message,axis:.vertical)
+                LabelledField(label:"To",text:$to)
+                LabelledField(label:"Cc",text:$cc)
+                LabelledField(label:"Subject",text:$subject)
+                LabelledField(label:"Message",text:$message,axis:.vertical)
             }.disabled(!editable || busy || review)
             if editable {
                 if review {

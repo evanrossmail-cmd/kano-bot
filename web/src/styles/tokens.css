@@ -92,7 +92,7 @@
   --color-text-primary: #292B2E;
   --color-text-secondary: #575A5E;
   --color-text-tertiary: #65686C;
-  --color-text-quaternary: #9B958A;
+  --color-text-quaternary: #706C64;
   --color-icon-secondary: #62666A;
 
   --color-border-primary: #32333547;
@@ -117,7 +117,7 @@
   --color-danger-bg: #B5503F1A;
   --color-danger-text: #983F30;
   /* New messages and counts. A clay tone, so it never fights an agent's own colour. */
-  --color-unread: #BF6B4B;
+  --color-unread: #A44A2C;
 
   --color-bubble-agent: var(--surface-raised);
   --color-bubble-user: #33302B;
@@ -240,11 +240,11 @@
   --color-warn: #CFA055;
   --color-warn-bg: #CFA05526;
   --color-warn-text: #E0B872;
-  --color-danger: #C9685A;
-  --color-danger-hover: #D87C6E;
+  --color-danger: #B54B3C;
+  --color-danger-hover: #C85C4D;
   --color-danger-bg: #C9685A26;
   --color-danger-text: #E59486;
-  --color-unread: #D28465;
+  --color-unread: #B84B32;
 
   --color-bubble-agent: var(--surface-raised);
   --color-bubble-user: #4A463F;

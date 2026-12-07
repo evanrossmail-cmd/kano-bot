@@ -38,12 +38,14 @@ export function ActionPanel({
   useEffect(() => { buttons()[0]?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
     if (!anchor) return;
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
+    };
     const onResize = () => onClose();
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onResize);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onResize);
     };
   }, [anchor, onClose]);
@@ -85,7 +87,7 @@ export function ActionPanel({
   );
   if (anchor) {
     const fallbackLeft = Math.max(8, Math.min(align === 'right' ? anchor.right - width : anchor.left, window.innerWidth - width - 8));
-    const fallbackTop = Math.min(anchor.bottom + 4, window.innerHeight - 180);
+    const fallbackTop = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - 180));
     return createPortal(
       <div className="action-panel-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <div

@@ -87,6 +87,7 @@ struct AgentWorkspace: View {
         catch { if !Task.isCancelled && !(error is CancellationError) && !(error is AuthExpiredError) { scheduleError = error.localizedDescription } }
     }
     @State private var addButtonFrame: CGRect = .zero
+    @State private var creatingChat = false
     private func addTabActions() -> [PanelAction] {
         var list = ["Tasks", "Documents", "Computer", "Terminal"].map { id in
             PanelAction(id == "Documents" ? "Library" : id) { select(id) }
@@ -104,8 +105,8 @@ struct AgentWorkspace: View {
         VStack(alignment:.leading,spacing:0) {
             HStack {
                 Spacer()
-                Button { settingsTarget = AgentSettingsTarget(tab: "Identity") } label:{ Image(systemName:"gearshape").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)) }.accessibilityLabel("Agent settings")
-                Button(action:closePanel) { Image(systemName:"xmark").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)) }.accessibilityLabel("Close workspace")
+                Button { settingsTarget = AgentSettingsTarget(tab: "Identity") } label:{ Image(systemName:"gearshape").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.accessibilityLabel("Agent settings").help("Agent settings")
+                Button(action:closePanel) { Image(systemName:"xmark").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.accessibilityLabel("Close workspace").help("Close workspace")
             }.buttonStyle(.plain).padding(12)
             VStack(spacing:3) { CharacterPortrait(agent:agent,size:58,still:true).padding(.bottom,8); Text(agent.name.uppercased()).font(.system(size:17,weight:.semibold)); Text(agent.role.isEmpty ? (agent.isMain ? "Main agent" : "Agent") : agent.role).font(.systemLabel).foregroundStyle(.secondary) }.frame(maxWidth:.infinity).padding(.bottom,16).help(agent.description)
             HStack {
@@ -159,11 +160,11 @@ struct AgentWorkspace: View {
                         }
                         .interfaceMotion(showAllRoutines)
                         InspectorSection(name:"Computer") { Button { select("Computer") } label:{ DetailRow(title:["remote","host"].contains(agent.execTarget) ? agent.name + "’s desktop" : agent.execTarget == "local" ? "Folder on this Mac" : "No workspace",subtitle:["remote","host"].contains(agent.execTarget) ? "Open the agent’s computer" : "No desktop to show",icon:"desktopcomputer") } }
-                        InspectorSection(name:"Voice") { Button { settingsTarget = AgentSettingsTarget(tab: "Voice") } label:{ DetailRow(title:agent.voice.isEmpty ? "Default voice" : agent.voice,subtitle:(agent.voiceLanguage == "auto" ? "Language detected automatically" : agent.voiceLanguage) + " · " + String(agent.voiceSpeed) + "×",icon:"waveform") } }
+                        InspectorSection(name:"Voice") { Button { settingsTarget = AgentSettingsTarget(tab: "Voice") } label:{ DetailRow(title:agent.voice.isEmpty ? "Default voice" : agent.voice.capitalized,subtitle:(agent.voiceLanguage == "auto" ? "Language detected automatically" : agent.voiceLanguage) + " · " + String(agent.voiceSpeed) + "×",icon:"waveform") } }
                         InspectorSection(name:"Main chat") {
-                            DetailRow(title:model.live.first(where:{$0.agentId == agent.id && $0.state == "running"})?.activity?.text ?? (agent.status == "needs_model" ? "Needs a model before it can answer" : model.mood(agent) == "idle" ? "Ready" : model.mood(agent).capitalized),subtitle:"The conversation in the centre. It is permanent and always open.",icon:nil,link:false)
+                            DetailRow(title:model.live.first(where:{$0.agentId == agent.id && $0.state == "running"})?.activity?.text ?? (agent.status == "needs_model" ? "Needs a model before it can answer" : model.mood(agent) == "idle" ? "Ready" : model.mood(agent).capitalized),subtitle:"The conversation in the center. It is permanent and always open.",icon:nil,link:false)
                             Divider()
-                            Button { settingsTarget = AgentSettingsTarget(tab: "Model") } label:{ DetailRow(title:agent.model.isEmpty ? "Choose a model" : agent.provider + " · " + agent.model,subtitle:"Model" + (agent.effort.isEmpty ? "" : " · " + agent.effort + " effort"),icon:nil) }
+                            Button { settingsTarget = AgentSettingsTarget(tab: "Model") } label:{ DetailRow(title:agent.model.isEmpty ? "Choose a model" : agent.provider + " · " + agent.model,subtitle:"Model" + (agent.effort.isEmpty ? "" : " · " + (agent.effort == "xhigh" ? "extra high" : agent.effort) + " effort"),icon:nil) }
                             if let session = chats.first(where:{$0.kind == "main"})?.hermesSessionId { Divider(); Text("Session  " + session).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(session).textSelection(.enabled).padding(6) }
                         }
                         InspectorSection(name:"Other chats",actionTitle:composingChat ? "Cancel" : "+ New",action:{composingChat.toggle()}) {
@@ -173,10 +174,15 @@ struct AgentWorkspace: View {
                                 Button { select(chat.id) } label:{ DetailRow(title:chat.title,subtitle:chat.lastPreview ?? "",icon:"bubble.left") }.accessibilityLabel(chat.title)
                                 .secondaryActions(chat.title) { PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation") { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/pin",["action":chat.pinPosition == nil ? "pin" : "unpin"]); await model.connect() } catch { model.report(error) } } } }
                             }
-                            if composingChat { HStack { TextField("New conversation",text:$newChat); Button("Create") { Task {
-                                do { let chat:Chat = try await model.request("agents/" + agent.id + "/chats",["title":newChat]); newChat = ""; composingChat = false; await model.connect(); select(chat.id) }
-                                catch { model.report(error) }
-                            } }.disabled(newChat.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }.padding(6) }
+                            if composingChat { HStack { TextField("New conversation",text:$newChat); Button("Create") {
+                                let trimmed = newChat.trimmingCharacters(in:.whitespacesAndNewlines)
+                                guard !trimmed.isEmpty, !creatingChat else { return }
+                                creatingChat = true
+                                Task { defer { creatingChat = false }
+                                    do { let chat:Chat = try await model.request("agents/" + agent.id + "/chats",["title":trimmed]); newChat = ""; composingChat = false; await model.connect(); select(chat.id) }
+                                    catch { model.report(error) }
+                                }
+                            }.buttonStyle(RoomControlStyle()).disabled(creatingChat || newChat.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }.padding(6) }
                         }
                     }.font(.system(size:13)).buttonStyle(.plain).textFieldStyle(DetailField()).padding(.horizontal,14).padding(.vertical,16)
                 }
@@ -470,7 +476,7 @@ struct WorkspaceInspector: ViewModifier {
     @ViewBuilder func panel(_ agent:Agent) -> some View {
         if ["group","team"].contains(chat.kind) {
             VStack(alignment:.leading,spacing:14) {
-                HStack { Spacer(); ChatMenu(chat:chat); Button { profile = false } label:{ Image(systemName:"xmark") }.accessibilityLabel("Close details") }
+                HStack { Spacer(); ChatMenu(chat:chat); Button { profile = false } label:{ Image(systemName:"xmark").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Close details").help("Close details") }
                 VStack { ChatPortrait(chat:chat,agent:agent,size:72,still:true); Text(chat.title).font(.title2.bold())
                     Text(chat.kind == "team" ? "Agent-to-agent thread" : "Group chat").foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity)

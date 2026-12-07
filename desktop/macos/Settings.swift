@@ -160,7 +160,7 @@ struct NativeSettings: View {
     ]
     let blurbs = [
         "Permissions":"Autonomy presets, always-allow terminal/tools, and standing rules",
-        "Orchestrator":"Antigravity-style Two-Model Planner + Executor pairing",
+        "Orchestrator":"Two-model Planner + Executor pairing",
         "Curator":"Background skill maintenance, pruning, consolidation and rollback",
         "Connected apps":"Apps your agents can use on your behalf",
         "Computer":"Where agents browse and run commands",
@@ -189,6 +189,7 @@ struct NativeSettings: View {
             .foregroundStyle(.secondary)
             .background(Color.floating)
             .border(Color.primary.opacity(0.25))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.top, 4)
@@ -210,7 +211,7 @@ struct NativeSettings: View {
             VStack(alignment:.leading,spacing:0) {
                 VStack(alignment:.leading,spacing:3) {
                     Text(tab == "Account" ? "General" : tab == "Permissions" ? "Permissions & Autonomy" : tab).font(.system(size:19,weight:.semibold)); Text(blurbs[tab] ?? "").font(.system(size:13)).foregroundStyle(.secondary)
-                }.padding(.horizontal,narrow ? 16 : 28).padding(.vertical,16)
+                }.padding(.leading,narrow ? 16 : 28).padding(.trailing,narrow ? 56 : 68).padding(.vertical,16)
                 Divider()
                 if narrow {
                     ScrollViewReader { reader in ScrollView(.horizontal) { HStack(spacing:3) { ForEach(groups.flatMap(\.1),id:\.self) { title in navigation(title).fixedSize().id(title) } } }.scrollIndicators(.hidden).onAppear { reader.scrollTo(tab,anchor:.center) } }.padding(.horizontal,12).padding(.vertical,8)
@@ -273,17 +274,23 @@ struct AccountPanel:View {
                             catch { model.report(error) }
                         }
                     }.disabled(busy || current.isEmpty || next.count < 10 || confirmation != next)
-                    Button("Sign out of this app") { Task {
-                        do { let _:Receipt = try await model.request("auth/logout",[:]); dismiss(); model.workspace = nil; await model.connect() }
-                        catch { model.report(error) }
-                    } }
+                    Button("Sign out of this app") {
+                        busy = true
+                        Task { defer { busy = false }
+                            do { let _:Receipt = try await model.request("auth/logout",[:]); dismiss(); model.workspace = nil; await model.connect() }
+                            catch { model.report(error) }
+                        }
+                    }.disabled(busy)
                 }
                 Divider(); Text("Using it from your iPhone").font(.headline); Text("With Tailscale configured, open this Mac’s private HTTPS address on your iPhone and sign in with the same passphrase.").foregroundStyle(.secondary)
                 Divider(); Text("Welcome guide").font(.headline)
-                Button("Show the welcome guide again") { Task {
-                    do { let _:Receipt = try await model.request("onboarding/reopen",[:]); dismiss(); await model.connect() }
-                    catch { model.report(error) }
-                } }
+                Button("Show the welcome guide again") {
+                    busy = true
+                    Task { defer { busy = false }
+                        do { let _:Receipt = try await model.request("onboarding/reopen",[:]); dismiss(); await model.connect() }
+                        catch { model.report(error) }
+                    }
+                }.disabled(busy)
                 Text("Kano Bot " + (model.workspace?.config.version ?? "")).font(.caption)
             }.frame(maxWidth:.infinity,alignment:.leading).padding(2).padding(.bottom,28)
         }
@@ -315,14 +322,14 @@ struct ComputerPreferences:View {
             TextField("Idle minutes before sleep (0 disables)",value:$idle,format:.number)
             Stepper("Local CPU cores · " + String(cpus),value:$cpus,in:1...max(cpus,(Int(options["host"]["cores"].display) ?? 3)-2))
             Stepper("Local memory · " + String(memory) + " GB",value:$memory,in:2...max(memory,(Int(options["host"]["memoryGb"].display) ?? 4)/2))
-            Text("CPU and memory apply when you next set up a local computer.").font(.caption)
+            Text("CPU and memory apply when you next set up a local computer.").font(.caption).foregroundStyle(.secondary)
             Stepper("Local desktops · " + String(screens),value:$screens,in:1...4)
-            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("Save") {
+            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Save") {
                 busy = true; Task { defer { busy = false }; do {
                     let _:Receipt = try await model.request("computer/settings",["idleSuspendMinutes":idle,"autoWake":wake,"localCpus":cpus,"localMemoryGb":memory,"localMaxScreens":screens],method:"PUT")
                     dismiss()
                 } catch { model.report(error) } }
-            }.keyboardShortcut(.defaultAction).disabled(busy || !(0...1440).contains(idle)) }
-        }.padding(20).frame(width:560)
+            }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction).disabled(busy || !(0...1440).contains(idle)) }
+        }.formStyle(SquareForm()).settingsTypography().padding(22).background(Color.detailBody).frame(width:560)
     }
 }

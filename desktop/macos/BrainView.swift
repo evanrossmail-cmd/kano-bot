@@ -236,15 +236,47 @@ struct BrainView: View {
     @State private var tokenName = ""
     @State private var tokenScope = "read_write"
     @State private var freshSecret = ""
+    @State private var confirmDeleteMemId: String?
+    @State private var confirmDeleteVaultPath: String?
+    @State private var confirmRevokeTokenId: String?
 
     private let softEdge = Color.primary.opacity(0.14)
     private let allGraphTypes = ["fact", "person", "place", "project", "goal", "decision", "vault", "device", "topic", "preference", "model", "document"]
+
+    private func friendlyEpistemic(_ raw: String) -> String {
+        switch raw {
+        case "user_explicit": return "User stated"
+        case "verified_external": return "Verified"
+        case "agent_observed": return "Observed"
+        case "inferred": return "Inferred"
+        case "unconfirmed": return "Unconfirmed"
+        default: return raw.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    private func friendlyScope(_ raw: String) -> String {
+        switch raw {
+        case "read_write": return "Read & write"
+        case "read": return "Read only"
+        default: return raw.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    private func friendlySyncState(_ raw: String) -> String {
+        switch raw {
+        case "synced": return "Synced"
+        case "pending": return "Pending sync"
+        case "local_only": return "Local only"
+        case "error", "failed": return "Sync error"
+        default: return raw.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
 
     private func formatError(_ error: Error) -> String {
         let msg = error.localizedDescription
         if msg.contains("404") || msg.contains("not found") {
             let whereHost = model.base.host ?? model.base.absoluteString
-            return "Second Brain v2 endpoints were not found on \(whereHost). Update and restart the Kano server."
+            return "Second Brain endpoints were not found on \(whereHost). Update and restart the Kano server."
         }
         return msg
     }
@@ -486,6 +518,62 @@ struct BrainView: View {
         .onChange(of: memEpistemic) { _, _ in if tab == "memories" { Task { await loadActiveTab() } } }
         .onChange(of: vaultFolder) { _, _ in if tab == "knowledge" { Task { await loadActiveTab() } } }
         .onChange(of: activityKind) { _, _ in if tab == "activity" { Task { await loadActiveTab() } } }
+        .confirmationDialog(
+            "Delete memory?",
+            isPresented: Binding(get: { confirmDeleteMemId != nil }, set: { if !$0 { confirmDeleteMemId = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let mid = confirmDeleteMemId else { return }
+                confirmDeleteMemId = nil
+                runAction("Memory deleted") {
+                    let _: Value = try await model.request("brain/memories/" + mid, method: "DELETE")
+                    await loadActiveTab()
+                }
+            }
+            Button("Cancel", role: .cancel) { confirmDeleteMemId = nil }
+        } message: {
+            Text("This memory record will be permanently removed.")
+        }
+        .confirmationDialog(
+            "Delete vault note?",
+            isPresented: Binding(get: { confirmDeleteVaultPath != nil }, set: { if !$0 { confirmDeleteVaultPath = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let selPath = confirmDeleteVaultPath else { return }
+                confirmDeleteVaultPath = nil
+                runAction("Deleted \(selPath)") {
+                    var c = URLComponents(); c.queryItems = [URLQueryItem(name: "path", value: selPath)]
+                    let _: Value = try await model.request("brain/vault/note?" + (c.percentEncodedQuery ?? ""), method: "DELETE")
+                    selectedVaultPath = nil
+                    vaultNoteData = nil
+                    draftContent = ""
+                    vaultDirty = false
+                    await loadActiveTab()
+                }
+            }
+            Button("Cancel", role: .cancel) { confirmDeleteVaultPath = nil }
+        } message: {
+            Text("This will delete \(confirmDeleteVaultPath ?? "the selected note") from your Knowledge Vault.")
+        }
+        .confirmationDialog(
+            "Revoke MCP token?",
+            isPresented: Binding(get: { confirmRevokeTokenId != nil }, set: { if !$0 { confirmRevokeTokenId = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Revoke", role: .destructive) {
+                guard let tid = confirmRevokeTokenId else { return }
+                confirmRevokeTokenId = nil
+                runAction("MCP token revoked") {
+                    let _: Receipt = try await model.request("brain/mcp/tokens/" + tid, method: "DELETE")
+                    await loadActiveTab()
+                }
+            }
+            Button("Cancel", role: .cancel) { confirmRevokeTokenId = nil }
+        } message: {
+            Text("Clients using this token will lose access immediately.")
+        }
     }
 
     // MARK: - 1. Overview
@@ -602,9 +690,9 @@ struct BrainView: View {
                     ForEach(ov["recentMemories"].elements, id: \.brainKey) { m in
                         Button { tab = "memories" } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(m.string("scope")) · \(m.string("epistemicType"))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                                Text("\(friendlyScope(m.string("scope"))) · \(friendlyEpistemic(m.string("epistemicType")))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                                 Text(m.string("content")).font(.system(size: 12)).lineLimit(2)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -616,7 +704,7 @@ struct BrainView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(d.string("title")).font(.system(size: 12, weight: .semibold))
                                 Text(d.string("path")).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -711,7 +799,7 @@ struct BrainView: View {
                 ForEach(recallHits, id: \.brainKey) { h in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
-                            Text("\(h.string("scope")) · \(h.string("epistemicType"))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            Text("\(friendlyScope(h.string("scope"))) · \(friendlyEpistemic(h.string("epistemicType")))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                             if let score = h.doubleValue("score") {
                                 Text(String(format: "score %.2f", score)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                             }
@@ -733,13 +821,13 @@ struct BrainView: View {
                 let mid = m.string("id")
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Text(m.string("scope").uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
-                        Text(m.string("epistemicType")).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(friendlyScope(m.string("scope")).uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
+                        Text(friendlyEpistemic(m.string("epistemicType"))).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                         if m.boolValue("pinnedCore") {
                             Text("PINNED CORE").font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.14))
                         }
                         Spacer()
-                        Text(m.string("syncState")).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(friendlySyncState(m.string("syncState"))).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                     }
 
                     if editingMemId == mid {
@@ -762,7 +850,7 @@ struct BrainView: View {
                         let confPct = Int(((m.doubleValue("confidence") ?? 0.8) * 100).rounded())
                         let srcPath = m.string("sourceVaultPath")
                         HStack(spacing: 8) {
-                            Text("bank: \(m.string("bankId")) · importance: \(m.intValue("importance"))/3 · confidence: \(confPct)%")
+                            Text("Bank: \(m.string("bankId")) · Importance: \(m.intValue("importance"))/3 · Confidence: \(confPct)%")
                                 .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                             if !srcPath.isEmpty {
                                 Button(srcPath) { jumpToVault(srcPath) }.buttonStyle(RoomControlStyle())
@@ -780,10 +868,7 @@ struct BrainView: View {
                                 }
                             }.buttonStyle(RoomControlStyle()).disabled(busy)
                             Button("Delete") {
-                                runAction("Memory deleted") {
-                                    let _: Value = try await model.request("brain/memories/" + mid, method: "DELETE")
-                                    await loadActiveTab()
-                                }
+                                confirmDeleteMemId = mid
                             }.buttonStyle(RoomControlStyle()).disabled(busy)
                         }
                     }
@@ -873,6 +958,7 @@ struct BrainView: View {
                             .background(sel ? Color.primary : Color.canvas)
                             .foregroundStyle(sel ? Color.canvas : Color.primary)
                             .border(softEdge)
+                            .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
                 if filteredNotes.isEmpty {
@@ -928,15 +1014,7 @@ struct BrainView: View {
                             }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
                         }
                         Button("Delete") {
-                            runAction("Deleted \(selPath)") {
-                                var c = URLComponents(); c.queryItems = [URLQueryItem(name: "path", value: selPath)]
-                                let _: Value = try await model.request("brain/vault/note?" + (c.percentEncodedQuery ?? ""), method: "DELETE")
-                                selectedVaultPath = nil
-                                vaultNoteData = nil
-                                draftContent = ""
-                                vaultDirty = false
-                                await loadActiveTab()
-                            }
+                            confirmDeleteVaultPath = selPath
                         }.buttonStyle(RoomControlStyle()).disabled(busy)
                     }
 
@@ -1393,14 +1471,11 @@ struct BrainView: View {
                     }
                     ForEach(m["tokens"].elements, id: \.brainKey) { t in
                         HStack {
-                            Text("\(t.string("name")) · \(t.string("tokenPrefix"))… · \(t.string("scope"))").font(.system(size: 12, design: .monospaced))
+                            Text("\(t.string("name")) · \(t.string("tokenPrefix"))… · \(friendlyScope(t.string("scope")))").font(.system(size: 12, design: .monospaced))
                             Spacer()
                             if t["revokedAt"].isNullValue {
                                 Button("Revoke") {
-                                    runAction("MCP token revoked") {
-                                        let _: Receipt = try await model.request("brain/mcp/tokens/" + t.string("id"), method: "DELETE")
-                                        await loadActiveTab()
-                                    }
+                                    confirmRevokeTokenId = t.string("id")
                                 }.buttonStyle(RoomControlStyle()).disabled(busy)
                             } else {
                                 Text("REVOKED").font(.caption2).foregroundStyle(.red)

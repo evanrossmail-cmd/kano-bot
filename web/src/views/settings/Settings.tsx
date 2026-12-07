@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Brain, ArrowRight } from 'lucide-react';
 import { Button, EmbeddedPage, Page, Section } from '../../components/ui';
 import { useStore, type SettingsTab } from '../../store';
@@ -44,6 +45,8 @@ export function Settings({ onBack, narrow }: { onBack?: () => void; narrow: bool
   const set = (t: SettingsTab) => useStore.setState({ settingsTab: t });
   const openBrain = () => useStore.getState().setView('brain');
   const cur = ALL.find((t) => t.id === tab) ?? (tab === 'memory' || tab === 'related' ? null : ALL[0]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { bodyRef.current?.scrollTo(0, 0); }, [tab]);
   return (
     <Page title="Settings" subtitle={narrow ? undefined : (cur?.label ?? 'Memory & Knowledge')} onBack={onBack}>
       <div className="settings">
@@ -61,7 +64,7 @@ export function Settings({ onBack, narrow }: { onBack?: () => void; narrow: bool
             </button>
           </div>
         </nav>
-        <div className="settings__body">
+        <div className="settings__body" ref={bodyRef}>
           {cur?.id === 'permissions' && <PermissionsSettings />}
           {cur?.id === 'orchestrator' && <OrchestratorSettings />}
           {cur?.id === 'curator' && <CuratorSettings />}

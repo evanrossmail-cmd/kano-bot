@@ -15,11 +15,13 @@ struct Administration:View {
     @State private var effect = "ask"
     @State private var agentScope = ""
     @State private var match = ""
+    @State private var loadError = ""
     func endpoint() -> String {
         ["Platform":"integrations","Permissions":"rules","Usage":"usage?days=" + String(days),"History":"history","Related":"related","Vault":"vault","Secrets":"vault","Memory":"memory","Runtime":"runtime"][section] ?? "runtime"
     }
     func load() async {
-        do { data = try await model.request(endpoint()) } catch { if !Task.isCancelled { model.report(error) } }
+        loadError = ""
+        do { data = try await model.request(endpoint()) } catch { if !Task.isCancelled { loadError = error.localizedDescription; model.report(error) } }
     }
     func operate(_ path:String,_ input:[String:Any],method:String = "POST") {
         busy = true
@@ -80,7 +82,7 @@ struct Administration:View {
     @ViewBuilder func vaultSection(_ data:Value) -> some View {
 
         Text(data["store"].string("label")).foregroundStyle(.secondary)
-        Text("Agents can use granted secrets blindly on the desktop (computer_fill_secret) or in HTTPS API requests (secret_http_request) restricted to the Allowed API hosts listed on each secret.")
+        Text("Agents can use granted secrets blindly on the desktop or in HTTPS API requests restricted to the Allowed API hosts listed on each secret.")
             .font(.caption).foregroundStyle(.secondary)
         ForEach(data["secrets"].elements,id:\.identifier) { secret in DisclosureGroup(secret.string("name") + " · " + secret.string("service")) {
             let grants = Set(secret["agentIds"].elements.map(\.display))
@@ -158,6 +160,9 @@ struct Administration:View {
                     case "Usage": UsageDetails(data:data,days:$days,reload:load)
                     default: RuntimeDetails(report:data,reload:load)
                     }
+                } else if !loadError.isEmpty {
+                    Text(loadError).foregroundStyle(.secondary)
+                    Button("Retry") { Task { await load() } }
                 } else { ProgressView() }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(2).padding(.bottom,24).disabled(busy)
         }.task(id:days) { if section != "History" { await load() } }

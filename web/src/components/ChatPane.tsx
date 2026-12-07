@@ -417,8 +417,8 @@ function MemoryCitations({ items, onFlag }: { items: ChatMemoryAttribution[]; on
           {items.map((a) => (
             <li key={a.id} className="mem-cite__item">
               <div className="mem-cite__meta">
-                <span className="mem-cite__tag">{a.scope}</span>
-                <span className="mem-cite__tag">{a.epistemicType}</span>
+                <span className="mem-cite__tag">{a.scope.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</span>
+                <span className="mem-cite__tag">{a.epistemicType.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</span>
                 {a.vaultPath && <code className="mem-cite__path">{a.vaultPath}</code>}
                 <button type="button" className="mem-cite__btn" onClick={() => useStore.getState().setView('brain')}>Inspect</button>
                 <button type="button" className="mem-cite__btn" disabled={a.flagged || flagging === a.id} onClick={() => void flag(a.id)}>
@@ -434,7 +434,14 @@ function MemoryCitations({ items, onFlag }: { items: ChatMemoryAttribution[]; on
   );
 }
 
-const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅'];
+const REACTIONS: { emoji: string; label: string }[] = [
+  { emoji: '👍', label: 'Thumbs up' },
+  { emoji: '❤️', label: 'Heart' },
+  { emoji: '😂', label: 'Laugh' },
+  { emoji: '🎉', label: 'Celebrate' },
+  { emoji: '👀', label: 'Eyes' },
+  { emoji: '✅', label: 'Check' },
+];
 function Bubble({ row, body, agent, chatId, members, shared, attributions, onFlagAttr }: { row: Row; body: MessageBody; agent: Agent; chatId: string; members: Agent[]; shared: boolean; attributions?: ChatMemoryAttribution[]; onFlagAttr?: () => void }) {
   const user = body.role === 'user' && body.from?.kind !== 'agent';
   const sections = user && (body.text?.length ?? 0) > 1200 ? body.text!.split(/\r?\n\r?\n/).filter(Boolean) : [];
@@ -492,7 +499,7 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
               {picking && (
                 createPortal(
                 <Modal title="React" className="action-panel" onClose={() => setPicking(false)}>
-                  <div className="react-row">{REACTIONS.map((e) => <button key={e} type="button" onClick={() => react(e)}>{e}</button>)}</div>
+                  <div className="react-row">{REACTIONS.map((r) => <button key={r.emoji} type="button" aria-label={`React with ${r.label}`} title={r.label} onClick={() => react(r.emoji)}>{r.emoji}</button>)}</div>
                 </Modal>, document.body)
               )}
             </span>
