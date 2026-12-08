@@ -19,6 +19,7 @@ import './tools-core.js';
 import './tools-computer.js';
 import './tools-secrets.js';
 import './tools-devices.js';
+import './tools-routines.js';
 import './tools-present.js';
 
 /**

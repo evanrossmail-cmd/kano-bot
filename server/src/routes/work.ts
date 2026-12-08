@@ -12,11 +12,24 @@ import { createTopic, deleteFeedItem, deleteTopic, listFeed, listTopics, markAll
 import { OWNER, getChange, listChanges, previewUndo, undoChanges } from '../history.js';
 import { addLink, allEntities, createDecision, deleteDecision, deleteLink, deleteProject, listDecisions, listLinks, listProjects, resolveEntity, saveProject, updateLink } from '../links.js';
 import { createRoutine, deleteRoutine, listRoutines, routineRuns, runRoutineNow, setRoutineEnabled, updateRoutine } from '../routines.js';
-import { EVENT_ROUTINE_TRIGGERS, createEventRoutine, deleteEventRoutine, fireEventRoutine, getEventRoutine, listEventRoutineRuns, listEventRoutines, updateEventRoutine } from '../event-routines.js';
+import {
+  EVENT_ROUTINE_TRIGGERS,
+  WEBHOOK_PROVIDERS,
+  WEBHOOK_PROVIDER_IDS,
+  convertScheduledRoutineToEvent,
+  createEventRoutine,
+  deleteEventRoutine,
+  fireEventRoutine,
+  getEventRoutine,
+  listEventRoutineRuns,
+  listEventRoutines,
+  setEventRoutineWebhookSecret,
+  updateEventRoutine,
+} from '../event-routines.js';
 import { composioPollerStatus, pollComposioEvents } from '../composio-poller.js';
 import { startRun } from '../runs.js';
 import { createGoal, createTask, deleteGoal, deleteTask, getGoal, getTask, listGoals, listTasks, updateGoal, updateTask } from '../tasks.js';
-import type { EntityType, EventRoutineTrigger } from '../types.js';
+import type { EntityType, EventRoutineTrigger, WebhookProvider } from '../types.js';
 import { bad, body, fail, notFound, str, strList } from './util.js';
 
 export const workApi = new Hono();
@@ -88,11 +101,39 @@ workApi.delete('/routines/:id', async (c) => {
   if (!agent) return bad(c, 'agentId is required');
   try { await deleteRoutine(agent, c.req.param('id')); return c.json({ ok: true }); } catch (e) { return fail(c, e, 400); }
 });
+workApi.post('/routines/:id/convert-to-event', async (c) => {
+  const agent = routineAgent(c);
+  if (!agent) return bad(c, 'agentId is required');
+  const b = await body(c);
+  const triggerType = (str(b.triggerType, 40) || 'webhook') as EventRoutineTrigger;
+  if (!EVENT_ROUTINE_TRIGGERS.includes(triggerType)) return bad(c, 'Choose a valid trigger type.');
+  const webhookProvider = WEBHOOK_PROVIDER_IDS.includes(b.webhookProvider) ? (b.webhookProvider as WebhookProvider) : 'generic';
+  const originalAction = ['pause', 'delete', 'keep'].includes(b.originalAction) ? b.originalAction : 'pause';
+  try {
+    const res = await convertScheduledRoutineToEvent({
+      agentId: agent.id,
+      routineId: c.req.param('id'),
+      triggerType,
+      webhookProvider,
+      webhookSecret: typeof b.webhookSecret === 'string' && b.webhookSecret.trim() ? b.webhookSecret.slice(0, 512) : undefined,
+      filter: b.filter && typeof b.filter === 'object' ? b.filter : {},
+      cooldownSec: typeof b.cooldownSec === 'number' ? b.cooldownSec : 60,
+      name: typeof b.name === 'string' ? b.name : undefined,
+      prompt: typeof b.prompt === 'string' ? b.prompt : undefined,
+      originalAction,
+      actor: OWNER,
+    });
+    return c.json(res, 201);
+  } catch (e) {
+    return fail(c, e, 400);
+  }
+});
 
 // ---------- event-driven routines ----------
 workApi.get('/event-routines', (c) => c.json({
   routines: listEventRoutines(c.req.query('agentId') || undefined),
   triggers: EVENT_ROUTINE_TRIGGERS,
+  webhookProviders: WEBHOOK_PROVIDERS,
   composioPoller: composioPollerStatus(),
 }));
 workApi.post('/event-routines/poll-composio', async (c) => {
@@ -105,31 +146,51 @@ workApi.post('/event-routines', async (c) => {
   if (!agent) return bad(c, 'Choose which agent runs this routine.');
   const triggerType = str(b.triggerType, 40) as EventRoutineTrigger;
   if (!EVENT_ROUTINE_TRIGGERS.includes(triggerType)) return bad(c, 'Choose a valid trigger type.');
+  const webhookProvider = WEBHOOK_PROVIDER_IDS.includes(b.webhookProvider) ? (b.webhookProvider as WebhookProvider) : 'generic';
   try {
-    const r = createEventRoutine({
+    let r = createEventRoutine({
       agentId: agent.id,
       name: str(b.name, 120),
       prompt: str(b.prompt, 8000),
       triggerType,
+      webhookProvider,
       filter: b.filter && typeof b.filter === 'object' ? b.filter : {},
       cooldownSec: typeof b.cooldownSec === 'number' ? b.cooldownSec : 60,
       enabled: b.enabled !== false,
     });
+    if (triggerType === 'webhook' && typeof b.webhookSecret === 'string' && b.webhookSecret.trim()) {
+      try {
+        r = (await setEventRoutineWebhookSecret(r.id, b.webhookSecret.slice(0, 512))) ?? r;
+      } catch (e) {
+        deleteEventRoutine(r.id);
+        throw e;
+      }
+    }
     return c.json(r, 201);
   } catch (e) { return fail(c, e, 400); }
 });
 workApi.patch('/event-routines/:id', async (c) => {
   const b = await body(c);
-  const updated = updateEventRoutine(c.req.param('id'), {
-    name: typeof b.name === 'string' ? b.name : undefined,
-    prompt: typeof b.prompt === 'string' ? b.prompt : undefined,
-    triggerType: EVENT_ROUTINE_TRIGGERS.includes(b.triggerType) ? b.triggerType : undefined,
-    filter: b.filter && typeof b.filter === 'object' ? b.filter : undefined,
-    cooldownSec: typeof b.cooldownSec === 'number' ? b.cooldownSec : undefined,
-    enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined,
-    rotateToken: b.rotateToken === true,
-  });
-  return updated ? c.json(updated) : notFound(c);
+  const id = c.req.param('id');
+  try {
+    let updated = updateEventRoutine(id, {
+      name: typeof b.name === 'string' ? b.name : undefined,
+      prompt: typeof b.prompt === 'string' ? b.prompt : undefined,
+      triggerType: EVENT_ROUTINE_TRIGGERS.includes(b.triggerType) ? b.triggerType : undefined,
+      webhookProvider: WEBHOOK_PROVIDER_IDS.includes(b.webhookProvider) ? b.webhookProvider : undefined,
+      filter: b.filter && typeof b.filter === 'object' ? b.filter : undefined,
+      cooldownSec: typeof b.cooldownSec === 'number' ? b.cooldownSec : undefined,
+      enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined,
+      rotateToken: b.rotateToken === true,
+    });
+    if (!updated) return notFound(c);
+    if (b.clearWebhookSecret === true) {
+      updated = (await setEventRoutineWebhookSecret(id, null)) ?? updated;
+    } else if (typeof b.webhookSecret === 'string' && b.webhookSecret.trim()) {
+      updated = (await setEventRoutineWebhookSecret(id, b.webhookSecret.slice(0, 512))) ?? updated;
+    }
+    return c.json(updated);
+  } catch (e) { return fail(c, e, 400); }
 });
 workApi.delete('/event-routines/:id', (c) => (deleteEventRoutine(c.req.param('id')) ? c.json({ ok: true }) : notFound(c)));
 workApi.get('/event-routines/:id/runs', (c) => {

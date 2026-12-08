@@ -814,6 +814,7 @@ if (!projCols.has('updated_at')) db.exec('ALTER TABLE projects ADD COLUMN update
 
 const secretCols = new Set((db.prepare('PRAGMA table_info(secrets)').all() as { name: string }[]).map((c) => c.name));
 if (!secretCols.has('allowed_hosts')) db.exec("ALTER TABLE secrets ADD COLUMN allowed_hosts TEXT NOT NULL DEFAULT '[]'");
+if (!secretCols.has('login_hosts')) db.exec("ALTER TABLE secrets ADD COLUMN login_hosts TEXT NOT NULL DEFAULT '[]'");
 
 db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('002_second_brain_v2', ?)").run(Date.now());
 
@@ -937,6 +938,11 @@ CREATE INDEX IF NOT EXISTS remote_devices_name ON remote_devices(name);
 `);
 try { db.exec('ALTER TABLE runs ADD COLUMN origin_device TEXT'); } catch { /* already exists */ }
 db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('004_cross_device_and_queue', ?)").run(Date.now());
+
+const evRoutineCols = new Set((db.prepare('PRAGMA table_info(event_routines)').all() as { name: string }[]).map((c) => c.name));
+if (!evRoutineCols.has('webhook_provider')) db.exec("ALTER TABLE event_routines ADD COLUMN webhook_provider TEXT NOT NULL DEFAULT 'generic'");
+if (!evRoutineCols.has('has_webhook_secret')) db.exec('ALTER TABLE event_routines ADD COLUMN has_webhook_secret INTEGER NOT NULL DEFAULT 0');
+db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('005_event_providers_and_vault_autofill', ?)").run(Date.now());
 
 export const now = () => Date.now();
 

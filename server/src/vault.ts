@@ -6,7 +6,8 @@ import { OWNER, recordChange } from './history.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { keychain } from './lib/keychain.js';
-import type { Agent, SecretRef } from './types.js';
+import { containsSecret } from './memory/scrub.js';
+import type { Agent, OwnerProfile, SecretRef } from './types.js';
 
 /**
  * The vault. Kano's database holds only references: a name, what it is for, who
@@ -91,6 +92,25 @@ export function isHostAllowed(hostname: string, allowedHosts: string[]): boolean
   return allowedHosts.some((p) => hostMatchesPattern(hostname, p));
 }
 
+/** Extract a lowercase hostname from either a full URL or bare host string. */
+export function extractSiteHostname(urlOrHost: string): string {
+  const s = urlOrHost.trim().toLowerCase();
+  if (!s) return '';
+  if (/^https?:\/\//.test(s)) {
+    try { return new URL(s).hostname.toLowerCase().replace(/\.$/, ''); } catch { return ''; }
+  }
+  return s.split('/')[0].split('?')[0].split('#')[0].replace(/:\d+$/, '').replace(/\.$/, '');
+}
+
+/** Match a website hostname against loginHosts (also treats www.<apex> as matching <apex>). */
+export function isLoginHostAllowed(hostname: string, loginHosts: string[]): boolean {
+  const h = extractSiteHostname(hostname);
+  if (!h) return false;
+  if (isHostAllowed(h, loginHosts)) return true;
+  if (h.startsWith('www.') && isHostAllowed(h.slice(4), loginHosts)) return true;
+  return false;
+}
+
 function parseAllowedHostsColumn(raw: unknown): string[] {
   if (typeof raw !== 'string' || !raw) return [];
   try {
@@ -106,6 +126,7 @@ const toRef = (r: any, g?: { agent_id: string; tool: string }[]): SecretRef => {
   return {
     id: r.id, name: r.name, service: r.service, kind: r.kind, username: r.username,
     allowedHosts: parseAllowedHostsColumn(r.allowed_hosts),
+    loginHosts: parseAllowedHostsColumn(r.login_hosts),
     agentIds: [...new Set(list.map((x) => x.agent_id))], tools: [...new Set(list.map((x) => x.tool))],
     createdAt: r.created_at, lastUsedAt: r.last_used_at,
   };
@@ -122,30 +143,32 @@ export const listSecrets = (): SecretRef[] => {
   return rows.map((r) => toRef(r, bySecret.get(r.id) ?? []));
 };
 
-export async function createSecret(s: { name: string; service?: string; kind?: SecretRef['kind']; username?: string | null; allowedHosts?: string[] | string; value: string; agentIds?: string[] }): Promise<SecretRef> {
+export async function createSecret(s: { name: string; service?: string; kind?: SecretRef['kind']; username?: string | null; allowedHosts?: string[] | string; loginHosts?: string[] | string; value: string; agentIds?: string[] }): Promise<SecretRef> {
   const name = s.name.trim().slice(0, 80);
   if (!name) throw new Error('Give the secret a name.');
   if (!s.value) throw new Error('The secret has no value.');
   if (db.prepare('SELECT 1 FROM secrets WHERE lower(name)=lower(?)').get(name)) throw new Error('A secret with that name already exists.');
   const allowedHosts = normalizeAllowedHosts(s.allowedHosts);
+  const loginHosts = normalizeAllowedHosts(s.loginHosts);
   const id = newId('sec');
   const account = `vault/${id}`;
   await keychain.set(account, s.value);
-  db.prepare('INSERT INTO secrets(id,name,service,kind,username,allowed_hosts,keychain_account,created_at) VALUES (?,?,?,?,?,?,?,?)')
-    .run(id, name, (s.service ?? '').slice(0, 120), s.kind ?? 'password', s.username?.slice(0, 200) ?? null, JSON.stringify(allowedHosts), account, now());
+  db.prepare('INSERT INTO secrets(id,name,service,kind,username,allowed_hosts,login_hosts,keychain_account,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(id, name, (s.service ?? '').slice(0, 120), s.kind ?? 'password', s.username?.slice(0, 200) ?? null, JSON.stringify(allowedHosts), JSON.stringify(loginHosts), account, now());
   setSecretGrants(id, s.agentIds ?? []);
   recordChange({ actor: OWNER, targetType: 'rule', targetId: id, targetLabel: `Vault: ${name}`, action: 'create', reason: 'Secret added (value stored in the Keychain)', restorable: false, restoreNote: 'Remove it from the vault to revoke it.' });
   changed();
   return toRef(db.prepare('SELECT * FROM secrets WHERE id=?').get(id));
 }
 
-export async function updateSecret(id: string, p: { name?: string; service?: string; username?: string | null; allowedHosts?: string[] | string; value?: string }): Promise<SecretRef | null> {
+export async function updateSecret(id: string, p: { name?: string; service?: string; username?: string | null; allowedHosts?: string[] | string; loginHosts?: string[] | string; value?: string }): Promise<SecretRef | null> {
   const r = db.prepare('SELECT * FROM secrets WHERE id=?').get(id) as any;
   if (!r) return null;
   const nextHosts = p.allowedHosts !== undefined ? JSON.stringify(normalizeAllowedHosts(p.allowedHosts)) : (r.allowed_hosts ?? '[]');
+  const nextLoginHosts = p.loginHosts !== undefined ? JSON.stringify(normalizeAllowedHosts(p.loginHosts)) : (r.login_hosts ?? '[]');
   if (p.value) await keychain.set(r.keychain_account, p.value);
-  db.prepare('UPDATE secrets SET name=?, service=?, username=?, allowed_hosts=? WHERE id=?')
-    .run(p.name?.trim().slice(0, 80) || r.name, p.service !== undefined ? p.service.slice(0, 120) : r.service, p.username !== undefined ? p.username : r.username, nextHosts, id);
+  db.prepare('UPDATE secrets SET name=?, service=?, username=?, allowed_hosts=?, login_hosts=? WHERE id=?')
+    .run(p.name?.trim().slice(0, 80) || r.name, p.service !== undefined ? p.service.slice(0, 120) : r.service, p.username !== undefined ? p.username : r.username, nextHosts, nextLoginHosts, id);
   changed();
   return toRef(db.prepare('SELECT * FROM secrets WHERE id=?').get(id));
 }
@@ -168,12 +191,59 @@ export async function deleteSecret(id: string) {
   changed();
 }
 
-export const secretsFor = (agentId: string): { name: string; service: string; kind: SecretRef['kind']; username: string | null; allowedHosts: string[] }[] =>
-  (db.prepare('SELECT s.name, s.service, s.kind, s.username, s.allowed_hosts FROM secrets s JOIN secret_grants g ON g.secret_id=s.id WHERE g.agent_id=? ORDER BY s.name').all(agentId) as any[])
-    .map((r) => ({ name: r.name, service: r.service, kind: r.kind, username: r.username, allowedHosts: parseAllowedHostsColumn(r.allowed_hosts) }));
+export const secretsFor = (agentId: string): { name: string; service: string; kind: SecretRef['kind']; username: string | null; allowedHosts: string[]; loginHosts: string[] }[] =>
+  (db.prepare('SELECT s.name, s.service, s.kind, s.username, s.allowed_hosts, s.login_hosts FROM secrets s JOIN secret_grants g ON g.secret_id=s.id WHERE g.agent_id=? ORDER BY s.name').all(agentId) as any[])
+    .map((r) => ({ name: r.name, service: r.service, kind: r.kind, username: r.username, allowedHosts: parseAllowedHostsColumn(r.allowed_hosts), loginHosts: parseAllowedHostsColumn(r.login_hosts) }));
+
+/** Find granted Vault secrets matching a target website URL or domain (metadata only — never returns values). */
+export function matchSecretsForSite(
+  agentId: string,
+  urlOrHost: string,
+): { hostname: string; matches: { name: string; service: string; kind: SecretRef['kind']; username: string | null; loginHosts: string[]; allowedHosts: string[]; matchKind: 'login_host' | 'allowed_host' | 'service' }[] } {
+  const hostname = extractSiteHostname(urlOrHost);
+  if (!hostname) return { hostname: '', matches: [] };
+  const bare = hostname.startsWith('www.') ? hostname.slice(4) : hostname;
+  const hostLabels = bare.split('.').filter(Boolean);
+  // Primary domain label (e.g. "github" from "app.github.com" or "github.co.uk")
+  const primaryLabel = hostLabels.length >= 3 && hostLabels[hostLabels.length - 1].length === 2 && hostLabels[hostLabels.length - 2].length <= 3
+    ? hostLabels[hostLabels.length - 3]
+    : hostLabels.length >= 2
+      ? hostLabels[hostLabels.length - 2]
+      : hostLabels[0] ?? '';
+
+  const granted = secretsFor(agentId);
+  const rank = { login_host: 0, allowed_host: 1, service: 2 } as const;
+  const matches: { name: string; service: string; kind: SecretRef['kind']; username: string | null; loginHosts: string[]; allowedHosts: string[]; matchKind: 'login_host' | 'allowed_host' | 'service' }[] = [];
+
+  for (const s of granted) {
+    if (s.loginHosts.length && isLoginHostAllowed(hostname, s.loginHosts)) {
+      matches.push({ ...s, matchKind: 'login_host' });
+      continue;
+    }
+    if (s.allowedHosts.length && isLoginHostAllowed(hostname, s.allowedHosts)) {
+      matches.push({ ...s, matchKind: 'allowed_host' });
+      continue;
+    }
+    const svc = s.service.trim().toLowerCase();
+    if (svc) {
+      const svcHost = extractSiteHostname(svc);
+      const svcToken = svc.replace(/[^a-z0-9]/g, '');
+      const labelToken = primaryLabel.replace(/[^a-z0-9]/g, '');
+      if (
+        (svcHost && (svcHost === bare || bare.endsWith(`.${svcHost}`)))
+        || (labelToken.length >= 3 && svcToken === labelToken)
+      ) {
+        matches.push({ ...s, matchKind: 'service' });
+      }
+    }
+  }
+
+  matches.sort((a, b) => rank[a.matchKind] - rank[b.matchKind] || a.name.localeCompare(b.name));
+  return { hostname, matches };
+}
 
 /** Read a granted secret for immediate use by a server-side tool. Never pass the result to a model. */
-export async function useSecret(agent: Pick<Agent, 'id'>, name: string): Promise<{ ok: true; value: string; username: string | null; allowedHosts: string[]; resolvedName: string } | { ok: false; error: string }> {
+export async function useSecret(agent: Pick<Agent, 'id'>, name: string): Promise<{ ok: true; value: string; username: string | null; allowedHosts: string[]; loginHosts: string[]; resolvedName: string } | { ok: false; error: string }> {
   const r = db.prepare('SELECT * FROM secrets WHERE lower(name)=lower(?)').get(name.trim()) as any;
   if (!r) return { ok: false, error: `There is no secret called "${name}" in the vault.` };
   if (!db.prepare('SELECT 1 FROM secret_grants WHERE secret_id=? AND agent_id=?').get(r.id, agent.id)) return { ok: false, error: `You have not been granted the secret "${r.name}". The owner can grant it in Settings → Secrets.` };
@@ -181,7 +251,27 @@ export async function useSecret(agent: Pick<Agent, 'id'>, name: string): Promise
   if (value == null) return { ok: false, error: `The secret "${r.name}" is missing from the Keychain. The owner needs to enter it again.` };
   db.prepare('UPDATE secrets SET last_used_at=? WHERE id=?').run(now(), r.id);
   changed();
-  return { ok: true, value, username: r.username, allowedHosts: parseAllowedHostsColumn(r.allowed_hosts), resolvedName: r.name };
+  return { ok: true, value, username: r.username, allowedHosts: parseAllowedHostsColumn(r.allowed_hosts), loginHosts: parseAllowedHostsColumn(r.login_hosts), resolvedName: r.name };
+}
+
+/** Read a granted secret for desktop login autofill, enforcing loginHosts when configured and siteUrl is supplied. */
+export async function useSecretForLoginSite(
+  agent: Pick<Agent, 'id'>,
+  name: string,
+  siteUrl?: string,
+): Promise<{ ok: true; value: string; username: string | null; loginHosts: string[]; resolvedName: string } | { ok: false; error: string }> {
+  const sec = await useSecret(agent, name);
+  if (!sec.ok) return sec;
+  if (siteUrl && sec.loginHosts.length > 0) {
+    const host = extractSiteHostname(siteUrl);
+    if (!host || !isLoginHostAllowed(host, sec.loginHosts)) {
+      return {
+        ok: false,
+        error: `Refused to fill "${sec.resolvedName}" on "${host || siteUrl}": allowed login sites are ${sec.loginHosts.join(', ')}.`,
+      };
+    }
+  }
+  return sec;
 }
 
 /** Read a granted secret ONLY if the target hostname matches its configured allowedHosts. */
@@ -250,6 +340,123 @@ export async function deleteEnvKey(name: string, scope: string) {
   changed();
 }
 
+// ---------- owner contact profile (everyday form autofill) ----------
+export const OWNER_PROFILE_FIELD_KEYS = [
+  'fullName',
+  'preferredName',
+  'email',
+  'phone',
+  'company',
+  'jobTitle',
+  'website',
+  'addressLine1',
+  'addressLine2',
+  'city',
+  'region',
+  'postalCode',
+  'country',
+  'notes',
+] as const;
+
+export type OwnerProfileFieldKey = (typeof OWNER_PROFILE_FIELD_KEYS)[number];
+
+const EMPTY_OWNER_PROFILE: OwnerProfile = {
+  fullName: '',
+  preferredName: '',
+  email: '',
+  phone: '',
+  company: '',
+  jobTitle: '',
+  website: '',
+  addressLine1: '',
+  addressLine2: '',
+  city: '',
+  region: '',
+  postalCode: '',
+  country: '',
+  notes: '',
+  shareWithAllAgents: true,
+  agentIds: [],
+  updatedAt: null,
+};
+
+export function getOwnerProfile(): OwnerProfile {
+  const raw = getSetting<Partial<OwnerProfile> | null>('owner.profile', null);
+  if (!raw || typeof raw !== 'object') return { ...EMPTY_OWNER_PROFILE, agentIds: [] };
+  const clean = (k: OwnerProfileFieldKey, max = 200) => (typeof raw[k] === 'string' ? raw[k]!.trim().slice(0, max) : '');
+  return {
+    fullName: clean('fullName', 120),
+    preferredName: clean('preferredName', 80),
+    email: clean('email', 200),
+    phone: clean('phone', 60),
+    company: clean('company', 120),
+    jobTitle: clean('jobTitle', 120),
+    website: clean('website', 240),
+    addressLine1: clean('addressLine1', 200),
+    addressLine2: clean('addressLine2', 200),
+    city: clean('city', 120),
+    region: clean('region', 120),
+    postalCode: clean('postalCode', 40),
+    country: clean('country', 120),
+    notes: clean('notes', 600),
+    shareWithAllAgents: raw.shareWithAllAgents !== false,
+    agentIds: Array.isArray(raw.agentIds) ? [...new Set(raw.agentIds.filter((x): x is string => typeof x === 'string'))] : [],
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : null,
+  };
+}
+
+export function saveOwnerProfile(patch: Partial<OwnerProfile>): OwnerProfile {
+  const cur = getOwnerProfile();
+  const next: OwnerProfile = { ...cur };
+  const maxByField: Record<OwnerProfileFieldKey, number> = {
+    fullName: 120,
+    preferredName: 80,
+    email: 200,
+    phone: 60,
+    company: 120,
+    jobTitle: 120,
+    website: 240,
+    addressLine1: 200,
+    addressLine2: 200,
+    city: 120,
+    region: 120,
+    postalCode: 40,
+    country: 120,
+    notes: 600,
+  };
+  for (const k of OWNER_PROFILE_FIELD_KEYS) {
+    if (patch[k] !== undefined) {
+      const val = typeof patch[k] === 'string' ? patch[k]!.trim().slice(0, maxByField[k]) : '';
+      if (val && containsSecret(val)) {
+        throw new Error(`Field "${k}" looks like a password, API key, or card number. Store secrets in the Keychain vault above instead.`);
+      }
+      next[k] = val;
+    }
+  }
+  if (typeof patch.shareWithAllAgents === 'boolean') next.shareWithAllAgents = patch.shareWithAllAgents;
+  if (Array.isArray(patch.agentIds)) {
+    next.agentIds = [...new Set(patch.agentIds.filter((id) => typeof id === 'string' && getAgentRow(id)))];
+  }
+  next.updatedAt = now();
+  setSetting('owner.profile', next);
+  changed();
+  return next;
+}
+
+/** Return non-empty Owner Profile fields visible to a specific agent. */
+export function ownerProfileForAgent(agentId: string): { allowed: boolean; fields: Record<string, string> } {
+  const p = getOwnerProfile();
+  const allowed = p.shareWithAllAgents || p.agentIds.includes(agentId);
+  if (!allowed) return { allowed: false, fields: {} };
+  const fields: Record<string, string> = {};
+  for (const k of OWNER_PROFILE_FIELD_KEYS) {
+    if (p[k]) fields[k] = p[k];
+  }
+  const addrParts = [p.addressLine1, p.addressLine2, [p.city, p.region, p.postalCode].filter(Boolean).join(', '), p.country].filter(Boolean);
+  if (addrParts.length) fields.fullAddress = addrParts.join(', ');
+  return { allowed: true, fields };
+}
+
 /**
  * Best-effort migration of any existing macOS Keychain items (platform keys,
  * Google Sign-in secret, Vault secrets, and Hermes provider env keys) into
@@ -268,6 +475,9 @@ export async function migrateSecretsFromKeychain(): Promise<number> {
   for (const k of envList()) accounts.add(envAccount(k.name, k.scope));
   for (const r of db.prepare('SELECT keychain_account FROM secrets').all() as { keychain_account: string }[]) {
     if (r.keychain_account) accounts.add(r.keychain_account);
+  }
+  for (const r of db.prepare('SELECT id FROM event_routines WHERE has_webhook_secret=1').all() as { id: string }[]) {
+    if (r.id) accounts.add(`webhook/${r.id}`);
   }
   let present = 0;
   for (const acc of accounts) {

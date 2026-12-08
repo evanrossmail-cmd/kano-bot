@@ -82,11 +82,32 @@ struct Administration:View {
     @ViewBuilder func vaultSection(_ data:Value) -> some View {
 
         Text(data["store"].string("label")).foregroundStyle(.secondary)
-        Text("Agents can use granted secrets blindly on the desktop or in HTTPS API requests restricted to the Allowed API hosts listed on each secret.")
+        Text("Agents can match website logins by Login sites, autofill usernames/passwords blindly on the desktop, autofill your non-secret Owner contact profile, or make HTTPS API calls restricted to Allowed API hosts.")
             .font(.caption).foregroundStyle(.secondary)
         ForEach(data["secrets"].elements,id:\.identifier) { secret in DisclosureGroup(secret.string("name") + " · " + secret.string("service")) {
             let grants = Set(secret["agentIds"].elements.map(\.display))
+            let loginHosts = secret["loginHosts"].elements.map(\.display)
             let hosts = secret["allowedHosts"].elements.map(\.display)
+            VStack(alignment:.leading,spacing:6) {
+                Text("Login sites: " + (loginHosts.isEmpty ? "None" : loginHosts.joined(separator:", ")))
+                    .font(.caption).foregroundStyle(.secondary)
+                if target == "login:" + secret.identifier {
+                    HStack {
+                        TextField("github.com, *.linear.app",text:$value)
+                        Button("Save sites") {
+                            let next = value
+                            target = ""; value = ""
+                            operate("vault/secrets/" + secret.identifier,["loginHosts":next],method:"PATCH")
+                        }
+                        Button("Cancel") { target = ""; value = "" }
+                    }
+                } else {
+                    Button("Edit login sites") {
+                        target = "login:" + secret.identifier
+                        value = loginHosts.joined(separator:", ")
+                    }
+                }
+            }
             VStack(alignment:.leading,spacing:6) {
                 Text("Allowed API hosts: " + (hosts.isEmpty ? "None (desktop fill only)" : hosts.joined(separator:", ")))
                     .font(.caption).foregroundStyle(.secondary)

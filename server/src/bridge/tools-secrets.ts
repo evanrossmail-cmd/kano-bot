@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { recordChange } from '../history.js';
 import type { ToolPolicy } from '../policy.js';
 import { executeSecretHttpRequest, validateSecretHttpUrl } from '../secret-http.js';
+import { matchSecretsForSite, ownerProfileForAgent } from '../vault.js';
 import { defineTool } from './registry.js';
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -18,6 +19,58 @@ function safePathOf(url: string): string {
     return clip(url, 120);
   }
 }
+
+defineTool({
+  name: 'find_vault_login',
+  description:
+    'Find granted Vault logins or tokens matching a website URL or domain (returns names, usernames, login_hosts, and match type — never secret values). '
+    + 'Use this before signing into a site with computer_fill_secret or calling an API with secret_http_request.',
+  schema: z.object({
+    url: z.string().min(3).max(1000).describe('Website URL or domain to match, e.g. "https://github.com/login" or "app.linear.app"'),
+  }),
+  activity: (a) => ({ kind: 'working', text: `Checking Vault logins for ${clip(a.url, 32)}` }),
+  handler: (a, ctx) => {
+    const { hostname, matches } = matchSecretsForSite(ctx.agent.id, a.url);
+    if (!hostname) return { result: { error: 'Provide a valid website URL or domain name.' } };
+    return {
+      result: {
+        hostname,
+        matches: matches.map((m) => ({
+          name: m.name,
+          kind: m.kind,
+          service: m.service,
+          username: m.username,
+          login_hosts: m.loginHosts,
+          allowed_hosts: m.allowedHosts,
+          match_kind: m.matchKind,
+        })),
+        ...(matches.length === 0 ? { note: `No granted Vault login matched "${hostname}". Use list_secrets to inspect all granted items, or ask the owner to add "${hostname}" under Login sites in Settings → Secrets.` } : {}),
+      },
+    };
+  },
+});
+
+defineTool({
+  name: 'get_owner_profile',
+  description:
+    'Read the owner\'s saved Contact Profile (full name, email, phone, company, address, etc.) so you can pre-fill everyday forms, bookings, or correspondence without asking for basic contact details.',
+  schema: z.object({}),
+  activity: () => ({ kind: 'working', text: 'Checking Owner Contact Profile for form details' }),
+  handler: (_a, ctx) => {
+    const res = ownerProfileForAgent(ctx.agent.id);
+    if (!res.allowed) {
+      return { result: { allowed: false, fields: {}, note: 'Owner Contact Profile sharing is not enabled for this agent. The owner can enable it in Settings → Secrets.' } };
+    }
+    const keys = Object.keys(res.fields);
+    return {
+      result: {
+        allowed: true,
+        fields: res.fields,
+        ...(keys.length === 0 ? { note: 'Owner Contact Profile is empty. The owner can fill in contact fields in Settings → Secrets.' } : {}),
+      },
+    };
+  },
+});
 
 defineTool({
   name: 'secret_http_request',

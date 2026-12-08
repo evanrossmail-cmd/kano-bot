@@ -925,6 +925,7 @@ struct WorkList: View {
     @State private var stepText = ""
     @State private var routineMode = "scheduled"
     @State private var addingEventTrigger = false
+    @State private var convertingRoutine: Item?
     func saveSteps(_ item:Item, toggle:String? = nil, append:String? = nil) {
         var steps:[[String:Any]] = (item.nextSteps ?? []).map { ["id":$0.id,"text":$0.text,"done":$0.id == toggle ? !$0.done : $0.done,"evidence":$0.id == toggle ? evidence : ($0.evidence ?? ""),"suggestedBy":$0.suggestedBy ?? "owner"] }
         if let append { steps.append(["text":append,"done":false]) }
@@ -968,6 +969,7 @@ struct WorkList: View {
                 Button("Edit") { editorTarget = WorkEditTarget(item: item) }.disabled(operating); action("Run now","routines/\(item.id)/run?agentId=\(agent)")
                 action(item.enabled == true ? "Pause" : "Resume","routines/\(item.id)?agentId=\(agent)",["enabled": item.enabled != true],method:"PATCH")
                 action(item.continuity == true ? "Continuity: On" : "Continuity: Off","routines/\(item.id)?agentId=\(agent)",["continuity": item.continuity != true],method:"PATCH")
+                Button("Switch to event trigger") { convertingRoutine = item }.disabled(operating)
             }
         } else if section == "Feed" {
             HStack {
@@ -1120,6 +1122,14 @@ struct WorkList: View {
             }.padding(20).frame(width:460)
         }
         .sheet(item:$adoptTarget) { target in AdoptReview(experiment:target.experiment,variant:target.variant,saved:{ _ = await load() }) }
+        .sheet(item:$convertingRoutine) { item in
+            if let agentId = item.agentId {
+                ConvertRoutineSheet(item: item, agentId: agentId) {
+                    _ = await load()
+                    routineMode = "events"
+                }
+            }
+        }
     }
 }
 struct Root: View {

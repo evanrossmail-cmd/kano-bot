@@ -271,7 +271,26 @@ export interface IntegrationStatus {
 }
 export interface SecretRef {
   id: string; name: string; service: string; kind: 'password' | 'api_key' | 'token' | 'note';
-  username: string | null; allowedHosts: string[]; agentIds: string[]; tools: string[]; createdAt: number; lastUsedAt: number | null;
+  username: string | null; allowedHosts: string[]; loginHosts: string[]; agentIds: string[]; tools: string[]; createdAt: number; lastUsedAt: number | null;
+}
+export interface OwnerProfile {
+  fullName: string;
+  preferredName: string;
+  email: string;
+  phone: string;
+  company: string;
+  jobTitle: string;
+  website: string;
+  addressLine1: string;
+  addressLine2: string;
+  city: string;
+  region: string;
+  postalCode: string;
+  country: string;
+  notes: string;
+  shareWithAllAgents: boolean;
+  agentIds: string[];
+  updatedAt: number | null;
 }
 export interface Rule {
   id: string; agentId: string | null; tool: string; match: Record<string, string> | null;
@@ -669,6 +688,15 @@ export type EventRoutineTrigger =
   | 'task_completed'
   | 'librarian_proposal'
   | 'composio_event';
+export type WebhookProvider = 'generic' | 'github' | 'slack' | 'linear' | 'stripe' | 'sentry';
+export interface WebhookProviderInfo {
+  id: WebhookProvider;
+  label: string;
+  signatureHeader: string;
+  filterKey: string;
+  filterPlaceholder: string;
+  setupHint: string;
+}
 export interface EventRoutine {
   id: string;
   agentId: string;
@@ -678,6 +706,8 @@ export interface EventRoutine {
   filter: Record<string, string>;
   webhookToken: string | null;
   webhookPath: string | null;
+  webhookProvider: WebhookProvider;
+  hasWebhookSecret: boolean;
   cooldownSec: number;
   enabled: boolean;
   lastFiredAt: number | null;

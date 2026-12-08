@@ -101,6 +101,15 @@ struct BtwAnswerDTO: Decodable {
     let model: String?
 }
 
+struct WebhookProviderInfoDTO: Decodable, Identifiable {
+    let id: String
+    let label: String
+    let signatureHeader: String
+    let filterKey: String
+    let filterPlaceholder: String
+    let setupHint: String
+}
+
 struct EventRoutineDTO: Decodable, Identifiable {
     let id: String
     let agentId: String
@@ -110,6 +119,8 @@ struct EventRoutineDTO: Decodable, Identifiable {
     let filter: [String: String]
     let webhookToken: String?
     let webhookPath: String?
+    let webhookProvider: String?
+    let hasWebhookSecret: Bool?
     let cooldownSec: Int
     let enabled: Bool
     let lastFiredAt: Double?
@@ -130,6 +141,7 @@ struct EventRoutineRunDTO: Decodable, Identifiable {
 struct EventRoutineListDTO: Decodable {
     let routines: [EventRoutineDTO]
     let triggers: [String]
+    let webhookProviders: [WebhookProviderInfoDTO]?
 }
 
 // MARK: - Fallback Slash Commands
@@ -892,11 +904,28 @@ struct AutomationBarView: View {
 
 // MARK: - Track 4: Event-Driven Routines View
 
+enum WebhookProviderCatalog {
+    static let fallback: [WebhookProviderInfoDTO] = [
+        WebhookProviderInfoDTO(id: "generic", label: "Generic webhook", signatureHeader: "X-Webhook-Signature / X-Webhook-Secret", filterKey: "source", filterPlaceholder: "Source or event filter (optional, comma-separated)", setupHint: "POST JSON or text to this URL. Optional secret verifies X-Webhook-Signature or X-Webhook-Secret."),
+        WebhookProviderInfoDTO(id: "github", label: "GitHub", signatureHeader: "X-Hub-Signature-256", filterKey: "event", filterPlaceholder: "e.g. pull_request.opened, issues.opened, push", setupHint: "Add as a GitHub repo/org Webhook (application/json). Paste the same secret here to verify X-Hub-Signature-256."),
+        WebhookProviderInfoDTO(id: "slack", label: "Slack Events API", signatureHeader: "X-Slack-Signature", filterKey: "event", filterPlaceholder: "e.g. app_mention, message", setupHint: "Paste into Slack App → Event Subscriptions Request URL (url_verification handled automatically). Use Slack Signing Secret."),
+        WebhookProviderInfoDTO(id: "linear", label: "Linear", signatureHeader: "Linear-Signature", filterKey: "event", filterPlaceholder: "e.g. Issue.create, Issue.update, Comment.create", setupHint: "Add in Linear Settings → API → Webhooks. Paste the Linear signing secret to verify Linear-Signature."),
+        WebhookProviderInfoDTO(id: "stripe", label: "Stripe", signatureHeader: "Stripe-Signature", filterKey: "event", filterPlaceholder: "e.g. invoice.paid, checkout.session.completed", setupHint: "Add in Stripe Developers → Webhooks. Paste the whsec_ signing secret to verify Stripe-Signature."),
+        WebhookProviderInfoDTO(id: "sentry", label: "Sentry", signatureHeader: "Sentry-Hook-Signature", filterKey: "event", filterPlaceholder: "e.g. issue.created, event_alert.triggered", setupHint: "Add as a Sentry Internal Integration webhook. Paste the client secret to verify Sentry-Hook-Signature."),
+    ]
+
+    static func info(for id: String?, from list: [WebhookProviderInfoDTO]) -> WebhookProviderInfoDTO {
+        let active = list.isEmpty ? fallback : list
+        return active.first { $0.id == (id ?? "generic") } ?? active[0]
+    }
+}
+
 struct EventRoutinesPanel: View {
     @EnvironmentObject var model: Model
     @Binding var showCreateForm: Bool
 
     @State private var routines: [EventRoutineDTO] = []
+    @State private var webhookProviders: [WebhookProviderInfoDTO] = WebhookProviderCatalog.fallback
     @State private var loaded = false
     @State private var loadError = ""
     @State private var busy = false
@@ -904,11 +933,15 @@ struct EventRoutinesPanel: View {
     @State private var expandedId: String?
     @State private var runsByRoutine: [String: [EventRoutineRunDTO]] = [:]
     @State private var deletingRoutine: EventRoutineDTO?
+    @State private var editingSecretRoutineId: String?
+    @State private var secretDraft = ""
 
     // Creation form fields
     @State private var newName = ""
     @State private var newAgentId = ""
     @State private var newTrigger = "webhook"
+    @State private var newWebhookProvider = "generic"
+    @State private var newWebhookSecret = ""
     @State private var newFilter = ""
     @State private var newCooldown = "60"
     @State private var newPrompt = ""
@@ -938,6 +971,9 @@ struct EventRoutinesPanel: View {
         do {
             let res: EventRoutineListDTO = try await model.request("event-routines")
             routines = res.routines
+            if let providers = res.webhookProviders, !providers.isEmpty {
+                webhookProviders = providers
+            }
             loaded = true
             loadError = ""
         } catch {
@@ -989,11 +1025,13 @@ struct EventRoutinesPanel: View {
             defer { busy = false }
             do {
                 let m = meta(for: newTrigger)
+                let pInfo = WebhookProviderCatalog.info(for: newWebhookProvider, from: webhookProviders)
+                let filterKey = newTrigger == "webhook" ? pInfo.filterKey : m.filterKey
                 let fVal = newFilter.trimmingCharacters(in: .whitespacesAndNewlines)
-                let filter: [String: String] = fVal.isEmpty ? [:] : [m.filterKey: fVal]
+                let filter: [String: String] = fVal.isEmpty ? [:] : [filterKey: fVal]
                 let cd = max(0, min(86400, Int(newCooldown) ?? 60))
                 let targetAgent = newAgentId.isEmpty ? (model.workspace?.agents.first(where: { $0.isMain })?.id ?? "") : newAgentId
-                let payload: [String: Any] = [
+                var payload: [String: Any] = [
                     "agentId": targetAgent,
                     "name": trimmedName,
                     "triggerType": newTrigger,
@@ -1001,8 +1039,15 @@ struct EventRoutinesPanel: View {
                     "cooldownSec": cd,
                     "prompt": trimmedPrompt,
                 ]
+                if newTrigger == "webhook" {
+                    payload["webhookProvider"] = newWebhookProvider
+                    let trimmedSecret = newWebhookSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmedSecret.isEmpty {
+                        payload["webhookSecret"] = trimmedSecret
+                    }
+                }
                 let _: Receipt = try await model.request("event-routines", payload)
-                newName = ""; newFilter = ""; newPrompt = ""; newCooldown = "60"
+                newName = ""; newFilter = ""; newPrompt = ""; newCooldown = "60"; newWebhookSecret = ""; newWebhookProvider = "generic"
                 showCreateForm = false
                 statusBanner = "Event trigger created."
                 await load()
@@ -1037,13 +1082,19 @@ struct EventRoutinesPanel: View {
 
             if showCreateForm {
                 let m = meta(for: newTrigger)
+                let pInfo = WebhookProviderCatalog.info(for: newWebhookProvider, from: webhookProviders)
                 VStack(alignment: .leading, spacing: 10) {
                     Text("New Event-Driven Trigger").font(.headline)
                     TextField("Trigger name", text: $newName)
                     SquareChoices(label: "Agent", selection: $newAgentId, options: model.agentChoices("Main agent"))
                     SquareChoices(label: "Trigger source", selection: $newTrigger, options: triggerMeta.map { ($0.id, $0.label) })
+                    if newTrigger == "webhook" {
+                        SquareChoices(label: "Webhook provider", selection: $newWebhookProvider, options: webhookProviders.map { ($0.id, $0.label) })
+                        Text(pInfo.setupHint).font(.caption).foregroundStyle(.secondary)
+                        SecureField("Signing secret (optional — verifies \(pInfo.signatureHeader))", text: $newWebhookSecret)
+                    }
                     HStack(spacing: 10) {
-                        TextField(m.filterPlaceholder, text: $newFilter)
+                        TextField(newTrigger == "webhook" ? pInfo.filterPlaceholder : m.filterPlaceholder, text: $newFilter)
                         TextField("Cooldown (sec)", text: $newCooldown).frame(width: 140)
                     }
                     TextField("Prompt for agent when triggered", text: $newPrompt, axis: .vertical)
@@ -1063,7 +1114,7 @@ struct EventRoutinesPanel: View {
                 VStack(spacing: 10) {
                     Image(systemName: "bolt").font(.system(size: 28))
                     Text("No event triggers yet").font(.headline)
-                    Text("Fire agents automatically on inbound webhooks, Knowledge Vault note edits, Feed matches, completed runs, or Composio events.")
+                    Text("Fire agents automatically on verified GitHub, Slack, Linear, Stripe, Sentry, or generic webhooks, Knowledge Vault note edits, Feed matches, completed runs, or Composio events.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
                     Button("Create event trigger") { showCreateForm = true }
                 }.frame(maxWidth: .infinity).padding(24)
@@ -1071,9 +1122,17 @@ struct EventRoutinesPanel: View {
                 ForEach(routines) { r in
                     let agentName = model.workspace?.agents.first(where: { $0.id == r.agentId })?.name ?? "Agent"
                     let m = meta(for: r.triggerType)
+                    let pInfo = r.triggerType == "webhook" ? WebhookProviderCatalog.info(for: r.webhookProvider, from: webhookProviders) : nil
+                    let eyebrowText = (pInfo != nil && pInfo!.id != "generic") ? "\(pInfo!.label) webhook" : m.label
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            RoomEyebrow(text: m.label)
+                            RoomEyebrow(text: eyebrowText)
+                            if r.triggerType == "webhook", r.hasWebhookSecret == true {
+                                Text("SIGNED")
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Color.primary.opacity(0.1))
+                            }
                             Spacer()
                             Text(r.enabled ? "Armed (\(r.fireCount))" : "Paused")
                                 .font(.caption.monospaced())
@@ -1104,29 +1163,71 @@ struct EventRoutinesPanel: View {
                         Text(r.prompt).font(.system(size: 13)).foregroundStyle(.secondary)
 
                         if let url = fullWebhookUrl(r.webhookPath) {
-                            HStack(spacing: 8) {
-                                Text(url).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                Button("Copy URL") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(url, forType: .string)
-                                    statusBanner = "Copied webhook URL to clipboard."
-                                }
-                                Button("Rotate token") {
-                                    busy = true
-                                    Task {
-                                        defer { busy = false }
-                                        do {
-                                            let _: Receipt = try await model.request("event-routines/\(r.id)", ["rotateToken": true], method: "PATCH")
-                                            statusBanner = "Webhook token rotated."
-                                            await load()
-                                        } catch { model.report(error) }
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 8) {
+                                    Text(url).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                                    Spacer()
+                                    Button("Copy URL") {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(url, forType: .string)
+                                        statusBanner = "Copied webhook URL to clipboard."
                                     }
-                                }.disabled(busy)
+                                    Button("Rotate token") {
+                                        busy = true
+                                        Task {
+                                            defer { busy = false }
+                                            do {
+                                                let _: Receipt = try await model.request("event-routines/\(r.id)", ["rotateToken": true], method: "PATCH")
+                                                statusBanner = "Webhook token rotated."
+                                                await load()
+                                            } catch { model.report(error) }
+                                        }
+                                    }.disabled(busy)
+                                }
+                                if let pInfo {
+                                    Text(pInfo.setupHint).font(.caption2).foregroundStyle(.secondary)
+                                }
                             }
                             .padding(8)
                             .background(Color.canvas)
                             .border(Color.primary.opacity(0.2))
+                        }
+
+                        if editingSecretRoutineId == r.id {
+                            HStack(spacing: 8) {
+                                SecureField("New signing secret (stored in Keychain)", text: $secretDraft)
+                                Button("Save secret") {
+                                    let nextSecret = secretDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !nextSecret.isEmpty else { return }
+                                    busy = true
+                                    Task {
+                                        defer { busy = false }
+                                        do {
+                                            let _: Receipt = try await model.request("event-routines/\(r.id)", ["webhookSecret": nextSecret], method: "PATCH")
+                                            editingSecretRoutineId = nil
+                                            secretDraft = ""
+                                            statusBanner = "Signing secret saved to Keychain."
+                                            await load()
+                                        } catch { model.report(error) }
+                                    }
+                                }.disabled(busy || secretDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                if r.hasWebhookSecret == true {
+                                    Button("Clear secret") {
+                                        busy = true
+                                        Task {
+                                            defer { busy = false }
+                                            do {
+                                                let _: Receipt = try await model.request("event-routines/\(r.id)", ["clearWebhookSecret": true], method: "PATCH")
+                                                editingSecretRoutineId = nil
+                                                secretDraft = ""
+                                                statusBanner = "Signing secret cleared."
+                                                await load()
+                                            } catch { model.report(error) }
+                                        }
+                                    }.disabled(busy)
+                                }
+                                Button("Cancel") { editingSecretRoutineId = nil; secretDraft = "" }
+                            }
                         }
 
                         HStack(spacing: 8) {
@@ -1142,6 +1243,13 @@ struct EventRoutinesPanel: View {
                                     } catch { model.report(error) }
                                 }
                             }.disabled(busy)
+
+                            if r.triggerType == "webhook" {
+                                Button(r.hasWebhookSecret == true ? "Signing secret" : "Add signing secret") {
+                                    editingSecretRoutineId = (editingSecretRoutineId == r.id) ? nil : r.id
+                                    secretDraft = ""
+                                }.disabled(busy)
+                            }
 
                             Button(expandedId == r.id ? "Hide history" : "Trigger history") {
                                 if expandedId == r.id { expandedId = nil }
@@ -1206,3 +1314,128 @@ struct EventRoutinesPanel: View {
         .task { await load() }
     }
 }
+
+struct ConvertRoutineSheet: View {
+    @EnvironmentObject var model: Model
+    @Environment(\.dismiss) private var dismiss
+
+    let item: Item
+    let agentId: String
+    let onConverted: () async -> Void
+
+    @State private var triggerType = "webhook"
+    @State private var webhookProvider = "generic"
+    @State private var webhookSecret = ""
+    @State private var filterVal = ""
+    @State private var cooldownSec = "60"
+    @State private var originalAction = "pause"
+    @State private var busy = false
+    @State private var errorMessage = ""
+
+    private let triggerOptions: [(String, String)] = [
+        ("webhook", "Webhook"),
+        ("composio_event", "Connected App (Composio)"),
+        ("vault_change", "Vault Note Change"),
+        ("feed_match", "Feed Match"),
+        ("run_completed", "Agent Run Completed"),
+        ("task_completed", "Task Completed"),
+        ("librarian_proposal", "Librarian Proposal"),
+    ]
+
+    private func filterKey(for trigger: String, provider: String) -> String {
+        switch trigger {
+        case "webhook": return WebhookProviderCatalog.info(for: provider, from: WebhookProviderCatalog.fallback).filterKey
+        case "composio_event": return "toolkit"
+        case "vault_change": return "pathPrefix"
+        case "run_completed": return "agentId"
+        default: return "keyword"
+        }
+    }
+
+    private func prefillDefaults() {
+        let text = ((item.name ?? "") + " " + (item.prompt ?? "")).lowercased()
+        if text.contains("gmail") || text.contains("email") || text.contains("inbox") || text.contains("calendar") {
+            triggerType = "composio_event"
+            filterVal = text.contains("calendar") && !text.contains("gmail") && !text.contains("email") ? "googlecalendar" : "gmail"
+        } else if text.contains("github") || text.contains("pull request") {
+            triggerType = "webhook"; webhookProvider = "github"
+        } else if text.contains("slack") {
+            triggerType = "webhook"; webhookProvider = "slack"
+        } else if text.contains("linear") {
+            triggerType = "webhook"; webhookProvider = "linear"
+        } else if text.contains("stripe") || text.contains("invoice") {
+            triggerType = "webhook"; webhookProvider = "stripe"
+        } else if text.contains("sentry") {
+            triggerType = "webhook"; webhookProvider = "sentry"
+        } else if text.contains("vault") || text.contains("obsidian") {
+            triggerType = "vault_change"
+        }
+    }
+
+    var body: some View {
+        let pInfo = WebhookProviderCatalog.info(for: webhookProvider, from: WebhookProviderCatalog.fallback)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Switch to event-driven trigger").font(.title3.bold())
+            Text("Convert \"\(item.name ?? "Routine")\" from a polling schedule into an event trigger.")
+                .font(.caption).foregroundStyle(.secondary)
+            SquareChoices(label: "Trigger source", selection: $triggerType, options: triggerOptions)
+            if triggerType == "webhook" {
+                SquareChoices(label: "Webhook provider", selection: $webhookProvider, options: WebhookProviderCatalog.fallback.map { ($0.id, $0.label) })
+                Text(pInfo.setupHint).font(.caption).foregroundStyle(.secondary)
+                SecureField("Signing secret (optional — \(pInfo.signatureHeader))", text: $webhookSecret)
+            }
+            HStack(spacing: 10) {
+                TextField(triggerType == "webhook" ? pInfo.filterPlaceholder : "Filter (optional, comma-separated)", text: $filterVal)
+                TextField("Cooldown (sec)", text: $cooldownSec).frame(width: 120)
+            }
+            SquareChoices(label: "Original schedule", selection: $originalAction, options: [
+                ("pause", "Pause original schedule"),
+                ("delete", "Delete original schedule"),
+                ("keep", "Keep both active"),
+            ])
+            if !errorMessage.isEmpty {
+                Text(errorMessage).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Convert to event trigger") {
+                    busy = true
+                    errorMessage = ""
+                    Task {
+                        defer { busy = false }
+                        do {
+                            let fk = filterKey(for: triggerType, provider: webhookProvider)
+                            let fv = filterVal.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let filter: [String: String] = fv.isEmpty ? [:] : [fk: fv]
+                            let cd = max(0, min(86400, Int(cooldownSec) ?? 60))
+                            var payload: [String: Any] = [
+                                "triggerType": triggerType,
+                                "webhookProvider": triggerType == "webhook" ? webhookProvider : "generic",
+                                "filter": filter,
+                                "cooldownSec": cd,
+                                "originalAction": originalAction,
+                            ]
+                            let trimmedSecret = webhookSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if triggerType == "webhook", !trimmedSecret.isEmpty {
+                                payload["webhookSecret"] = trimmedSecret
+                            }
+                            let _: Receipt = try await model.request("routines/\(item.id)/convert-to-event?agentId=\(agentId)", payload)
+                            await onConverted()
+                            dismiss()
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
+                    }
+                }
+                .buttonStyle(RoomControlStyle(primary: true))
+                .keyboardShortcut(.defaultAction)
+                .disabled(busy)
+            }
+        }
+        .padding(22)
+        .frame(width: 520)
+        .onAppear { prefillDefaults() }
+    }
+}
+

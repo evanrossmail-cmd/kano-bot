@@ -49,7 +49,7 @@ import { activeRuns, limits } from '../runs.js';
 import type { CardBody, CuratorSkillAction, RuntimeStatus } from '../types.js';
 import { deleteBudget, listBudgets, saveBudget, usageReport } from '../usage.js';
 import { applyServerUpdate, getUpdateStatus } from '../updater.js';
-import { createSecret, deleteEnvKey, deleteSecret, listEnvKeys, listSecrets, setEnvKey, setSecretGrants, updateSecret } from '../vault.js';
+import { createSecret, deleteEnvKey, deleteSecret, getOwnerProfile, listEnvKeys, listSecrets, saveOwnerProfile, setEnvKey, setSecretGrants, updateSecret } from '../vault.js';
 import { agentOf, bad, body, fail, notFound, str, strList } from './util.js';
 
 /**
@@ -244,12 +244,37 @@ settingsApi.get('/apps/test-outbox', (c) => (config.testMode ? c.json(readTestOu
 settingsApi.get('/vault', async (c) =>
   c.json({
     secrets: listSecrets(), envKeys: await listEnvKeys(),
+    profile: getOwnerProfile(),
     store:
       keychain.backend === 'encrypted-file+keychain'
         ? { kind: 'encrypted-file+keychain', label: `Encrypted headless store (~/.kanobot/data/secrets.enc, AES-256-GCM, 0600) with macOS Keychain mirror (service "${keychain.service}")` }
         : { kind: 'test-file', label: 'TEST MODE: plain file store, not for real secrets' },
   }),
 );
+settingsApi.get('/vault/profile', (c) => c.json(getOwnerProfile()));
+settingsApi.put('/vault/profile', async (c) => {
+  const b = await body(c);
+  try {
+    return c.json(saveOwnerProfile({
+      fullName: typeof b.fullName === 'string' ? b.fullName : undefined,
+      preferredName: typeof b.preferredName === 'string' ? b.preferredName : undefined,
+      email: typeof b.email === 'string' ? b.email : undefined,
+      phone: typeof b.phone === 'string' ? b.phone : undefined,
+      company: typeof b.company === 'string' ? b.company : undefined,
+      jobTitle: typeof b.jobTitle === 'string' ? b.jobTitle : undefined,
+      website: typeof b.website === 'string' ? b.website : undefined,
+      addressLine1: typeof b.addressLine1 === 'string' ? b.addressLine1 : undefined,
+      addressLine2: typeof b.addressLine2 === 'string' ? b.addressLine2 : undefined,
+      city: typeof b.city === 'string' ? b.city : undefined,
+      region: typeof b.region === 'string' ? b.region : undefined,
+      postalCode: typeof b.postalCode === 'string' ? b.postalCode : undefined,
+      country: typeof b.country === 'string' ? b.country : undefined,
+      notes: typeof b.notes === 'string' ? b.notes : undefined,
+      shareWithAllAgents: typeof b.shareWithAllAgents === 'boolean' ? b.shareWithAllAgents : undefined,
+      agentIds: Array.isArray(b.agentIds) ? strList(b.agentIds, 100) : undefined,
+    }));
+  } catch (e) { return fail(c, e, 400); }
+});
 settingsApi.post('/vault/secrets', async (c) => {
   const b = await body(c);
   if (!str(b.name).trim() || !str(b.value, 8000)) return bad(c, 'A secret needs a name and a value.');
@@ -260,6 +285,7 @@ settingsApi.post('/vault/secrets', async (c) => {
       kind: ['password', 'api_key', 'token', 'note'].includes(b.kind) ? b.kind : 'password',
       username: b.username ? str(b.username, 200) : null,
       allowedHosts: Array.isArray(b.allowedHosts) ? strList(b.allowedHosts, 20) : typeof b.allowedHosts === 'string' ? b.allowedHosts.slice(0, 600) : [],
+      loginHosts: Array.isArray(b.loginHosts) ? strList(b.loginHosts, 20) : typeof b.loginHosts === 'string' ? b.loginHosts.slice(0, 600) : [],
       value: str(b.value, 8000),
       agentIds: strList(b.agentIds, 100).filter((id) => getAgent(id)),
     }), 201);
@@ -273,6 +299,7 @@ settingsApi.patch('/vault/secrets/:id', async (c) => {
       service: typeof b.service === 'string' ? b.service.slice(0, 120) : undefined,
       username: b.username === undefined ? undefined : b.username ? str(b.username, 200) : null,
       allowedHosts: b.allowedHosts === undefined ? undefined : Array.isArray(b.allowedHosts) ? strList(b.allowedHosts, 20) : typeof b.allowedHosts === 'string' ? b.allowedHosts.slice(0, 600) : [],
+      loginHosts: b.loginHosts === undefined ? undefined : Array.isArray(b.loginHosts) ? strList(b.loginHosts, 20) : typeof b.loginHosts === 'string' ? b.loginHosts.slice(0, 600) : [],
       value: typeof b.value === 'string' && b.value ? b.value.slice(0, 8000) : undefined,
     });
     if (Array.isArray(b.agentIds)) setSecretGrants(c.req.param('id'), strList(b.agentIds, 100).filter((id) => getAgent(id)));
