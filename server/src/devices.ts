@@ -735,19 +735,21 @@ export function sendDeviceHandoff(opts: {
 // ---------- overview & agent system-prompt summary ----------
 export async function getDevicesOverview(currentSessionId?: string | null): Promise<DevicesOverview> {
   const tailscale = await getTailscaleStatus();
-  const sessions = (db.prepare('SELECT id, label, created_at, expires_at FROM auth_sessions WHERE expires_at > ? ORDER BY created_at DESC LIMIT 30').all(now()) as any[]).map((r) => ({
-    id: r.id,
+  const sessions = (db.prepare('SELECT token_hash, label, created_at, expires_at FROM auth_sessions WHERE expires_at > ? ORDER BY created_at DESC LIMIT 30').all(now()) as any[]).map((r) => ({
+    id: r.token_hash,
     label: r.label || 'Unknown device',
     createdAt: r.created_at,
     expiresAt: r.expires_at,
-    current: Boolean(currentSessionId && r.id === currentSessionId),
+    current: Boolean(currentSessionId && r.token_hash === currentSessionId),
   }));
+  let user = '';
+  try { user = os.userInfo().username; } catch { user = process.env.USER || ''; }
   return {
     host: {
       hostname: os.hostname(),
       platform: os.platform(),
       arch: os.arch(),
-      user: os.userInfo().username,
+      user,
       home: paths.home,
       publicUrl: config.publicUrl || null,
     },

@@ -305,3 +305,54 @@ test('secret-http allows Tailscale CGNAT IPs only for explicitly allowed .ts.net
     /private|loopback/i,
   );
 });
+
+test('getDevicesOverview and devicesApi list active auth_sessions by token_hash and support revocation', async () => {
+  const { createHash } = await import('node:crypto');
+  const { devicesApi } = await import('../../server/src/routes/devices.ts');
+  const ts = now();
+  const currentToken = 'test-session-token-current';
+  const currentHash = createHash('sha256').update(currentToken).digest('hex');
+  const otherHash = createHash('sha256').update('test-session-token-other').digest('hex');
+  const expiredHash = createHash('sha256').update('test-session-token-expired').digest('hex');
+
+  db.prepare('INSERT INTO auth_sessions(token_hash,label,created_at,last_seen_at,expires_at) VALUES (?,?,?,?,?)')
+    .run(currentHash, 'MacBook Air', ts - 1000, ts, ts + 60_000);
+  db.prepare('INSERT INTO auth_sessions(token_hash,label,created_at,last_seen_at,expires_at) VALUES (?,?,?,?,?)')
+    .run(otherHash, 'iPhone Safari', ts - 2000, ts, ts + 60_000);
+  db.prepare('INSERT INTO auth_sessions(token_hash,label,created_at,last_seen_at,expires_at) VALUES (?,?,?,?,?)')
+    .run(expiredHash, 'Old Browser', ts - 5000, ts - 4000, ts - 1000);
+
+  try {
+    const getRes = await devicesApi.request(
+      new Request('http://127.0.0.1/devices', {
+        method: 'GET',
+        headers: { cookie: `kano_session=${currentToken}` },
+      }),
+    );
+    assert.equal(getRes.status, 200);
+    const overview = await getRes.json();
+    assert.ok(overview.host.hostname);
+    assert.equal(overview.sessions.length, 2);
+    assert.deepEqual(
+      overview.sessions.map((s) => ({ id: s.id, label: s.label, current: s.current })),
+      [
+        { id: currentHash, label: 'MacBook Air', current: true },
+        { id: otherHash, label: 'iPhone Safari', current: false },
+      ],
+    );
+
+    const delRes = await devicesApi.request(
+      new Request(`http://127.0.0.1/devices/sessions/${otherHash}`, {
+        method: 'DELETE',
+        headers: { cookie: `kano_session=${currentToken}` },
+      }),
+    );
+    assert.equal(delRes.status, 200);
+
+    const after = await devices.getDevicesOverview(currentHash);
+    assert.deepEqual(after.sessions.map((s) => s.id), [currentHash]);
+  } finally {
+    db.prepare('DELETE FROM auth_sessions WHERE token_hash IN (?,?,?)').run(currentHash, otherHash, expiredHash);
+  }
+});
+

@@ -107,7 +107,7 @@ devicesApi.post('/devices/handoff', async (c) => {
 
 devicesApi.delete('/devices/sessions/:id', (c) => {
   const id = c.req.param('id');
-  const res = db.prepare('DELETE FROM auth_sessions WHERE id=?').run(id);
+  const res = db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(id);
   if (res.changes > 0) hub.emit({ type: 'changed', what: 'devices' });
   return res.changes > 0 ? c.json({ ok: true }) : notFound(c);
 });
