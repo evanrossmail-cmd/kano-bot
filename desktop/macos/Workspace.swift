@@ -21,9 +21,18 @@ struct AgentWorkspace: View {
     @State private var showAllRoutines = false
     @State private var scheduleLoaded = false
     @State private var scheduleError = ""
+    @State private var apps:[Value] = []
+    @State private var appTitles:[String:String] = [:]
     var key:String { "kano.tabs." + agent.id }
     var chats:[Chat] { (model.workspace?.chats[agent.id] ?? []).filter { !$0.archived } }
-    func label(_ id:String) -> String { documentTitles[id] ?? chats.first(where:{$0.id == id})?.title ?? (id.hasPrefix("doc:") ? "Document" : id) }
+    func label(_ id:String) -> String { documentTitles[id] ?? appTitles[id] ?? chats.first(where:{$0.id == id})?.title ?? (id.hasPrefix("doc:") ? "Document" : id.hasPrefix("app:") ? "App" : id) }
+    func loadApps() async {
+        do {
+            let list:[Value] = try await model.request("pinned-apps?agentId=" + agent.id)
+            apps = list
+            for app in list { appTitles["app:" + app.identifier] = app.string("title") }
+        } catch { if !Task.isCancelled { apps = [] } } // optional: a server without pinned apps simply shows none
+    }
     func select(_ id:String) { if !tabs.contains(id) { tabs.append(id) }; tab = id }
     func close(_ id:String) {
         guard id != "Overview" else { return }
@@ -32,7 +41,7 @@ struct AgentWorkspace: View {
     }
     func restore() {
         let saved = model.workspace?.ui["workspaces"][agent.id]
-        let names = ["main":"Overview","computer":"Computer","documents":"Documents","tasks":"Tasks","terminal":"Terminal"]
+        let names = ["main":"Overview","computer":"Computer","documents":"Documents","tasks":"Tasks","terminal":"Terminal","context":"Context"]
         var imported = ["Overview"], active = "Overview"
         for row in saved?["tabs"].elements ?? [] {
             let kind = row.string("kind")
@@ -41,20 +50,24 @@ struct AgentWorkspace: View {
             else if kind == "doc", !row.string("docId").isEmpty {
                 importedID = "doc:" + row.string("docId")
                 if !row.string("title").isEmpty { documentTitles[importedID] = row.string("title") }
+            } else if kind == "app", !row.string("appId").isEmpty {
+                importedID = "app:" + row.string("appId")
+                if !row.string("title").isEmpty { appTitles[importedID] = row.string("title") }
             } else if let name = names[kind] { importedID = name }
             else { continue }
             if !imported.contains(importedID) { imported.append(importedID) }
             if saved?.string("active") == row.string("id") { active = importedID }
         }
         tabs = (UserDefaults.standard.stringArray(forKey:key) ?? imported).filter { id in
-            names.values.contains(id) || id.hasPrefix("doc:") || chats.contains { $0.id == id }
+            names.values.contains(id) || id.hasPrefix("doc:") || id.hasPrefix("app:") || chats.contains { $0.id == id }
         }
         if tabs.first != "Overview" { tabs.removeAll { $0 == "Overview" }; tabs.insert("Overview",at:0) }
         if !tabs.contains("Documents") { tabs.insert("Documents",at:min(1,tabs.count)) }
         let prev = UserDefaults.standard.string(forKey:key + ".active") ?? active
         tab = tabs.contains(prev) ? prev : "Overview"
-        if let requested = model.requestedTab, chats.contains(where:{$0.id == requested}) { select(requested); model.requestedTab = nil }
+        if let requested = model.requestedTab, accepts(requested) { select(requested); model.requestedTab = nil }
     }
+    func accepts(_ id:String) -> Bool { id == "Context" || id.hasPrefix("app:") || chats.contains(where:{$0.id == id}) }
     func reorderTab(_ tokens:[String], onto target:String) -> Bool {
         let prefix = "kano.tab." + agent.id + "."
         guard let token = tokens.first, token.hasPrefix(prefix), target != "Overview" else { return false }
@@ -66,11 +79,11 @@ struct AgentWorkspace: View {
     }
     func tabButton(_ id:String) -> some View {
         HStack(spacing:3) {
-            Button(id == "Documents" ? "Library" : label(id)) { select(id) }
+            Button(id == "Documents" ? "Library" : label(id)) { select(id) }.lineLimit(1)
             if id != "Overview" && id != "Documents" {
                 Button { close(id) } label:{ Image(systemName:"xmark").font(.caption2).frame(width:20,height:24).contentShape(Rectangle()) }.help("Close " + label(id)).accessibilityLabel("Close " + label(id))
             }
-        }.buttonStyle(.plain).inspectorTab(tab == id)
+        }.buttonStyle(.plain).inspectorTab(tab == id, accent: agent.adaptiveAccent)
         .draggable("kano.tab." + agent.id + "." + id)
         .dropDestination(for:String.self,action:{ tokens,location in reorderTab(tokens,onto:id) })
         .secondaryActions(id == "Documents" ? "Library" : label(id)) {
@@ -89,8 +102,12 @@ struct AgentWorkspace: View {
     @State private var addButtonFrame: CGRect = .zero
     @State private var creatingChat = false
     private func addTabActions() -> [PanelAction] {
-        var list = ["Tasks", "Documents", "Computer", "Terminal"].map { id in
+        var list = ["Tasks", "Documents", "Computer", "Terminal", "Context"].map { id in
             PanelAction(id == "Documents" ? "Library" : id) { select(id) }
+        }
+        if !apps.isEmpty {
+            list.append(.divider)
+            list.append(contentsOf: apps.prefix(12).map { app in PanelAction(app.string("title")) { select("app:" + app.identifier) } })
         }
         let extraChats = chats.filter { !["main", "team", "group"].contains($0.kind) }
         if !extraChats.isEmpty {
@@ -108,7 +125,7 @@ struct AgentWorkspace: View {
                 Button { settingsTarget = AgentSettingsTarget(tab: "Identity") } label:{ Image(systemName:"gearshape").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.accessibilityLabel("Agent settings").help("Agent settings")
                 Button(action:closePanel) { Image(systemName:"xmark").frame(width:32,height:32).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.accessibilityLabel("Close workspace").help("Close workspace")
             }.buttonStyle(.plain).padding(12)
-            VStack(spacing:3) { CharacterPortrait(agent:agent,size:58,still:true).padding(.bottom,8); Text(agent.name.uppercased()).font(.system(size:17,weight:.semibold)); Text(agent.role.isEmpty ? (agent.isMain ? "Main agent" : "Agent") : agent.role).font(.systemLabel).foregroundStyle(.secondary) }.frame(maxWidth:.infinity).padding(.bottom,16).help(agent.description)
+            VStack(spacing:3) { CharacterPortrait(agent:agent,size:58,still:true,interactiveHover:true).padding(.bottom,8); Text(agent.name.uppercased()).font(.system(size:17,weight:.semibold)); Text(agent.role.isEmpty ? (agent.isMain ? "Main agent" : "Agent") : agent.role).font(.systemLabel).foregroundStyle(.secondary) }.frame(maxWidth:.infinity).padding(.bottom,16).help(agent.description)
             HStack {
                 ScrollViewReader { reader in
                     ScrollView(.horizontal) {
@@ -116,7 +133,7 @@ struct AgentWorkspace: View {
                             ForEach(tabs,id:\.self) { id in
                                 Group {
                                     if id == "Overview" {
-                                        Button { select(id) } label:{ Text("Activity") }.buttonStyle(.plain).inspectorTab(tab == id)
+                                        Button { select(id) } label:{ Text("Activity") }.buttonStyle(.plain).inspectorTab(tab == id, accent: agent.adaptiveAccent)
                                             .accessibilityLabel("Main workspace tab")
                                     } else { tabButton(id) }
                                 }.id(id)
@@ -129,7 +146,7 @@ struct AgentWorkspace: View {
                     .background(GeometryReader { g in Color.clear.onAppear { addButtonFrame = g.frame(in: .named("agentWorkspace")) }.onChange(of: g.frame(in: .named("agentWorkspace"))) { _, f in addButtonFrame = f } })
                 Spacer(minLength:0)
             }.padding(.horizontal,10).frame(height:38).background(Color.detailPanel)
-            Divider()
+            Rectangle().fill(agent.adaptiveAccent.opacity(0.28)).frame(height: 1)
             Group { switch tab {
             case "Computer": AgentScreen(agent:agent).padding(10)
             case "Terminal": AgentTerminal(agent:agent).padding(10)
@@ -137,6 +154,9 @@ struct AgentWorkspace: View {
                 WorkspaceRecords(agent:agent,documents:tab == "Documents") { id,title in
                     let key = "doc:" + id; documentTitles[key] = title; select(key)
                 }.id(tab)
+            case "Context": AgentContextView(agent:agent)
+            case let id where id.hasPrefix("app:"):
+                PinnedAppView(appId:String(id.dropFirst(4)),onUnpinned:{ close(id) }).id(id)
             case let id where id.hasPrefix("doc:"):
                 NativeDocumentTab(id:String(id.dropFirst(4)),onTitle:{ documentTitles[id] = $0 },onClose:{ close(id); select("Documents") }).padding(12).id(id)
             case let id where chats.contains(where:{$0.id == id}):
@@ -159,6 +179,14 @@ struct AgentWorkspace: View {
                             }
                         }
                         .interfaceMotion(showAllRoutines)
+                        InspectorSection(name:"Context") { Button { select("Context") } label:{ DetailRow(title:"Instructions & memory",subtitle:"What " + agent.name + " is given in every chat, and its skills",icon:"person.text.rectangle") } }
+                        if !apps.isEmpty {
+                            InspectorSection(name:"Apps") {
+                                ForEach(apps,id:\.identifier) { app in
+                                    Button { select("app:" + app.identifier) } label:{ DetailRow(title:app.string("title"),subtitle:"Version " + app["version"].display + (app["allowAsk"].display == "true" ? " · can message " + agent.name : ""),icon:"macwindow") }
+                                }
+                            }
+                        }
                         InspectorSection(name:"Computer") { Button { select("Computer") } label:{ DetailRow(title:["remote","host"].contains(agent.execTarget) ? agent.name + "’s desktop" : agent.execTarget == "local" ? "Folder on this Mac" : "No workspace",subtitle:["remote","host"].contains(agent.execTarget) ? "Open the agent’s computer" : "No desktop to show",icon:"desktopcomputer") } }
                         InspectorSection(name:"Voice") { Button { settingsTarget = AgentSettingsTarget(tab: "Voice") } label:{ DetailRow(title:agent.voice.isEmpty ? "Default voice" : agent.voice.capitalized,subtitle:(agent.voiceLanguage == "auto" ? "Language detected automatically" : agent.voiceLanguage) + " · " + String(agent.voiceSpeed) + "×",icon:"waveform") } }
                         InspectorSection(name:"Main chat") {
@@ -203,12 +231,14 @@ struct AgentWorkspace: View {
         .coordinateSpace(name: "agentWorkspace")
         }
         .task(id:agent.id) { await loadSchedule() }
-        .onAppear { restore(); model.activeWorkspaceChat = chats.first(where:{$0.id == tab})?.id }.onDisappear { if chats.contains(where:{$0.id == model.activeWorkspaceChat}) { model.activeWorkspaceChat = nil } }.onChange(of:tab,initial:true) { _,id in onDocumentChange(id.hasPrefix("doc:")) }.onChange(of:tabs) { _,value in UserDefaults.standard.set(value,forKey:key) }
+        .task(id:agent.id) { await loadApps() }
+        .onChange(of:model.appsTick) { _,_ in Task { await loadApps() } }
+        .onAppear { restore(); model.activeWorkspaceChat = chats.first(where:{$0.id == tab})?.id }.onDisappear { if chats.contains(where:{$0.id == model.activeWorkspaceChat}) { model.activeWorkspaceChat = nil } }.onChange(of:tab,initial:true) { _,id in onDocumentChange(id.hasPrefix("doc:") || id.hasPrefix("app:")) }.onChange(of:tabs) { _,value in UserDefaults.standard.set(value,forKey:key) }
         .onChange(of:tab) { _,value in model.activeWorkspaceChat = chats.first(where:{$0.id == value})?.id; UserDefaults.standard.set(value,forKey:key+".active") }
         .onChange(of:chats.map(\.id)) { old,new in
             for removed in old where !new.contains(removed) && tabs.contains(removed) { close(removed) }
         }
-        .onChange(of:model.requestedTab) { _,id in if let id, chats.contains(where:{$0.id == id}) { select(id); model.requestedTab = nil } }
+        .onChange(of:model.requestedTab) { _,id in if let id, accepts(id) { select(id); model.requestedTab = nil } }
         .sheet(item:$settingsTarget) { target in AgentEditor(agent:agent,initial:target.tab) }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).background(Color.detailPanel)
     }

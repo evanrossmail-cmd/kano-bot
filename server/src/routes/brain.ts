@@ -1,5 +1,7 @@
+import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import { Hono } from 'hono';
-import { listAgents } from '../agents.js';
+import { listAgentsCore } from '../agents.js';
 import { requireOwner } from '../auth.js';
 import {
   BRAIN_ENTITY_KINDS,
@@ -69,9 +71,9 @@ import {
   listVaultFolders,
   listVaultNotes,
   listVaultVersions,
-  readVaultAttachment,
   readVaultNote,
   relatedVaultNotes,
+  resolveVaultAttachmentPath,
   resolveVaultNotePath,
   restartVaultWatcher,
   restoreVaultVersion,
@@ -234,14 +236,20 @@ brainApi.delete('/brain/memories/:id', async (c) => {
 
 brainApi.get('/brain/projects', (c) => {
   const projects = db.prepare('SELECT * FROM projects ORDER BY COALESCE(updated_at, created_at) DESC').all() as any[];
-  const agents = listAgents();
+  const agents = listAgentsCore();
+  const countMap = (sql: string) => new Map(
+    (db.prepare(sql).all() as { project_id: string; n: number }[]).map((r) => [r.project_id, Number(r.n)]),
+  );
+  const memCounts = countMap("SELECT project_id, COUNT(*) AS n FROM memory_records WHERE project_id IS NOT NULL AND deleted_at IS NULL AND status != 'deleted' GROUP BY project_id");
+  const docCounts = countMap('SELECT project_id, COUNT(*) AS n FROM vault_index WHERE project_id IS NOT NULL GROUP BY project_id');
+  const decCounts = countMap('SELECT project_id, COUNT(*) AS n FROM decisions WHERE project_id IS NOT NULL GROUP BY project_id');
+  const chatCounts = countMap('SELECT project_id, COUNT(*) AS n FROM chats WHERE project_id IS NOT NULL AND archived=0 GROUP BY project_id');
+  const accessByKey = new Map<string, string>();
+  for (const row of listProjectAccess()) accessByKey.set(`${row.agentId}:${row.projectId}`, row.role);
+
   const out = projects.map((p) => {
-    const memoryCount = Number((db.prepare("SELECT COUNT(*) AS n FROM memory_records WHERE project_id=? AND deleted_at IS NULL AND status != 'deleted'").get(p.id) as any)?.n ?? 0);
-    const docCount = Number((db.prepare('SELECT COUNT(*) AS n FROM vault_index WHERE project_id=?').get(p.id) as any)?.n ?? 0);
-    const decisionCount = Number((db.prepare('SELECT COUNT(*) AS n FROM decisions WHERE project_id=?').get(p.id) as any)?.n ?? 0);
-    const chatCount = Number((db.prepare('SELECT COUNT(*) AS n FROM chats WHERE project_id=? AND archived=0').get(p.id) as any)?.n ?? 0);
     const assignedAgents = agents
-      .map((a) => ({ agentId: a.id, name: a.name, role: agentProjectRole(a.id, p.id) }))
+      .map((a) => ({ agentId: a.id, name: a.name, role: accessByKey.get(`${a.id}:${p.id}`) ?? 'none' }))
       .filter((a) => a.role !== 'none');
     return {
       id: p.id,
@@ -252,7 +260,12 @@ brainApi.get('/brain/projects', (c) => {
       vaultFolder: p.vault_folder ?? `Projects/${p.slug || p.name}`,
       createdAt: Number(p.created_at),
       updatedAt: Number(p.updated_at ?? p.created_at),
-      counts: { memories: memoryCount, documents: docCount, decisions: decisionCount, chats: chatCount },
+      counts: {
+        memories: memCounts.get(p.id) ?? 0,
+        documents: docCounts.get(p.id) ?? 0,
+        decisions: decCounts.get(p.id) ?? 0,
+        chats: chatCounts.get(p.id) ?? 0,
+      },
       assignedAgents,
     };
   });
@@ -282,7 +295,7 @@ brainApi.post('/brain/projects', async (c) => {
   } catch { /* non-fatal */ }
 
   if (Array.isArray(b.agentIds) && b.agentIds.length) {
-    for (const a of listAgents()) {
+    for (const a of listAgentsCore()) {
       setProjectAgentAccess(id, a.id, b.agentIds.includes(a.id) ? 'write' : 'none');
     }
   }
@@ -305,7 +318,7 @@ brainApi.get('/brain/projects/:id', (c) => {
     ORDER BY t.updated_at DESC LIMIT 50
   `).all(id) as any[];
   const chats = db.prepare('SELECT id, title, agent_id, is_private, updated_at FROM chats WHERE project_id=? AND archived=0 ORDER BY updated_at DESC LIMIT 30').all(id) as any[];
-  const agents = listAgents().map((a) => ({
+  const agents = listAgentsCore().map((a) => ({
     id: a.id,
     name: a.name,
     role: a.role,
@@ -729,19 +742,28 @@ brainApi.post('/brain/vault/attachments', async (c) => {
   }
 });
 
-brainApi.get('/brain/vault/attachments/:name', (c) => {
+brainApi.get('/brain/vault/attachments/:name', async (c) => {
   try {
     const name = c.req.param('name');
-    const file = readVaultAttachment(name);
-    if (!file) return notFound(c);
-    const mime = attachmentMimeType(file.path);
+    const hit = resolveVaultAttachmentPath(name);
+    if (!hit) return notFound(c);
+    let st: fs.Stats;
+    try { st = await fs.promises.stat(hit.abs); } catch { return notFound(c); }
+    const etag = `"vatt-${st.size}-${Math.round(st.mtimeMs)}"`;
+    if (c.req.header('if-none-match') === etag) {
+      return new Response(null, { status: 304, headers: { etag, 'cache-control': 'private, max-age=300' } });
+    }
+    const mime = attachmentMimeType(hit.rel);
     const headers: Record<string, string> = {
       'content-type': mime,
+      'content-length': String(st.size),
+      etag,
       'x-content-type-options': 'nosniff',
       'cache-control': 'private, max-age=300',
     };
     if (mime === 'image/svg+xml') headers['content-security-policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
-    return new Response(new Uint8Array(file.data), { headers });
+    const stream = Readable.toWeb(fs.createReadStream(hit.abs)) as ReadableStream;
+    return new Response(stream, { headers });
   } catch (e: any) {
     return bad(c, e.message);
   }
@@ -812,7 +834,7 @@ brainApi.post('/brain/attributions/:id/flag', async (c) => {
 
 brainApi.get('/brain/settings', async (c) => {
   const settings = getHindsightSettings();
-  const agents = listAgents().map((a) => ({
+  const agents = listAgentsCore().map((a) => ({
     id: a.id,
     name: a.name,
     role: a.role,

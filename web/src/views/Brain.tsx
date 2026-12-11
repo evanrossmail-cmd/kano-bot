@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Activity as ActivityIcon,
   BookOpen,
@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   FileText,
+  Filter,
   FolderKanban,
   History,
   LayoutDashboard,
@@ -30,7 +31,7 @@ import { Markdown } from '../components/Markdown';
 import { Async, Badge, Button, ConfirmButton, Empty, Field, Notice, Page, Section } from '../components/ui';
 import { api, qs } from '../lib/api';
 import { ago, fullDate } from '../lib/format';
-import { useAction, useLoad } from '../lib/hooks';
+import { useAction, useDebouncedValue, useLoad, type Loaded } from '../lib/hooks';
 import { stripFrontmatter } from '../lib/vault-markdown';
 import { useStore } from '../store';
 
@@ -229,6 +230,7 @@ export function Brain({ onBack }: { onBack?: () => void }) {
   const [tab, setTab] = useState<BrainTab>('overview');
   const [openVaultPath, setOpenVaultPath] = useState<string | null>(null);
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
+  const overview = useLoad(() => api.get<OverviewPayload>('/brain/overview'), [], ['brain', 'memory', 'vault']);
 
   const jumpToVault = (p: string) => {
     setOpenVaultPath(p);
@@ -239,38 +241,73 @@ export function Brain({ onBack }: { onBack?: () => void }) {
     setTab('projects');
   };
 
+  const primaryTab: 'overview' | 'memories' | 'vault' | 'setup' =
+    tab === 'overview' ? 'overview'
+      : tab === 'knowledge' ? 'vault'
+        : (tab === 'memories' || tab === 'projects') ? 'memories'
+          : 'setup';
+
+  const hState = overview.data?.health?.state;
+  const hTone = hState ? healthTone(hState) : 'neutral';
+
   return (
     <Page
       title="Brain"
-      subtitle="Hindsight memory engine, Knowledge Vault, projects, Librarian, and MCP"
+      subtitle="Memories, Knowledge Vault, Librarian, and Hindsight engine"
       onBack={onBack}
     >
-      <div className="brain-tabs" role="tablist" aria-label="Second brain sections">
-        <button type="button" role="tab" aria-selected={tab === 'overview'} className={`brain-tab${tab === 'overview' ? ' is-active' : ''}`} onClick={() => setTab('overview')}>
-          <LayoutDashboard size={14} /> Overview
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'memories'} className={`brain-tab${tab === 'memories' ? ' is-active' : ''}`} onClick={() => setTab('memories')}>
-          <BrainIcon size={14} /> Memories
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'knowledge'} className={`brain-tab${tab === 'knowledge' ? ' is-active' : ''}`} onClick={() => setTab('knowledge')}>
-          <BookOpen size={14} /> Knowledge
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'projects'} className={`brain-tab${tab === 'projects' ? ' is-active' : ''}`} onClick={() => setTab('projects')}>
-          <FolderKanban size={14} /> Projects
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'connections'} className={`brain-tab${tab === 'connections' ? ' is-active' : ''}`} onClick={() => setTab('connections')}>
-          <Network size={14} /> Connections
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'activity'} className={`brain-tab${tab === 'activity' ? ' is-active' : ''}`} onClick={() => setTab('activity')}>
-          <ActivityIcon size={14} /> Activity
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'settings'} className={`brain-tab${tab === 'settings' ? ' is-active' : ''}`} onClick={() => setTab('settings')}>
-          <SettingsIcon size={14} /> Settings
-        </button>
+      <div className="brain-nav-row">
+        <div className="brain-tabs" role="tablist" aria-label="Second brain sections">
+          <button type="button" role="tab" aria-selected={primaryTab === 'overview'} className={`brain-tab${primaryTab === 'overview' ? ' is-active' : ''}`} onClick={() => setTab('overview')}>
+            <LayoutDashboard size={14} /> Overview
+          </button>
+          <button type="button" role="tab" aria-selected={primaryTab === 'memories'} className={`brain-tab${primaryTab === 'memories' ? ' is-active' : ''}`} onClick={() => setTab(tab === 'projects' ? 'projects' : 'memories')}>
+            <BrainIcon size={14} /> Memories
+          </button>
+          <button type="button" role="tab" aria-selected={primaryTab === 'vault'} className={`brain-tab${primaryTab === 'vault' ? ' is-active' : ''}`} onClick={() => setTab('knowledge')}>
+            <BookOpen size={14} /> Vault
+          </button>
+          <button type="button" role="tab" aria-selected={primaryTab === 'setup'} className={`brain-tab${primaryTab === 'setup' ? ' is-active' : ''}`} onClick={() => setTab(primaryTab === 'setup' ? tab : 'settings')}>
+            <SettingsIcon size={14} /> Setup
+          </button>
+        </div>
+
+        {hState && (
+          <button type="button" className={`brain-health-pill is-${hTone}`} onClick={() => setTab('settings')} title="Open Hindsight engine setup">
+            <span className="brain-health-pill__dot" aria-hidden />
+            <span>Hindsight · {hState}</span>
+          </button>
+        )}
       </div>
+
+      {primaryTab === 'memories' && (
+        <div className="brain-subtabs" role="tablist" aria-label="Memory views">
+          <button type="button" role="tab" aria-selected={tab === 'memories'} className={`brain-subtab${tab === 'memories' ? ' is-active' : ''}`} onClick={() => setTab('memories')}>
+            All Memories
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'projects'} className={`brain-subtab${tab === 'projects' ? ' is-active' : ''}`} onClick={() => setTab('projects')}>
+            <FolderKanban size={12} /> Projects
+          </button>
+        </div>
+      )}
+
+      {primaryTab === 'setup' && (
+        <div className="brain-subtabs" role="tablist" aria-label="Brain setup views">
+          <button type="button" role="tab" aria-selected={tab === 'settings'} className={`brain-subtab${tab === 'settings' ? ' is-active' : ''}`} onClick={() => setTab('settings')}>
+            <SettingsIcon size={12} /> Engine &amp; MCP
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'connections'} className={`brain-subtab${tab === 'connections' ? ' is-active' : ''}`} onClick={() => setTab('connections')}>
+            <Network size={12} /> Graph Explorer
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'activity'} className={`brain-subtab${tab === 'activity' ? ' is-active' : ''}`} onClick={() => setTab('activity')}>
+            <ActivityIcon size={12} /> Activity Log
+          </button>
+        </div>
+      )}
 
       {tab === 'overview' && (
         <OverviewTab
+          overview={overview}
           onOpenVault={jumpToVault}
           onOpenProject={jumpToProject}
           onOpenTab={setTab}
@@ -300,15 +337,17 @@ export function Brain({ onBack }: { onBack?: () => void }) {
 // ---------- 1. Overview Tab ----------
 
 function OverviewTab({
+  overview,
   onOpenVault,
   onOpenProject,
   onOpenTab,
 }: {
+  overview: Loaded<OverviewPayload>;
   onOpenVault: (p: string) => void;
   onOpenProject: (id: string) => void;
   onOpenTab: (t: BrainTab) => void;
 }) {
-  const overview = useLoad(() => api.get<OverviewPayload>('/brain/overview'), [], ['brain', 'memory', 'vault']);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [quickText, setQuickText] = useState('');
   const [quickScope, setQuickScope] = useState<MemoryScope>('global');
   const [error, setError] = useState<string | null>(null);
@@ -322,6 +361,7 @@ function OverviewTab({
       setError(null);
       await api.post('/brain/memories', { content: quickText.trim(), scope: quickScope, epistemicType: 'user_explicit', importance: 3 });
       setQuickText('');
+      setQuickOpen(false);
       notify('Saved to Second Brain memory', 'info');
       overview.reload();
     }, (m) => setError(m));
@@ -387,13 +427,41 @@ function OverviewTab({
               {!data.health.installed && data.health.mode === 'local' && (
                 <Button size="sm" variant="primary" busy={act.busy} onClick={installEngine}>Install local Hindsight</Button>
               )}
-              <Button size="sm" busy={act.busy} onClick={restartEngine} icon={<RefreshCw size={13} />}>Restart engine</Button>
+              <Button size="sm" variant={quickOpen ? 'primary' : 'secondary'} icon={<Plus size={13} />} onClick={() => setQuickOpen((o) => !o)}>
+                {quickOpen ? 'Close' : 'Remember'}
+              </Button>
               <Button size="sm" busy={act.busy} onClick={runLibrarian} icon={<Sparkles size={13} />}>Run Librarian</Button>
+              <Button size="sm" variant="ghost" busy={act.busy} onClick={restartEngine} icon={<RefreshCw size={13} />}>Restart</Button>
               <Button size="sm" variant="ghost" onClick={() => onOpenTab('settings')}>Settings</Button>
             </div>
           </div>
 
           {error && <Notice tone="error">{error}</Notice>}
+
+          {quickOpen && (
+            <form className="brain-composer" onSubmit={quickSave}>
+              <div className="brain-composer__head">
+                <b>Quick remember</b>
+                <span className="muted">Stored with secret screening and synced to Hindsight</span>
+              </div>
+              <div className="brain-composer__row">
+                <input
+                  className="text-input"
+                  value={quickText}
+                  onChange={(e) => setQuickText(e.target.value)}
+                  placeholder="Write a durable fact, preference, decision, or core instruction…"
+                  aria-label="Quick remember"
+                  maxLength={1200}
+                  autoFocus
+                />
+                <Choices value={quickScope} onChange={(e) => setQuickScope(e.target.value as MemoryScope)} aria-label="Quick memory scope">
+                  <option value="global">Global</option>
+                  <option value="core">Core</option>
+                </Choices>
+                <Button type="submit" variant="primary" busy={act.busy} disabled={!quickText.trim()} icon={<Plus size={14} />}>Save</Button>
+              </div>
+            </form>
+          )}
 
           <div className="brain-stats-grid">
             <div className="brain-stat">
@@ -417,28 +485,6 @@ function OverviewTab({
               <span className="brain-stat__sub">{lastRunAt ? `Last run ${ago(lastRunAt)}` : 'Not run yet'}</span>
             </div>
           </div>
-
-          <form className="brain-composer" onSubmit={quickSave}>
-            <div className="brain-composer__head">
-              <b>Quick remember</b>
-              <span className="muted">Stored with secret screening and synced to Hindsight</span>
-            </div>
-            <div className="brain-composer__row">
-              <input
-                className="text-input"
-                value={quickText}
-                onChange={(e) => setQuickText(e.target.value)}
-                placeholder="Write a durable fact, preference, decision, or core instruction…"
-                aria-label="Quick remember"
-                maxLength={1200}
-              />
-              <Choices value={quickScope} onChange={(e) => setQuickScope(e.target.value as MemoryScope)} aria-label="Quick memory scope">
-                <option value="global">Global</option>
-                <option value="core">Core</option>
-              </Choices>
-              <Button type="submit" variant="primary" busy={act.busy} disabled={!quickText.trim()} icon={<Plus size={14} />}>Save</Button>
-            </div>
-          </form>
 
           {data.pendingProposals.length > 0 && (
             <Section title={`Librarian review queue (${data.pendingProposals.length})`} hint="High-impact merges, contradictions, link suggestions, and extracted lessons wait for your approval.">
@@ -534,6 +580,8 @@ function MemoriesTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
   const [epistemic, setEpistemic] = useState<string>('');
   const [agentFilter, setAgentFilter] = useState<string>('');
   const [projectFilter, setProjectFilter] = useState<string>('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilterCount = [scope, epistemic, agentFilter, projectFilter].filter(Boolean).length;
   const [q, setQ] = useState('');
   const [searchMode, setSearchMode] = useState<'list' | 'recall' | 'reflect'>('list');
   const [recallResults, setRecallResults] = useState<{ results: any[]; degraded: boolean; provider: string } | null>(null);
@@ -553,11 +601,13 @@ function MemoriesTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
   const notify = useStore((s) => s.notify);
   const act = useAction();
 
+  const listQuery = useDebouncedValue(searchMode === 'list' ? q.trim() : '', 220);
+
   const list = useLoad(
     () => api.get<{ memories: MemoryRecord[]; health: HindsightHealth }>(
-      `/brain/memories${qs({ scope, epistemic, agentId: agentFilter, projectId: projectFilter, q: searchMode === 'list' ? q.trim() : undefined, limit: 200 })}`,
+      `/brain/memories${qs({ scope, epistemic, agentId: agentFilter, projectId: projectFilter, q: listQuery || undefined, limit: 200 })}`,
     ),
-    [scope, epistemic, agentFilter, projectFilter, q, searchMode],
+    [scope, epistemic, agentFilter, projectFilter, listQuery],
     ['memory', 'brain'],
   );
 
@@ -670,41 +720,61 @@ function MemoriesTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
             {searchMode === 'reflect' ? 'Reflect' : 'Recall'}
           </Button>
         )}
+        <Button
+          type="button"
+          variant={filtersOpen || activeFilterCount > 0 ? 'primary' : 'ghost'}
+          icon={<Filter size={13} />}
+          onClick={() => setFiltersOpen((o) => !o)}
+        >
+          {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}
+        </Button>
         <Button type="button" variant={composerOpen ? 'primary' : 'secondary'} icon={<Plus size={14} />} onClick={() => setComposerOpen((o) => !o)}>
           New memory
         </Button>
       </form>
 
-      <div className="brain-bar">
-        <Choices value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Filter by scope">
-          <option value="">All scopes</option>
-          <option value="global">Global</option>
-          <option value="project">Project</option>
-          <option value="agent">Agent</option>
-          <option value="core">Core</option>
-          <option value="conversation">Conversation</option>
-        </Choices>
-        <Choices value={epistemic} onChange={(e) => setEpistemic(e.target.value)} aria-label="Filter by trust">
-          <option value="">All trust levels</option>
-          <option value="user_explicit">User stated</option>
-          <option value="verified_external">Verified</option>
-          <option value="agent_observed">Observed</option>
-          <option value="inferred">Inferred</option>
-          <option value="unconfirmed">Unconfirmed</option>
-        </Choices>
-        {agents.length > 0 && (
-          <Choices value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} aria-label="Filter by agent">
-            <option value="">All agents</option>
-            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+      {filtersOpen && (
+        <div className="brain-bar">
+          <Choices value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Filter by scope">
+            <option value="">All scopes</option>
+            <option value="global">Global</option>
+            <option value="project">Project</option>
+            <option value="agent">Agent</option>
+            <option value="core">Core</option>
+            <option value="conversation">Conversation</option>
           </Choices>
-        )}
-        {(projects.data?.projects?.length ?? 0) > 0 && (
-          <Choices value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} aria-label="Filter by project">
-            <option value="">All projects</option>
-            {(projects.data?.projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <Choices value={epistemic} onChange={(e) => setEpistemic(e.target.value)} aria-label="Filter by trust">
+            <option value="">All trust levels</option>
+            <option value="user_explicit">User stated</option>
+            <option value="verified_external">Verified</option>
+            <option value="agent_observed">Observed</option>
+            <option value="inferred">Inferred</option>
+            <option value="unconfirmed">Unconfirmed</option>
           </Choices>
-        )}
-      </div>
+          {agents.length > 0 && (
+            <Choices value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} aria-label="Filter by agent">
+              <option value="">All agents</option>
+              {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </Choices>
+          )}
+          {(projects.data?.projects?.length ?? 0) > 0 && (
+            <Choices value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} aria-label="Filter by project">
+              <option value="">All projects</option>
+              {(projects.data?.projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Choices>
+          )}
+          {activeFilterCount > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => { setScope(''); setEpistemic(''); setAgentFilter(''); setProjectFilter(''); }}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+      )}
 
       {error && <Notice tone="error">{error}</Notice>}
 
@@ -934,11 +1004,13 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
     ['brain', 'vault'],
   );
 
+  const dSearch = useDebouncedValue(search.trim(), 220);
+
   const searchHits = useLoad(
-    () => (search.trim().length >= 2
-      ? api.get<{ results: { path: string; title: string; excerpt: string; score: number }[] }>(`/brain/vault/search${qs({ q: search.trim(), limit: 30 })}`)
+    () => (dSearch.length >= 2
+      ? api.get<{ results: { path: string; title: string; excerpt: string; score: number }[] }>(`/brain/vault/search${qs({ q: dSearch, limit: 30 })}`)
       : Promise.resolve({ results: [] })),
-    [search],
+    [dSearch],
     ['brain', 'vault'],
   );
 
@@ -982,11 +1054,12 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
     }
   }, [activeNote, draftPath, dirty]);
 
-  const resolveWikilink = async (target: string) => {
+  const vaultNotes = vault.data?.notes;
+  const resolveWikilink = useCallback(async (target: string) => {
     const rawTarget = target.split('|')[0].split('#')[0].trim();
     const clean = rawTarget.toLowerCase();
     if (!clean) return;
-    const notes = vault.data?.notes ?? [];
+    const notes = vaultNotes ?? [];
     const hit = notes.find(
       (n) =>
         n.path.toLowerCase() === clean ||
@@ -1014,7 +1087,8 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
       // Fall through to missing-note notice below
     }
     notify(`Note "${rawTarget}" not found yet — create it with New note`, 'info');
-  };
+  }, [vaultNotes, notify]);
+  const onWikilink = useCallback((target: string) => { void resolveWikilink(target); }, [resolveWikilink]);
 
   const saveNote = () => {
     if (!selectedPath) return;
@@ -1291,7 +1365,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
                   {mode === 'preview' ? (
                     <div className="brain-vault-preview">
                       {previewBody.trim() ? (
-                        <Markdown text={draft} obsidian onWikilink={(target) => void resolveWikilink(target)} />
+                        <Markdown text={draft} obsidian onWikilink={onWikilink} />
                       ) : (
                         <p className="muted">This note has no body content yet. Click Edit to start writing.</p>
                       )}
@@ -1730,6 +1804,8 @@ function ActivityTab() {
 function BrainSettingsTab() {
   const state = useLoad(() => api.get<BrainSettingsPayload>('/brain/settings'), [], ['brain', 'memory']);
   const mcp = useLoad(() => api.get<{ endpoint: string; publicEndpoint: string | null; tokens: McpTokenInfo[] }>('/brain/mcp/tokens'), [], ['brain']);
+  const [settingsTab, setSettingsTab] = useState<'engine' | 'policies' | 'mcp'>('engine');
+  const [mcpComposerOpen, setMcpComposerOpen] = useState(false);
   const [form, setForm] = useState<BrainSettingsPayload['settings'] | null>(null);
   const [llmApiKey, setLlmApiKey] = useState('');
   const [remoteApiKey, setRemoteApiKey] = useState('');
@@ -1781,6 +1857,7 @@ function BrainSettingsTab() {
       const r = await api.post<{ info: McpTokenInfo; secret: string }>('/brain/mcp/tokens', { name: tokName.trim(), scope: tokScope });
       setCreatedSecret(r.secret);
       setTokName('');
+      setMcpComposerOpen(false);
       notify('MCP token created — copy it now', 'info');
       mcp.reload();
     }, (m) => setError(m));
@@ -1805,179 +1882,230 @@ function BrainSettingsTab() {
           <>
             {error && <Notice tone="error">{error}</Notice>}
 
-            <Section title="Hindsight memory engine" hint="Self-hosted local Hindsight runs natively on this Mac with embedded PostgreSQL (pg0/pgvector) and local ONNX embeddings.">
-              <div className="brain-engine-bar">
-                <div className="brain-engine-bar__info">
-                  <Badge tone={healthTone(data.health.state)}>{data.health.state}</Badge>
-                  {(data.health.baseUrl || data.health.url) && <code>{data.health.baseUrl || data.health.url}</code>}
-                  {data.health.pid && <span className="muted">PID {data.health.pid}</span>}
-                  {data.health.detail && <span className="muted">{data.health.detail}</span>}
-                </div>
-                <div className="brain-engine-bar__actions">
-                  {!data.health.installed && (
-                    <Button size="sm" variant="primary" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/install', {}).then(() => state.reload()), setError)}>
-                      Install local Hindsight
+            <div className="autonomy-seg" role="tablist" aria-label="Second Brain settings sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={settingsTab === 'engine'}
+                className={settingsTab === 'engine' ? 'is-active' : undefined}
+                onClick={() => setSettingsTab('engine')}
+              >
+                Engine
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={settingsTab === 'policies'}
+                className={settingsTab === 'policies' ? 'is-active' : undefined}
+                onClick={() => setSettingsTab('policies')}
+              >
+                Agent policies ({data.agents.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={settingsTab === 'mcp'}
+                className={settingsTab === 'mcp' ? 'is-active' : undefined}
+                onClick={() => setSettingsTab('mcp')}
+              >
+                Remote MCP ({mcp.data?.tokens.length ?? 0})
+              </button>
+            </div>
+
+            {settingsTab === 'engine' && (
+              <Section title="Hindsight memory engine" hint="Self-hosted local Hindsight runs natively on this Mac with embedded PostgreSQL (pg0/pgvector) and local ONNX embeddings.">
+                <div className="brain-engine-bar">
+                  <div className="brain-engine-bar__info">
+                    <Badge tone={healthTone(data.health.state)}>{data.health.state}</Badge>
+                    {(data.health.baseUrl || data.health.url) && <code>{data.health.baseUrl || data.health.url}</code>}
+                    {data.health.pid && <span className="muted">PID {data.health.pid}</span>}
+                    {data.health.detail && <span className="muted">{data.health.detail}</span>}
+                  </div>
+                  <div className="brain-engine-bar__actions">
+                    {!data.health.installed && (
+                      <Button size="sm" variant="primary" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/install', {}).then(() => state.reload()), setError)}>
+                        Install local Hindsight
+                      </Button>
+                    )}
+                    <Button size="sm" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/restart', {}).then(() => { notify('Engine restarted', 'info'); state.reload(); }), setError)}>
+                      Restart
                     </Button>
-                  )}
-                  <Button size="sm" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/restart', {}).then(() => { notify('Engine restarted', 'info'); state.reload(); }), setError)}>
-                    Restart
-                  </Button>
-                  <Button size="sm" variant="ghost" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/flush', {}).then((r: any) => { notify(`Flushed ${r.processed ?? r.flushed ?? 0} queued items`, 'info'); state.reload(); }), setError)}>
-                    Flush queue ({data.health.queuePending ?? data.health.queueDepth ?? 0})
-                  </Button>
-                  <Button size="sm" variant="ghost" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/migrate', { force: true }).then(() => { notify('Legacy migration & Core Memory sync complete', 'info'); state.reload(); }), setError)}>
-                    Run migration
-                  </Button>
+                    <Button size="sm" variant="ghost" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/hindsight/flush', {}).then((r: any) => { notify(`Flushed ${r.processed ?? r.flushed ?? 0} queued items`, 'info'); state.reload(); }), setError)}>
+                      Flush queue ({data.health.queuePending ?? data.health.queueDepth ?? 0})
+                    </Button>
+                    <Button size="sm" variant="ghost" busy={act.busy} onClick={() => void act.run(() => api.post('/brain/migrate', { force: true }).then(() => { notify('Legacy migration & Core Memory sync complete', 'info'); state.reload(); }), setError)}>
+                      Run migration
+                    </Button>
+                  </div>
                 </div>
-              </div>
 
-              <form className="brain-composer" onSubmit={saveSettings}>
-                <Field label="Engine mode">
-                  <Choices value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as any })} aria-label="Hindsight mode">
-                    <option value="local">Local managed (recommended)</option>
-                    <option value="remote">Self-hosted remote</option>
-                    <option value="cloud">Hindsight Cloud</option>
-                    <option value="disabled">SQLite fallback only</option>
-                  </Choices>
-                </Field>
+                <form className="brain-composer" onSubmit={saveSettings}>
+                  <Field label="Engine mode">
+                    <Choices value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as any })} aria-label="Hindsight mode">
+                      <option value="local">Local managed (recommended)</option>
+                      <option value="remote">Self-hosted remote</option>
+                      <option value="cloud">Hindsight Cloud</option>
+                      <option value="disabled">SQLite fallback only</option>
+                    </Choices>
+                  </Field>
 
-                {(form.mode === 'remote' || form.mode === 'cloud') && (
+                  {(form.mode === 'remote' || form.mode === 'cloud') && (
+                    <div className="brain-composer__row">
+                      <Field label="Remote Hindsight URL">
+                        <input className="text-input" value={form.remoteUrl} onChange={(e) => setForm({ ...form, remoteUrl: e.target.value })} placeholder="https://hindsight.example.com" />
+                      </Field>
+                      <Field label={`Remote bearer token (${data.remoteTokenStored ? 'stored in Keychain' : 'not set'})`}>
+                        <input className="text-input" type="password" value={remoteApiKey} onChange={(e) => setRemoteApiKey(e.target.value)} placeholder="Leave blank to keep existing" />
+                      </Field>
+                    </div>
+                  )}
+
                   <div className="brain-composer__row">
-                    <Field label="Remote Hindsight URL">
-                      <input className="text-input" value={form.remoteUrl} onChange={(e) => setForm({ ...form, remoteUrl: e.target.value })} placeholder="https://hindsight.example.com" />
+                    <Field label="Extraction LLM provider">
+                      <Choices value={form.llmProvider} onChange={(e) => setForm({ ...form, llmProvider: e.target.value })} aria-label="LLM provider">
+                        <option value="none">None (embeddings + FTS only)</option>
+                        <option value="openai-codex">OpenAI Codex (local auth)</option>
+                        <option value="openai">OpenAI</option>
+                        <option value="anthropic">Anthropic</option>
+                        <option value="gemini">Gemini</option>
+                        <option value="openrouter">OpenRouter</option>
+                        <option value="ollama">Ollama (local)</option>
+                      </Choices>
                     </Field>
-                    <Field label={`Remote bearer token (${data.remoteTokenStored ? 'stored in Keychain' : 'not set'})`}>
-                      <input className="text-input" type="password" value={remoteApiKey} onChange={(e) => setRemoteApiKey(e.target.value)} placeholder="Leave blank to keep existing" />
+                    <Field label="Model">
+                      <input className="text-input" value={form.llmModel} onChange={(e) => setForm({ ...form, llmModel: e.target.value })} placeholder="e.g. gpt-4o-mini or claude-haiku-4-5" />
                     </Field>
+                    <Field label={`LLM API key (${data.llmKeyStored ? 'stored in Keychain' : 'auto-resolved or unset'})`}>
+                      <input className="text-input" type="password" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)} placeholder="Optional override stored in Keychain" />
+                    </Field>
+                  </div>
+
+                  <div className="brain-policy-checks">
+                    <label className="check">
+                      <input type="checkbox" checked={form.autoRecall} onChange={(e) => setForm({ ...form, autoRecall: e.target.checked })} />
+                      Automatic pre-turn memory recall
+                    </label>
+                    <label className="check">
+                      <input type="checkbox" checked={form.autoRetain} onChange={(e) => setForm({ ...form, autoRetain: e.target.checked })} />
+                      Automatic post-turn retention
+                    </label>
+                    <label className="check">
+                      <input type="checkbox" checked={form.librarianEventDriven} onChange={(e) => setForm({ ...form, librarianEventDriven: e.target.checked })} />
+                      Event-driven Librarian pass
+                    </label>
+                  </div>
+
+                  <details className="details-block">
+                    <summary>Advanced budgets, Vault path &amp; exclusions</summary>
+                    <div className="details-block__body">
+                      <div className="brain-composer__row">
+                        <Field label="Default recall token budget">
+                          <input className="text-input" type="number" min={200} max={8000} value={form.defaultTokenBudget} onChange={(e) => setForm({ ...form, defaultTokenBudget: Number(e.target.value) || 1600 })} />
+                        </Field>
+                        <Field label="Max injected memories / turn">
+                          <input className="text-input" type="number" min={1} max={30} value={form.maxInjectedMemories} onChange={(e) => setForm({ ...form, maxInjectedMemories: Number(e.target.value) || 8 })} />
+                        </Field>
+                        <Field label="Librarian interval (minutes, 0 = manual)">
+                          <input className="text-input" type="number" min={0} max={1440} value={form.librarianIntervalMinutes} onChange={(e) => setForm({ ...form, librarianIntervalMinutes: Number(e.target.value) || 0 })} />
+                        </Field>
+                      </div>
+
+                      <Field label="External Obsidian Vault path (optional)" hint="Leave blank to use Kano's built-in ~/.kanobot/vault. Point at an existing Obsidian folder for two-way live sync.">
+                        <input className="text-input" value={form.vaultPath} onChange={(e) => setForm({ ...form, vaultPath: e.target.value })} placeholder="~/.kanobot/vault (default)" />
+                      </Field>
+
+                      <Field label="Custom exclusion patterns (one per line)" hint="Messages matching these phrases or patterns are never retained into long-term memory.">
+                        <textarea className="text-input text-area" rows={3} value={exclusionsText} onChange={(e) => setExclusionsText(e.target.value)} placeholder="e.g. off the record" />
+                      </Field>
+                    </div>
+                  </details>
+
+                  <div className="brain-composer__row">
+                    <Button type="submit" variant="primary" busy={act.busy}>Save settings</Button>
+                  </div>
+                </form>
+              </Section>
+            )}
+
+            {settingsTab === 'policies' && (
+              <Section title="Per-agent memory permissions" hint="Enforced strictly in the backend before every memory recall, retain, and Vault operation.">
+                <div className="brain-mem-list">
+                  {data.agents.map((a) => (
+                    <div key={a.id} className="brain-policy-row">
+                      <div className="brain-mem-card__top">
+                        <span><b>{a.name}</b> <span className="muted">{a.role}</span></span>
+                        <span className="muted">bank: <code>kano-agent-{a.id}</code></span>
+                      </div>
+                      <div className="brain-policy-checks">
+                        <label className="check"><input type="checkbox" checked={a.policy.readGlobal} onChange={(e) => void updatePolicy(a.id, { readGlobal: e.target.checked })} /> Read Global</label>
+                        <label className="check"><input type="checkbox" checked={a.policy.writeGlobal} onChange={(e) => void updatePolicy(a.id, { writeGlobal: e.target.checked })} /> Write Global</label>
+                        <label className="check"><input type="checkbox" checked={a.policy.readAgent} onChange={(e) => void updatePolicy(a.id, { readAgent: e.target.checked })} /> Read Own</label>
+                        <label className="check"><input type="checkbox" checked={a.policy.writeAgent} onChange={(e) => void updatePolicy(a.id, { writeAgent: e.target.checked })} /> Write Own</label>
+                        <label className="check"><input type="checkbox" checked={a.policy.vaultRead} onChange={(e) => void updatePolicy(a.id, { vaultRead: e.target.checked })} /> Vault Read</label>
+                        <label className="check"><input type="checkbox" checked={a.policy.vaultWrite} onChange={(e) => void updatePolicy(a.id, { vaultWrite: e.target.checked })} /> Vault Write</label>
+                        <label className="check"><input type="checkbox" checked={a.policy.autoRecall} onChange={(e) => void updatePolicy(a.id, { autoRecall: e.target.checked })} /> Auto Recall</label>
+                        <label className="check"><input type="checkbox" checked={a.policy.autoRetain} onChange={(e) => void updatePolicy(a.id, { autoRetain: e.target.checked })} /> Auto Retain</label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Section>
+            )}
+
+            {settingsTab === 'mcp' && (
+              <Section
+                title="Remote MCP access"
+                hint="Connect Claude Code, Cursor, Codex, or remote Hermes clients to Kano's shared Second Brain over Streamable HTTP MCP."
+                action={
+                  <Button size="sm" variant={mcpComposerOpen ? 'primary' : 'secondary'} icon={<Plus size={13} />} onClick={() => setMcpComposerOpen((o) => !o)}>
+                    {mcpComposerOpen ? 'Close' : 'Create token'}
+                  </Button>
+                }
+              >
+                {mcp.data && (
+                  <div className="brain-mcp-wrap">
+                    <div className="brain-path-bar">
+                      <span>Endpoint:</span>
+                      <code>{mcp.data.endpoint}</code>
+                      <Button size="sm" variant="ghost" icon={<Copy size={13} />} onClick={() => copyText(mcp.data!.endpoint, 'MCP endpoint')}>Copy</Button>
+                    </div>
+
+                    {createdSecret && (
+                      <Notice tone="warn" action={<Button size="sm" icon={<Copy size={13} />} onClick={() => copyText(createdSecret, 'MCP token')}>Copy token</Button>}>
+                        Save this token now (shown once): <code>{createdSecret}</code>
+                      </Notice>
+                    )}
+
+                    {mcpComposerOpen && (
+                      <form className="brain-composer__row" style={{ marginBottom: 12 }} onSubmit={createToken}>
+                        <input className="text-input" value={tokName} onChange={(e) => setTokName(e.target.value)} placeholder="Token name (e.g. Claude Code)" required autoFocus />
+                        <Choices value={tokScope} onChange={(e) => setTokScope(e.target.value as any)} aria-label="MCP token scope">
+                          <option value="read_write">Read &amp; write</option>
+                          <option value="read">Read only</option>
+                        </Choices>
+                        <Button type="submit" variant="primary" busy={act.busy}>Create token</Button>
+                      </form>
+                    )}
+
+                    <ul className="brain-list">
+                      {mcp.data.tokens.map((t) => (
+                        <li key={t.id} className="brain-list__item brain-list__item--static">
+                          <div className="brain-mem-card__top">
+                            <span><b>{t.name}</b> · <code>{t.tokenPrefix}…</code> · <Badge>{t.scope === 'read_write' ? 'Read & write' : t.scope === 'read' ? 'Read only' : t.scope}</Badge></span>
+                            <div className="brain-mem-card__actions">
+                              <span className="muted">{t.requestCount} reqs{t.lastUsedAt ? ` · ${ago(t.lastUsedAt)}` : ''}</span>
+                              {t.revokedAt ? <Badge tone="error">Revoked</Badge> : (
+                                <ConfirmButton size="sm" variant="ghost" confirm="Revoke token" busy={act.busy} onConfirm={() => revokeToken(t.id)}>Revoke</ConfirmButton>
+                              )}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
-
-                <div className="brain-composer__row">
-                  <Field label="Extraction LLM provider">
-                    <Choices value={form.llmProvider} onChange={(e) => setForm({ ...form, llmProvider: e.target.value })} aria-label="LLM provider">
-                      <option value="none">None (embeddings + FTS only)</option>
-                      <option value="openai-codex">OpenAI Codex (local auth)</option>
-                      <option value="openai">OpenAI</option>
-                      <option value="anthropic">Anthropic</option>
-                      <option value="gemini">Gemini</option>
-                      <option value="openrouter">OpenRouter</option>
-                      <option value="ollama">Ollama (local)</option>
-                    </Choices>
-                  </Field>
-                  <Field label="Model">
-                    <input className="text-input" value={form.llmModel} onChange={(e) => setForm({ ...form, llmModel: e.target.value })} placeholder="e.g. gpt-4o-mini or claude-haiku-4-5" />
-                  </Field>
-                  <Field label={`LLM API key (${data.llmKeyStored ? 'stored in Keychain' : 'auto-resolved or unset'})`}>
-                    <input className="text-input" type="password" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)} placeholder="Optional override stored in Keychain" />
-                  </Field>
-                </div>
-
-                <div className="brain-policy-checks">
-                  <label className="check">
-                    <input type="checkbox" checked={form.autoRecall} onChange={(e) => setForm({ ...form, autoRecall: e.target.checked })} />
-                    Automatic pre-turn memory recall
-                  </label>
-                  <label className="check">
-                    <input type="checkbox" checked={form.autoRetain} onChange={(e) => setForm({ ...form, autoRetain: e.target.checked })} />
-                    Automatic post-turn retention
-                  </label>
-                  <label className="check">
-                    <input type="checkbox" checked={form.librarianEventDriven} onChange={(e) => setForm({ ...form, librarianEventDriven: e.target.checked })} />
-                    Event-driven Librarian pass
-                  </label>
-                </div>
-
-                <div className="brain-composer__row">
-                  <Field label="Default recall token budget">
-                    <input className="text-input" type="number" min={200} max={8000} value={form.defaultTokenBudget} onChange={(e) => setForm({ ...form, defaultTokenBudget: Number(e.target.value) || 1600 })} />
-                  </Field>
-                  <Field label="Max injected memories / turn">
-                    <input className="text-input" type="number" min={1} max={30} value={form.maxInjectedMemories} onChange={(e) => setForm({ ...form, maxInjectedMemories: Number(e.target.value) || 8 })} />
-                  </Field>
-                  <Field label="Librarian interval (minutes, 0 = manual)">
-                    <input className="text-input" type="number" min={0} max={1440} value={form.librarianIntervalMinutes} onChange={(e) => setForm({ ...form, librarianIntervalMinutes: Number(e.target.value) || 0 })} />
-                  </Field>
-                </div>
-
-                <Field label="External Obsidian Vault path (optional)" hint="Leave blank to use Kano's built-in ~/.kanobot/vault. Point at an existing Obsidian folder for two-way live sync.">
-                  <input className="text-input" value={form.vaultPath} onChange={(e) => setForm({ ...form, vaultPath: e.target.value })} placeholder="~/.kanobot/vault (default)" />
-                </Field>
-
-                <Field label="Custom exclusion patterns (one per line)" hint="Messages matching these phrases or patterns are never retained into long-term memory.">
-                  <textarea className="text-input text-area" rows={3} value={exclusionsText} onChange={(e) => setExclusionsText(e.target.value)} placeholder="e.g. off the record" />
-                </Field>
-
-                <div className="brain-composer__row">
-                  <Button type="submit" variant="primary" busy={act.busy}>Save settings</Button>
-                </div>
-              </form>
-            </Section>
-
-            <Section title="Per-agent memory permissions" hint="Enforced strictly in the backend before every memory recall, retain, and Vault operation.">
-              <div className="brain-mem-list">
-                {data.agents.map((a) => (
-                  <div key={a.id} className="brain-policy-row">
-                    <div className="brain-mem-card__top">
-                      <span><b>{a.name}</b> <span className="muted">{a.role}</span></span>
-                      <span className="muted">bank: <code>kano-agent-{a.id}</code></span>
-                    </div>
-                    <div className="brain-policy-checks">
-                      <label className="check"><input type="checkbox" checked={a.policy.readGlobal} onChange={(e) => void updatePolicy(a.id, { readGlobal: e.target.checked })} /> Read Global</label>
-                      <label className="check"><input type="checkbox" checked={a.policy.writeGlobal} onChange={(e) => void updatePolicy(a.id, { writeGlobal: e.target.checked })} /> Write Global</label>
-                      <label className="check"><input type="checkbox" checked={a.policy.readAgent} onChange={(e) => void updatePolicy(a.id, { readAgent: e.target.checked })} /> Read Own</label>
-                      <label className="check"><input type="checkbox" checked={a.policy.writeAgent} onChange={(e) => void updatePolicy(a.id, { writeAgent: e.target.checked })} /> Write Own</label>
-                      <label className="check"><input type="checkbox" checked={a.policy.vaultRead} onChange={(e) => void updatePolicy(a.id, { vaultRead: e.target.checked })} /> Vault Read</label>
-                      <label className="check"><input type="checkbox" checked={a.policy.vaultWrite} onChange={(e) => void updatePolicy(a.id, { vaultWrite: e.target.checked })} /> Vault Write</label>
-                      <label className="check"><input type="checkbox" checked={a.policy.autoRecall} onChange={(e) => void updatePolicy(a.id, { autoRecall: e.target.checked })} /> Auto Recall</label>
-                      <label className="check"><input type="checkbox" checked={a.policy.autoRetain} onChange={(e) => void updatePolicy(a.id, { autoRetain: e.target.checked })} /> Auto Retain</label>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Section>
-
-            <Section title="Remote MCP access" hint="Connect Claude Code, Cursor, Codex, or remote Hermes clients to Kano's shared Second Brain over Streamable HTTP MCP.">
-              {mcp.data && (
-                <div className="brain-mcp-wrap">
-                  <div className="brain-path-bar">
-                    <span>Endpoint:</span>
-                    <code>{mcp.data.endpoint}</code>
-                    <Button size="sm" variant="ghost" icon={<Copy size={13} />} onClick={() => copyText(mcp.data!.endpoint, 'MCP endpoint')}>Copy</Button>
-                  </div>
-
-                  {createdSecret && (
-                    <Notice tone="warn" action={<Button size="sm" icon={<Copy size={13} />} onClick={() => copyText(createdSecret, 'MCP token')}>Copy token</Button>}>
-                      Save this token now (shown once): <code>{createdSecret}</code>
-                    </Notice>
-                  )}
-
-                  <form className="brain-composer__row" style={{ marginBottom: 12 }} onSubmit={createToken}>
-                    <input className="text-input" value={tokName} onChange={(e) => setTokName(e.target.value)} placeholder="Token name (e.g. Claude Code)" required />
-                    <Choices value={tokScope} onChange={(e) => setTokScope(e.target.value as any)} aria-label="MCP token scope">
-                      <option value="read_write">Read &amp; write</option>
-                      <option value="read">Read only</option>
-                    </Choices>
-                    <Button type="submit" variant="primary" busy={act.busy}>Create token</Button>
-                  </form>
-
-                  <ul className="brain-list">
-                    {mcp.data.tokens.map((t) => (
-                      <li key={t.id} className="brain-list__item brain-list__item--static">
-                        <div className="brain-mem-card__top">
-                          <span><b>{t.name}</b> · <code>{t.tokenPrefix}…</code> · <Badge>{t.scope === 'read_write' ? 'Read & write' : t.scope === 'read' ? 'Read only' : t.scope}</Badge></span>
-                          <div className="brain-mem-card__actions">
-                            <span className="muted">{t.requestCount} reqs{t.lastUsedAt ? ` · ${ago(t.lastUsedAt)}` : ''}</span>
-                            {t.revokedAt ? <Badge tone="error">Revoked</Badge> : (
-                              <ConfirmButton size="sm" variant="ghost" confirm="Revoke token" busy={act.busy} onConfirm={() => revokeToken(t.id)}>Revoke</ConfirmButton>
-                            )}
-                          </div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </Section>
+              </Section>
+            )}
           </>
         )
       }

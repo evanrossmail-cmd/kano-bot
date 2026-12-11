@@ -1,6 +1,22 @@
 import SwiftUI
 
 struct TranscriptBubble: View {
+    private static let detailSurface = Color.surface(0xFBFBFA, 0x1A1A1A)
+    private static let ownerBorderSurface = Color.surface(0xC5C7CA, 0x44464A)
+    private static let assistantBorderSurface = Color.surface(0xC8C9CB, 0x353638)
+    private static let ownerFillSurface = Color.surface(0xE2E3E4, 0x303133)
+    private static let assistantFillSurface = Color.surface(0xFBFBFA, 0x202020)
+    private static let imageOnlyRegex = try! NSRegularExpression(
+        pattern: #"^\s*(?:!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"\n]*")?\)\s*)+$"#
+    )
+    private static let richMarkdownRegex = try! NSRegularExpression(
+        pattern: #"(?m)^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|[|]|.*\|.*\n\s*[:|-]|```|~~~|(?:-{3,}|_{3,}|\*{3,})\s*$)|\$[^\s$][^\n$]*\$|\$\$|\\\(|\\\[|!\[[^\]]*\]\(|\[\^[^\]]+\]"#
+    )
+    private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.firstMatch(in: text, range: range) != nil
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var textEnd: CGPoint?
     var watchesStream = false
@@ -8,14 +24,19 @@ struct TranscriptBubble: View {
     @State private var connecting = false
     let line:Line, chat:Chat
     @Environment(\.colorScheme) private var scheme
-    private var linkColour:NSColor {
+    private var senderAgent: Agent? {
         let sender = line.body.from
         let agentID = sender?.string("kind") == "agent" ? sender?.string("id") : chat.agentId
         let agents = model.workspace?.agents
-        let agent = agents?.first { $0.id == agentID } ?? agents?.first { $0.id == chat.agentId }
-        let key = agent?.avatarColor ?? "ink"
+        return agents?.first { $0.id == agentID } ?? agents?.first { $0.id == chat.agentId }
+    }
+    private var linkColour:NSColor {
+        let key = senderAgent?.avatarColor ?? "ink"
         let rgb = scheme == .dark ? Agent.portraitColours[key] ?? 0xD9D4C8 : Agent.actionColours[key] ?? 0x33302B
         return NSColor(Color(hex24:rgb))
+    }
+    private var accentColor: Color {
+        senderAgent?.adaptiveAccent ?? Color.surface(0x33302B, 0xD9D4C8)
     }
     @State private var exchange:Chat?
     @State private var showRequestDetails = false
@@ -85,7 +106,7 @@ struct TranscriptBubble: View {
                         .textSelection(.enabled)
                         .padding(10)
                         .frame(maxWidth:560,alignment:.leading)
-                        .background(Color.surface(0xFBFBFA,0x1A1A1A))
+                        .background(Self.detailSurface)
                         .border(Color.primary.opacity(0.12))
                 }
             }.font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.center)
@@ -148,43 +169,57 @@ struct TranscriptBubble: View {
                         }
                         .padding(10)
                         .frame(maxWidth:560,alignment:.leading)
-                        .background(Color.surface(0xFBFBFA,0x1A1A1A))
+                        .background(Self.detailSurface)
                         .border(Color.primary.opacity(0.12))
                     }
                 }
             }.font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary).padding(.vertical,2).frame(maxWidth:.infinity,alignment:.center)
         } else {
                         let sections = ownerSections
-                        // Pictures stand on their own below the message, without a bubble; other files stay in it.
-                        let pictures = (line.body.attachments ?? []).filter { $0.mime?.hasPrefix("image/") == true }
-                        let audios = (line.body.attachments ?? []).filter { $0.mime?.hasPrefix("audio/") == true }
-                        let otherFiles = (line.body.attachments ?? []).filter { $0.mime?.hasPrefix("image/") != true && $0.mime?.hasPrefix("audio/") != true }
+                        // Pictures stand on their own just above the message bubble; other files stay in it.
+                        let allAttachments = line.body.attachments ?? []
+                        let pictures = allAttachments.filter { $0.mime?.hasPrefix("image/") == true }
+                        let audios = allAttachments.filter { $0.mime?.hasPrefix("audio/") == true }
+                        let otherFiles = allAttachments.filter { $0.mime?.hasPrefix("image/") != true && $0.mime?.hasPrefix("audio/") != true }
                         let imageOnly = line.kind == "message" && line.body.role == "assistant" && line.body.streaming != true
-                            && (line.body.text ?? "").range(of:#"^\s*(?:!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"\n]*")?\)\s*)+$"#,options:.regularExpression) != nil
+                            && Self.matches(Self.imageOnlyRegex, line.body.text ?? "")
                         let needsBubble = line.kind != "message" || !otherFiles.isEmpty || line.body.streaming == true
                             || (!(line.body.text ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !imageOnly && !(line.body.voice == true && !audios.isEmpty))
                         VStack(alignment:ownerMessage ? .trailing : .leading,spacing:6) {
+                        if !pictures.isEmpty { MessageImages(files:pictures,trailing:ownerMessage) }
                         if needsBubble {
                         VStack(alignment: .leading, spacing: 7) {
-                            if let sender = line.body.from { Text(sender.string("name")).font(.caption.bold()) }
-                            if line.kind != "message" && line.body.card != "a2ui" {
+                            if let sender = line.body.from { Text(sender.string("name")).font(.caption.bold()).foregroundStyle(sender.string("kind") == "agent" ? accentColor : .primary) }
+                            if line.kind != "message" && !["a2ui","artifact","staged_action","followup","elicitation","mcp_task","instructions_draft"].contains(line.body.card ?? "") {
                                 let richLabel = ["product":"Products","flight":"Flights","hotel":"Hotels","event":"Calendar"][line.body.kind ?? ""] ?? "Cards"
                                 Text(line.body.card == "items" ? (line.body.title ?? richLabel) : (line.body.card ?? line.kind).capitalized).font(.caption.bold()).foregroundStyle(.secondary)
                             }
                             if line.kind == "message", line.body.role == "assistant" {
                                 if let text = line.body.text, line.body.streaming != true,
-                                   text.range(of:#"(?m)^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|[|]|.*\|.*\n\s*[:|-]|```|~~~|(?:-{3,}|_{3,}|\*{3,})\s*$)|\$[^\s$][^\n$]*\$|\$\$|\\\(|\\\[|!\[[^\]]*\]\(|\[\^[^\]]+\]"#,options:.regularExpression) != nil {
+                                   Self.matches(Self.richMarkdownRegex, text) {
                                     RichMessage(source:text,accent:linkColour)
                                 } else {
                                 MessageText(source:line.body.text ?? "",tracksEnd:watchesStream && !reduced,endpoint:$textEnd,linkColour:linkColour,fillWidth:line.body.streaming == true)
                                     .overlay(alignment:.topLeading) {
                                         // The reply is typed out behind a block cursor.
                                         if watchesStream, let textEnd {
-                                            Rectangle().fill(Color.primary.opacity(0.6)).frame(width:8,height:16)
+                                            Rectangle().fill(accentColor.opacity(0.78)).frame(width:8,height:16)
                                                 .offset(x:textEnd.x + 3,y:textEnd.y - 8).allowsHitTesting(false).accessibilityHidden(true)
                                         }
                                     }
                                 }
+                            } else if line.body.card == "artifact" {
+                                ArtifactCardView(card: line.body, chatId: chat.id, seq: line.seq)
+                            } else if line.body.card == "elicitation" {
+                                ElicitationCardView(chatId: chat.id, seq: line.seq, card: line.body).id(line.updatedSeq)
+                            } else if line.body.card == "mcp_task" {
+                                McpTaskCardView(chatId: chat.id, seq: line.seq, card: line.body)
+                            } else if line.body.card == "instructions_draft" {
+                                InstructionsDraftCardView(chatId: chat.id, seq: line.seq, card: line.body)
+                            } else if line.body.card == "staged_action" {
+                                StagedActionCardView(card: line.body)
+                            } else if line.body.card == "followup" {
+                                FollowupCardView(card: line.body)
                             } else if line.body.card == "a2ui", let messages = line.body.messages, messages.count == 2 {
                                 let update = messages[0]["surfaceUpdate"], begin = messages[1]["beginRendering"]
                                 let nodes = update["components"].elements
@@ -204,7 +239,7 @@ struct TranscriptBubble: View {
                                     Text(sections[index]).font(.system(size:15,weight:.light)).lineSpacing(4).textSelection(.enabled)
                                 }
                             } else { Text(line.body.text ?? line.body.title ?? line.body.label ?? line.body.detail ?? line.kind.capitalized).font(.system(size:15,weight:.light)).lineSpacing(4).textSelection(.enabled) }
-                            if let detail = line.body.detail, line.body.title != nil { Text(detail).textSelection(.enabled) }
+                            if let detail = line.body.detail, line.body.title != nil, !["artifact","staged_action","followup","elicitation","mcp_task","instructions_draft"].contains(line.body.card ?? "") { Text(detail).textSelection(.enabled) }
                             if let draft = line.body.draft, let id = line.body.draftId, let version = line.body.version, let hash = line.body.payloadHash {
                                 NativeEmail(id:id,hash:hash,version:version,status:line.body.status ?? "",draft:draft).id(hash + (line.body.status ?? ""))
                             }
@@ -226,7 +261,7 @@ struct TranscriptBubble: View {
                             }
                             if line.body.card == "question" { QuestionCardView(chatId:chat.id,seq:line.seq,card:line.body) }
                             if line.body.card == "items", let items = line.body.items { RichCardsView(kind:line.body.kind ?? "",items:items) }
-                            if line.body.card != "question", let subtitle = line.body.excerpt ?? line.body.answer ?? line.body.summary { Text(subtitle).textSelection(.enabled) }
+                            if !["question","artifact","staged_action","followup","elicitation","mcp_task","instructions_draft"].contains(line.body.card ?? ""), let subtitle = line.body.excerpt ?? line.body.answer ?? line.body.summary { Text(subtitle).textSelection(.enabled) }
                             if let preview = line.body.preview { DisclosureGroup("Arguments") { Text(preview).textSelection(.enabled) } }
                             if let reactions = line.body.reactions, !reactions.isEmpty { Text(reactions.map(\.emoji).joined(separator:" ")) }
                             if !otherFiles.isEmpty { ForEach(otherFiles) { AttachmentButton(file:$0) } }
@@ -266,15 +301,29 @@ struct TranscriptBubble: View {
                          .foregroundStyle(Color.primary)
                          .background {
                              if line.body.card != "a2ui" {
+                                 let tintAccent = !ownerMessage && senderAgent?.hasCustomAccent == true
                                  if line.kind == "message" {
                                      ZStack {
                                          PixelBubbleShape(squareBottomRight: ownerMessage, inset: 0)
-                                             .fill(ownerMessage ? Color.surface(0xC5C7CA, 0x44464A) : Color.surface(0xC8C9CB, 0x353638))
+                                             .fill(ownerMessage ? Self.ownerBorderSurface : Self.assistantBorderSurface)
+                                         if tintAccent {
+                                             PixelBubbleShape(squareBottomRight: false, inset: 0)
+                                                 .fill(accentColor.opacity(0.24))
+                                         }
                                          PixelBubbleShape(squareBottomRight: ownerMessage, inset: 1)
-                                             .fill(ownerMessage ? Color.surface(0xE2E3E4, 0x303133) : Color.surface(0xFBFBFA, 0x202020))
+                                             .fill(ownerMessage ? Self.ownerFillSurface : Self.assistantFillSurface)
+                                         if tintAccent {
+                                             PixelBubbleShape(squareBottomRight: false, inset: 1)
+                                                 .fill(accentColor.opacity(0.045))
+                                         }
                                      }
                                  } else {
-                                     Rectangle().fill(Color.surface(0xFBFBFA, 0x202020))
+                                     ZStack {
+                                         Rectangle().fill(Self.assistantFillSurface)
+                                         if tintAccent {
+                                             Rectangle().fill(accentColor.opacity(0.03))
+                                         }
+                                     }
                                  }
                              }
                          }
@@ -288,7 +337,6 @@ struct TranscriptBubble: View {
                          .frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
                         }
                         if imageOnly, let text = line.body.text { RichMessage(source:text,accent:linkColour).frame(maxWidth:480,alignment:.leading) }
-                        if !pictures.isEmpty { MessageImages(files:pictures,trailing:ownerMessage) }
                         ForEach(audios) { VoiceMemoView(file:$0,transcript:line.body.voice == true ? line.body.text : nil) }
                         }.frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
         }
@@ -390,23 +438,49 @@ struct DocumentCardLink:View {
 }
 
 struct TranscriptEntry:Identifiable {
-    let first:Line
+    var first:Line
     var steps:[Line] = []
     let divider:Bool
     var id:Int { first.seq }
     static func entries(_ rows:[Line]) -> [Self] {
         var entries:[Self] = [], previous:Double?
+        entries.reserveCapacity(rows.count)
         for row in rows {
-            let divider = previous.map { row.createdAt - $0 > 45*60*1000 } ?? true
-            let step = row.kind == "tool" || row.body.interim == true
-            if step, !divider, entries.last?.steps.isEmpty == false { entries[entries.count-1].steps.append(row) }
-            else { entries.append(Self(first:row,steps:step ? [row] : [],divider:divider)) }
+            append(row, previousCreatedAt: previous, into: &entries)
             previous = row.createdAt
         }
         return entries
     }
+    static func append(_ row: Line, previousCreatedAt: Double?, into entries: inout [Self]) {
+        let divider = previousCreatedAt.map { row.createdAt - $0 > 45*60*1000 } ?? true
+        let step = row.kind == "tool" || row.body.interim == true
+        if step, !divider, entries.last?.steps.isEmpty == false {
+            entries[entries.count - 1].steps.append(row)
+        } else {
+            entries.append(Self(first: row, steps: step ? [row] : [], divider: divider))
+        }
+    }
+    /// Returns true if updated in O(1), false if the row changed kind/step classification and needs a full rebuild.
+    static func updateTail(_ row: Line, in entries: inout [Self]) -> Bool {
+        guard !entries.isEmpty else { return false }
+        let idx = entries.count - 1
+        let isStep = row.kind == "tool" || row.body.interim == true
+        if entries[idx].steps.isEmpty {
+            guard !isStep, entries[idx].first.seq == row.seq else { return false }
+            entries[idx].first = row
+            return true
+        } else {
+            guard isStep, let lastStepIdx = entries[idx].steps.indices.last, entries[idx].steps[lastStepIdx].seq == row.seq else {
+                return false
+            }
+            entries[idx].steps[lastStepIdx] = row
+            if lastStepIdx == 0 { entries[idx].first = row }
+            return true
+        }
+    }
 }
 struct TranscriptSteps:View {
+    private static let detailSurface = Color.surface(0xFBFBFA, 0x1A1A1A)
     let rows:[Line]
     let focused:Int?
     @State private var expanded = false
@@ -444,7 +518,7 @@ struct TranscriptSteps:View {
                 .foregroundStyle(.secondary)
                 .padding(10)
                 .frame(maxWidth:560,alignment:.leading)
-                .background(Color.surface(0xFBFBFA,0x1A1A1A))
+                .background(Self.detailSurface)
                 .border(Color.primary.opacity(0.12))
             }
         }
@@ -455,6 +529,15 @@ struct TranscriptSteps:View {
 struct TranscriptBottom:PreferenceKey {
     static let defaultValue = CGFloat.zero
     static func reduce(value:inout CGFloat,nextValue:()->CGFloat) { value = nextValue() }
+}
+
+private enum MessageImageCache {
+    static let shared: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 80
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
 }
 
 /// Pictures in a message, shown on their own at their natural size (never stretched), without a bubble.
@@ -470,7 +553,6 @@ private struct MessageImage:View {
     let file:FileAttachment
     @EnvironmentObject private var model:Model
     @State private var image:NSImage?
-    @State private var data:Data?
     @State private var failed = false
     var body:some View {
         Group {
@@ -485,21 +567,40 @@ private struct MessageImage:View {
         }
         .accessibilityElement(children:.ignore).accessibilityLabel(file.name).accessibilityAddTraits(.isImage)
         .secondaryActions(file.name) {
-            PanelAction("Save image…") { save() }.disabled(data == nil)
+            PanelAction("Save image…") { save() }.disabled(image == nil)
             PanelAction("Copy image") { if let image { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]) } }.disabled(image == nil)
         }
         .task(id:file.id) {
+            let key = file.id as NSString
+            if let cached = MessageImageCache.shared.object(forKey: key) {
+                image = cached
+                failed = false
+                return
+            }
             do {
                 let (bytes,response) = try await URLSession.shared.data(from:model.endpoint("attachments/" + file.id))
-                guard (response as? HTTPURLResponse)?.statusCode == 200, let picture = NSImage(data:bytes) else { failed = true; return }
-                data = bytes; image = picture
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { failed = true; return }
+                let picture: NSImage? = await Task.detached(priority: .userInitiated) {
+                    NSImage(data: bytes)
+                }.value
+                guard !Task.isCancelled else { return }
+                guard let picture else { failed = true; return }
+                let cost = max(bytes.count, Int(picture.size.width * picture.size.height * 4))
+                MessageImageCache.shared.setObject(picture, forKey: key, cost: cost)
+                image = picture
             } catch { if !Task.isCancelled { failed = true } }
         }
     }
     private func save() {
-        guard let data else { return }
         let panel = NSSavePanel(); panel.nameFieldStringValue = URL(fileURLWithPath:file.name).lastPathComponent
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        do { try data.write(to:destination,options:.atomic) } catch { model.report(error) }
+        let url = model.endpoint("attachments/" + file.id)
+        Task {
+            do {
+                let (bytes, response) = try await URLSession.shared.data(from: url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                try await Task.detached(priority: .userInitiated) { try bytes.write(to: destination, options: .atomic) }.value
+            } catch { model.report(error) }
+        }
     }
 }

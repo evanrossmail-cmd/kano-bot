@@ -17,5 +17,19 @@ export default defineConfig({
     },
   },
   // noVNC uses top-level await, so target ES2022+.
-  build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 1200,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-react', test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|zustand)[\\/]/ },
+            { name: 'vendor-icons', test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
+            { name: 'vendor-markdown', test: /[\\/]node_modules[\\/](?:react-markdown|remark-|unified|mdast-|micromark|unist-|vfile|property-information|space-separated-tokens|comma-separated-tokens|devlop|decode-named-character-reference|character-entities)/ },
+          ],
+        },
+      },
+    },
+  },
 });

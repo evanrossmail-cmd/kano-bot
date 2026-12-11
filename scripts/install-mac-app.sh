@@ -12,25 +12,35 @@ cleanup() {
 trap cleanup EXIT
 app="$stage/Kano Bot.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-swiftc -parse-as-library -target "$(uname -m)-apple-macos14.0" desktop/macos/*.swift -o "$app/Contents/MacOS/KanoBot"
-node_modules/.bin/tsx --tsconfig web/tsconfig.json desktop/macos/artwork.tsx "$app/Contents/Resources/Characters"
+swiftc -O -whole-module-optimization -parse-as-library -target "$(uname -m)-apple-macos14.0" desktop/macos/*.swift -o "$app/Contents/MacOS/KanoBot" &
+pid_swift=$!
+node_modules/.bin/tsx --tsconfig web/tsconfig.json desktop/macos/artwork.tsx "$app/Contents/Resources/Characters" &
+pid_art=$!
 # Message views load message.js into every rich reply, so it stays small: Mermaid (about 5 MB) is a separate
 # script injected only into a reply that has a diagram, and KaTeX keeps only the woff2 fonts WebKit uses.
-node_modules/.bin/esbuild desktop/macos/rich-message.tsx --bundle --minify --jsx=automatic --alias:mermaid=./desktop/macos/mermaid-shim.ts --loader:.woff2=dataurl --loader:.woff=empty --loader:.ttf=empty --outfile="$app/Contents/Resources/message.js"
-sed -i '' -E 's/,url\(\) format\("(woff|truetype)"\)//g' "$app/Contents/Resources/message.css"
-node_modules/.bin/esbuild desktop/macos/mermaid-entry.ts --bundle --minify --outfile="$app/Contents/Resources/message-mermaid.js"
-cp desktop/macos/Info.plist "$app/Contents/"
-mkdir "$tmp/Kano.iconset"
-for size in 16 32 128 256 512; do
-  for scale in 1 2; do
-    suffix=""
-    if [[ $scale == 2 ]]; then suffix="@2x"; fi
-    sips -s format png -z "$((size*scale))" "$((size*scale))" assets/icon.svg --out "$tmp/Kano.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
+(
+  node_modules/.bin/esbuild desktop/macos/rich-message.tsx --bundle --minify --jsx=automatic --alias:mermaid=./desktop/macos/mermaid-shim.ts --loader:.woff2=dataurl --loader:.woff=empty --loader:.ttf=empty --outfile="$app/Contents/Resources/message.js"
+  sed -i '' -E 's/,url\(\) format\("(woff|truetype)"\)//g' "$app/Contents/Resources/message.css"
+) &
+pid_msg=$!
+node_modules/.bin/esbuild desktop/macos/mermaid-entry.ts --bundle --minify --outfile="$app/Contents/Resources/message-mermaid.js" &
+pid_mermaid=$!
+(
+  mkdir "$tmp/Kano.iconset"
+  for size in 16 32 128 256 512; do
+    for scale in 1 2; do
+      suffix=""
+      if [[ $scale == 2 ]]; then suffix="@2x"; fi
+      sips -s format png -z "$((size*scale))" "$((size*scale))" assets/icon.svg --out "$tmp/Kano.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
+    done
   done
-done
-iconutil -c icns "$tmp/Kano.iconset" -o "$app/Contents/Resources/Kano.icns"
-sips -s format png -z 512 512 assets/icon.svg --out "$app/Contents/Resources/Kano-light.png" >/dev/null
-sips -s format png -z 512 512 assets/icon-dark.svg --out "$app/Contents/Resources/Kano-dark.png" >/dev/null
+  iconutil -c icns "$tmp/Kano.iconset" -o "$app/Contents/Resources/Kano.icns"
+  sips -s format png -z 512 512 assets/icon.svg --out "$app/Contents/Resources/Kano-light.png" >/dev/null
+  sips -s format png -z 512 512 assets/icon-dark.svg --out "$app/Contents/Resources/Kano-dark.png" >/dev/null
+) &
+pid_icons=$!
+cp desktop/macos/Info.plist "$app/Contents/"
+wait "$pid_swift" "$pid_art" "$pid_msg" "$pid_mermaid" "$pid_icons"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if [[ -e "$destination" ]]; then mv "$destination" "$stage/previous.app"; fi

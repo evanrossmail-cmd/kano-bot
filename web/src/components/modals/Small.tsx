@@ -9,6 +9,7 @@ import { palette } from '../../lib/colors';
 import { ago, dateTime, tokens } from '../../lib/format';
 import { useAction, useLoad } from '../../lib/hooks';
 import { useStore } from '../../store';
+import { AGENT_PRESETS, presetById } from '@shared/presets';
 import { chatLabel } from '../Conversation';
 import { ModelPicker, type ModelChoice } from '../ModelPicker';
 import { Async, Badge, Button, ConfirmButton, Empty, Field, Modal, Notice, Section } from '../ui';
@@ -16,7 +17,7 @@ import { Async, Badge, Button, ConfirmButton, Empty, Field, Modal, Notice, Secti
 export function AvatarPicker({ shape, color, onChange }: { shape: string; color: string; onChange: (p: { shape?: string; color?: string }) => void }) {
   return (
     <div className="avatar-picker">
-      <div className="avatar-picker__preview"><Avatar shape={shape} color={color} size={72} /></div>
+      <div className="avatar-picker__preview"><Avatar shape={shape} color={color} size={72} motion="hover" /></div>
       <div className="avatar-picker__grid" role="radiogroup" aria-label="Shape">
         {AVATAR_SHAPES.map((s) => {
           const label = s.charAt(0).toUpperCase() + s.slice(1);
@@ -38,13 +39,23 @@ export function NewAgentModal({ onClose }: { onClose: () => void }) {
   const [shape, setShape] = useState<string>(AVATAR_SHAPES[count % AVATAR_SHAPES.length]);
   const [color, setColor] = useState<string>(AGENT_COLORS[(count + 1) % AGENT_COLORS.length]);
   const [pinned, setPinned] = useState(false);
+  const [presetId, setPresetId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const act = useAction();
+  const preset = presetById(presetId);
+  // Choosing a preset fills Role (and the purpose, if it is still empty or still another preset's); typing over either keeps what you typed.
+  const choosePreset = (id: string) => {
+    const next = presetById(id);
+    const prev = presetById(presetId);
+    setPresetId(next ? id : '');
+    if (!role.trim() || role === prev?.role) setRole(next?.role ?? '');
+    if (!description.trim() || description === prev?.description) setDescription(next?.description ?? '');
+  };
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!name.trim() || act.busy) return;
     void act.run(async () => {
-      const a = await api.post<Agent>('/agents', { name: name.trim(), role: role.trim(), description: description.trim(), avatarShape: shape, avatarColor: color, pinned });
+      const a = await api.post<Agent>('/agents', { name: name.trim(), role: role.trim(), description: description.trim(), avatarShape: shape, avatarColor: color, pinned, ...(preset ? { preset: preset.id } : {}) });
       const st = useStore.getState();
       useStore.setState((s) => ({ agents: s.agents.some((x) => x.id === a.id) ? s.agents : [...s.agents, a] }));
       const chats = await api.get<Chat[]>(`/agents/${a.id}/chats`);
@@ -59,6 +70,17 @@ export function NewAgentModal({ onClose }: { onClose: () => void }) {
         <p className="muted">An agent is a lasting helper with its own name, role, memory and settings. For a new topic with an agent you already have, start a new chat instead.</p>
         <AvatarPicker shape={shape} color={color} onChange={(p) => { if (p.shape) setShape(p.shape); if (p.color) setColor(p.color); }} />
         <Field label="Name"><input className="text-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus required /></Field>
+        <Field label="Start from" hint="A preset sets the tools, effort and working habits for that kind of work. You can change any of it later.">
+          <div className="choices" role="radiogroup" aria-label="Start from">
+            <button type="button" role="radio" aria-checked={!preset} className={`choice${!preset ? ' is-on' : ''}`} onClick={() => choosePreset('')}><b>Blank</b><span>The standard tools. You describe the role.</span></button>
+            {AGENT_PRESETS.map((p) => (
+              <button key={p.id} type="button" role="radio" aria-checked={preset?.id === p.id} className={`choice${preset?.id === p.id ? ' is-on' : ''}`} onClick={() => choosePreset(p.id)}>
+                <b>{p.label}</b><span>{p.summary}</span>
+              </button>
+            ))}
+          </div>
+        </Field>
+        {preset?.execTarget === 'local' && <Notice>{preset.label} agents run commands on this Mac, starting in their own workspace folder. Their file tools can only read and write inside that folder.</Notice>}
         <Field label="Role" hint="A few words, such as Researcher or Travel planner."><input className="text-input" value={role} onChange={(e) => setRole(e.target.value)} maxLength={80} /></Field>
         <Field label="What it is for" hint="Other agents read this when deciding whether to ask it for help."><textarea className="text-input text-area" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={600} rows={3} /></Field>
         <label className="check"><input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} /> Pin to the top of the sidebar</label>

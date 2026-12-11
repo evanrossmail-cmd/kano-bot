@@ -944,13 +944,345 @@ if (!evRoutineCols.has('webhook_provider')) db.exec("ALTER TABLE event_routines 
 if (!evRoutineCols.has('has_webhook_secret')) db.exec('ALTER TABLE event_routines ADD COLUMN has_webhook_secret INTEGER NOT NULL DEFAULT 0');
 db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('005_event_providers_and_vault_autofill', ?)").run(Date.now());
 
+// Migration 006: Client-side MCP Hub, Multi-step Playbooks, and rich notifications
+db.exec(`
+CREATE TABLE IF NOT EXISTS mcp_servers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  transport TEXT NOT NULL DEFAULT 'stdio', -- 'stdio' | 'http'
+  command TEXT NOT NULL DEFAULT '',
+  args_json TEXT NOT NULL DEFAULT '[]',
+  url TEXT NOT NULL DEFAULT '',
+  headers_json TEXT NOT NULL DEFAULT '{}',
+  env_json TEXT NOT NULL DEFAULT '{}',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  agent_ids_json TEXT NOT NULL DEFAULT '[]',
+  cached_tools_json TEXT NOT NULL DEFAULT '[]',
+  last_status TEXT NOT NULL DEFAULT 'untested',
+  last_error TEXT,
+  last_checked_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS playbooks (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  steps_json TEXT NOT NULL DEFAULT '[]',
+  last_run_at INTEGER,
+  last_status TEXT,
+  run_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS playbook_runs (
+  id TEXT PRIMARY KEY,
+  playbook_id TEXT NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
+  playbook_name TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  chat_id TEXT,
+  status TEXT NOT NULL DEFAULT 'running', -- 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled'
+  input TEXT NOT NULL DEFAULT '',
+  current_step_index INTEGER NOT NULL DEFAULT 0,
+  step_results_json TEXT NOT NULL DEFAULT '[]',
+  error TEXT,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS playbook_runs_playbook ON playbook_runs(playbook_id, started_at);
+CREATE INDEX IF NOT EXISTS playbook_runs_status ON playbook_runs(status);
+`);
+const notifCols = new Set((db.prepare('PRAGMA table_info(notifications)').all() as { name: string }[]).map((c) => c.name));
+if (!notifCols.has('title')) db.exec("ALTER TABLE notifications ADD COLUMN title TEXT NOT NULL DEFAULT ''");
+if (!notifCols.has('priority')) db.exec("ALTER TABLE notifications ADD COLUMN priority TEXT NOT NULL DEFAULT 'normal'");
+db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('006_versatility_and_notifications', ?)").run(Date.now());
+
+// Migration 007: Stateful Watchers, Tool Forge (custom tools), and Deep Research runs
+db.exec(`
+CREATE TABLE IF NOT EXISTS watchers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'web', -- 'web' | 'folder'
+  target TEXT NOT NULL, -- URL for 'web', directory path for 'folder'
+  selector TEXT NOT NULL DEFAULT '', -- CSS selector for 'web' or file glob/extensions for 'folder'
+  condition_type TEXT NOT NULL DEFAULT 'any_change', -- 'any_change' | 'contains' | 'not_contains' | 'regex' | 'price_below'
+  condition_value TEXT NOT NULL DEFAULT '',
+  interval_sec INTEGER NOT NULL DEFAULT 900,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  playbook_id TEXT,
+  prompt TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_hash TEXT NOT NULL DEFAULT '',
+  last_snapshot TEXT NOT NULL DEFAULT '',
+  last_checked_at INTEGER,
+  last_changed_at INTEGER,
+  last_status TEXT NOT NULL DEFAULT 'idle',
+  last_error TEXT,
+  change_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS watchers_enabled ON watchers(enabled, kind);
+
+CREATE TABLE IF NOT EXISTS watcher_events (
+  id TEXT PRIMARY KEY,
+  watcher_id TEXT NOT NULL REFERENCES watchers(id) ON DELETE CASCADE,
+  summary TEXT NOT NULL,
+  diff_text TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS watcher_events_watcher ON watcher_events(watcher_id, created_at);
+
+CREATE TABLE IF NOT EXISTS custom_tools (
+  id TEXT PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  runtime TEXT NOT NULL DEFAULT 'node', -- 'node' | 'python'
+  code TEXT NOT NULL,
+  input_schema_json TEXT NOT NULL DEFAULT '{"type":"object","properties":{}}',
+  risk TEXT NOT NULL DEFAULT 'internal', -- 'read' | 'internal' | 'external-send'
+  secret_names_json TEXT NOT NULL DEFAULT '[]',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  agent_ids_json TEXT NOT NULL DEFAULT '[]',
+  run_count INTEGER NOT NULL DEFAULT 0,
+  last_status TEXT NOT NULL DEFAULT 'untested',
+  last_error TEXT,
+  last_run_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS research_runs (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running', -- 'running' | 'completed' | 'stopped' | 'failed'
+  phase TEXT NOT NULL DEFAULT 'planning',
+  sub_questions_json TEXT NOT NULL DEFAULT '[]',
+  sources_json TEXT NOT NULL DEFAULT '[]',
+  vault_path TEXT,
+  pdf_attachment_id TEXT,
+  summary TEXT NOT NULL DEFAULT '',
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS research_runs_chat ON research_runs(chat_id, updated_at);
+`);
+db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('007_power_features', ?)").run(Date.now());
+
+// Migration 008: Performance indexes for high-frequency lookups, FK joins, and run-row streaming queries
+db.exec(`
+CREATE INDEX IF NOT EXISTS rows_chat_run ON rows(chat_id, json_extract(body, '$.runId')) WHERE json_extract(body, '$.runId') IS NOT NULL;
+CREATE INDEX IF NOT EXISTS memory_records_provider ON memory_records(provider_id);
+CREATE INDEX IF NOT EXISTS attachments_chat ON attachments(chat_id);
+CREATE INDEX IF NOT EXISTS memory_attributions_memory ON memory_attributions(memory_id);
+CREATE INDEX IF NOT EXISTS memory_attributions_chat ON memory_attributions(chat_id, created_at);
+CREATE INDEX IF NOT EXISTS decisions_project ON decisions(project_id);
+CREATE INDEX IF NOT EXISTS chats_project ON chats(project_id, archived);
+CREATE INDEX IF NOT EXISTS feed_items_pub ON feed_items(published_at, fetched_at);
+CREATE INDEX IF NOT EXISTS email_drafts_chat ON email_drafts(chat_id);
+CREATE INDEX IF NOT EXISTS approvals_chat ON approvals(chat_id);
+CREATE INDEX IF NOT EXISTS approvals_agent ON approvals(agent_id);
+CREATE INDEX IF NOT EXISTS librarian_proposals_kind_status ON librarian_proposals(kind, status);
+`);
+db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('008_perf_indexes', ?)").run(Date.now());
+
+// Migration 009: Invisible proactive infrastructure (open loops, proactive signals & taste, workflow pattern mining)
+db.exec(`
+CREATE TABLE IF NOT EXISTS open_loops (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'commitment', -- 'commitment' | 'waiting_on' | 'follow_up' | 'deadline' | 'question'
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  counterparty TEXT NOT NULL DEFAULT '',
+  source_kind TEXT NOT NULL DEFAULT 'chat', -- 'chat' | 'mail' | 'calendar' | 'reminder' | 'task' | 'manual'
+  source_ref TEXT NOT NULL DEFAULT '',
+  agent_id TEXT,
+  chat_id TEXT,
+  project_id TEXT,
+  due_at INTEGER,
+  status TEXT NOT NULL DEFAULT 'open', -- 'open' | 'snoozed' | 'done' | 'dismissed'
+  snoozed_until INTEGER,
+  nudge_count INTEGER NOT NULL DEFAULT 0,
+  last_nudged_at INTEGER,
+  dedupe_key TEXT UNIQUE,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS open_loops_status_due ON open_loops(status, due_at);
+CREATE INDEX IF NOT EXISTS open_loops_status_updated ON open_loops(status, updated_at);
+
+CREATE TABLE IF NOT EXISTS proactive_signals (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL, -- 'meeting_prep' | 'open_loop' | 'morning_brief' | 'workflow_pattern' | 'goal_nudge' | 'mail_triage' | 'ready_digest'
+  dedupe_key TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  chat_id TEXT,
+  row_seq INTEGER,
+  notification_id TEXT,
+  vault_path TEXT,
+  delivered_via TEXT NOT NULL DEFAULT 'silent', -- 'silent' | 'chat' | 'notification' | 'vault'
+  outcome TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'engaged' | 'approved' | 'dismissed' | 'ignored' | 'suppressed'
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS proactive_signals_cat_created ON proactive_signals(category, created_at);
+CREATE INDEX IF NOT EXISTS proactive_signals_outcome ON proactive_signals(outcome, created_at);
+CREATE INDEX IF NOT EXISTS proactive_signals_chat ON proactive_signals(chat_id, created_at);
+
+CREATE TABLE IF NOT EXISTS workflow_patterns (
+  id TEXT PRIMARY KEY,
+  signature TEXT UNIQUE NOT NULL,
+  sample_prompt TEXT NOT NULL,
+  suggested_kind TEXT NOT NULL DEFAULT 'routine', -- 'routine' | 'playbook' | 'watcher'
+  suggested_schedule TEXT,
+  occurrences INTEGER NOT NULL DEFAULT 1,
+  chat_ids_json TEXT NOT NULL DEFAULT '[]',
+  days_seen_json TEXT NOT NULL DEFAULT '[]',
+  hours_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'observing', -- 'observing' | 'ready' | 'proposed' | 'accepted' | 'dismissed'
+  last_seen_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workflow_patterns_status ON workflow_patterns(status, last_seen_at);
+`);
+db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('009_proactive_infrastructure', ?)").run(Date.now());
+
+// Migration 010: Proactive staged actions, conditional follow-ups, and actionable notification metadata
+db.exec(`
+CREATE TABLE IF NOT EXISTS proactive_staged_actions (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL, -- 'calendar_event' | 'reminder_create' | 'finder_move' | 'vault_note' | 'draft_bundle'
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  details_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'applying' | 'applied' | 'discarded' | 'failed'
+  result_text TEXT,
+  error TEXT,
+  agent_id TEXT,
+  chat_id TEXT,
+  row_seq INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS proactive_staged_status ON proactive_staged_actions(status, created_at);
+
+CREATE TABLE IF NOT EXISTS proactive_followups (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'custom_check', -- 'mail_no_reply' | 'url_change' | 'time_check' | 'custom_check'
+  title TEXT NOT NULL,
+  condition_text TEXT NOT NULL DEFAULT '',
+  action_text TEXT NOT NULL DEFAULT '',
+  target_json TEXT NOT NULL DEFAULT '{}',
+  check_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'watching', -- 'watching' | 'triggered' | 'auto_resolved' | 'cancelled' | 'expired'
+  outcome_text TEXT,
+  agent_id TEXT,
+  chat_id TEXT,
+  row_seq INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS proactive_followups_status_check ON proactive_followups(status, check_at);
+`);
+const notifCols10 = new Set((db.prepare('PRAGMA table_info(notifications)').all() as { name: string }[]).map((c) => c.name));
+if (!notifCols10.has('category')) db.exec("ALTER TABLE notifications ADD COLUMN category TEXT NOT NULL DEFAULT ''");
+if (!notifCols10.has('metadata_json')) db.exec("ALTER TABLE notifications ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'");
+db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('010_proactive_actions_and_followups', ?)").run(Date.now());
+
+// Migration 011: Skills over MCP, MCP tasks, and pinned artifact apps
+const mcpCols11 = new Set((db.prepare('PRAGMA table_info(mcp_servers)').all() as { name: string }[]).map((c) => c.name));
+if (!mcpCols11.has('cached_skills_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN cached_skills_json TEXT NOT NULL DEFAULT '[]'");
+if (!mcpCols11.has('cached_prompts_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN cached_prompts_json TEXT NOT NULL DEFAULT '[]'");
+if (!mcpCols11.has('skills_enabled')) db.exec('ALTER TABLE mcp_servers ADD COLUMN skills_enabled INTEGER NOT NULL DEFAULT 0');
+if (!mcpCols11.has('server_caps_json')) db.exec("ALTER TABLE mcp_servers ADD COLUMN server_caps_json TEXT NOT NULL DEFAULT '{}'");
+db.exec(`
+CREATE TABLE IF NOT EXISTS pinned_apps (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  chat_id TEXT NOT NULL,
+  artifact_id TEXT NOT NULL,
+  root_artifact_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  content TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  allow_ask INTEGER NOT NULL DEFAULT 0,
+  state_json TEXT NOT NULL DEFAULT '{}',
+  ask_chat_id TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pinned_apps_agent ON pinned_apps(agent_id, updated_at);
+CREATE TABLE IF NOT EXISTS artifact_lineage (
+  artifact_id TEXT PRIMARY KEY,
+  root_artifact_id TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS artifact_lineage_root ON artifact_lineage(root_artifact_id);
+`);
+db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('011_mcp_skills_tasks_and_apps', ?)").run(Date.now());
+
 export const now = () => Date.now();
 
+type SettingCacheEntry = { missing: true } | { prim: string | number | boolean | null } | { raw: string };
+const settingsCache = new Map<string, SettingCacheEntry>();
+
+function cacheRawSetting(key: string, raw: string) {
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object') {
+      settingsCache.set(key, { prim: parsed });
+    } else {
+      settingsCache.set(key, { raw });
+    }
+  } catch {
+    settingsCache.set(key, { missing: true });
+  }
+}
+
 export function getSetting<T>(key: string, fallback: T): T {
-  const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key) as { value: string } | undefined;
-  if (!r) return fallback;
-  try { return JSON.parse(r.value) as T; } catch { return fallback; }
+  let entry = settingsCache.get(key);
+  if (!entry) {
+    const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key) as { value: string } | undefined;
+    if (!r) {
+      settingsCache.set(key, { missing: true });
+      return fallback;
+    }
+    cacheRawSetting(key, r.value);
+    entry = settingsCache.get(key)!;
+  }
+  if ('missing' in entry) return fallback;
+  if ('prim' in entry) return entry.prim as T;
+  try { return JSON.parse(entry.raw) as T; } catch { return fallback; }
 }
 export function setSetting(key: string, value: unknown) {
-  db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, JSON.stringify(value));
+  const raw = JSON.stringify(value);
+  db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, raw);
+  cacheRawSetting(key, raw);
+}
+export function deleteSetting(key: string) {
+  db.prepare('DELETE FROM settings WHERE key=?').run(key);
+  settingsCache.set(key, { missing: true });
+}
+export function deleteSettingsByPrefix(prefix: string) {
+  db.prepare('DELETE FROM settings WHERE key LIKE ?').run(`${prefix}%`);
+  for (const k of settingsCache.keys()) {
+    if (k.startsWith(prefix)) settingsCache.delete(k);
+  }
 }

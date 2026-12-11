@@ -1,4 +1,4 @@
-import { db, getSetting, setSetting } from './db.js';
+import { deleteSetting, getSetting, setSetting } from './db.js';
 import { hermesClient, type HermesSession, type HermesUsage } from './hermes/client.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
@@ -55,7 +55,7 @@ export function getAgentOrchestrator(agentId: string): OrchestratorConfig | null
 
 export function setAgentOrchestrator(agentId: string, patch: Partial<OrchestratorConfig> | null): OrchestratorConfig | null {
   if (patch === null) {
-    db.prepare('DELETE FROM settings WHERE key=?').run(`orchestrator.agent:${agentId}`);
+    deleteSetting(`orchestrator.agent:${agentId}`);
   } else {
     const cur = getAgentOrchestrator(agentId) ?? getDefaultOrchestrator();
     const next = normalizeOrchestratorConfig({ ...cur, ...patch });

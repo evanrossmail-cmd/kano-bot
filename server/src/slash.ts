@@ -12,15 +12,21 @@ import { effectiveOrchestrator, runEphemeralHermesTurn } from './orchestrator.js
 import { pauseState } from './policy.js';
 import { getRunRow, startRun, stopRun, whenDone } from './runs.js';
 import { backupAgentSkills, getAgentCuratorSnapshot, runAgentCurator, setAgentCuratorPaused } from './curator.js';
+import { listPlaybooks, startPlaybookRun } from './playbooks.js';
+import { listResearchRuns, shutdownResearchRunners, startDeepResearch, stopResearchRun } from './research.js';
 import { createGoal, updateGoal } from './tasks.js';
-import type { BtwResponse, Chat, GoalRun, LoopRun, RunRecord, SlashCommandDef, SwarmRun, SwarmWorker } from './types.js';
+import type { BtwResponse, Chat, GoalRun, LoopRun, ResearchRun, RunRecord, SlashCommandDef, SwarmRun, SwarmWorker } from './types.js';
 import { searchVaultNotes, writeVaultNote } from './vault-notes.js';
+
+export { stopResearchRun };
 
 export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until the desired outcome is verified complete', category: 'execution' },
+  { name: 'research', usage: '/research <topic> [--pdf] [--deep]', description: 'Run multi-source deep research, synthesize a cited brief in Knowledge Vault, and optionally export PDF', category: 'execution' },
   { name: 'btw', usage: '/btw <question>', description: 'Ask a quick side question in a temporary floating pop-out using this chat\'s context', category: 'chat', insertsOnly: true },
   { name: 'orchestrator', usage: '/orchestrator [on|off|status|reset]', description: 'Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat', category: 'chat' },
   { name: 'curator', usage: '/curator [status|dry-run|run|consolidate|pause|resume|backup]', description: 'Inspect or run Hermes Skill Curator maintenance for this agent', category: 'workflow' },
+  { name: 'playbook', usage: '/playbook [list | <name> [input]]', description: 'Run a saved multi-step Playbook workflow or list available playbooks', category: 'workflow' },
   { name: 'grill-me', usage: '/grill-me [topic]', description: 'Interview you one sharp question at a time to clarify requirements before acting', category: 'workflow' },
   { name: 'loop', usage: '/loop [5m|30s|3x] <task>', description: 'Repeat a prompt on a schedule or fixed count until stopped', category: 'execution' },
   { name: 'swarm', usage: '/swarm <task>', description: 'Split a complex task across parallel worker agents + verifier and synthesize results', category: 'execution' },
@@ -72,11 +78,12 @@ const activeGoalStops = new Set<string>();
 const activeSwarmStops = new Set<string>();
 const loopTimers = new Map<string, NodeJS.Timeout>();
 
-export function listChatAutomations(chatId: string): { goals: GoalRun[]; loops: LoopRun[]; swarms: SwarmRun[] } {
+export function listChatAutomations(chatId: string): { goals: GoalRun[]; loops: LoopRun[]; swarms: SwarmRun[]; research: ResearchRun[] } {
   const goals = (db.prepare("SELECT * FROM goal_runs WHERE chat_id=? ORDER BY updated_at DESC LIMIT 10").all(chatId) as any[]).map(toGoalRun);
   const loops = (db.prepare("SELECT * FROM loop_runs WHERE chat_id=? ORDER BY updated_at DESC LIMIT 10").all(chatId) as any[]).map(toLoopRun);
   const swarms = (db.prepare("SELECT * FROM swarm_runs WHERE chat_id=? ORDER BY updated_at DESC LIMIT 10").all(chatId) as any[]).map(toSwarmRun);
-  return { goals, loops, swarms };
+  const research = listResearchRuns(chatId, 10);
+  return { goals, loops, swarms, research };
 }
 
 export async function stopGoalRun(id: string): Promise<GoalRun | null> {
@@ -123,6 +130,7 @@ export async function stopAllChatAutomations(chatId: string): Promise<void> {
   for (const r of db.prepare("SELECT id FROM goal_runs WHERE chat_id=? AND status='running'").all(chatId) as { id: string }[]) await stopGoalRun(r.id);
   for (const r of db.prepare("SELECT id FROM loop_runs WHERE chat_id=? AND status='running'").all(chatId) as { id: string }[]) await stopLoopRun(r.id);
   for (const r of db.prepare("SELECT id FROM swarm_runs WHERE chat_id=? AND status IN ('planning','running','verifying')").all(chatId) as { id: string }[]) await stopSwarmRun(r.id);
+  for (const r of db.prepare("SELECT id FROM research_runs WHERE chat_id=? AND status='running'").all(chatId) as { id: string }[]) stopResearchRun(r.id);
 }
 
 export function shutdownSlashRunners() {
@@ -131,6 +139,7 @@ export function shutdownSlashRunners() {
   db.prepare("UPDATE goal_runs SET status='stopped', updated_at=? WHERE status='running'").run(now());
   db.prepare("UPDATE loop_runs SET status='stopped', next_run_at=NULL, updated_at=? WHERE status='running'").run(now());
   db.prepare("UPDATE swarm_runs SET status='stopped', updated_at=? WHERE status IN ('planning','running','verifying')").run(now());
+  shutdownResearchRunners();
 }
 
 // ---------- /goal non-stop autonomous execution loop ----------
@@ -491,6 +500,7 @@ export interface SlashResult {
   goalRun?: GoalRun;
   loopRun?: LoopRun;
   swarmRun?: SwarmRun;
+  researchRun?: ResearchRun;
   btwQuestion?: string;
 }
 
@@ -506,6 +516,10 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
     case 'goal': {
       const { goalRun, run } = startGoalLoop(chat, agent.id, parsed.args);
       return { handled: true, command: 'goal', goalRun, runs: [run] };
+    }
+    case 'research': {
+      const researchRun = startDeepResearch(chat, agent, parsed.args);
+      return { handled: true, command: 'research', researchRun };
     }
     case 'loop': {
       const { loopRun, run } = startLoopJob(chat, agent.id, parsed.args);
@@ -702,6 +716,33 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       const msg = 'Usage: /curator [status|dry-run|run|consolidate|pause|resume|backup]';
       appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
       return { handled: true, command: 'curator', notice: msg };
+    }
+    case 'playbook': {
+      const arg = parsed.args.trim();
+      const all = listPlaybooks();
+      if (!arg || /^list$/i.test(arg)) {
+        const msg = all.length
+          ? `Playbooks:\n${all.map((p) => `• ${p.name} (${p.steps.length} steps)${p.description ? ` — ${p.description}` : ''}`).join('\n')}\n\nRun one with: /playbook <name> [input]`
+          : 'No playbooks yet. Create one in Routines → Playbooks or ask an agent to create one.';
+        appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
+        return { handled: true, command: 'playbook', notice: msg };
+      }
+      // Match longest playbook name prefix so multi-word playbook names work cleanly with optional trailing input
+      const lowerArg = arg.toLowerCase();
+      const sorted = [...all].sort((a, b) => b.name.length - a.name.length);
+      const matched = sorted.find((p) => lowerArg === p.name.toLowerCase() || lowerArg.startsWith(p.name.toLowerCase() + ' '))
+        ?? sorted.find((p) => p.id === arg.split(/\s+/)[0]);
+      if (!matched) {
+        const msg = `No playbook matched "${arg}". Available: ${all.map((p) => p.name).join(', ') || 'none'}.`;
+        appendRow(chat.id, 'notice', { type: 'notice', tone: 'warn', text: msg });
+        return { handled: true, command: 'playbook', notice: msg };
+      }
+      const rest = lowerArg.startsWith(matched.name.toLowerCase())
+        ? arg.slice(matched.name.length).trim()
+        : arg.slice(matched.id.length).trim();
+      const pbRun = startPlaybookRun(matched.id, { input: rest, chatId: chat.id });
+      const msg = `Started playbook "${matched.name}" (${pbRun.stepResults.length} steps).`;
+      return { handled: true, command: 'playbook', notice: msg };
     }
     case 'model': {
       const arg = parsed.args.trim();

@@ -1,8 +1,13 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct Agent: Decodable, Identifiable {
     static let actionColours = ["coral":0xA4553D,"amber":0x8C681F,"moss":0x56744B,"teal":0x3F756E,"sky":0x4A6F90,"indigo":0x5C5F97,"plum":0x775A85,"rose":0x9C5C67,"clay":0x84603F,"slate":0x57626F]
     static let portraitColours = ["coral":0xC8745A,"amber":0xC79A45,"moss":0x8AA37B,"teal":0x6FA39C,"sky":0x7D9DBB,"indigo":0x8B8DBE,"plum":0xA688B0,"rose":0xC9919A,"clay":0xB08A6C,"slate":0x8791A0]
+    var hasCustomAccent: Bool { Self.actionColours[avatarColor] != nil }
+    var adaptiveAccent: Color {
+        Color.surface(Self.actionColours[avatarColor] ?? 0x33302B, Self.portraitColours[avatarColor] ?? 0xD9D4C8)
+    }
     let id, name, avatarShape, avatarColor, role, execTarget, description, provider, model, effort, voice, voiceLanguage: String
     let profile:String; let voiceSpeed:Double
     let status:String
@@ -44,6 +49,11 @@ struct Line: Decodable, Identifiable {
         let reactions:[Reaction]?
         let interim:Bool?; let streaming:Bool?; let payload: Value?; let choices: [String]?; let attachments: [FileAttachment]?
         let question:String?; let multiSelect,skippable,voice:Bool?; let recommended:Int?; let kind:String?; let items:[Value]?
+        let artifactId,content,language:String?; let table,chart:Value?
+        let actionId,followupId,conditionText,actionText,outcomeText,resultText,error:String?
+        let checkAt,expiresAt:Double?; let details:[Value]?
+        let elicitationId,serverId,server,tool,message,mode,url,appId,revises,statusMessage,resultPreview,agentId,baseHash:String?
+        let fields:[Value]?; let startedAt,updatedAt:Double?
     }
     let createdAt:Double
     let updatedSeq: Int
@@ -63,7 +73,7 @@ struct Item: Decodable, Identifiable {
     let limits:Value?; let checkCommand,baseBranch,baseCommit,mergeNote:String?
     let kind:String?
     let saved, enabled, continuity: Bool?
-    let nextRunAt:Double?; let lastError:String?; let execution:Value?
+    let nextRunAt:Double?; let lastError:String?; let execution:Value?; let pollingHint:Value?
     struct Step: Decodable, Identifiable { let id, text: String; let done: Bool; let evidence, suggestedBy:String? }
     struct Variant: Decodable, Identifiable {
         let id, label, approach, status: String
@@ -123,6 +133,10 @@ final class Model: ObservableObject {
     @Published var brainTick = 0
     @Published var slashTick = 0
     @Published var deviceTick = 0
+    @Published var mcpTick = 0
+    @Published var appsTick = 0
+    @Published var contextTick = 0
+    @Published var playbookTick = 0
     @Published var queues: [String: [QueuedPromptItem]] = [:]
     @Published var handoffNotice: DeviceActionPayload?
 
@@ -148,6 +162,8 @@ final class Model: ObservableObject {
     func notifyChatReconnect() {
         for handler in reconnectSubscribers.values { handler() }
     }
+    static let jsonDecoder = JSONDecoder()
+
     func scheduleBootstrapRefresh() {
         bootstrapTask?.cancel()
         bootstrapTask = Task { [weak self] in
@@ -155,9 +171,12 @@ final class Model: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             do {
                 let snapshot:Workspace = try await self.request("bootstrap")
+                guard !Task.isCancelled else { return }
                 self.workspace = snapshot
-                self.paused = snapshot.pause.paused
-                self.live = snapshot.live
+                if self.paused != snapshot.pause.paused { self.paused = snapshot.pause.paused }
+                if self.live != snapshot.live { self.live = snapshot.live }
+                KanoNotificationCenter.shared.updateDockBadge(from: snapshot)
+                KanoQuickBar.shared.refreshReadyStatus()
             } catch {}
         }
     }
@@ -205,12 +224,14 @@ final class Model: ObservableObject {
         guard (200..<300).contains(status) else {
             if status == 401 {
                 workspace = nil; login = true; live = []; voiceActivity = [:]
+                KanoNotificationCenter.shared.updateDockBadge(from: nil)
+                KanoQuickBar.shared.resetReadyStatus()
                 throw AuthExpiredError()
             }
             throw NSError(domain: "Kano", code: status, userInfo: [NSLocalizedDescriptionKey:
-                (try? JSONDecoder().decode(Failure.self, from: data))?.error ?? "Request failed (\(status))"])
+                (try? Self.jsonDecoder.decode(Failure.self, from: data))?.error ?? "Request failed (\(status))"])
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        return try Self.jsonDecoder.decode(T.self, from: data)
     }
     func connect() async {
         do {
@@ -224,8 +245,13 @@ final class Model: ObservableObject {
                 paused = snapshot.pause.paused
                 live = snapshot.live
                 error = ""
+                KanoNotificationCenter.shared.updateDockBadge(from: snapshot)
+                KanoNotificationCenter.shared.syncPreferences()
+                KanoQuickBar.shared.refreshReadyStatus()
             } else {
                 workspace = nil; drafts = [:]; live = []; voiceActivity = [:]; paused = false
+                KanoNotificationCenter.shared.updateDockBadge(from: nil)
+                KanoQuickBar.shared.resetReadyStatus()
             }
         } catch { report(error) }
     }
@@ -251,7 +277,11 @@ final class Model: ObservableObject {
                 ws.notifications[i].read = true
                 changed = true
             }
-            if changed { workspace = ws }
+            if changed {
+                workspace = ws
+                KanoNotificationCenter.shared.updateDockBadge(from: ws)
+                KanoQuickBar.shared.refreshReadyStatus()
+            }
         }
         Task { [weak self] in
             guard let self else { return }
@@ -261,12 +291,14 @@ final class Model: ObservableObject {
 }
 
 struct ChatView: View {
+    private static let columnMaxWidth: CGFloat = 820
     @EnvironmentObject var model: Model
     let chat: Chat
     var compact = false
     let open: (Chat) -> Void
     @Environment(\.controlActiveState) private var activeState
     @State private var lines: [Line] = []
+    @State private var entries: [TranscriptEntry] = []
     @FocusState private var composing:Bool
     @State private var draft = ""
     private var canSend:Bool { !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
@@ -275,6 +307,7 @@ struct ChatView: View {
     @State private var calling = false
     @State private var profile = false
     @State private var attachments: [FileAttachment] = []
+    @State private var droppingFiles = false
     @StateObject private var dictation = Dictation()
     @State private var importing = false
     @State private var recordingAction = false
@@ -383,6 +416,10 @@ struct ChatView: View {
     var userBubble:Color {
         Agent.actionColours[agent?.avatarColor ?? ""].map(Color.init(hex24:)) ?? .surface(0x33302B,0x4A463F)
     }
+    private func setLines(_ next: [Line]) {
+        lines = next
+        entries = TranscriptEntry.entries(next)
+    }
     private func applySnapshot(_ current: ChatSnapshot) {
         let first = current.rows.first?.seq ?? 0
         var merged = Dictionary(lines.filter { $0.seq < first }.map { ($0.seq, $0) }, uniquingKeysWith: { _, new in new })
@@ -390,7 +427,7 @@ struct ChatView: View {
             if let existing = merged[row.seq], existing.updatedSeq > row.updatedSeq { continue }
             merged[row.seq] = row
         }
-        lines = merged.values.sorted { $0.seq < $1.seq }
+        setLines(merged.values.sorted { $0.seq < $1.seq })
         if let q = current.queue {
             model.queues[chat.id] = q
         }
@@ -399,11 +436,35 @@ struct ChatView: View {
         snapshotRunning = current.live.contains { ["running","queued","waiting"].contains($0.state ?? "") }
     }
     private func applyRowUpdates(_ updates: [Line]) {
+        guard !updates.isEmpty else { return }
+        if updates.count == 1 {
+            let row = updates[0]
+            if let last = lines.last {
+                if row.seq == last.seq {
+                    guard row.updatedSeq >= last.updatedSeq else { return }
+                    lines[lines.count - 1] = row
+                    if !TranscriptEntry.updateTail(row, in: &entries) {
+                        entries = TranscriptEntry.entries(lines)
+                    }
+                    return
+                }
+                if row.seq > last.seq {
+                    let prevCreated = last.createdAt
+                    lines.append(row)
+                    TranscriptEntry.append(row, previousCreatedAt: prevCreated, into: &entries)
+                    return
+                }
+            } else {
+                lines = [row]
+                entries = TranscriptEntry.entries(lines)
+                return
+            }
+        }
         var merged = Dictionary(lines.map { ($0.seq, $0) }, uniquingKeysWith: { _, new in new })
         for row in updates where row.updatedSeq >= (merged[row.seq]?.updatedSeq ?? 0) {
             merged[row.seq] = row
         }
-        lines = merged.values.sorted { $0.seq < $1.seq }
+        setLines(merged.values.sorted { $0.seq < $1.seq })
     }
     private func fetchSnapshot() async {
         do {
@@ -532,21 +593,128 @@ struct ChatView: View {
             }.buttonStyle(.plain)
         }
     }
-    @ViewBuilder var header:some View {
-            if !compact, let agent {
-                Button { profile.toggle() } label: {
-                    HStack(spacing:9) {
-                        ChatPortrait(chat:chat,agent:agent,size:29,still:true)
-                        HStack(spacing:0) {
-                            Text("~/").foregroundStyle(.secondary).accessibilityHidden(true)
-                            Text((["group","team"].contains(chat.kind) ? chat.title : agent.name).uppercased())
-                                .font(.system(size:15,weight:.regular)).lineLimit(1).truncationMode(.tail)
-                        }
-                    }.padding(.leading,10).padding(.trailing,15).padding(.vertical,7)
-                     .background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Open " + agent.name + " workspace").help("Open " + agent.name + " workspace").padding(.vertical, 10).padding(.horizontal, 52)
+    private var activeLiveEntry: Activity? {
+        let here = model.live.filter { $0.chatId == chat.id }
+        if ["group", "team"].contains(chat.kind) {
+            return here.first { ["running", "waiting", "queued", "paused"].contains($0.state ?? "") }
+        }
+        return here.first { ["running", "waiting", "queued", "paused"].contains($0.state ?? "") }
+            ?? model.live.first { $0.agentId == chat.agentId && ["running", "waiting", "queued", "paused"].contains($0.state ?? "") }
+    }
+    private var agentAccent: Color {
+        agent?.adaptiveAccent ?? Color.surface(0x33302B, 0xD9D4C8)
+    }
+    @ViewBuilder var header: some View {
+        if !compact, let agent {
+            let accent = agent.adaptiveAccent
+            let live = activeLiveEntry
+            let liveText: String? = {
+                if let l = live {
+                    if l.state == "running" { return l.activity?.text ?? "Thinking" }
+                    if l.state == "waiting" { return l.activity?.text ?? "Waiting for your answer" }
+                    if l.state == "queued" { return model.paused ? "Paused before starting" : "Queued" }
+                    if l.state == "paused" { return "Paused" }
+                }
+                if agent.status == "needs_model" { return "Choose a model to get started" }
+                if agent.status == "error" { return "Needs attention" }
+                if agent.status == "provisioning" { return "Getting ready" }
+                return nil
+            }()
+            let isWaiting = live?.state == "waiting" || agent.status == "needs_model" || agent.status == "error"
+            let isActive = live?.state == "running" || live?.state == "queued" || live?.state == "waiting"
 
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Button { profile.toggle() } label: {
+                        HStack(spacing: 8) {
+                            ChatPortrait(chat: chat, agent: agent, size: 24, still: true, interactiveHover: true)
+                            HStack(spacing: 0) {
+                                Text("~/").foregroundStyle(accent.opacity(0.88)).accessibilityHidden(true)
+                                Text((["group", "team"].contains(chat.kind) ? chat.title : agent.name).uppercased())
+                                    .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                        .padding(.horizontal, 6).padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open " + agent.name + " workspace")
+                    .help(profile ? "Close workspace" : "Open " + agent.name + " workspace")
+
+                    if let liveText {
+                        HStack(spacing: 6) {
+                            Rectangle()
+                                .fill(isWaiting ? Color.orange : (live?.state == "running" ? Color.green : Color.secondary))
+                                .frame(width: 6, height: 6)
+                            Text(liveText)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(isWaiting ? Color.orange : .secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            if isActive, let targetChatId = live?.chatId {
+                                Button {
+                                    Task {
+                                        do {
+                                            let _: Receipt = try await model.request("chats/\(targetChatId)/stop", [:])
+                                            await fetchSnapshot()
+                                        } catch { model.report(error) }
+                                    }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .frame(width: 18, height: 18)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Stop")
+                                .help("Stop")
+                            }
+                        }
+                        .padding(.leading, 8).padding(.trailing, isActive ? 3 : 8).padding(.vertical, 3)
+                        .background(Color.floating)
+                        .border(isWaiting ? Color.orange.opacity(0.6) : Color.primary.opacity(0.18))
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Button { profile.toggle() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sidebar.right")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(profile ? accent : Color.primary)
+                            Text(["group", "team"].contains(chat.kind) ? "Details" : "Workspace")
+                                .font(.system(size: 12, design: .monospaced))
+                        }
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background {
+                            ZStack {
+                                Color.floating
+                                if profile { accent.opacity(0.12) }
+                            }
+                        }
+                        .foregroundStyle(Color.primary)
+                        .border(profile ? accent.opacity(0.58) : Color.primary.opacity(0.25))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(profile ? "Close workspace" : "Open workspace")
+
+                    ChatMenu(chat: chat)
+                        .fixedSize()
+                        .padding(.horizontal, 7).padding(.vertical, 5)
+                        .background(Color.floating)
+                        .border(Color.primary.opacity(0.22))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Color.canvas)
+                Rectangle()
+                    .fill(agent.hasCustomAccent ? accent.opacity(0.28) : Color.primary.opacity(0.14))
+                    .frame(height: 1)
             }
+        }
     }
     @ViewBuilder var transcript:some View {
             let watched = streamingSequence
@@ -575,7 +743,7 @@ struct ChatView: View {
                         }.frame(maxWidth:.infinity,minHeight:max(200,viewport.height - 36)).padding(.horizontal,10)
                     } else if loaded && lines.isEmpty, let agent {
                         VStack(spacing:12) {
-                            CharacterPortrait(agent:agent,size:compact ? 52 : 80,still:true)
+                            CharacterPortrait(agent:agent,size:compact ? 52 : 80,still:true,interactiveHover:true)
                             Text(chat.kind == "main" ? "This is your Main chat with " + agent.name : chat.title).font(.headline)
                             Text(emptyDescription(agent)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:400)
                             if ["main","chat"].contains(chat.kind), agent.status == "ready" {
@@ -589,7 +757,10 @@ struct ChatView: View {
                             do {
                                 let old:[Line] = try await model.request("chats/\(chat.id)/rows?before=\(first.seq)")
                                 earlier = old.count >= 120
-                                lines.insert(contentsOf:old,at:0); reader.scrollTo(first.id,anchor:.top)
+                                var updated = lines
+                                updated.insert(contentsOf:old,at:0)
+                                setLines(updated)
+                                reader.scrollTo(first.id,anchor:.top)
                             } catch { model.report(error) }
                         } } label: {
                             Text("Show earlier messages")
@@ -599,7 +770,7 @@ struct ChatView: View {
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain).disabled(loading).frame(maxWidth:.infinity,alignment:.center)
                     }
-                    ForEach(TranscriptEntry.entries(lines)) { item in
+                    ForEach(entries) { item in
                         VStack(alignment:.leading,spacing:8) {
                             if item.divider { Text(Date(timeIntervalSince1970:item.first.createdAt/1000).formatted(date:.abbreviated,time:.shortened)).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary).frame(maxWidth:.infinity) }
                             if item.steps.isEmpty { TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat) }
@@ -609,7 +780,7 @@ struct ChatView: View {
                     Color.clear.frame(height:12)
                         .background(TranscriptBottomAnchor(controller: scrollController))
                         .id("transcript-bottom")
-                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.top,12).background(TranscriptScrollAnchor(controller: scrollController))
+                }.frame(maxWidth: Self.columnMaxWidth, alignment: .leading).padding(.horizontal, 16).padding(.top, 12).frame(maxWidth: .infinity, alignment: .center).background(TranscriptScrollAnchor(controller: scrollController))
             }.defaultScrollAnchor(.bottom)
                 .onChange(of: transcriptTail) { _, tail in
                     if tail.loaded, scrollController.pinned, !loading, model.searchChat != chat.id {
@@ -630,9 +801,12 @@ struct ChatView: View {
                             try Task.checkCancellation()
                             guard !page.isEmpty else { break }
                             let start = lines.first?.seq ?? .max
-                            let older = page.filter { $0.seq < start }; guard !older.isEmpty else { break }; lines.insert(contentsOf:older,at:0)
+                            let older = page.filter { $0.seq < start }; guard !older.isEmpty else { break }
+                            var updated = lines
+                            updated.insert(contentsOf:older,at:0)
+                            setLines(updated)
                         }
-                        if let found = TranscriptEntry.entries(lines).first(where:{$0.id == seq || $0.steps.contains(where:{$0.seq == seq})}) {
+                        if let found = entries.first(where:{$0.id == seq || $0.steps.contains(where:{$0.seq == seq})}) {
                             scrollController.unpin()
                             focusedSequence = seq; reader.scrollTo(found.id,anchor:.center)
                         }
@@ -646,7 +820,7 @@ struct ChatView: View {
             if ["group","team"].contains(chat.kind) {
                 let ids = Set(chat.memberIds + [chat.agentId] + [chat.peerAgentId].compactMap{$0})
                 let names = (model.workspace?.agents.filter { ids.contains($0.id) }.map(\.name) ?? []) + (chat.kind == "group" ? ["all"] : [])
-                ScrollView(.horizontal) { HStack { ForEach(names,id:\.self) { name in Button("@" + name) { draft += (draft.isEmpty || draft.hasSuffix(" ") ? "" : " ") + "@" + name + " "; composing = true } } } }.padding(.horizontal)
+                ScrollView(.horizontal) { HStack { ForEach(names,id:\.self) { name in Button("@" + name) { draft += (draft.isEmpty || draft.hasSuffix(" ") ? "" : " ") + "@" + name + " "; composing = true } } } }.frame(maxWidth: Self.columnMaxWidth, alignment: .leading).padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .center)
             }
     }
     private var draftField:some View {
@@ -661,6 +835,7 @@ struct ChatView: View {
             .overlay {
                 TextEditor(text:$draft)
                     .scrollContentBackground(.hidden)
+                    .background(ComposerDropGuard())
                     .focused($composing).disabled(busy)
                     .accessibilityLabel(prompt)
                     .onKeyPress(keys:[.upArrow, .downArrow, .tab, .escape, .return],phases:.down) { key in
@@ -714,6 +889,33 @@ struct ChatView: View {
             }
             .font(.system(size:14,design:.monospaced))
     }
+    private func handleDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
+        guard chat.kind != "team", !missing else { return false }
+        let relevant = providers.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+        }
+        guard !relevant.isEmpty else { return false }
+        let remaining = max(0, 8 - attachments.count)
+        guard remaining > 0 else { return true }
+        busy = true
+        Task {
+            defer { busy = false; composing = true }
+            let loaded = await DroppedAttachmentLoader.loadFiles(from: relevant, limit: remaining)
+            for item in loaded {
+                defer { if item.isTemporary { try? FileManager.default.removeItem(at: item.url) } }
+                let scoped = item.isTemporary ? false : item.url.startAccessingSecurityScopedResource()
+                defer { if scoped { item.url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let uploaded: [FileAttachment] = try await model.upload("chats/\(chat.id)/attachments", file: item.url, limit: 20 * 1024 * 1024)
+                    attachments += uploaded
+                } catch {
+                    model.report(error)
+                }
+            }
+        }
+        return true
+    }
     private var attachButton:some View {
                 Button { importing = true } label: { Image(systemName:"plus").frame(width:32,height:32).background(Color.canvas.opacity(0.7),in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.help("Attach files").disabled(busy || attachments.count >= 8)
     }
@@ -721,18 +923,15 @@ struct ChatView: View {
         VStack(alignment:.leading,spacing:6) {
             if !attachments.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack { ForEach(attachments) { file in
+                    HStack(spacing:8) { ForEach(attachments) { file in
                         DraftAttachment(file:file) { attachments.removeAll { $0.id == file.id } }
-                    } }
+                    } }.padding(.vertical,2)
                 }.scrollIndicators(.hidden).disabled(busy)
-                draftField.padding(.horizontal,3)
             }
             HStack(alignment:.bottom,spacing:8) {
                 attachButton
-                if attachments.isEmpty {
-                    Text(">").font(.system(size:14,weight:.bold,design:.monospaced)).foregroundStyle(userBubble).frame(maxHeight:.infinity,alignment:.top).padding(.top,5).accessibilityHidden(true)
-                    draftField.padding(.vertical,4)
-                } else { Spacer() }
+                Text(">").font(.system(size:14,weight:.bold,design:.monospaced)).foregroundStyle(agentAccent).frame(maxHeight:.infinity,alignment:.top).padding(.top,5).accessibilityHidden(true)
+                draftField.padding(.vertical,4)
                 Button {
                     recordingAction = true
                     Task {
@@ -765,8 +964,19 @@ struct ChatView: View {
                 } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Send").help("Send (↩)").disabled(busy || dictation.recording || recordingAction || !canSend) }
             }
         }.fixedSize(horizontal:false,vertical:true).layoutPriority(1).buttonStyle(.plain).textFieldStyle(.plain).padding(.horizontal,8).padding(.vertical,7).background(Color.floating)
-             .overlay { Rectangle().strokeBorder(Color.primary.opacity(composing ? 0.85 : 0.3),lineWidth:1).allowsHitTesting(false) }
-             .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 6)
+             .overlay {
+                 let borderColor = droppingFiles
+                     ? agentAccent.opacity(0.95)
+                     : (composing ? agentAccent.opacity(0.65) : Color.primary.opacity(0.3))
+                 Rectangle().strokeBorder(borderColor, lineWidth: droppingFiles ? 1.5 : 1).allowsHitTesting(false)
+             }
+             .overlay(alignment: .leading) {
+                 if composing && !droppingFiles {
+                     Rectangle().fill(agentAccent).frame(width: 2).allowsHitTesting(false)
+                 }
+             }
+             .frame(maxWidth: Self.columnMaxWidth).padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 6)
+             .frame(maxWidth: .infinity, alignment: .center)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -774,8 +984,7 @@ struct ChatView: View {
             transcript
             if chat.kind != "team" && !missing {
                 mentions
-                VStack(spacing: 6) {
-                    AutomationBarView(chatId: chat.id)
+                VStack(spacing: 4) {
                     if btwOpen {
                         BtwPopoutView(chat: chat, agentName: agent?.name ?? "Agent", initialQuestion: btwInitialQuestion, requestId: btwRequestId) {
                             btwOpen = false
@@ -791,6 +1000,7 @@ struct ChatView: View {
                             onClose: { slashDismissed = true }
                         )
                     }
+                    AutomationBarView(chatId: chat.id)
                     PromptQueueTray(
                         chatId: chat.id,
                         items: model.queues[chat.id] ?? [],
@@ -802,9 +1012,32 @@ struct ChatView: View {
                         onClearAll: { clearQueuedPrompts() }
                     )
                 }
+                .frame(maxWidth: Self.columnMaxWidth + 32)
+                .frame(maxWidth: .infinity, alignment: .center)
                 composer
             }
-        }.onAppear {
+        }
+        .onDrop(of: [.fileURL, .image], isTargeted: $droppingFiles) { providers in
+            handleDroppedProviders(providers)
+        }
+        .overlay {
+            if droppingFiles && chat.kind != "team" && !missing {
+                ZStack {
+                    Color.canvas.opacity(0.82)
+                    Text("Drop images or files to attach")
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Color.floating)
+                        .border(Color.primary.opacity(0.45))
+                }
+                .overlay {
+                    Rectangle().strokeBorder(Color.primary.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                }
+                .padding(10)
+                .allowsHitTesting(false)
+            }
+        }
+        .onAppear {
             draft = model.drafts[chat.id] ?? ""
             if !compact {
                 composing = true
@@ -839,18 +1072,13 @@ struct ChatView: View {
             }
         }
         .background(Color.canvas).navigationTitle(chat.title)
-        .overlay(alignment:.topTrailing) {
-            if !compact {
-                ChatMenu(chat:chat).fixedSize().padding(8).background(Color.floating).border(Color.primary.opacity(0.22)).padding(10)
-            }
-        }
         .sheet(isPresented:$calling) { if let agent { CallView(chat:chat,agent:agent) } }
         .modifier(WorkspaceInspector(compact:compact,profile:$profile,agent:agent,open:open,chat:chat))
         .onChange(of:model.requestedWorkspace,initial:true) { _,id in
             if !compact, id == chat.id { profile = true; model.requestedWorkspace = nil }
         }
         .onChange(of:model.requestedTab,initial:true) { _,key in
-            if !compact, let key, model.workspace?.chats[chat.agentId]?.contains(where:{$0.id == key}) == true { profile = true }
+            if !compact, let key, key == "Context" || key.hasPrefix("app:") || model.workspace?.chats[chat.agentId]?.contains(where:{$0.id == key}) == true { profile = true }
         }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.data],allowsMultipleSelection:true) { result in
             guard case .success(let urls) = result else { return }
@@ -876,7 +1104,7 @@ struct ChatView: View {
             } catch {}
         }
         .task(id: chat.id) {
-            lines = []
+            setLines([])
             loaded = false
             missing = false
             earlier = true
@@ -925,22 +1153,38 @@ struct WorkList: View {
     @State private var stepText = ""
     @State private var routineMode = "scheduled"
     @State private var addingEventTrigger = false
+    @State private var addingWatcher = false
+    @State private var addingPlaybook = false
     @State private var convertingRoutine: Item?
+    @State private var routineMenuId: String?
+
+    private func isPollingRoutine(_ item: Item) -> Bool {
+        if let hint = item.pollingHint {
+            if case .object = hint { return true }
+        }
+        let sched = ((item.schedule ?? "") + " " + (item.scheduleDisplay ?? "")).lowercased()
+        let text = ((item.name ?? "") + " " + (item.prompt ?? "")).lowercased()
+        let frequent = sched.contains("*/") || sched.contains("every minute") || sched.contains("every 2") || sched.contains("every 5") || sched.contains("every 10") || sched.contains("every 15") || sched.contains("every 30")
+        let looksLikeWatch = text.contains("check ") || text.contains("watch ") || text.contains("poll") || text.contains("inbox") || text.contains("gmail") || text.contains("github") || text.contains("slack") || text.contains("linear") || text.contains("stripe") || text.contains("sentry")
+        return frequent && looksLikeWatch
+    }
+
     func saveSteps(_ item:Item, toggle:String? = nil, append:String? = nil) {
         var steps:[[String:Any]] = (item.nextSteps ?? []).map { ["id":$0.id,"text":$0.text,"done":$0.id == toggle ? !$0.done : $0.done,"evidence":$0.id == toggle ? evidence : ($0.evidence ?? ""),"suggestedBy":$0.suggestedBy ?? "owner"] }
         if let append { steps.append(["text":append,"done":false]) }
         operating = true
         Task { defer { operating = false }; do { let _:Receipt = try await model.request("goals/" + item.id,["nextSteps":steps],method:"PATCH"); _ = await load() } catch { model.report(error) } }
     }
+    func runRequest(_ path: String, _ body: [String:Any] = [:], method: String = "POST") {
+        operating = true
+        Task {
+            defer { operating = false }
+            do { let _: Receipt = try await model.request(path, body, method: method); _ = await load() }
+            catch { model.report(error) }
+        }
+    }
     func action(_ label: String, _ path: String, _ body: [String:Any] = [:], method: String = "POST") -> some View {
-        Button(label) {
-            operating = true
-            Task {
-                defer { operating = false }
-                do { let _: Receipt = try await model.request(path, body, method: method); _ = await load() }
-                catch { model.report(error) }
-            }
-        }.disabled(operating)
+        Button(label) { runRequest(path, body, method: method) }.disabled(operating)
     }
     @ViewBuilder func controls(_ item: Item) -> some View {
         if section == "Goals" {
@@ -955,21 +1199,55 @@ struct WorkList: View {
                 action(item.status == "paused" ? "Resume" : "Pause","goals/\(item.id)",["status":item.status == "paused" ? "active" : "paused"],method:"PATCH")
             }
         } else if section == "Routines", let agent = item.agentId {
-            if let at = item.nextRunAt {
-                let tz = model.timezone
-                let tzLabel = model.timezoneIdentifier.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? model.timezoneIdentifier
-                Text("Next run · " + Date(timeIntervalSince1970:at/1000).formatted(Date.FormatStyle(date:.abbreviated,time:.shortened,locale:Locale(identifier:"en_GB"),timeZone:tz)) + " " + tzLabel)
+            HStack(spacing: 12) {
+                if let at = item.nextRunAt {
+                    let tz = model.timezone
+                    let tzLabel = model.timezoneIdentifier.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? model.timezoneIdentifier
+                    Text("Next · " + Date(timeIntervalSince1970:at/1000).formatted(Date.FormatStyle(date:.abbreviated,time:.shortened,locale:Locale(identifier:"en_GB"),timeZone:tz)) + " " + tzLabel)
+                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
+                if item.continuity == true {
+                    Text("Continuity on").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.sidebar, in: RoundedRectangle(cornerRadius: 0))
+                }
+                if let execution = item.execution {
+                    Label(execution.string("status"),systemImage:"clock").font(.caption)
+                }
             }
-            if item.continuity == true {
-                Text("Continuity · On (sees previous run’s output)").font(.caption).foregroundStyle(.secondary)
+            if let error = item.lastError { Text(error).font(.caption).foregroundStyle(.red) }
+
+            if isPollingRoutine(item) {
+                HStack(spacing: 10) {
+                    Text("Looks like a frequent polling loop — an event trigger runs instantly without idle checks.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Convert →") { convertingRoutine = item }.disabled(operating)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Color.canvas)
+                .border(Color.primary.opacity(0.18))
             }
-            if let execution = item.execution { Label(execution.string("status"),systemImage:"clock") }
-            if let error = item.lastError { Text(error).foregroundStyle(.red) }
-            HStack {
-                Button("Edit") { editorTarget = WorkEditTarget(item: item) }.disabled(operating); action("Run now","routines/\(item.id)/run?agentId=\(agent)")
+
+            HStack(spacing: 8) {
+                action("Run now","routines/\(item.id)/run?agentId=\(agent)")
                 action(item.enabled == true ? "Pause" : "Resume","routines/\(item.id)?agentId=\(agent)",["enabled": item.enabled != true],method:"PATCH")
-                action(item.continuity == true ? "Continuity: On" : "Continuity: Off","routines/\(item.id)?agentId=\(agent)",["continuity": item.continuity != true],method:"PATCH")
-                Button("Switch to event trigger") { convertingRoutine = item }.disabled(operating)
+                Spacer()
+                Button("⋯") {
+                    routineMenuId = (routineMenuId == item.id) ? nil : item.id
+                }
+                .accessibilityLabel("More actions for \(item.name ?? "routine")")
+                .actionPanel("Routine actions", isPresented: Binding(
+                    get: { routineMenuId == item.id },
+                    set: { if !$0 && routineMenuId == item.id { routineMenuId = nil } }
+                ), alignTrailing: true) {
+                    PanelAction("Edit schedule") { editorTarget = WorkEditTarget(item: item) }
+                    PanelAction(item.continuity == true ? "Turn continuity off" : "Turn continuity on") {
+                        runRequest("routines/\(item.id)?agentId=\(agent)", ["continuity": item.continuity != true], method: "PATCH")
+                    }
+                    PanelAction("Switch to event trigger") { convertingRoutine = item }
+                }
+                .disabled(operating)
             }
         } else if section == "Feed" {
             HStack {
@@ -1011,60 +1289,84 @@ struct WorkList: View {
     func create() { editorTarget = WorkEditTarget(item: nil) }
     @ViewBuilder func entry(_ item:Item) -> some View {
         let companionName = section == "Goals" ? model.workspace?.agents.first(where:{$0.id == item.agentId})?.name : nil
-        VStack(alignment:.leading,spacing:14) {
-            HStack {
-                RoomEyebrow(text:section == "Goals" ? (item.kind ?? "personal") + " goal" : singular)
-                Spacer(); Text(item.status == "active" ? "In progress" : (item.status ?? (item.enabled == false ? "Paused" : "Scheduled")).capitalized).font(.caption)
+        VStack(alignment:.leading,spacing:10) {
+            HStack(spacing:8) {
+                RoomEyebrow(text:section == "Goals" ? (item.kind ?? "personal") + " goal" : (item.scheduleDisplay ?? singular))
+                Spacer()
+                Text(item.status == "active" ? "In progress" : (item.status ?? (item.enabled == false ? "Paused" : "Scheduled")).capitalized)
+                    .font(.caption.monospaced()).foregroundStyle(.secondary)
             }
-            Text(item.title ?? item.name ?? section).font(.system(size:26,weight:.semibold))
-            if let detail = item.detail ?? item.goal ?? item.prompt, !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
+            Text(item.title ?? item.name ?? section).font(.system(size:19,weight:.semibold))
+            if let detail = item.detail ?? item.goal ?? item.prompt, !detail.isEmpty {
+                Text(detail).font(.system(size:13.5)).foregroundStyle(.secondary).lineLimit(3)
+            }
             if section == "Goals" {
-                HStack(spacing:18) {
-                    if let agent = model.workspace?.agents.first(where:{$0.id == item.agentId}) { CharacterPortrait(agent:agent,size:64,still:true) }
-                    VStack(alignment:.leading,spacing:6) {
-                        RoomEyebrow(text:item.status == "paused" ? "Ready when you are" : "Your next achievable step")
+                HStack(spacing:14) {
+                    if let agent = model.workspace?.agents.first(where:{$0.id == item.agentId}) { CharacterPortrait(agent:agent,size:52,still:true) }
+                    VStack(alignment:.leading,spacing:4) {
+                        RoomEyebrow(text:item.status == "paused" ? "Ready when you are" : "Next step")
                         Text(item.nextSteps?.first(where:{!$0.done})?.text ?? "Choose a first milestone, or ask your companion for a suggestion.")
+                            .font(.system(size:13.5))
                         if let name = companionName { DiscussItem(section:"goals",id:item.id,agent:item.agentId,title:"Plan with " + name) }
                     }
-                }.roomCard()
-                if let steps = item.nextSteps, !steps.isEmpty { Text("\(steps.filter(\.done).count) of \(steps.count) milestones complete").font(.caption) }
+                }
+                .padding(12)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .background(Color.canvas)
+                .border(Color.primary.opacity(0.1))
+
+                if let steps = item.nextSteps, !steps.isEmpty {
+                    Text("\(steps.filter(\.done).count) of \(steps.count) milestones complete").font(.caption).foregroundStyle(.secondary)
+                }
                 DisclosureGroup("Plan & evidence") { controls(item) }
             } else { controls(item) }
             if section == "Routines" { RoutineHistory(item:item) }
             if companionName == nil {
                 DiscussItem(section:section.lowercased(),id:item.id,agent:item.agentId)
             }
-        }.roomCard()
+        }.roomCard(compact:true)
     }
     var body: some View {
         let goals = section == "Goals", routines = section == "Routines"
         let tzDisplay = model.timezoneIdentifier.replacingOccurrences(of: "/", with: " / ").replacingOccurrences(of: "_", with: " ")
         RoomPage(title:section,
-            subtitle:goals ? "Small steps towards something that matters" : routines ? "Scheduled work and event-driven triggers" : "Compare approaches on real evidence before choosing one",
-            eyebrow:goals ? "Make room for progress" : routines ? (routineMode == "events" ? "EVENT-DRIVEN AUTOMATION" : tzDisplay) : "The workshop",
-            heading:goals ? "What’s your next step?" : routines ? (routineMode == "events" ? "React when things happen" : "Your day, in motion") : "A question. A few possibilities.",
-            introduction:goals ? "A clear outcome, a companion and a path you can change." : routines ? (routineMode == "events" ? "Fire agents automatically on webhooks, Knowledge Vault changes, Feed matches, or completed runs." : "Scheduled work has a place. So does anything that needs you.") : "Explore the trade-offs before changing anything.") {
+            subtitle:goals ? "Small steps towards something that matters" : routines ? "Scheduled work, event triggers, watchers, and multi-step playbooks" : "Compare approaches on real evidence before choosing one",
+            eyebrow:goals ? "" : routines ? (routineMode == "events" ? "EVENT-DRIVEN AUTOMATION" : routineMode == "watchers" ? "STATEFUL WATCHERS" : routineMode == "playbooks" ? "MULTI-STEP WORKFLOWS" : tzDisplay) : "",
+            heading:goals ? "" : routines ? "" : "",
+            introduction:"") {
                 HStack(spacing: 8) {
                     if routines {
-                        SquareSegments(label: "Routine mode", selection: $routineMode, options: [("scheduled", "Scheduled"), ("events", "Event Triggers")])
+                        SquareSegments(label: "Routine mode", selection: $routineMode, options: [("scheduled", "Scheduled"), ("events", "Events"), ("watchers", "Watchers"), ("playbooks", "Playbooks")])
                     }
                     Button {
                         if routines && routineMode == "events" { addingEventTrigger.toggle() }
+                        else if routines && routineMode == "watchers" { addingWatcher.toggle() }
+                        else if routines && routineMode == "playbooks" { addingPlaybook.toggle() }
                         else { create() }
                     } label: {
-                        Label(routines && routineMode == "events" ? (addingEventTrigger ? "Close" : "New trigger") : "New " + singular, systemImage: "plus")
+                        Label(
+                            routines && routineMode == "events" ? (addingEventTrigger ? "Close" : "New trigger") :
+                            routines && routineMode == "watchers" ? (addingWatcher ? "Close" : "New watcher") :
+                            routines && routineMode == "playbooks" ? (addingPlaybook ? "Close" : "New playbook") :
+                            "New " + singular,
+                            systemImage: "plus"
+                        )
                     }.buttonStyle(RoomControlStyle(primary:true))
                 }
             } content: {
                 if routines && routineMode == "events" {
                     EventRoutinesPanel(showCreateForm: $addingEventTrigger)
+                } else if routines && routineMode == "watchers" {
+                    WatchersPanelView(showCreateForm: $addingWatcher)
+                } else if routines && routineMode == "playbooks" {
+                    PlaybooksView(showCreateForm: $addingPlaybook)
                 } else {
                     if !loadError.isEmpty {
                         HStack {
                             Text(loadError).foregroundStyle(.red)
                             Spacer()
                             Button("Retry") { Task { _ = await load() } }
-                        }.roomCard()
+                        }.roomCard(compact:true)
                     }
                     if !scheduleIssues.isEmpty { Text(scheduleIssues); Button("Retry") { Task { _ = await load() } } }
                     if let items {
@@ -1073,30 +1375,34 @@ struct WorkList: View {
                             entry(latest)
                         } else if items.isEmpty {
                             VStack(spacing:10) {
-                                Image(systemName:goals ? "target" : routines ? "clock" : "flask").font(.system(size:28))
+                                Image(systemName:goals ? "target" : routines ? "clock" : "flask").font(.system(size:26))
                                 Text(goals ? "Start with something you care about" : "No " + section.lowercased() + " yet").font(.headline)
-                                Text(goals ? "Choose an outcome. Your agent can help you find a manageable first step." : routines ? "Turn a regular request into a schedule. Your agent keeps the same permissions and asks when approval is needed." : "Describe a change to a project and two or more ways of doing it. An agent builds each in its own branch, your check command is run against each, and you pick the winner.").foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:460)
-                                if goals || routines { Button(goals ? "Create your first goal" : "Plan a routine",action:create) }
-                            }.frame(maxWidth:.infinity).padding(24)
+                                Text(goals ? "Choose an outcome. Your agent can help you find a manageable first step." : routines ? "Turn a regular request into a schedule. Your agent keeps the same permissions and asks when approval is needed." : "Describe a change to a project and two or more ways of doing it. An agent builds each in its own branch, your check command is run against each, and you pick the winner.").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:460)
+                                if goals || routines { Button(goals ? "Create your first goal" : "Plan a routine",action:create).buttonStyle(RoomControlStyle(primary:true)) }
+                            }.frame(maxWidth:.infinity).padding(24).detailSurface()
                         } else if routines {
                             let upcomingLabel = "Coming up · " + model.timezoneIdentifier
                             ForEach(["Right now", upcomingLabel, "On hold"],id:\.self) { group in
                                 let entries = items.filter { group == "Right now" ? $0.execution != nil : $0.execution == nil && ($0.enabled == true) == (group != "On hold") }
-                                if !entries.isEmpty || group == "Right now" {
+                                if !entries.isEmpty {
                                     RoomEyebrow(text:group)
-                                    if entries.isEmpty { Text("No routines running").font(.title3.bold()) }
                                     ForEach(entries) { entry($0) }
                                 }
                             }
                         } else { ForEach(items) { entry($0) } }
                     } else if loadError.isEmpty { ProgressView() }
                 }
-            }.task {
+            }.task(id: "\(section):\(routineMode)") {
+                if routines && routineMode != "scheduled" { return }
                 var interval: Double = 5.0
                 repeat {
                     let ok = await load()
                     if !routines && section != "Experiments" { break }
-                    interval = ok ? 5.0 : min(30.0, interval * 2)
+                    let hasActive = routines
+                        ? (items?.contains { $0.execution != nil } == true)
+                        : (items?.contains { $0.status == "running" } == true)
+                    let baseInterval = hasActive ? 5.0 : 30.0
+                    interval = ok ? baseInterval : min(30.0, max(5.0, interval * 2))
                     try? await Task.sleep(for:.seconds(interval))
                 } while !Task.isCancelled
             }
@@ -1191,26 +1497,51 @@ struct Root: View {
         let selected = model.activeWorkspaceChat.map { !isAgent && chat.id == $0 } ?? (selection == key)
         let needsAttention = isAgent && (model.workspace?.notifications.contains { !$0.read && ($0.agentId == agent.id || ($0.agentId == nil && agent.isMain)) } == true || model.workspace?.pendingApprovals.contains { $0.agentId == agent.id } == true)
         let pinned = isAgent ? agent.pinned || agent.isMain : chat.pinPosition != nil
+        let tileAccent = agent.adaptiveAccent
         return Button { show(chat,asAgent:isAgent) } label: {
-            let layout = pinned ? AnyLayout(VStackLayout(spacing:10)) : AnyLayout(HStackLayout(spacing:10))
-            layout {
-                ChatPortrait(chat:chat,agent:agent,size:pinned ? 54 : 34,showMain:isAgent).overlay(alignment: .bottomTrailing) {
-                    if !isAgent { Image(systemName: chat.pinPosition == nil ? "bubble.left.fill" : "pin.fill").font(.system(size:pinned ? 9 : 7)).frame(width:pinned ? 16 : 12,height:pinned ? 16 : 12).background(Color.floating).border(Color.primary.opacity(0.22)).offset(x:5,y:5) }
-                }.overlay(alignment:.topTrailing) {
-                    let unread = isAgent ? agent.unread : chat.unread
-                    if unread > 0 && (!selected || activeState == .inactive) && !needsAttention { Rectangle().fill(Color.red).frame(width:9,height:9).accessibilityLabel("Unread messages") }
-                }
-                VStack(alignment:pinned ? .center : .leading,spacing:3) {
-                    Text(isAgent ? title.uppercased() : title).font(.system(size:13,weight:.regular)).lineLimit(1).minimumScaleFactor(pinned ? 0.75 : 1).padding(.horizontal,pinned ? 4 : 0)
-                    if !pinned, let preview = chat.lastPreview, !preview.isEmpty { Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                }
-                if !pinned { Spacer(minLength:0) }
-            }.padding(.horizontal,pinned ? 0 : 8).frame(maxWidth: .infinity, minHeight:pinned ? 106 : 56)
-              .background(selected ? Color.floating : .clear, in: RoundedRectangle(cornerRadius:0))
-              .overlay { if selected { Rectangle().strokeBorder(Color.primary.opacity(0.85)).allowsHitTesting(false) } }
-              .overlay(alignment:.leading) { if selected && !pinned { Rectangle().fill(Color.secondary).frame(width:4,height:14).allowsHitTesting(false) } }
-              .contentShape(Rectangle())
-              .interfaceMotion(selected)
+            HoverTrackBox { hoverLook in
+                let layout = pinned ? AnyLayout(VStackLayout(spacing:10)) : AnyLayout(HStackLayout(spacing:10))
+                layout {
+                    ChatPortrait(chat:chat,agent:agent,size:pinned ? 54 : 34,showMain:isAgent,externalHoverLook:hoverLook).overlay(alignment: .bottomTrailing) {
+                        if !isAgent { Image(systemName: chat.pinPosition == nil ? "bubble.left.fill" : "pin.fill").font(.system(size:pinned ? 9 : 7)).frame(width:pinned ? 16 : 12,height:pinned ? 16 : 12).background(Color.floating).border(Color.primary.opacity(0.22)).offset(x:5,y:5) }
+                    }.overlay(alignment:.topTrailing) {
+                        let unread = isAgent ? agent.unread : chat.unread
+                        if unread > 0 && (!selected || activeState == .inactive) && !needsAttention { Rectangle().fill(Color.red).frame(width:9,height:9).accessibilityLabel("Unread messages") }
+                    }
+                    VStack(alignment:pinned ? .center : .leading,spacing:3) {
+                        Text(isAgent ? title.uppercased() : title).font(.system(size:13,weight:.regular)).lineLimit(1).minimumScaleFactor(pinned ? 0.75 : 1).padding(.horizontal,pinned ? 4 : 0)
+                        if !pinned, let preview = chat.lastPreview, !preview.isEmpty { Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                    if !pinned { Spacer(minLength:0) }
+                }.padding(.horizontal,pinned ? 0 : 8).frame(maxWidth: .infinity, minHeight:pinned ? 106 : 56)
+                  .background {
+                      if selected {
+                          ZStack {
+                              Color.floating
+                              if agent.hasCustomAccent { tileAccent.opacity(0.08) }
+                          }
+                      }
+                  }
+                  .overlay {
+                      if selected {
+                          Rectangle()
+                              .strokeBorder(agent.hasCustomAccent ? tileAccent.opacity(0.58) : Color.primary.opacity(0.85))
+                              .allowsHitTesting(false)
+                      }
+                  }
+                  .overlay(alignment: .top) {
+                      if selected && pinned {
+                          Rectangle().fill(tileAccent).frame(height: 2).allowsHitTesting(false)
+                      }
+                  }
+                  .overlay(alignment:.leading) {
+                      if selected && !pinned {
+                          Rectangle().fill(tileAccent).frame(width: 3).allowsHitTesting(false)
+                      }
+                  }
+                  .contentShape(Rectangle())
+                  .interfaceMotion(selected)
+            }
         }.buttonStyle(.plain).help(title)
          .overlay(alignment:pinned ? .topLeading : .topTrailing) {
              if needsAttention {
@@ -1526,7 +1857,45 @@ struct Root: View {
         .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
         .tint(Color.controlFocus)
         .fontDesign(.monospaced).buttonStyle(RoomControlStyle()).textFieldStyle(DetailField()).toggleStyle(TerminalToggle())
-        .onAppear { BlockCaret.shared.start() }
+        .onAppear {
+            BlockCaret.shared.start()
+            #if !NATIVE_TEST
+            KanoNotificationCenter.shared.configure(model: model)
+            KanoQuickBar.shared.configure(model: model)
+            #endif
+        }
+        .onOpenURL { url in
+            guard url.scheme?.lowercased() == "kano" else { return }
+            let host = (url.host ?? "").lowercased()
+            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let textParam = comps?.queryItems?.first(where: { $0.name == "text" || $0.name == "prompt" || $0.name == "q" })?.value
+            switch host {
+            case "quickbar":
+                #if !NATIVE_TEST
+                KanoQuickBar.shared.show(prefill: textParam)
+                #endif
+            case "ask":
+                if let text = textParam, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let mainAgent = model.workspace?.agents.first(where: { $0.isMain }) ?? model.workspace?.agents.first,
+                   let mainChat = model.workspace?.chats[mainAgent.id]?.first(where: { $0.kind == "main" }) {
+                    model.destination = mainChat.id
+                    Task {
+                        let _: Receipt? = try? await model.request("chats/\(mainChat.id)/messages", ["text": text])
+                    }
+                } else {
+                    #if !NATIVE_TEST
+                    KanoQuickBar.shared.show(prefill: textParam)
+                    #endif
+                }
+            case "chat":
+                let chatId = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                if !chatId.isEmpty { model.destination = chatId }
+            case "routines", "watchers":
+                selection = "Routines"
+            default:
+                break
+            }
+        }
     }
 }
 #if !NATIVE_TEST

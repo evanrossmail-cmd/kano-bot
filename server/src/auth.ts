@@ -73,36 +73,23 @@ export function destroySession(c: Context) {
   if (t) db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(sha256(t));
   deleteCookie(c, COOKIE, { path: '/' });
 }
-function validToken(t: string | undefined): boolean {
-  if (!t) return false;
+function lookupSession(t: string | undefined): { hash: string; lastSeenAt: number; expiresAt: number; ts: number } | null {
+  if (!t) return null;
   const hash = sha256(t);
   const ts = now();
-  const r = db.prepare('SELECT last_seen_at FROM auth_sessions WHERE token_hash=? AND expires_at>?').get(hash, ts) as { last_seen_at: number } | undefined;
-  if (!r) return false;
+  const r = db.prepare('SELECT last_seen_at, expires_at FROM auth_sessions WHERE token_hash=? AND expires_at>?').get(hash, ts) as { last_seen_at: number; expires_at: number } | undefined;
+  if (!r) return null;
   if (ts - r.last_seen_at >= 60_000) db.prepare('UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=?').run(ts, hash);
-  return true;
+  return { hash, lastSeenAt: r.last_seen_at, expiresAt: r.expires_at, ts };
 }
 /** The signed-in session behind this request, as the hash it is stored under; null when not signed in. */
 export function currentSessionHash(c: Context): string | null {
-  const t = getCookie(c, COOKIE);
-  return validToken(t) ? sha256(t!) : null;
-}
-/**
- * Staying signed in: a session that is still being used is renewed once it is past
- * half its life, so a browser you use regularly is not signed out every 30 days.
- */
-function renewIfAgeing(c: Context) {
-  const t = getCookie(c, COOKIE);
-  if (!t) return;
-  const r = db.prepare('SELECT expires_at FROM auth_sessions WHERE token_hash=?').get(sha256(t)) as { expires_at: number } | undefined;
-  if (!r || r.expires_at - now() > TTL_MS / 2) return;
-  db.prepare('UPDATE auth_sessions SET expires_at=? WHERE token_hash=?').run(now() + TTL_MS, sha256(t));
-  setCookie(c, COOKIE, t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: TTL_MS / 1000, secure: isHttps(c) });
+  return lookupSession(getCookie(c, COOKIE))?.hash ?? null;
 }
 export function ownerFromCookieHeader(cookieHeader: string | undefined): boolean {
   const m = cookieHeader?.split(/;\s*/).find((p) => p.startsWith(`${COOKIE}=`));
   if (!m) return false;
-  try { return validToken(decodeURIComponent(m.slice(COOKIE.length + 1))); } catch { return false; }
+  try { return !!lookupSession(decodeURIComponent(m.slice(COOKIE.length + 1))); } catch { return false; }
 }
 
 /** True when the TCP connection comes from this machine. Reverse proxies (Tailscale Serve) connect from loopback too, so forwarded headers are checked as well. */
@@ -126,7 +113,13 @@ export const sameOriginGuard: MiddlewareHandler = async (c, next) => {
 };
 
 export const requireOwner: MiddlewareHandler = async (c, next) => {
-  if (!validToken(getCookie(c, COOKIE))) return c.json({ error: 'unauthenticated' }, 401);
-  renewIfAgeing(c);
+  const t = getCookie(c, COOKIE);
+  const sess = lookupSession(t);
+  if (!sess) return c.json({ error: 'unauthenticated' }, 401);
+  // Staying signed in: renew once past half its life so active browsers stay signed in.
+  if (t && sess.expiresAt - sess.ts <= TTL_MS / 2) {
+    db.prepare('UPDATE auth_sessions SET expires_at=? WHERE token_hash=?').run(sess.ts + TTL_MS, sess.hash);
+    setCookie(c, COOKIE, t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: TTL_MS / 1000, secure: isHttps(c) });
+  }
   await next();
 };

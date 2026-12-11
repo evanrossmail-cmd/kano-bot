@@ -7,6 +7,7 @@ import { MessageCircle, ArrowLeft, ArrowRight, Blocks, Brain, Newspaper, Target,
 import type { Agent, Chat } from '@shared/types';
 import { GroupAvatar } from '../avatar/Avatar';
 import { api, errorText } from '../lib/api';
+import { agentVars } from '../lib/colors';
 import { useNow } from '../lib/hooks';
 import { activityLine } from '../lib/mood';
 import { agentLive, chatLive, sharedChats, workspaceOf, useStore, type View } from '../store';
@@ -171,6 +172,7 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
     return (
       <div
         key={a.id} role="listitem" className={`atile${active ? ' is-selected' : ''}${dragId === a.id ? ' is-dragging' : ''}${overId === a.id && dragId && dragId !== a.id ? ' is-over' : ''}`}
+        style={agentVars(a.avatarColor)}
         draggable={drag}
         onDragStart={drag ? (e: DragEvent) => { wasDragged.current = true; setDragId(a.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', a.id); } : undefined}
         onDragEnd={() => { setDragId(null); setOverId(null); setTimeout(() => { wasDragged.current = false; }, 0); }}
@@ -198,8 +200,10 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
       (c.kind === 'main' ? !workspace.open || workspace.active === 'main' : workspace.open && workspace.active === 'chat:' + c.id)));
     const title = convoTitle(c, agents);
     const preview = chatLive(live, c.id).length ? 'Working…' : c.lastPreview;
+    const owner = agents.find((a) => a.id === c.agentId);
     return (
       <div key={`chat:${c.id}`} role="listitem" className={`atile atile--chat${active ? ' is-selected' : ''}`}
+        style={owner ? agentVars(owner.avatarColor) : undefined}
         onContextMenu={e => showChatMenu(c, e)} draggable={isPinned}
         onDragStart={e => e.dataTransfer.setData('application/kano-chat-pin', c.id)}
         onDragOver={e => { if (isPinned && e.dataTransfer.types.includes('application/kano-chat-pin')) e.preventDefault(); }}

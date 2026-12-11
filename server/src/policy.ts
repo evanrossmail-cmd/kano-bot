@@ -1,5 +1,5 @@
 import { appendRow, getRow, patchRow } from './chats.js';
-import { db, getSetting, now, setSetting } from './db.js';
+import { db, deleteSetting, getSetting, now, setSetting } from './db.js';
 import { hermes } from './hermes/cli.js';
 import { HermesError, hermesClient } from './hermes/client.js';
 import { hub } from './lib/hub.js';
@@ -83,7 +83,7 @@ export function getAgentAutonomy(agentId: string): AutonomyProfile | null {
 
 export function setAgentAutonomy(agentId: string, profile: Partial<AutonomyProfile> | null): AutonomyProfile | null {
   if (profile === null) {
-    db.prepare('DELETE FROM settings WHERE key=?').run(`autonomy.agent:${agentId}`);
+    deleteSetting(`autonomy.agent:${agentId}`);
   } else {
     const cur = getAgentAutonomy(agentId) ?? getGlobalAutonomy();
     const next = normalizeAutonomyProfile({
@@ -121,11 +121,12 @@ export function autonomyState(agentIds: string[]): AutonomyState {
 
 export function toolCategory(tool: string): ToolCategory {
   const t = tool.toLowerCase();
-  if (t === 'terminal' || t === 'bash' || t === 'shell' || t === 'code_execution' || t.startsWith('execute_') || t === 'device_exec') return 'terminal';
-  if (t.startsWith('computer_') || t === 'computer_use' || t.startsWith('browser') || t === 'device_handoff' || t === 'devices_list') return 'computer';
+  if (t === 'terminal' || t === 'bash' || t === 'shell' || t === 'code_execution' || t.startsWith('execute_') || t === 'device_exec' || t.startsWith('sandbox_') || t.startsWith('forge_')) return 'terminal';
+  if (t.startsWith('computer_') || t === 'computer_use' || t.startsWith('browser') || t === 'device_handoff' || t === 'devices_list' || t.startsWith('mac_clipboard_') || t === 'mac_active_context') return 'computer';
   if (t.startsWith('vault_') || t.startsWith('memory_') || t.startsWith('brain_') || t.includes('remember') || t.includes('forget') || t.includes('recall') || t === 'find_vault_login' || t === 'get_owner_profile' || t === 'list_secrets') return 'vault';
-  if (t.includes('file') || t === 'patch' || t.startsWith('edit_') || t.startsWith('write_') || t.startsWith('read_')) return 'files';
-  if (t.startsWith('web_') || t === 'x_search' || t.startsWith('fetch_') || t.includes('search')) return 'web';
+  if (t.includes('file') || t === 'patch' || t.startsWith('edit_') || t.startsWith('write_') || t.startsWith('read_') || t === 'inspect_attachment' || t === 'export_file' || t.startsWith('mac_finder_') || t.startsWith('mac_spotlight_') || t === 'local_watch_manage') return 'files';
+  if (t.startsWith('mcp_') || t.startsWith('mac_') || t.includes('playbook') || t === 'generate_image') return 'apps';
+  if (t.startsWith('web_') || t === 'x_search' || t.startsWith('fetch_') || t.includes('search') || t === 'deep_research' || t.includes('watcher')) return 'web';
   return 'apps';
 }
 
@@ -341,7 +342,15 @@ export function openApproval(ctx: { run: { id: string }; chat: Chat; agent: Agen
   const row = appendRow(ctx.chat.id, 'card', card, { unread: true });
   db.prepare('INSERT INTO approvals(id,run_id,chat_id,agent_id,row_seq,tool,title,detail,payload,payload_hash,facets,status,hermes_prompt_id,hermes_generation,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .run(id, ctx.run.id, ctx.chat.id, ctx.agent.id, row.seq, tool, title, detail, JSON.stringify(payload), hash, isKano && pending!.policy.facets ? JSON.stringify(pending!.policy.facets) : null, 'pending', ev.prompt_id, ev.execution_generation, ts);
-  notify({ kind: 'approval', text: `${ctx.agent.name} needs your approval: ${title}`, agentId: ctx.agent.id, chatId: ctx.chat.id });
+  notify({
+    kind: 'approval',
+    title: `${ctx.agent.name} needs approval`,
+    text: title,
+    agentId: ctx.agent.id,
+    chatId: ctx.chat.id,
+    category: 'kano.approval',
+    metadata: { approvalId: id },
+  });
   return toApproval(db.prepare('SELECT * FROM approvals WHERE id=?').get(id));
 }
 

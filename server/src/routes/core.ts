@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import {
@@ -8,7 +9,7 @@ import { getAttachment, saveAttachment } from '../attachments.js';
 import { changePassphrase, checkPassphrase, createOwner, createSession, currentSessionHash, destroySession, isLoopback, ownerExists, ownerFromCookieHeader, ownerName, requireOwner } from '../auth.js';
 import { changeChatPin, allLive, clearLiveForChat, createChat, ensureMainChat, getChat, getRow, listChats, listRows, markRead, patchRow, searchRows, sessionIdFor, updateChat } from '../chats.js';
 import { config } from '../config.js';
-import { db, getSetting, now, setSetting, upgradedAccount } from '../db.js';
+import { db, deleteSettingsByPrefix, getSetting, now, setSetting, upgradedAccount } from '../db.js';
 import { registerConnectedClient, touchConnectedClient } from '../devices.js';
 import { addAllowedOrigin, beginGoogle, clearGoogleConfig, finishGoogle, googleSignInReady, googleStatus, removeAllowedOrigin, setGoogleConfig, unlinkGoogle } from '../identity.js';
 import { discardDraft, previewSend, saveDraft, sendDraft } from '../drafts.js';
@@ -20,7 +21,9 @@ import { log } from '../lib/log.js';
 import { forgetModelCache, providerOptions, validateModel } from '../models.js';
 import { listNotifications, markNotificationsRead } from '../notifications.js';
 import { addRule, deleteRule, listApprovals, listRules, pauseState, resolveApproval, setPaused } from '../policy.js';
+import { onOwnerPresence } from '../proactive/pulse.js';
 import { answerQuestion } from '../questions.js';
+import { answerElicitation, cancelTaskFromCard } from '../mcp-interactive.js';
 import { armQueuedPrompts, clearQueuedPrompts, dispatchQueuedPrompt, drainAllQueuedPrompts, enqueuePrompt, listQueuedPrompts, removeQueuedPrompt, updateQueuedPrompt } from '../prompt-queue.js';
 import { listRequests } from '../requests.js';
 import { activeRuns, getRun, getRunRow, hermesRunIdOf, limits, listRuns, pump, stopChat, stopRun, stopTree } from '../runs.js';
@@ -29,6 +32,7 @@ import { executeSlashCommand, stopAllChatAutomations } from '../slash.js';
 import { terminalTarget } from '../terminal.js';
 import type { MessageBody, ServerEvent } from '../types.js';
 import { agentOf, bad, body, chatOf, fail, notFound, str, strList } from './util.js';
+import { AGENT_PRESETS } from '../presets.js';
 
 const bootId = token(6);
 
@@ -247,6 +251,7 @@ coreApi.get('/events', (c) => {
   const userAgent = c.req.header('user-agent') ?? '';
   return streamSSE(c, async (stream) => {
     const unregisterClient = registerConnectedClient({ id: clientId, name: clientName, platform, userAgent });
+    onOwnerPresence('sse_connect');
     let queue: ServerEvent[] = [{ type: 'hello', serverTime: Date.now(), bootId }];
     let head = 0;
     let wake: (() => void) | null = null;
@@ -334,9 +339,12 @@ coreApi.post('/agents', async (c) => {
     name: str(b.name, 40), role: str(b.role, 80), description: str(b.description, 600), avatarShape: str(b.avatarShape, 20), avatarColor: str(b.avatarColor, 20),
     provider: b.provider !== undefined ? str(b.provider, 60) : undefined, model: b.model !== undefined ? str(b.model, 120) : undefined, effort: b.effort !== undefined ? str(b.effort, 12) : undefined,
     pinned: !!b.pinned, execTarget: ['remote', 'local', 'host', 'none'].includes(b.execTarget) ? b.execTarget : undefined, isMain: !mainAgent(),
+    preset: b.preset !== undefined ? str(b.preset, 40) : undefined,
   });
   return c.json(agent, 201);
 });
+
+coreApi.get('/agent-presets', (c) => c.json(AGENT_PRESETS));
 
 /** The order of agents in the sidebar, as a full list of ids. The main agent always stays first. */
 coreApi.put('/agents/order', async (c) => {
@@ -505,7 +513,7 @@ coreApi.delete('/chats/:id', async (c) => {
     db.prepare('DELETE FROM email_drafts WHERE chat_id=?').run(chat.id);
     db.prepare('DELETE FROM approvals WHERE chat_id=?').run(chat.id);
     db.prepare("DELETE FROM links WHERE (from_type='chat' AND from_id=?) OR (to_type='chat' AND to_id=?)").run(chat.id, chat.id);
-    db.prepare("DELETE FROM settings WHERE key LIKE ?").run(`notes:${chat.id}:%`);
+    deleteSettingsByPrefix(`notes:${chat.id}:`);
     db.prepare('UPDATE agents SET active_chat_id=NULL WHERE active_chat_id=?').run(chat.id);
     db.prepare('DELETE FROM chats WHERE id=?').run(chat.id);
   })();
@@ -633,6 +641,22 @@ coreApi.post('/chats/:id/rows/:seq/answer', async (c) => {
   return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status);
 });
 
+// An MCP server asked the owner for input mid-call (elicitation): accept with the form's answers, decline, or cancel.
+coreApi.post('/chats/:id/rows/:seq/elicit', async (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  const b = await body(c);
+  const r = answerElicitation(chat.id, Number(c.req.param('seq')), str(b.action, 20), b.content);
+  return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status);
+});
+
+coreApi.post('/chats/:id/rows/:seq/cancel-task', async (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  const r = await cancelTaskFromCard(chat.id, Number(c.req.param('seq')));
+  return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status);
+});
+
 coreApi.post('/chats/:id/rows/:seq/react', async (c) => {
   const chat = chatOf(c);
   const seq = Number(c.req.param('seq'));
@@ -677,15 +701,26 @@ coreApi.post('/chats/:id/attachments', async (c) => {
   if (!files.length) return bad(c, 'No file was uploaded.');
   try { return c.json(await Promise.all(files.map((f) => saveAttachment(chat.id, f))), 201); } catch (e) { return fail(c, e, 400); }
 });
-coreApi.get('/attachments/:id', (c) => {
+coreApi.get('/attachments/:id', async (c) => {
   const a = getAttachment(c.req.param('id'));
-  if (!a || !fs.existsSync(a.path)) return notFound(c);
+  if (!a) return notFound(c);
+  let st: fs.Stats;
+  try { st = await fs.promises.stat(a.path); } catch { return notFound(c); }
+  const etag = `"att-${a.id}-${st.size}"`;
+  if (c.req.header('if-none-match') === etag) {
+    return new Response(null, { status: 304, headers: { etag, 'cache-control': 'private, max-age=31536000, immutable' } });
+  }
   const inline = /^(image\/(png|jpeg|gif|webp)|application\/pdf|text\/plain)$/.test(a.mime);
-  return new Response(fs.readFileSync(a.path), {
+  const stream = Readable.toWeb(fs.createReadStream(a.path)) as ReadableStream;
+  return new Response(stream, {
     headers: {
       'content-type': inline ? a.mime : 'application/octet-stream',
+      'content-length': String(st.size),
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.name)}`,
-      'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=3600',
+      etag,
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+      'cache-control': 'private, max-age=31536000, immutable',
     },
   });
 });

@@ -63,6 +63,14 @@ struct CharacterPicker:View {
         }.frame(maxWidth:480,alignment:.leading).padding(.vertical,4)
     }
 }
+struct AgentPreset:Decodable,Identifiable {
+    let id:String
+    let label:String
+    let role:String
+    let summary:String
+    let description:String
+    let execTarget:String
+}
 struct NewNativeAgent:View {
     @EnvironmentObject var model:Model
     @Environment(\.dismiss) var dismiss
@@ -74,6 +82,8 @@ struct NewNativeAgent:View {
     @State private var colour:String
     @State private var pinned = false
     @State private var busy = false
+    @State private var presets:[AgentPreset] = []
+    @State private var presetId = ""
     let created:(Agent) -> Void
     init(count:Int,created:@escaping (Agent) -> Void) {
         self.created = created
@@ -83,19 +93,58 @@ struct NewNativeAgent:View {
     func create() async {
         busy = true; defer { busy = false }
         do {
-            let agent:Agent = try await model.request("agents",["name":name.trimmingCharacters(in:.whitespacesAndNewlines),"role":role,"description":purpose,"avatarShape":shape,"avatarColor":colour,"pinned":pinned])
+            var payload:[String:Any] = ["name":name.trimmingCharacters(in:.whitespacesAndNewlines),"role":role,"description":purpose,"avatarShape":shape,"avatarColor":colour,"pinned":pinned]
+            if !presetId.isEmpty { payload["preset"] = presetId }
+            let agent:Agent = try await model.request("agents",payload)
             await model.connect(); created(agent)
         } catch { self.error = error.localizedDescription }
+    }
+    var preset:AgentPreset? { presets.first { $0.id == presetId } }
+    /// Choosing a preset fills Role and the purpose when they are empty or still the previous preset's; typed text is kept.
+    func choose(_ id:String) {
+        let previous = preset
+        let next = presets.first { $0.id == id }
+        presetId = next?.id ?? ""
+        if role.trimmingCharacters(in:.whitespaces).isEmpty || role == previous?.role { role = next?.role ?? "" }
+        if purpose.trimmingCharacters(in:.whitespaces).isEmpty || purpose == previous?.description { purpose = next?.description ?? "" }
+    }
+    func presetCard(_ title:String,_ detail:String,on:Bool,action:@escaping () -> Void) -> some View {
+        Button(action:action) {
+            VStack(alignment:.leading,spacing:3) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            .frame(maxWidth:.infinity,minHeight:52,alignment:.topLeading).padding(10)
+            .background(on ? Color.primary.opacity(0.10) : Color.primary.opacity(0.03))
+            .overlay { Rectangle().stroke(Color.primary.opacity(on ? 0.45 : 0.12),lineWidth:1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
             Text("New agent").font(.title2.bold())
             CharacterPicker(shape:$shape,colour:$colour)
-            TextField("Name",text:$name); TextField("Role",text:$role)
+            TextField("Name",text:$name)
+            if !presets.isEmpty {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("Start from").font(.caption).foregroundStyle(.secondary)
+                    LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],spacing:8) {
+                        presetCard("Blank","The standard tools. You describe the role.",on:presetId.isEmpty) { choose("") }
+                        ForEach(presets) { p in presetCard(p.label,p.summary,on:p.id == presetId) { choose(p.id) } }
+                    }
+                    if let p = preset, p.execTarget == "local" {
+                        Text("\(p.label) agents run commands on this Mac, starting in their own workspace folder. Their file tools can only read and write inside that folder.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }
+                }
+            }
+            TextField("Role",text:$role)
             TextField("What it is for",text:$purpose,axis:.vertical).lineLimit(2...4)
             Toggle("Pin to the top of the sidebar",isOn:$pinned)
             if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
             HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Create agent") { Task { await create() } }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
         }.settingsTypography().padding(24).background(Color.detailBody).frame(width:540).disabled(busy)
+        .task { presets = (try? await model.request("agent-presets", method:"GET")) ?? [] }
     }
 }

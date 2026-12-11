@@ -170,7 +170,50 @@ export type CardBody =
       status: 'pending' | 'answered' | 'expired'; answer?: string;
     }
   | { type: 'card'; card: 'items'; kind: RichKind; title?: string; items: RichItem[] }
-  | { type: 'card'; card: 'setup'; need: 'model' | 'computer' | 'orgo' | 'composio' | 'xai' | 'honcho'; title: string; detail: string };
+  | {
+      type: 'card'; card: 'artifact'; artifactId: string; title: string;
+      kind: 'html' | 'svg' | 'table' | 'chart' | 'code';
+      content: string; summary?: string; language?: string;
+      table?: { columns: string[]; rows: (string | number | boolean | null)[][] };
+      chart?: { chartType: 'bar' | 'line' | 'pie'; labels: string[]; values: number[]; unit?: string };
+      /** The artifact this one revises, when the agent iterated on an earlier version. */
+      revises?: string;
+      /** Set when this artifact (or a later revision of it) is pinned as an app. */
+      appId?: string;
+    }
+  | {
+      /** An MCP server paused a tool call to ask the owner for input (MCP elicitation). */
+      type: 'card'; card: 'elicitation'; elicitationId: string; serverId: string; server: string; tool?: string;
+      message: string; mode: 'form' | 'url'; fields: ElicitField[]; url?: string;
+      status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
+    }
+  | {
+      /** A long-running MCP tool call running as a background task (MCP Tasks). */
+      type: 'card'; card: 'mcp_task'; taskId: string; serverId: string; server: string; tool: string;
+      status: 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled';
+      statusMessage?: string; startedAt: number; updatedAt: number; resultPreview?: string; error?: string;
+    }
+  | {
+      /** New instructions an agent drafted for itself; only the owner can apply them. */
+      type: 'card'; card: 'instructions_draft'; draftId: string; agentId: string;
+      summary: string; text: string; baseHash: string; status: 'pending' | 'applied' | 'discarded';
+    }
+  | { type: 'card'; card: 'setup'; need: 'model' | 'computer' | 'orgo' | 'composio' | 'xai' | 'honcho'; title: string; detail: string }
+  | {
+      type: 'card'; card: 'staged_action'; actionId: string;
+      kind: 'calendar_event' | 'reminder_create' | 'finder_move' | 'vault_note' | 'draft_bundle';
+      title: string; summary: string; details: { label: string; value: string }[];
+      status: 'pending' | 'applying' | 'applied' | 'discarded' | 'failed';
+      resultText?: string; error?: string;
+    }
+  | {
+      type: 'card'; card: 'followup'; followupId: string;
+      kind: 'mail_no_reply' | 'url_change' | 'time_check' | 'custom_check';
+      title: string; conditionText: string; actionText: string;
+      checkAt: number; expiresAt: number;
+      status: 'watching' | 'triggered' | 'auto_resolved' | 'cancelled' | 'expired';
+      outcomeText?: string;
+    };
 
 export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny';
 
@@ -452,7 +495,33 @@ export interface RuntimeStatus {
 }
 export interface Limits { maxConcurrentRuns: number; maxDelegationDepth: number; maxRequestsPerRootRun: number; maxRunMinutes: number; requestTimeoutSec: number }
 
-export interface Notification { id: string; kind: 'approval' | 'failed' | 'done' | 'budget' | 'memory' | 'system' | 'question'; text: string; agentId: string | null; chatId: string | null; read: boolean; createdAt: number }
+export type NotificationPriority = 'low' | 'normal' | 'high';
+export interface Notification {
+  id: string;
+  kind: 'approval' | 'failed' | 'done' | 'budget' | 'memory' | 'system' | 'question' | 'agent' | 'playbook';
+  title?: string;
+  text: string;
+  priority?: NotificationPriority;
+  agentId: string | null;
+  chatId: string | null;
+  category?: string;
+  metadata?: Record<string, unknown>;
+  read: boolean;
+  createdAt: number;
+}
+
+export interface NotificationPreferences {
+  desktopEnabled: boolean;
+  soundEnabled: boolean;
+  quietHoursEnabled: boolean;
+  quietStart: string; // HH:MM
+  quietEnd: string;   // HH:MM
+  onApproval: boolean;
+  onRunComplete: boolean;
+  onRoutine: boolean;
+  onPlaybook: boolean;
+  onAgentNotice: boolean;
+}
 
 export interface SearchHit { chatId: string; agentId: string; seq: number; text: string; createdAt: number; chatTitle: string; role: string }
 
@@ -463,13 +532,14 @@ export type ServerEvent =
   | { type: 'live'; state: LiveState }
   | { type: 'queue'; chatId: string; items: QueuedPrompt[] }
   | { type: 'device_action'; action: DeviceActionEvent }
+  | { type: 'notification'; notification: Notification }
   | { type: 'ui'; ui: Record<string, unknown> }
   | { type: 'roster' }
   | { type: 'agent'; agent: Agent }
   | { type: 'chat'; chat: Chat }
   | { type: 'chats'; agentId: string }
   | { type: 'computer'; state: ComputerState }
-  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'orchestrator' | 'curator' | 'devices'; agentId?: string; chatId?: string }
+  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'orchestrator' | 'curator' | 'devices' | 'mcp_hub' | 'playbooks' | 'macos_native' | 'watchers' | 'custom_tools' | 'proactive' | 'apps' | 'context'; agentId?: string; chatId?: string }
   | { type: 'pause'; paused: boolean; reason: string | null }
   | { type: 'ping' };
 
@@ -952,3 +1022,267 @@ export interface DevicesOverview {
   sessions: AuthSessionInfo[];
 }
 
+// ---------- client-side MCP Hub ----------
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+  /** MCP Tasks: whether the server lets this tool run as a long-running task. */
+  taskSupport?: 'forbidden' | 'optional' | 'required';
+}
+
+/** A skill a connected MCP server ships as a SKILL.md resource (Skills over MCP). */
+export interface McpSkillInfo {
+  name: string;
+  description: string;
+  uri: string;
+  /** Other resources in the same skill folder (reference notes, scripts), loaded only on request. */
+  files: { uri: string; name: string }[];
+}
+
+/** A prompt (reusable workflow template) a connected MCP server offers. */
+export interface McpPromptInfo {
+  name: string;
+  title?: string;
+  description: string;
+  arguments: { name: string; description?: string; required?: boolean }[];
+}
+
+/** One field of an MCP elicitation form, reduced to what the card can render. */
+export interface ElicitField {
+  name: string;
+  title: string;
+  description?: string;
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'enum' | 'multi';
+  required: boolean;
+  format?: 'email' | 'uri' | 'date' | 'date-time';
+  options?: { value: string; label: string }[];
+  min?: number;
+  max?: number;
+  default?: string | number | boolean | string[];
+}
+
+export interface McpServerRecord {
+  id: string;
+  name: string;
+  transport: 'stdio' | 'http';
+  command: string;
+  args: string[];
+  url: string;
+  headers: Record<string, string>;
+  env: Record<string, string>;
+  enabled: boolean;
+  agentIds: string[];
+  cachedTools: McpToolInfo[];
+  cachedSkills: McpSkillInfo[];
+  cachedPrompts: McpPromptInfo[];
+  /** The owner chose to let agents use this server's skills and prompts (third-party instructions). */
+  skillsEnabled: boolean;
+  /** Whether the server can run tool calls as background tasks. */
+  supportsTasks: boolean;
+  lastStatus: 'untested' | 'ok' | 'error';
+  lastError: string | null;
+  lastCheckedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// ---------- multi-step playbooks ----------
+export type PlaybookStepKind = 'agent' | 'condition' | 'approval' | 'notify' | 'save_vault';
+
+export interface PlaybookStep {
+  id: string;
+  title: string;
+  kind: PlaybookStepKind;
+  /** For 'agent': prompt template (supports {{input}} and {{steps.<id>.output}}). */
+  prompt?: string;
+  /** Optional agent override for 'agent' step. */
+  agentId?: string | null;
+  /** For 'condition': source step id (defaults to previous step), operator & match value. */
+  sourceStepId?: string;
+  operator?: 'contains' | 'not_contains' | 'matches_regex' | 'non_empty';
+  matchValue?: string;
+  /** For 'approval' & 'notify': message template. */
+  message?: string;
+  /** For 'notify': priority. */
+  priority?: NotificationPriority;
+  /** For 'save_vault': target vault path template & content template. */
+  vaultPath?: string;
+  content?: string;
+}
+
+export interface Playbook {
+  id: string;
+  name: string;
+  description: string;
+  agentId: string;
+  enabled: boolean;
+  steps: PlaybookStep[];
+  lastRunAt: number | null;
+  lastStatus: string | null;
+  runCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PlaybookStepResult {
+  stepId: string;
+  title: string;
+  kind: PlaybookStepKind;
+  status: 'pending' | 'running' | 'awaiting_approval' | 'completed' | 'skipped' | 'failed';
+  output: string;
+  error?: string | null;
+  startedAt: number | null;
+  endedAt: number | null;
+}
+
+export interface PlaybookRun {
+  id: string;
+  playbookId: string;
+  playbookName: string;
+  agentId: string;
+  chatId: string | null;
+  status: 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled';
+  input: string;
+  currentStepIndex: number;
+  stepResults: PlaybookStepResult[];
+  error: string | null;
+  startedAt: number;
+  endedAt: number | null;
+}
+
+// ---------- native macOS integration & structured browser ----------
+export interface MacosNativeSettings {
+  supported: boolean;
+  enabled: boolean;
+  calendar: boolean;
+  reminders: boolean;
+  notes: boolean;
+  contacts: boolean;
+  shortcuts: boolean;
+  clipboard: boolean;
+  finder: boolean;
+  mail: boolean;
+}
+
+export interface BrowserStatus {
+  available: boolean;
+  executablePath: string | null;
+  activeSessions: number;
+  cdpUrl: string | null;
+}
+
+// ---------- stateful watchers (web & local folders) ----------
+export type WatcherKind = 'web' | 'folder';
+export type WatcherConditionType = 'any_change' | 'contains' | 'not_contains' | 'regex' | 'price_below';
+
+export interface WatcherRecord {
+  id: string;
+  name: string;
+  kind: WatcherKind;
+  target: string;
+  selector: string;
+  conditionType: WatcherConditionType;
+  conditionValue: string;
+  intervalSec: number;
+  agentId: string;
+  playbookId: string | null;
+  prompt: string;
+  enabled: boolean;
+  lastHash: string;
+  lastSnapshot: string;
+  lastCheckedAt: number | null;
+  lastChangedAt: number | null;
+  lastStatus: string;
+  lastError: string | null;
+  changeCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WatcherEventRecord {
+  id: string;
+  watcherId: string;
+  summary: string;
+  diffText: string;
+  payload: Record<string, unknown>;
+  createdAt: number;
+}
+
+// ---------- Tool Forge (self-extending custom tools) ----------
+export type CustomToolRuntime = 'node' | 'python';
+export type CustomToolRisk = 'read' | 'internal' | 'external-send';
+
+export interface CustomToolRecord {
+  id: string;
+  name: string;
+  description: string;
+  runtime: CustomToolRuntime;
+  code: string;
+  inputSchema: Record<string, unknown>;
+  risk: CustomToolRisk;
+  secretNames: string[];
+  enabled: boolean;
+  agentIds: string[];
+  runCount: number;
+  lastStatus: 'untested' | 'ok' | 'error';
+  lastError: string | null;
+  lastRunAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// ---------- Deep Research runs ----------
+export interface ResearchRun {
+  id: string;
+  chatId: string;
+  agentId: string;
+  topic: string;
+  status: 'running' | 'completed' | 'stopped' | 'failed';
+  phase: string;
+  subQuestions: string[];
+  sources: { title: string; url: string }[];
+  vaultPath: string | null;
+  pdfAttachmentId: string | null;
+  summary: string;
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+
+
+
+// ---------- pinned artifact apps ----------
+/** An HTML or SVG artifact the owner pinned as a standing mini-app. */
+export interface PinnedApp {
+  id: string;
+  agentId: string;
+  /** Where it was first shown. */
+  chatId: string;
+  /** The artifact the app currently shows (the newest revision). */
+  artifactId: string;
+  title: string;
+  kind: 'html' | 'svg';
+  content: string;
+  version: number;
+  /** The owner allows the app to send messages to its agent through window.kano.ask. */
+  allowAsk: boolean;
+  /** Bytes of saved app state. */
+  stateBytes: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** What an agent is given: its instructions, remembered facts, the rendered memory files and its skills. */
+export interface AgentContextSnapshot {
+  agentId: string;
+  instructions: { text: string; hash: string; limit: number };
+  facts: Fact[];
+  files: { user: string; memory: string; userLimit: number; memoryLimit: number };
+  skills: SkillInfo[];
+  skillsError: string | null;
+  mcpSkills: { serverId: string; server: string; enabled: boolean; skills: { name: string; description: string }[]; prompts: { name: string; description: string }[] }[];
+  draft: { chatId: string; seq: number; body: Extract<CardBody, { card: 'instructions_draft' }> } | null;
+  drafting: { chatId: string; runId: string } | null;
+}

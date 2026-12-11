@@ -64,34 +64,58 @@ export function updateNews(id: string, p: { saved?: boolean; read?: boolean; fol
 }
 const STOP = new Set('this that with from have been will after before into about over under their there says said more first new news live latest updates world technology business science environment'.split(' '));
 export const newsWords = (s:string) => [...new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter(w=>w.length>2&&!STOP.has(w));
+function sameCoverageSets(aPub: number | null, aWords: Set<string>, bPub: number | null, bWords: Set<string>) {
+  if (aPub && bPub && Math.abs(aPub - bPub) > 3 * 86400000) return false;
+  if (aWords.size < 4 || bWords.size < 4) return false;
+  let common = 0;
+  for (const w of aWords) if (bWords.has(w)) common++;
+  return common >= 4 && common / Math.max(aWords.size, bWords.size) >= 0.65;
+}
 export function sameCoverage(a: Pick<NewsArticle,'title'|'publishedAt'>, b: Pick<NewsArticle,'title'|'publishedAt'>) {
-  if (a.publishedAt && b.publishedAt && Math.abs(a.publishedAt-b.publishedAt)>3*86400000) return false;
-  const x=newsWords(a.title), y=newsWords(b.title), common=x.filter(w=>y.includes(w)).length;
-  return x.length>=4 && y.length>=4 && common>=4 && common/Math.max(x.length,y.length)>=0.65;
+  return sameCoverageSets(a.publishedAt ?? null, new Set(newsWords(a.title)), b.publishedAt ?? null, new Set(newsWords(b.title)));
 }
 export function personalisedNews(): NewsArticle[] {
   const p=newsPreferences();
   const all=(db.prepare('SELECT * FROM news_articles ORDER BY COALESCE(published_at,fetched_at) DESC LIMIT 1200').all() as any[]).map(toArticle);
   const topics=listTopics();
   const interests=[...p.interests.map(i=>i.name),...topics.filter(t=>!t.muted).map(t=>t.topic)];
+  const interestsLower=interests.map(i=>({ name: i, lower: i.toLowerCase() }));
   const muted=[...p.mutedTopics,...topics.filter(t=>t.muted).map(t=>t.topic)].map(t=>t.toLowerCase());
-  const work=[...listGoals().filter(g=>g.status==='active').map(g=>({kind:'goals' as const,id:g.id,title:g.title})),...listProjects().map(p=>({kind:'project' as const,id:p.id,title:p.name}))];
-  const signals=all.filter(a=>a.vote!==0);
-  const follows=all.filter(a=>a.followed);
-  const candidates=all.filter(a=>!a.hidden&&!p.hiddenSources.includes(a.publisher)&&p.sourceIds.includes(a.sourceId)&&!muted.some(m=>`${a.title} ${a.topic}`.toLowerCase().includes(m)));
+  const work=[...listGoals().filter(g=>g.status==='active').map(g=>({kind:'goals' as const,id:g.id,title:g.title,words:newsWords(g.title)})),...listProjects().map(pr=>({kind:'project' as const,id:pr.id,title:pr.name,words:newsWords(pr.name)}))];
+  const affinityByTopic=new Map<string, number>();
+  const follows:{ publishedAt: number | null; words: Set<string> }[]=[];
+  for (const a of all) {
+    if (a.vote !== 0) affinityByTopic.set(a.topic, (affinityByTopic.get(a.topic) ?? 0) + a.vote);
+    if (a.followed) follows.push({ publishedAt: a.publishedAt ?? null, words: new Set(newsWords(a.title)) });
+  }
+  const hiddenSources=new Set(p.hiddenSources);
+  const allowedSources=new Set(p.sourceIds);
+  const candidates=all.filter(a=>!a.hidden&&!hiddenSources.has(a.publisher)&&allowedSources.has(a.sourceId)&&!muted.some(m=>`${a.title} ${a.topic}`.toLowerCase().includes(m)));
+  const titleWordSets=new Map<string, Set<string>>();
+  for (const a of candidates) titleWordSets.set(a.id, new Set(newsWords(a.title)));
   const score=(a:NewsArticle)=>{
     const hay=`${a.title} ${a.excerpt} ${a.topic}`.toLowerCase();
-    const matches=interests.filter(i=>hay.includes(i.toLowerCase()));
-    const related=follows.find(f=>sameCoverage(a,f));
+    const matches=interestsLower.filter(i=>hay.includes(i.lower)).map(i=>i.name);
+    const aWords=titleWordSets.get(a.id)!;
+    const related=follows.some(f=>sameCoverageSets(a.publishedAt ?? null, aWords, f.publishedAt, f.words));
     a.reason=matches.length?`Following ${matches.slice(0,2).join(' and ')}`:related?'An update to a story you follow':interests.length?'Discovery beyond your followed interests':`${a.topic} from your selected sources`;
-    a.connections=work.flatMap(w=>{const matches=newsWords(w.title).filter(t=>hay.includes(t));return matches.length>=2?[{...w,reason:`Shares ${matches.slice(0,3).join(', ')} with this ${w.kind==='goals'?'goal':'project'}; relevance is a keyword suggestion.`}]:[];});
-    const affinity=signals.reduce((n,s)=>n+(s.topic===a.topic?s.vote:0),0);
+    a.connections=work.flatMap(w=>{const m=w.words.filter(t=>hay.includes(t));return m.length>=2?[{kind:w.kind,id:w.id,title:w.title,reason:`Shares ${m.slice(0,3).join(', ')} with this ${w.kind==='goals'?'goal':'project'}; relevance is a keyword suggestion.`}]:[];});
+    const affinity=affinityByTopic.get(a.topic) ?? 0;
     return (matches.length?12:0)+(related?10:0)+Math.max(-8,Math.min(8,affinity))+(a.read?-20:0)+(a.vote<0?-30:0);
   };
   const scores=new Map(candidates.map(a=>[a.id,score(a)]));
   candidates.sort((a,b)=>scores.get(b.id)!-scores.get(a.id)! || (b.publishedAt??b.fetchedAt)-(a.publishedAt??a.fetchedAt));
   const grouped:NewsArticle[]=[];
-  for(const a of candidates){ const group=grouped.find(g=>sameCoverage(g,a)); if(group){group.related.push(a);group.saved ||= a.saved; group.followed ||= a.followed;}else grouped.push(a); }
+  const groupedWords:Set<string>[]=[];
+  for(const a of candidates){
+    const aWords=titleWordSets.get(a.id)!;
+    let group: NewsArticle | undefined;
+    for (let i = 0; i < grouped.length; i++) {
+      if (sameCoverageSets(grouped[i].publishedAt ?? null, groupedWords[i], a.publishedAt ?? null, aWords)) { group = grouped[i]; break; }
+    }
+    if(group){group.related.push(a);group.saved ||= a.saved; group.followed ||= a.followed;}
+    else { grouped.push(a); groupedWords.push(aWords); }
+  }
   // One discovery in a finite briefing, without displacing all followed interests.
   const discovery=grouped.findIndex((a,i)=>i>=7&&a.reason.startsWith('Discovery'));
   if(discovery>=0) grouped.splice(7,0,...grouped.splice(discovery,1));
@@ -109,7 +133,8 @@ export function refreshNews() {
     const last=getSetting<{at:number}|null>('feed.news.refresh',null);
     if(last&&now()-last.at<30_000) return newsState();
     let added=0;const errors:{source:string;message:string}[]=[];
-    const chosen=NEWS_SOURCES.filter(s=>newsPreferences().sourceIds.includes(s.id)&&!newsPreferences().hiddenSources.includes(s.name));
+    const prefs=newsPreferences();
+    const chosen=NEWS_SOURCES.filter(s=>prefs.sourceIds.includes(s.id)&&!prefs.hiddenSources.includes(s.name));
     await Promise.all(chosen.map(async s=>{try{
       const r=await fetch(s.url,{signal:AbortSignal.timeout(12000),redirect:'error',headers:{Accept:'application/rss+xml, application/xml, text/xml','User-Agent':'KanoBot/0.1 personal RSS reader'}});
       if(!r.ok) throw new Error(`Source returned HTTP ${r.status}.`);

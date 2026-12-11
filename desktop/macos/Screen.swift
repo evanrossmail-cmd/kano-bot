@@ -22,15 +22,31 @@ import SwiftUI
         onFrame: @MainActor @Sendable @escaping (CGImage, Int, Int) -> Void
     ) async throws {
         var buffer = Data()
+        var cursor = 0
         func read(_ count:Int) async throws -> Data {
             guard count >= 0, count <= 32_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
-            while buffer.count < count {
+            while buffer.count - cursor < count {
                 try Task.checkCancellation()
                 guard case .data(let part) = try await socket.receive() else { throw URLError(.networkConnectionLost) }
+                if cursor > 0 && (cursor == buffer.count || cursor >= 65_536) {
+                    if cursor == buffer.count {
+                        buffer.removeAll(keepingCapacity: true)
+                    } else {
+                        buffer.removeFirst(cursor)
+                    }
+                    cursor = 0
+                }
                 buffer.append(part)
             }
-            let result = Data(buffer.prefix(count))
-            buffer.removeFirst(count)
+            let result = buffer.subdata(in: cursor..<(cursor + count))
+            cursor += count
+            if cursor == buffer.count {
+                buffer.removeAll(keepingCapacity: true)
+                cursor = 0
+            } else if cursor >= 262_144 {
+                buffer.removeFirst(cursor)
+                cursor = 0
+            }
             return result
         }
         func write(_ bytes:[UInt8]) async throws {
@@ -65,10 +81,18 @@ import SwiftUI
                 let r = try await read(12)
                 let x = u16(r,0), y = u16(r,2), w = u16(r,4), h = u16(r,6)
                 guard u32(r,8) == 0, x+w <= width, y+h <= height else { throw URLError(.cannotDecodeContentData) }
-                let block = try await read(w*h*4)
-                for row in 0..<h {
-                    let start = ((y+row)*width+x)*4, src = row*w*4
-                    pixels.replaceSubrange(start..<start+w*4,with:block[src..<src+w*4])
+                let rowBytes = w * 4
+                let block = try await read(rowBytes * h)
+                let strideBytes = width * 4
+                pixels.withUnsafeMutableBytes { dstBuf in
+                    block.withUnsafeBytes { srcBuf in
+                        guard let dstBase = dstBuf.baseAddress, let srcBase = srcBuf.baseAddress else { return }
+                        for row in 0..<h {
+                            let dstOffset = (y + row) * strideBytes + x * 4
+                            let srcOffset = row * rowBytes
+                            memcpy(dstBase.advanced(by: dstOffset), srcBase.advanced(by: srcOffset), rowBytes)
+                        }
+                    }
                 }
             }
             guard let provider = CGDataProvider(data:pixels as CFData),

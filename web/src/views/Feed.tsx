@@ -10,6 +10,15 @@ import { Async, Badge, Button, ConfirmButton, Empty, Field, Notice, Page, Sectio
 import { AgentGuide, Discuss, RoomIntro } from '../components/Rooms';
 
 type Filter='for-you'|'news'|'updates'|'following';
+const feedDateFmt = new Map<string, Intl.DateTimeFormat>();
+const formatFeedDate = (tz: string) => {
+  let f = feedDateFmt.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz });
+    feedDateFmt.set(tz, f);
+  }
+  return f.format(new Date());
+};
 export function Feed({onBack}:{onBack?:()=>void}) {
  const agents=useStore(s=>s.agents), main=agents.find(a=>a.isMain)??agents[0], tz=useStore(s=>s.config?.timezone??'Europe/London');
  const news=useLoad(()=>api.get<NewsState>('/news'),[],['feed']);
@@ -40,7 +49,7 @@ export function Feed({onBack}:{onBack?:()=>void}) {
  </article></Page>;
  return <Page title="Feed" subtitle="A little perspective, every day" onBack={onBack} actions={<><Button size="sm" icon={<SlidersHorizontal size={14}/>} onClick={()=>setSettings(!settings)} aria-expanded={settings}>Personalise</Button><Button size="sm" busy={act.busy} icon={<RefreshCw size={14}/>} onClick={()=>act.run(async()=>{await api.post('/news/refresh');news.reload();})}>Refresh briefing</Button></>}>
  <div className="room room-feed">
- <RoomIntro eyebrow={new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:tz}).format(new Date())} title="Your briefing">The stories you follow. The work moving forward.</RoomIntro>
+ <RoomIntro eyebrow={formatFeedDate(tz)} title="Your briefing">The stories you follow. The work moving forward.</RoomIntro>
  {settings&&news.data&&<Preferences data={news.data} topics={feed.data?.topics??[]} save={prefs} reload={()=>{news.reload();feed.reload();}}/>}
  <div className="room-toolbar"><Segmented label="Feed filter" value={filter} onChange={v=>{setFilter(v);setLimit(12);}} options={[{value:'for-you',label:'For you'},{value:'news',label:'News'},{value:'updates',label:'Agent updates'},{value:'following',label:'Following'}]}/><Button size="sm" variant={saved?'primary':'ghost'} icon={<Bookmark size={14}/>} aria-pressed={saved} onClick={()=>setSaved(!saved)}>Saved</Button></div>
  <Async state={news}>{data=>{

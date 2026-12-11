@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getAgent, listAgents } from './agents.js';
+import { getAgentCore, listAgentsCore } from './agents.js';
 import { db, getSetting, now, setSetting } from './db.js';
 import { profileDir } from './hermes/client.js';
 import { MEMORY_CHAR_LIMIT, USER_CHAR_LIMIT, memoryDir } from './hermes/profiles.js';
@@ -138,11 +138,12 @@ function writeEntries(file: string, entries: string[]) {
   const next = entries.join(DELIM) + (entries.length ? '\n' : '');
   let prev = '';
   try { prev = fs.readFileSync(file, 'utf8'); } catch { /* new */ }
-  if (prev === next) return;
+  if (prev === next) return false;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.kano-tmp`;
   fs.writeFileSync(tmp, next, { mode: 0o600 });
   fs.renameSync(tmp, file);
+  return true;
 }
 
 /**
@@ -153,28 +154,37 @@ export function reconcileAgentFiles(agent: Agent) {
   if (!fs.existsSync(profileDir(agent.profile))) return;
   const dir = memoryDir(agent.profile);
   const files = { user: path.join(dir, 'USER.md'), memory: path.join(dir, 'MEMORY.md') } as const;
-  const rendered = new Set<string>(getSetting<string[]>(`memory.rendered:${agent.id}`, []));
+  const prevRenderedList = getSetting<string[]>(`memory.rendered:${agent.id}`, []);
+  const rendered = new Set<string>(prevRenderedList);
+  const existingFacts = listFacts({ visibleTo: agent.id });
+  const known = new Set(existingFacts.map((f) => norm(f.text)));
   let imported = 0;
   for (const which of ['user', 'memory'] as const) {
-    const known = new Set(listFacts({ visibleTo: agent.id }).map((f) => norm(f.text)));
     for (const entry of readEntries(files[which])) {
-      if (entry === MORE || known.has(norm(entry))) continue;
+      const n = norm(entry);
+      if (entry === MORE || known.has(n)) continue;
       // An entry Kano rendered earlier that is no longer in the ledger was forgotten or re-scoped: do not resurrect it.
-      if (rendered.has(norm(entry))) continue;
+      if (rendered.has(n)) continue;
       db.prepare('INSERT INTO facts(id,text,scope,agent_id,basis,source,honcho_state,files_state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .run(newId('fact'), entry.slice(0, 600), 'agent', agent.id, 'inferred', JSON.stringify({ kind: 'agent-memory', agentId: agent.id, file: which }), honchoInitial(), 'pending', now(), now());
+      known.add(n);
       imported++;
     }
   }
-  const mine = listFacts({ visibleTo: agent.id }).sort((a, b) => b.updatedAt - a.updatedAt);
+  const mine = (imported > 0 ? listFacts({ visibleTo: agent.id }) : existingFacts).sort((a, b) => b.updatedAt - a.updatedAt);
   const userTexts = mine.filter((f) => f.scope === 'shared' || (f.source as any).file === 'user').map((f) => f.text);
   const memTexts = mine.filter((f) => f.scope !== 'shared' && (f.source as any).file !== 'user').map((f) => f.text);
   const u = fit(userTexts, USER_CHAR_LIMIT), m = fit(memTexts, MEMORY_CHAR_LIMIT);
   try {
-    writeEntries(files.user, u.entries);
-    writeEntries(files.memory, m.entries);
-    setSetting(`memory.rendered:${agent.id}`, [...u.entries, ...m.entries].map(norm));
-    db.prepare("UPDATE facts SET files_state='synced' WHERE deleted_at IS NULL AND (scope='shared' OR agent_id=?) AND files_state!='synced'").run(agent.id);
+    const uChanged = writeEntries(files.user, u.entries);
+    const mChanged = writeEntries(files.memory, m.entries);
+    const nextRendered = [...u.entries, ...m.entries].map(norm);
+    if (uChanged || mChanged || nextRendered.length !== prevRenderedList.length || nextRendered.some((x, i) => x !== prevRenderedList[i])) {
+      setSetting(`memory.rendered:${agent.id}`, nextRendered);
+    }
+    if (imported > 0 || uChanged || mChanged || mine.some((f) => f.sync.files !== 'synced')) {
+      db.prepare("UPDATE facts SET files_state='synced' WHERE deleted_at IS NULL AND (scope='shared' OR agent_id=?) AND files_state!='synced'").run(agent.id);
+    }
   } catch (e: any) {
     log.warn('memory', `could not write memory files for ${agent.profile}: ${e?.message ?? e}`);
     db.prepare("UPDATE facts SET files_state='failed', sync_error=? WHERE deleted_at IS NULL AND (scope='shared' OR agent_id=?)").run(String(e?.message ?? e).slice(0, 200), agent.id);
@@ -184,7 +194,7 @@ export function reconcileAgentFiles(agent: Agent) {
 }
 
 export function renderAllFiles() {
-  for (const a of listAgents()) reconcileAgentFiles(a);
+  for (const a of listAgentsCore()) reconcileAgentFiles(a);
   // Forgotten facts with no Honcho copy have nothing left to clean up.
   db.prepare("DELETE FROM facts WHERE deleted_at IS NOT NULL AND honcho_id IS NULL").run();
   db.prepare("UPDATE facts SET files_state='synced' WHERE deleted_at IS NOT NULL").run();
@@ -205,7 +215,7 @@ export async function syncHoncho(): Promise<void> {
   try {
     const pending = db.prepare("SELECT * FROM facts WHERE honcho_state IN ('pending','failed') ORDER BY updated_at ASC LIMIT 100").all() as any[];
     if (!pending.length) { return; }
-    await honcho.ensure(listAgents().map((a) => a.profile));
+    await honcho.ensure(listAgentsCore().map((a) => a.profile));
     reachable = true;
     for (const r of pending) {
       try {
@@ -214,7 +224,7 @@ export async function syncHoncho(): Promise<void> {
           db.prepare('DELETE FROM facts WHERE id=?').run(r.id);
           continue;
         }
-        const agent = r.agent_id ? getAgent(r.agent_id) : null;
+        const agent = r.agent_id ? getAgentCore(r.agent_id) : null;
         if (r.scope !== 'shared' && !agent) { db.prepare("UPDATE facts SET honcho_state='failed', sync_error='The agent this fact belonged to was deleted.' WHERE id=?").run(r.id); continue; }
         if (r.honcho_id) await honcho.deleteConclusion(r.honcho_id);
         const observer = r.scope === 'shared' ? OWNER_PEER : agent!.profile;

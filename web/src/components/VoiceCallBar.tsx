@@ -10,6 +10,12 @@ import { callLevels, endCall, toggleMute, useVoice } from '../voice/call';
 const fmt = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 export function VoiceCallBar({ floating }: { floating?: boolean }) {
+  const status = useVoice((s) => s.status);
+  if (status === 'idle' || status === 'ending') return null;
+  return <VoiceCallBarInner floating={floating} />;
+}
+
+function VoiceCallBarInner({ floating }: { floating?: boolean }) {
   const v = useVoice();
   const agent = useStore((s) => s.agents.find((a) => a.id === v.agentId));
   const setView = useStore((s) => s.setView);

@@ -149,6 +149,11 @@ struct KanoPixelMark: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var stateStartedAt: Date = Date()
+    @State private var settled = false
+
+    private static let washOrders: [Double] = [0.14, 0.36, 0.48, 0.30, 0.56]
+    private static let fleckOrders: [Double] = [0.18, 0.34, 0.32, 0.52, 0.58]
+    private static let sparkOrders: [Double] = [0.58, 0.64, 0.46]
 
     private enum Role { case wash, spine, armUp, armDn, fleck, anchor, spark }
     private enum Pigment { case blue, yellow, green, red, ink, deep }
@@ -228,7 +233,7 @@ struct KanoPixelMark: View {
     }
 
     private var shouldAnimate: Bool {
-        state != .idle && !reducedMotion && scenePhase == .active
+        state != .idle && !settled && !reducedMotion && scenePhase == .active
     }
 
     var body: some View {
@@ -299,8 +304,7 @@ struct KanoPixelMark: View {
                                     op = min(1.0, p.o + hit * 0.18)
                                 }
                             case .wash:
-                                let orders = [0.14, 0.36, 0.48, 0.30, 0.56]
-                                let order = p.idx < orders.count ? orders[p.idx] : 0.3
+                                let order = p.idx < Self.washOrders.count ? Self.washOrders[p.idx] : 0.3
                                 let hit = pulseAt(order, 0.22)
                                 let swell = hit > 0.5 ? 2.0 : 0.0
                                 dw = swell
@@ -309,8 +313,7 @@ struct KanoPixelMark: View {
                                 dy = swell > 0 ? -1.0 : 0.0
                                 op = min(0.84, p.o + hit * 0.22)
                             case .fleck:
-                                let orders = [0.18, 0.34, 0.32, 0.52, 0.58]
-                                let order = p.idx < orders.count ? orders[p.idx] : 0.35
+                                let order = p.idx < Self.fleckOrders.count ? Self.fleckOrders[p.idx] : 0.35
                                 let hit = pulseAt(order, 0.18)
                                 if hit > 0.45 {
                                     dx = 1.0
@@ -318,8 +321,7 @@ struct KanoPixelMark: View {
                                     op = min(0.96, p.o + hit * 0.22)
                                 }
                             case .spark:
-                                let orders = [0.58, 0.64, 0.46]
-                                let order = p.idx < orders.count ? orders[p.idx] : 0.55
+                                let order = p.idx < Self.sparkOrders.count ? Self.sparkOrders[p.idx] : 0.55
                                 let hit = pulseAt(order, 0.16)
                                 if hit > 0.4 {
                                     dx = 1.0
@@ -406,8 +408,18 @@ struct KanoPixelMark: View {
         }
         .frame(width: size, height: size)
         .clipped()
-        .onChange(of: state) { _, _ in
+        .task(id: state) {
             stateStartedAt = Date()
+            settled = false
+            let settleDelay: Duration? = switch state {
+            case .done: .milliseconds(720)
+            case .error: .milliseconds(420)
+            default: nil
+            }
+            if let settleDelay {
+                try? await Task.sleep(for: settleDelay)
+                if !Task.isCancelled { settled = true }
+            }
         }
         .accessibilityHidden(true)
     }

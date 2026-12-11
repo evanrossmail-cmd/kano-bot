@@ -27,7 +27,9 @@ struct HistoryDetails: View {
     @State private var diff: Diff?
     @State private var busy = false
     @State private var loadError = ""
+    @State private var filterOpen = false
     private let kinds = [("","Everything"),("document","Documents"),("file","Files"),("task","Tasks"),("goal","Goals"),("fact","Memory"),("agent","Agents"),("rule","Rules"),("routine","Routines"),("external","Outside actions"),("link","Links")]
+    private var activeKindLabel: String { kinds.first { $0.0 == kind }?.1 ?? "Everything" }
     private func load() async {
         let selected = kind
         loadError = ""
@@ -47,19 +49,74 @@ struct HistoryDetails: View {
     }
     @ViewBuilder private func entry(_ row:Change) -> some View {
         VStack(alignment:.leading,spacing:5) {
-            Toggle(isOn:membership(row.id,in:$picked)) { Text(row.actor.name + " · " + row.action.capitalized + " · " + row.targetLabel).font(.headline) }.disabled(!row.restorable || row.undoneAt != nil).accessibilityLabel("Select " + row.targetLabel)
-            Text(Date(timeIntervalSince1970:row.at/1000).formatted() + (row.reason.isEmpty ? "" : " · " + row.reason)).font(.caption).foregroundStyle(.secondary)
-            if row.undoneAt != nil { Text("Already undone").font(.caption) } else if !row.restorable { Text(row.restoreNote ?? "Cannot be reversed").font(.caption) }
-            if row.hasDiff { Button(diff?.id == row.id ? "Hide comparison" : "Compare") { if diff?.id == row.id { diff = nil } else { run { diff = try await model.request("history/" + row.id) } } } }
-            if let diff, diff.id == row.id { Text("Before").bold(); Text(diff.before ?? "(did not exist)").textSelection(.enabled); Text("After").bold(); Text(diff.after ?? "(removed)").textSelection(.enabled) }
-        }; Divider()
+            HStack(alignment:.top,spacing:8) {
+                Toggle(isOn:membership(row.id,in:$picked)) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(row.actor.name + " · " + row.action.capitalized + " · " + row.targetLabel).font(.system(size:13.5,weight:.medium))
+                        Text(Date(timeIntervalSince1970:row.at/1000).formatted() + (row.reason.isEmpty ? "" : " · " + row.reason)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.disabled(!row.restorable || row.undoneAt != nil).accessibilityLabel("Select " + row.targetLabel)
+                Spacer()
+                if row.hasDiff {
+                    Button(diff?.id == row.id ? "Hide diff" : "Compare") {
+                        if diff?.id == row.id { diff = nil } else { run { diff = try await model.request("history/" + row.id) } }
+                    }
+                }
+            }
+            if row.undoneAt != nil { Text("Already undone").font(.caption2.monospaced()).foregroundStyle(.secondary) }
+            else if !row.restorable { Text(row.restoreNote ?? "Cannot be reversed").font(.caption2).foregroundStyle(.secondary) }
+            if let diff, diff.id == row.id {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Before").font(.caption.bold())
+                    Text(diff.before ?? "(did not exist)").font(.caption.monospaced()).textSelection(.enabled)
+                    Text("After").font(.caption.bold())
+                    Text(diff.after ?? "(removed)").font(.caption.monospaced()).textSelection(.enabled)
+                }.padding(10).background(Color.canvas).border(Color.primary.opacity(0.15))
+            }
+        }.padding(.horizontal,14).padding(.vertical,10)
     }
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
-            VStack(alignment:.leading) { SquareChoices(label:"Kind of change",selection:$kind,options:kinds.map { ($0.0,$0.1) }); Button("Refresh") { run { await load() } } }
-            if !results.isEmpty { Text("\(results.filter(\.ok).count) put back").bold(); ForEach(results.filter{!$0.ok}) { Text($0.message) } }
-            if !picked.isEmpty { HStack { Text("\(picked.count) selected"); Button("Preview undo",action:review); Button("Clear") { picked = [] } } }
-            if let changes { if changes.isEmpty { Text("No changes recorded here yet.").foregroundStyle(.secondary) }; ForEach(changes) { entry($0) } }
+            HStack(spacing:8) {
+                Button(kind.isEmpty ? (filterOpen ? "Hide filter" : "Filter") : "Filter: \(activeKindLabel)") {
+                    filterOpen.toggle()
+                }.buttonStyle(RoomControlStyle(primary:!kind.isEmpty))
+                if !kind.isEmpty {
+                    Button("Clear") { kind = "" }
+                }
+                Spacer()
+                Button("Refresh") { run { await load() } }
+            }
+            if filterOpen {
+                SquareChoices(label:"Kind of change",selection:$kind,options:kinds.map { ($0.0,$0.1) })
+                    .padding(12).detailSurface()
+            }
+            if !results.isEmpty {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("\(results.filter(\.ok).count) put back").bold()
+                    ForEach(results.filter{!$0.ok}) { Text($0.message).font(.caption) }
+                }.padding(12).detailSurface()
+            }
+            if !picked.isEmpty {
+                HStack {
+                    Text("\(picked.count) selected").font(.caption.monospaced())
+                    Spacer()
+                    Button("Preview undo",action:review).buttonStyle(RoomControlStyle(primary:true))
+                    Button("Clear") { picked = [] }
+                }.padding(10).detailSurface()
+            }
+            if let changes {
+                if changes.isEmpty {
+                    Text("No changes recorded here yet.").font(.caption).foregroundStyle(.secondary).padding(14).detailSurface()
+                } else {
+                    VStack(alignment:.leading,spacing:0) {
+                        ForEach(Array(changes.enumerated()),id:\.element.id) { idx, row in
+                            if idx > 0 { Divider() }
+                            entry(row)
+                        }
+                    }.detailSurface()
+                }
+            }
             else if !loadError.isEmpty { Text(loadError).foregroundStyle(.secondary); Button("Retry") { Task { await load() } } }
             else { ProgressView() }
         }.disabled(busy).task(id:kind) { picked = []; results = []; diff = nil; previewSheet = nil; changes = nil; await load() }.sheet(item:$previewSheet) { reviewView($0.rows) }

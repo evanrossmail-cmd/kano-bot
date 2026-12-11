@@ -12,7 +12,7 @@ import { api } from './lib/api';
 import { startEvents } from './lib/events';
 import { useNarrow } from './lib/hooks';
 import { chatById, useSelectedAgent, useStore, workspaceOf, type SettingsTab } from './store';
-import { Settings } from './views/settings/Settings';
+const Settings = lazy(() => import('./views/settings/Settings').then((m) => ({ default: m.Settings })));
 
 const Brain = lazy(() => import('./views/Brain').then((m) => ({ default: m.Brain })));
 const Experiments = lazy(() => import('./views/Experiments').then((m) => ({ default: m.Experiments })));
@@ -82,7 +82,7 @@ function Shell() {
   const narrow = useNarrow();
   // Between a phone and a wide window there is no room for three columns: the workspace slides over the conversation instead.
   const mainRef = useRef<HTMLDivElement>(null);
-  const [mainWidth,setMainWidth] = useState(0);
+  const [isDrawer, setIsDrawer] = useState(true);
   const view = useStore((s) => s.view);
   const previousView = useRef<Exclude<typeof view, 'settings'>>('agent');
   useEffect(() => { if (view !== 'settings') previousView.current = view; }, [view]);
@@ -122,11 +122,14 @@ function Shell() {
   useEffect(() => {
     const el = mainRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setMainWidth(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect.width < 900;
+      setIsDrawer((prev) => (prev === next ? prev : next));
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, [showMain]);
-  const mode: PanelMode = narrow ? 'full' : mainWidth < 900 ? 'drawer' : 'side';
+  const mode: PanelMode = narrow ? 'full' : isDrawer ? 'drawer' : 'side';
   const panel = background === 'agent' && (panelOpen || panelPresent) && agent ? (convo ? <ConvoPanel chat={convo} mode={mode} /> : <WorkspacePanel key={agent.id} agent={agent} mode={mode} />) : null;
 
   // ⌘K / Ctrl+K: search, as in the Grokbot clone.

@@ -5,21 +5,28 @@ enum ClientDeviceIdentity {
     private static let idKey = "kano.client.deviceId"
     private static let nameKey = "kano.client.deviceName"
 
-    static var id: String {
+    static let id: String = {
         if let existing = UserDefaults.standard.string(forKey: idKey), !existing.isEmpty {
             return existing
         }
         let fresh = "mac-" + UUID().uuidString.prefix(12).lowercased()
         UserDefaults.standard.set(fresh, forKey: idKey)
         return fresh
-    }
+    }()
+
+    private static let defaultHostName: String = {
+        let raw = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = raw.hasSuffix(".local") ? String(raw.dropLast(6)) : raw
+        return cleaned.isEmpty ? "Mac (App)" : cleaned
+    }()
+
+    private static var cachedCustomName: String? = {
+        let s = UserDefaults.standard.string(forKey: nameKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return s.isEmpty ? nil : s
+    }()
 
     static var name: String {
-        if let custom = UserDefaults.standard.string(forKey: nameKey)?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
-            return custom
-        }
-        let host = Host.current().localizedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return host.isEmpty ? "Mac (App)" : host
+        cachedCustomName ?? defaultHostName
     }
 
     static let platform = "macos-app"
@@ -27,9 +34,12 @@ enum ClientDeviceIdentity {
     static func setCustomName(_ value: String) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
+            cachedCustomName = nil
             UserDefaults.standard.removeObject(forKey: nameKey)
         } else {
-            UserDefaults.standard.set(String(trimmed.prefix(80)), forKey: nameKey)
+            let capped = String(trimmed.prefix(80))
+            cachedCustomName = capped
+            UserDefaults.standard.set(capped, forKey: nameKey)
         }
     }
 }
@@ -129,26 +139,56 @@ struct PromptQueueTray: View {
     let onRunAll: () -> Void
     let onClearAll: () -> Void
     @State private var confirmingClear = false
+    @State private var expanded = false
 
     var body: some View {
         if !items.isEmpty {
             let hasStaged = items.contains { !$0.autoSend }
-            VStack(alignment: .leading, spacing: 6) {
+            let showList = items.count == 1 || expanded
+            let firstPreview: String = {
+                guard let first = items.first else { return "" }
+                let trimmed = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+                return first.attachments.isEmpty ? "" : "\(first.attachments.count) attachment(s)"
+            }()
+
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    Text("PROMPT QUEUE · \(items.count)")
+                    Text("QUEUE · \(items.count)")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    Text(busy ? "auto-runs next when current reply finishes" : hasStaged ? "staged in queue · press Run or send a message" : "waiting to run")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    if !showList && !firstPreview.isEmpty {
+                        Text("Next: \(firstPreview)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    } else {
+                        Text(busy ? "auto-runs next when reply finishes" : hasStaged ? "staged · press Run or send" : "waiting to run")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                     Spacer()
+                    if items.count > 1 {
+                        Button {
+                            expanded.toggle()
+                        } label: {
+                            Text(expanded ? "Hide" : "Show all")
+                                .font(.system(size: 11, design: .monospaced))
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(Color.canvas)
+                                .border(Color.primary.opacity(0.28))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if !busy {
                         Button {
                             onRunAll()
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "play.fill").font(.system(size: 9))
-                                Text("Run queue")
+                                Text(items.count > 1 ? "Run queue" : "Run")
                             }
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .padding(.horizontal, 8).padding(.vertical, 3)
@@ -172,118 +212,124 @@ struct PromptQueueTray: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 10).padding(.vertical, 6)
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 8) {
-                                    Text("#\(idx + 1) IN QUEUE")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                    Text(item.autoSend ? "runs next" : "staged")
-                                        .font(.system(size: 10.5, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 5).padding(.vertical, 1)
-                                        .overlay {
-                                            Rectangle()
-                                                .strokeBorder(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                                        }
-                                    if let origin = item.originDevice, !origin.isEmpty {
-                                        Text("from \(origin)")
+                if showList {
+                    Divider()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                                if idx > 0 { Divider() }
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 7) {
+                                        Text("#\(idx + 1)")
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        Text(item.autoSend ? "runs next" : "staged")
                                             .font(.system(size: 10.5, design: .monospaced))
                                             .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                    Spacer()
-                                    Button {
-                                        onRunOne(item)
-                                    } label: {
-                                        HStack(spacing: 3) {
-                                            Image(systemName: "play.fill").font(.system(size: 9))
-                                            Text("Run")
+                                            .padding(.horizontal, 5).padding(.vertical, 1)
+                                            .overlay {
+                                                Rectangle()
+                                                    .strokeBorder(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                                            }
+                                        if let origin = item.originDevice, !origin.isEmpty {
+                                            Text("from \(origin)")
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
                                         }
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(Color.canvas)
-                                        .border(Color.primary.opacity(0.28))
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("Run now")
-
-                                    Button {
-                                        onEdit(item)
-                                    } label: {
-                                        HStack(spacing: 3) {
-                                            Image(systemName: "pencil").font(.system(size: 9))
-                                            Text("Edit")
-                                        }
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(Color.canvas)
-                                        .border(Color.primary.opacity(0.28))
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("Move back to composer to edit")
-
-                                    Button {
-                                        onRemove(item)
-                                    } label: {
-                                        Image(systemName: "xmark")
-                                            .font(.system(size: 10))
-                                            .frame(width: 22, height: 20)
+                                        Spacer()
+                                        Button {
+                                            onRunOne(item)
+                                        } label: {
+                                            HStack(spacing: 3) {
+                                                Image(systemName: "play.fill").font(.system(size: 9))
+                                                Text("Run")
+                                            }
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
                                             .background(Color.canvas)
                                             .border(Color.primary.opacity(0.28))
                                             .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Run now")
+
+                                        Button {
+                                            onEdit(item)
+                                        } label: {
+                                            HStack(spacing: 3) {
+                                                Image(systemName: "pencil").font(.system(size: 9))
+                                                Text("Edit")
+                                            }
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(Color.canvas)
+                                            .border(Color.primary.opacity(0.28))
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Move back to composer to edit")
+
+                                        Button {
+                                            onRemove(item)
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 10))
+                                                .frame(width: 22, height: 20)
+                                                .background(Color.canvas)
+                                                .border(Color.primary.opacity(0.28))
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Remove queued prompt")
+                                        .help("Remove from queue")
                                     }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Remove queued prompt")
-                                    .help("Remove from queue")
-                                }
-                                if !item.text.isEmpty {
-                                    Text(item.text)
-                                        .font(.system(size: 13, design: .monospaced))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .textSelection(.enabled)
-                                }
-                                if !item.attachments.isEmpty {
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 6) {
-                                            ForEach(item.attachments) { file in
-                                                HStack(spacing: 4) {
-                                                    Image(systemName: "doc").font(.system(size: 10))
-                                                    Text(file.name)
-                                                        .font(.system(size: 11, design: .monospaced))
-                                                        .lineLimit(1)
-                                                        .truncationMode(.middle)
-                                                }
-                                                .foregroundStyle(.secondary)
-                                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                                .overlay {
-                                                    Rectangle()
-                                                        .strokeBorder(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                                    if !item.text.isEmpty {
+                                        Text(item.text)
+                                            .font(.system(size: 12.5, design: .monospaced))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .textSelection(.enabled)
+                                    }
+                                    if !item.attachments.isEmpty {
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 6) {
+                                                ForEach(item.attachments) { file in
+                                                    HStack(spacing: 4) {
+                                                        Image(systemName: "doc").font(.system(size: 10))
+                                                        Text(file.name)
+                                                            .font(.system(size: 11, design: .monospaced))
+                                                            .lineLimit(1)
+                                                            .truncationMode(.middle)
+                                                    }
+                                                    .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .overlay {
+                                                        Rectangle()
+                                                            .strokeBorder(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .background(Color.floating)
-                            .overlay {
-                                Rectangle()
-                                    .strokeBorder(Color.primary.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
-                                    .allowsHitTesting(false)
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .background(Color.canvas)
+                                .overlay(alignment: .leading) {
+                                    Rectangle()
+                                        .fill(Color.primary.opacity(0.6))
+                                        .frame(width: 2)
+                                }
                             }
                         }
                     }
+                    .frame(maxHeight: 196)
                 }
-                .frame(maxHeight: 200)
             }
+            .background(Color.floating)
+            .border(Color.primary.opacity(0.32))
             .padding(.horizontal, 16)
-            .padding(.top, 4)
             .confirmationDialog("Clear all \(items.count) queued prompts?", isPresented: $confirmingClear) {
                 Button("Clear queue", role: .destructive) { onClearAll() }
             }
@@ -352,6 +398,9 @@ struct DevicesSettingsView: View {
     @State private var pingResults: [String: String] = [:]
 
     @State private var localName = ClientDeviceIdentity.name
+    @State private var renamingLocal = false
+    @State private var showPairForm = false
+    @State private var showAdvancedPair = false
 
     @State private var devName = ""
     @State private var devKind = "mac"
@@ -404,6 +453,8 @@ struct DevicesSettingsView: View {
                     "allowFiles": devAllowFiles,
                 ])
                 devName = ""; devHost = ""; devPort = "22"; devUser = ""; devKeyPath = ""; devWorkspace = ""; devNotes = ""
+                showPairForm = false
+                showAdvancedPair = false
                 statusMessage = "Remote machine paired."
                 await reload()
             } catch { model.report(error) }
@@ -445,64 +496,81 @@ struct DevicesSettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Text("Cross-device mesh").font(.headline)
-                    Spacer()
-                    Button("Refresh") { Task { await reload() } }.disabled(loading)
-                }
-                Text("Agents can run commands, read/write files, transfer attachments, and hand off links or clipboard items across this host, your VM, paired Tailscale/SSH machines, and live browsers/apps.")
-                    .font(.caption).foregroundStyle(.secondary)
-
+            VStack(alignment: .leading, spacing: 14) {
                 if !statusMessage.isEmpty {
                     Text(statusMessage).font(.caption).foregroundStyle(.secondary)
                 }
                 if !loadError.isEmpty {
-                    Text(loadError).font(.caption).foregroundStyle(.red)
+                    HStack {
+                        Text(loadError).font(.caption).foregroundStyle(.red)
+                        Spacer()
+                        Button("Retry") { Task { await reload() } }.buttonStyle(RoomControlStyle()).disabled(loading)
+                    }.padding(12).detailSurface()
                 }
 
                 if let d = overview {
-                    // Host & Tailscale
+                    // Compact Host & Tailscale strip
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Text("HOST").font(.system(size: 11, weight: .bold, design: .monospaced))
-                            Text(d.host.hostname).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            Text("\(d.host.platform)/\(d.host.arch) · \(d.host.user)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        HStack(spacing: 8) {
-                            Text("TAILSCALE").font(.system(size: 11, weight: .bold, design: .monospaced))
-                            Text(d.tailscale.running ? d.tailscale.backendState : d.tailscale.installed ? "Stopped" : "Not installed")
-                                .font(.caption)
-                            if let dns = d.tailscale.selfPeer?.dnsName, !dns.isEmpty {
-                                Text(dns).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 8) {
+                                    Text("HOST").font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundStyle(.secondary)
+                                    Text(d.host.hostname).font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                    Text("\(d.host.platform)/\(d.host.arch) · \(d.host.user)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                HStack(spacing: 8) {
+                                    Text("TAILSCALE").font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundStyle(.secondary)
+                                    Text(d.tailscale.running ? d.tailscale.backendState : d.tailscale.installed ? "Stopped" : "Not installed")
+                                        .font(.caption)
+                                    if let dns = d.tailscale.selfPeer?.dnsName, !dns.isEmpty {
+                                        Text(dns).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                                    }
+                                }
                             }
+                            Spacer()
+                            Button(renamingLocal ? "Cancel" : "Rename Mac") {
+                                renamingLocal.toggle()
+                                if renamingLocal { localName = ClientDeviceIdentity.name }
+                            }.buttonStyle(RoomControlStyle())
+                            Button("Refresh") { Task { await reload() } }
+                                .buttonStyle(RoomControlStyle())
+                                .disabled(loading)
                         }
                         if let pub = d.host.publicUrl, !pub.isEmpty {
                             Text("URL: \(pub)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         }
-                        HStack(spacing: 8) {
-                            TextField("Name this Mac", text: $localName)
-                            Button("Rename this Mac") {
-                                ClientDeviceIdentity.setCustomName(localName)
-                                localName = ClientDeviceIdentity.name
-                                statusMessage = "Named this Mac \"\(localName)\". Reconnect or reopen to announce the new name."
+                        if renamingLocal {
+                            Divider()
+                            HStack(spacing: 8) {
+                                TextField("Name this Mac", text: $localName)
+                                Button("Save name") {
+                                    ClientDeviceIdentity.setCustomName(localName)
+                                    localName = ClientDeviceIdentity.name
+                                    renamingLocal = false
+                                    statusMessage = "Named this Mac \"\(localName)\". Reconnect or reopen to announce the new name."
+                                }.buttonStyle(RoomControlStyle(primary: true))
                             }
                         }
                     }
-                    .padding(12)
+                    .padding(14)
                     .detailSurface()
 
                     // Live connected clients
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Live connected clients (\(d.clients.count))").font(.headline)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("# Live connected clients (\(d.clients.count))")
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
                         if d.clients.isEmpty {
                             Text("No live clients detected.").font(.caption).foregroundStyle(.secondary)
+                                .padding(.horizontal, 14).padding(.bottom, 12)
                         } else {
-                            ForEach(d.clients) { client in
-                                HStack {
+                            ForEach(Array(d.clients.enumerated()), id: \.element.id) { index, client in
+                                if index > 0 { Divider() }
+                                HStack(spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 6) {
-                                            Text(client.name).font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                            Text(client.name).font(.system(size: 13, weight: .medium, design: .monospaced))
                                             if client.id == ClientDeviceIdentity.id {
                                                 Text("THIS MAC")
                                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -513,26 +581,131 @@ struct DevicesSettingsView: View {
                                         Text(client.platform).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    Button("Test ping") { pingClient(client) }.disabled(busy)
+                                    Button("Test ping") { pingClient(client) }
+                                        .buttonStyle(RoomControlStyle())
+                                        .disabled(busy)
                                 }
-                                .padding(10)
-                                .detailSurface()
+                                .padding(.horizontal, 14).padding(.vertical, 9)
                             }
                         }
                     }
+                    .detailSurface()
 
                     // Paired remote machines
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Paired remote machines (\(d.remoteDevices.count))").font(.headline)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text("# Paired remote machines (\(d.remoteDevices.count))")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(showPairForm ? "Close" : "+ Pair machine") {
+                                showPairForm.toggle()
+                            }.buttonStyle(RoomControlStyle(primary: !showPairForm && d.remoteDevices.isEmpty))
+                        }
+                        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+
+                        if showPairForm {
+                            Divider()
+                            VStack(alignment: .leading, spacing: 10) {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    SquareSegments(label: "Kind", selection: $devKind, options: [
+                                        ("mac", "Mac"), ("linux", "Linux"), ("windows", "Windows"), ("server", "Server"), ("vps", "VPS"), ("other", "Other")
+                                    ])
+                                }
+                                HStack(spacing: 8) {
+                                    TextField("Name (e.g. MacBook Pro)", text: $devName)
+                                    TextField("Host or Tailscale DNS", text: $devHost)
+                                }
+                                HStack(spacing: 8) {
+                                    TextField("SSH username", text: $devUser)
+                                    Button(showAdvancedPair ? "Hide SSH options" : "+ SSH options") {
+                                        showAdvancedPair.toggle()
+                                    }.buttonStyle(RoomControlStyle())
+                                }
+                                if showAdvancedPair {
+                                    HStack(spacing: 8) {
+                                        TextField("Port (22)", text: $devPort).frame(width: 90)
+                                        TextField("SSH key path (optional)", text: $devKeyPath)
+                                        TextField("Workspace path (optional)", text: $devWorkspace)
+                                    }
+                                    TextField("Notes (optional)", text: $devNotes)
+                                    HStack(spacing: 16) {
+                                        Toggle("Allow shell commands", isOn: $devAllowShell)
+                                        Toggle("Allow file operations", isOn: $devAllowFiles)
+                                    }.font(.caption)
+                                }
+                                HStack(spacing: 8) {
+                                    Button("Pair remote machine") { addDevice() }
+                                        .buttonStyle(RoomControlStyle(primary: true))
+                                        .disabled(busy || devName.trimmingCharacters(in: .whitespaces).isEmpty || devHost.trimmingCharacters(in: .whitespaces).isEmpty)
+                                    Button("Cancel") { showPairForm = false }
+                                        .buttonStyle(RoomControlStyle())
+                                }
+                            }
+                            .padding(14)
+                            .background(Color.canvas.opacity(0.6))
+                        }
+
                         if d.remoteDevices.isEmpty {
-                            Text("No remote SSH/Tailscale machines paired yet.").font(.caption).foregroundStyle(.secondary)
+                            if !showPairForm {
+                                Text("No remote SSH/Tailscale machines paired yet.").font(.caption).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 14).padding(.bottom, 12)
+                            }
                         } else {
-                            ForEach(d.remoteDevices) { dev in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack(alignment: .top) {
-                                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(Array(d.remoteDevices.enumerated()), id: \.element.id) { index, dev in
+                                Divider()
+                                let addr = (dev.username.isEmpty ? "" : "\(dev.username)@") + dev.host + (dev.port != 22 ? ":\(dev.port)" : "")
+                                DisclosureGroup {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(addr + (dev.workspacePath.isEmpty ? "" : " · cwd \(dev.workspacePath)"))
+                                            .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                                        if !dev.notes.isEmpty {
+                                            Text(dev.notes).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        if let err = dev.lastError, !err.isEmpty {
+                                            Text(err).font(.caption).foregroundStyle(.red)
+                                        }
+                                        if let res = pingResults[dev.id] {
+                                            Text(res).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        HStack(spacing: 16) {
+                                            Toggle("Allow shell", isOn: Binding(
+                                                get: { dev.allowShell },
+                                                set: { val in
+                                                    busy = true
+                                                    Task {
+                                                        defer { busy = false }
+                                                        do {
+                                                            let _: Receipt = try await model.request("devices/\(dev.id)", ["allowShell": val], method: "PATCH")
+                                                            await reload()
+                                                        } catch { model.report(error) }
+                                                    }
+                                                }
+                                            )).disabled(busy)
+                                            Toggle("Allow files", isOn: Binding(
+                                                get: { dev.allowFiles },
+                                                set: { val in
+                                                    busy = true
+                                                    Task {
+                                                        defer { busy = false }
+                                                        do {
+                                                            let _: Receipt = try await model.request("devices/\(dev.id)", ["allowFiles": val], method: "PATCH")
+                                                            await reload()
+                                                        } catch { model.report(error) }
+                                                    }
+                                                }
+                                            )).disabled(busy)
+                                            Spacer()
+                                            Button("Remove", role: .destructive) {
+                                                removingDevice = dev
+                                            }.buttonStyle(RoomControlStyle()).disabled(busy)
+                                        }.font(.caption)
+                                    }.padding(.top, 6)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        VStack(alignment: .leading, spacing: 2) {
                                             HStack(spacing: 6) {
-                                                Text(dev.name).font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                                                Text(dev.name).font(.system(size: 13, weight: .semibold, design: .monospaced))
                                                 Text(statusLabel(dev.lastStatus))
                                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                                     .padding(.horizontal, 5).padding(.vertical, 1)
@@ -541,121 +714,20 @@ struct DevicesSettingsView: View {
                                                     .font(.system(size: 10, design: .monospaced))
                                                     .foregroundStyle(.secondary)
                                             }
-                                            let addr = (dev.username.isEmpty ? "" : "\(dev.username)@") + dev.host + (dev.port != 22 ? ":\(dev.port)" : "")
-                                            Text(addr + (dev.workspacePath.isEmpty ? "" : " · cwd \(dev.workspacePath)"))
-                                                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                                            if !dev.notes.isEmpty {
-                                                Text(dev.notes).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                            if let err = dev.lastError, !err.isEmpty {
-                                                Text(err).font(.caption).foregroundStyle(.red)
-                                            }
-                                            if let res = pingResults[dev.id] {
-                                                Text(res).font(.caption).foregroundStyle(.secondary)
-                                            }
+                                            Text(pingResults[dev.id] ?? addr)
+                                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                         }
                                         Spacer()
-                                        HStack(spacing: 6) {
-                                            Button("Test SSH") { testSsh(dev.id) }.disabled(busy)
-                                            Button("Remove", role: .destructive) {
-                                                removingDevice = dev
-                                            }.disabled(busy)
-                                        }
-                                    }
-                                    HStack(spacing: 16) {
-                                        Toggle("Allow shell", isOn: Binding(
-                                            get: { dev.allowShell },
-                                            set: { val in
-                                                busy = true
-                                                Task {
-                                                    defer { busy = false }
-                                                    do {
-                                                        let _: Receipt = try await model.request("devices/\(dev.id)", ["allowShell": val], method: "PATCH")
-                                                        await reload()
-                                                    } catch { model.report(error) }
-                                                }
-                                            }
-                                        )).disabled(busy)
-                                        Toggle("Allow files", isOn: Binding(
-                                            get: { dev.allowFiles },
-                                            set: { val in
-                                                busy = true
-                                                Task {
-                                                    defer { busy = false }
-                                                    do {
-                                                        let _: Receipt = try await model.request("devices/\(dev.id)", ["allowFiles": val], method: "PATCH")
-                                                        await reload()
-                                                    } catch { model.report(error) }
-                                                }
-                                            }
-                                        )).disabled(busy)
-                                    }
-                                    .font(.caption)
-                                }
-                                .padding(10)
-                                .detailSurface()
-                            }
-                        }
-
-                        if !d.tailscale.peers.isEmpty {
-                            Text("Discovered on Tailscale").font(.subheadline.bold()).padding(.top, 4)
-                            ForEach(d.tailscale.peers) { peer in
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(peer.hostname) · \(peer.online ? "Online" : "Offline")\(peer.alreadyPaired ? " · Paired" : "")")
-                                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                                        Text((peer.dnsName.isEmpty ? (peer.ips.first ?? "") : peer.dnsName) + (peer.os.isEmpty ? "" : " · \(peer.os)"))
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if !peer.alreadyPaired {
-                                        Button("Pre-fill") {
-                                            devName = peer.hostname
-                                            devHost = peer.dnsName.isEmpty ? (peer.ips.first ?? peer.hostname) : peer.dnsName
-                                            if devUser.isEmpty { devUser = d.host.user }
-                                            let lowerOs = peer.os.lowercased()
-                                            devKind = lowerOs.contains("mac") ? "mac" : lowerOs.contains("win") ? "windows" : "linux"
-                                            devNotes = peer.os.isEmpty ? "Tailscale peer" : "Tailscale peer (\(peer.os))"
-                                            statusMessage = "Pre-filled \(peer.hostname) below."
-                                        }
+                                        Button("Test SSH") { testSsh(dev.id) }
+                                            .buttonStyle(RoomControlStyle())
+                                            .disabled(busy)
                                     }
                                 }
-                                .padding(8)
-                                .detailSurface()
+                                .padding(.horizontal, 14).padding(.vertical, 10)
                             }
                         }
-
-                        // Add form
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Pair a remote machine").font(.subheadline.bold())
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                SquareSegments(label: "Kind", selection: $devKind, options: [
-                                    ("mac", "Mac"), ("linux", "Linux"), ("windows", "Windows"), ("server", "Server"), ("vps", "VPS"), ("other", "Other")
-                                ])
-                            }
-                            HStack(spacing: 8) {
-                                TextField("Name (e.g. MacBook Pro)", text: $devName)
-                                TextField("Host or Tailscale DNS", text: $devHost)
-                            }
-                            HStack(spacing: 8) {
-                                TextField("SSH username", text: $devUser)
-                                TextField("Port (22)", text: $devPort).frame(width: 90)
-                            }
-                            HStack(spacing: 8) {
-                                TextField("SSH key path (optional)", text: $devKeyPath)
-                                TextField("Workspace path (optional)", text: $devWorkspace)
-                            }
-                            TextField("Notes (optional)", text: $devNotes)
-                            HStack(spacing: 16) {
-                                Toggle("Allow shell commands", isOn: $devAllowShell)
-                                Toggle("Allow file operations", isOn: $devAllowFiles)
-                            }.font(.caption)
-                            Button("Pair remote machine") { addDevice() }
-                                .disabled(busy || devName.trimmingCharacters(in: .whitespaces).isEmpty || devHost.trimmingCharacters(in: .whitespaces).isEmpty)
-                        }
-                        .padding(12)
-                        .detailSurface()
                     }
+                    .detailSurface()
                     .confirmationDialog(
                         "Remove \(removingDevice?.name ?? "this machine")?",
                         isPresented: Binding(get: { removingDevice != nil }, set: { if !$0 { removingDevice = nil } }),
@@ -676,35 +748,73 @@ struct DevicesSettingsView: View {
                         Text("Agents will no longer be able to connect to \(dev.name) over SSH.")
                     }
 
-                    // Sessions
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Signed-in sessions (\(d.sessions.count))").font(.headline)
-                        ForEach(d.sessions) { s in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text((s.label.isEmpty ? "Browser / App session" : s.label) + (s.current ? " (This session)" : ""))
-                                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                                    Text(Date(timeIntervalSince1970: s.createdAt / 1000).formatted(date: .abbreviated, time: .shortened))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if !s.current {
-                                    Button("Sign out") {
-                                        busy = true
-                                        Task {
-                                            defer { busy = false }
-                                            do {
-                                                let _: Receipt = try await model.request("devices/sessions/\(s.id)", nil, method: "DELETE")
-                                                await reload()
-                                            } catch { model.report(error) }
+                    // Tailscale peers (collapsible)
+                    if !d.tailscale.peers.isEmpty {
+                        DisclosureGroup("Discovered on Tailscale (\(d.tailscale.peers.count))") {
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(d.tailscale.peers.enumerated()), id: \.element.id) { index, peer in
+                                    if index > 0 { Divider() }
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("\(peer.hostname) · \(peer.online ? "Online" : "Offline")\(peer.alreadyPaired ? " · Paired" : "")")
+                                                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                                            Text((peer.dnsName.isEmpty ? (peer.ips.first ?? "") : peer.dnsName) + (peer.os.isEmpty ? "" : " · \(peer.os)"))
+                                                .font(.caption).foregroundStyle(.secondary)
                                         }
-                                    }.disabled(busy)
+                                        Spacer()
+                                        if !peer.alreadyPaired {
+                                            Button("Pre-fill") {
+                                                devName = peer.hostname
+                                                devHost = peer.dnsName.isEmpty ? (peer.ips.first ?? peer.hostname) : peer.dnsName
+                                                if devUser.isEmpty { devUser = d.host.user }
+                                                let lowerOs = peer.os.lowercased()
+                                                devKind = lowerOs.contains("mac") ? "mac" : lowerOs.contains("win") ? "windows" : "linux"
+                                                devNotes = peer.os.isEmpty ? "Tailscale peer" : "Tailscale peer (\(peer.os))"
+                                                showPairForm = true
+                                                statusMessage = "Pre-filled \(peer.hostname) in the pairing form above."
+                                            }.buttonStyle(RoomControlStyle())
+                                        }
+                                    }
+                                    .padding(.vertical, 8)
                                 }
-                            }
-                            .padding(8)
-                            .detailSurface()
+                            }.padding(.top, 6)
                         }
+                        .padding(14)
+                        .detailSurface()
                     }
+
+                    // Signed-in sessions (collapsible)
+                    DisclosureGroup("Signed-in sessions (\(d.sessions.count))") {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(d.sessions.enumerated()), id: \.element.id) { index, s in
+                                if index > 0 { Divider() }
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text((s.label.isEmpty ? "Browser / App session" : s.label) + (s.current ? " (This session)" : ""))
+                                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                                        Text(Date(timeIntervalSince1970: s.createdAt / 1000).formatted(date: .abbreviated, time: .shortened))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if !s.current {
+                                        Button("Sign out") {
+                                            busy = true
+                                            Task {
+                                                defer { busy = false }
+                                                do {
+                                                    let _: Receipt = try await model.request("devices/sessions/\(s.id)", nil, method: "DELETE")
+                                                    await reload()
+                                                } catch { model.report(error) }
+                                            }
+                                        }.buttonStyle(RoomControlStyle()).disabled(busy)
+                                    }
+                                }
+                                .padding(.vertical, 8)
+                            }
+                        }.padding(.top, 6)
+                    }
+                    .padding(14)
+                    .detailSurface()
                 } else if loading {
                     ProgressView("Loading devices…")
                 }

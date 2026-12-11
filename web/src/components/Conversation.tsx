@@ -6,7 +6,7 @@
 // as tabs in the workspace panel, so the two can be used side by side. A team or
 // group conversation picked in the sidebar is shown here instead.
 import { useState, type MouseEvent as RMouseEvent } from 'react';
-import { Activity as TraceIcon, Archive, ChevronLeft, MoreHorizontal, Pin, PinOff, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Activity as TraceIcon, Archive, ChevronLeft, MoreHorizontal, PanelRight, Pin, PinOff, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type { Agent, Chat, LiveState } from '@shared/types';
 import { GroupAvatar } from '../avatar/Avatar';
 import { api, errorText } from '../lib/api';
@@ -76,22 +76,40 @@ export function Conversation({ onBack }: { onBack?: () => void }) {
 
   return (
     <main className="convo-pane" style={agentVars(agent.avatarColor)}>
-      {chat
-        ? <ChatPane key={chat.id} agent={agent} chat={chat} pill />
-        : <div className="chat"><Empty title="This agent has no chat yet">Reload the page to create its Main chat.</Empty></div>}
-      <header className="pillbar">
-        <div className="pillbar__side">{onBack && <IconButton label="Back to agents" onClick={onBack}><ChevronLeft size={20} /></IconButton>}</div>
-        <div className="pill-anchor">
-          <button type="button" className={`pill${open ? ' is-open' : ''}`} onClick={() => toggle(panelKey)} aria-expanded={open} aria-controls="workspace" title={open ? `Close ${convo ? 'details' : `${agent.name}'s workspace`}` : `Open ${convo ? 'details' : `${agent.name}'s workspace`}`}>
-            {convo ? <GroupAvatar members={members} size={30} /> : <PillAvatar agent={agent} />}
-            <span className="pill__name">{name}</span>
+      <header className="chat-topbar pillbar">
+        <div className="chat-topbar__left">
+          {onBack && <IconButton label="Back to agents" onClick={onBack}><ChevronLeft size={18} /></IconButton>}
+          <button
+            type="button"
+            className={`chat-topbar__id${open ? ' is-open' : ''}`}
+            onClick={() => toggle(panelKey)}
+            aria-expanded={open}
+            aria-controls="workspace"
+            title={open ? `Close ${convo ? 'details' : `${agent.name}'s workspace`}` : `Open ${convo ? 'details' : `${agent.name}'s workspace`}`}
+          >
+            {convo ? <GroupAvatar members={members} size={24} /> : <PillAvatar agent={agent} />}
+            <span className="pill__name chat-topbar__name">{name}</span>
           </button>
           {chat && <Activity agent={agent} chat={chat} shared={!!convo} />}
         </div>
-        <div className="pillbar__side pillbar__side--end">
-          {chat && <IconButton label="Conversation options" onClick={openOptions}><MoreHorizontal size={18} /></IconButton>}
+        <div className="chat-topbar__right">
+          <button
+            type="button"
+            className={`chat-topbar__ws${open ? ' is-open' : ''}`}
+            onClick={() => toggle(panelKey)}
+            aria-expanded={open}
+            aria-controls="workspace"
+            title={open ? `Close ${convo ? 'details' : 'workspace'}` : `Open ${convo ? 'details' : 'workspace'}`}
+          >
+            <PanelRight size={14} />
+            <span>{convo ? 'Details' : 'Workspace'}</span>
+          </button>
+          {chat && <IconButton label="Conversation options" onClick={openOptions}><MoreHorizontal size={17} /></IconButton>}
         </div>
       </header>
+      {chat
+        ? <ChatPane key={chat.id} agent={agent} chat={chat} />
+        : <div className="chat"><Empty title="This agent has no chat yet">Reload the page to create its Main chat.</Empty></div>}
       {chat && menuAnchor && (
         <ActionPanel
           label="Conversation options"
@@ -106,11 +124,11 @@ export function Conversation({ onBack }: { onBack?: () => void }) {
 }
 
 function PillAvatar({ agent }: { agent: Agent }) {
-  return <AgentAvatar key={agent.id} agent={agent} size={30} location="header" />;
+  return <AgentAvatar key={agent.id} agent={agent} size={24} location="header" />;
 }
 
 /**
- * What is happening right now, in a small bubble under the pill. It is built only
+ * What is happening right now, shown inline in the top bar. It is built only
  * from the live run state the server reports (tool and run events from Hermes).
  */
 function Activity({ agent, chat, shared }: { agent: Agent; chat: Chat; shared: boolean }) {
@@ -155,7 +173,8 @@ function Activity({ agent, chat, shared }: { agent: Agent; chat: Chat; shared: b
   const act = elsewhere ? () => void openChat(agent.id, elsewhere.id) : agent.status === 'needs_model' && !l ? () => openModal({ kind: 'agent-settings', agentId: agent.id, tab: 'model' }) : mood === 'error' ? () => { if (reaction?.chatId) void openChat(agent.id, reaction.chatId); else openModal({ kind: 'agent-settings', agentId: agent.id }); } : undefined;
 
   return (
-    <div className={`bubble-now is-${tone}`} role="status" aria-live="polite">
+    <div className={`topbar-status bubble-now is-${tone}`} role="status" aria-live="polite">
+      <span className="topbar-status__dot" aria-hidden="true" />
       <button type="button" className="bubble-now__text" onClick={act} disabled={!act} title={elsewhere ? `Open ${chatLabel(elsewhere)}` : undefined}>
         {who && <span className="bubble-now__who">{who}: </span>}
         <span className={tone === 'working' ? 'shimmer' : ''}>{text}{mood === 'error' ? ' · View error' : ''}</span>

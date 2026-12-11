@@ -20,12 +20,13 @@
 }
 
 /* Code blocks and diagrams: the language on the left, a copy button in the top corner. */
-.md .md-code { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); max-width: 100%; }
+.md .md-code { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-top: 2px solid color-mix(in srgb, var(--accent, var(--agent-accent, currentColor)) 44%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); max-width: 100%; }
 .md .md-code__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 2px 4px 2px 10px; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); font-size: 12px; line-height: 1.2; }
-.md .md-code__lang { display: inline-flex; align-items: center; gap: 6px; opacity: 0.72; }
-.md .md-copy { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: 0.72; }
-.md .md-copy:hover, .md .md-copy:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
-.md .md-copy:focus-visible { outline: 2px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: -2px; }
+.md .md-code__lang { display: inline-flex; align-items: center; gap: 6px; opacity: 0.78; }
+.md .md-code__lang svg { color: var(--accent, var(--agent-accent, currentColor)); }
+.md .md-copy { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: 0.74; }
+.md .md-copy:hover, .md .md-copy:focus-visible { opacity: 1; color: var(--accent, var(--agent-accent, currentColor)); background: color-mix(in srgb, var(--accent, var(--agent-accent, currentColor)) 11%, transparent); }
+.md .md-copy:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent, var(--agent-accent, currentColor)) 48%, transparent); outline-offset: -2px; }
 .md .md-code pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
 .md .md-code--diagram .md-diagram-wrap { padding: 8px; }
 

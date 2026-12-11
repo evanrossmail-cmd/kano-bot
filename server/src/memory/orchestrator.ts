@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getAgent, listAgents } from '../agents.js';
+import { getAgentCore, listAgentsCore } from '../agents.js';
 import { db, now } from '../db.js';
 import { memoryDir, MEMORY_CHAR_LIMIT, USER_CHAR_LIMIT } from '../hermes/profiles.js';
 import { getHindsightSettings, hindsightService } from '../hindsight/service.js';
@@ -48,7 +48,7 @@ function toPolicyActor(actor: AuthActor): { kind: 'owner' } | { kind: 'agent'; a
 
 function toHistoryActor(actor: AuthActor): Actor {
   if (actor.kind === 'agent') {
-    const a = getAgent(actor.agentId);
+    const a = getAgentCore(actor.agentId);
     return { kind: 'agent', id: actor.agentId, name: a?.name ?? actor.label ?? actor.agentId };
   }
   if (actor.kind === 'mcp') return { kind: 'system', id: 'mcp', name: actor.label ?? 'MCP client' };
@@ -58,7 +58,7 @@ function toHistoryActor(actor: AuthActor): Actor {
 
 function actorLabel(actor: AuthActor): string {
   if (actor.label) return actor.label;
-  if (actor.kind === 'agent') return getAgent(actor.agentId)?.name ?? actor.agentId;
+  if (actor.kind === 'agent') return getAgentCore(actor.agentId)?.name ?? actor.agentId;
   return actor.kind;
 }
 
@@ -116,6 +116,19 @@ function rowToRecord(r: any): MemoryRecord {
 
 const recallCache = new Map<string, { at: number; items: MemoryRecallItem[] }>();
 const CACHE_TTL_MS = 30_000;
+const RECALL_CACHE_MAX = 200;
+
+function setRecallCache(key: string, items: MemoryRecallItem[]) {
+  const ts = Date.now();
+  recallCache.delete(key);
+  recallCache.set(key, { at: ts, items });
+  if (recallCache.size > RECALL_CACHE_MAX) {
+    for (const [k, v] of recallCache) {
+      if (ts - v.at > CACHE_TTL_MS || recallCache.size > RECALL_CACHE_MAX) recallCache.delete(k);
+      if (recallCache.size <= Math.floor(RECALL_CACHE_MAX * 0.75)) break;
+    }
+  }
+}
 
 export function invalidateRecallCache() {
   recallCache.clear();
@@ -129,6 +142,8 @@ export async function activeProvider(): Promise<MemoryProvider> {
 }
 
 // ---------- Activity stream ----------
+
+let activityWritesSincePrune = 0;
 
 export function logMemoryActivity(input: {
   kind: MemoryActivityEvent['kind'];
@@ -158,8 +173,12 @@ export function logMemoryActivity(input: {
       JSON.stringify(input.detail ?? {}),
       ts,
     );
-    // Keep activity log bounded to recent 5,000 entries.
-    db.prepare('DELETE FROM memory_activity WHERE id NOT IN (SELECT id FROM memory_activity ORDER BY created_at DESC LIMIT 5000)').run();
+    // Keep activity log bounded to recent 5,000 entries, pruned periodically rather than every insert.
+    if (++activityWritesSincePrune >= 50) {
+      activityWritesSincePrune = 0;
+      const cutoff = db.prepare('SELECT created_at FROM memory_activity ORDER BY created_at DESC LIMIT 1 OFFSET 4999').get() as { created_at: number } | undefined;
+      if (cutoff) db.prepare('DELETE FROM memory_activity WHERE created_at < ?').run(cutoff.created_at);
+    }
   } catch (e: any) {
     log.warn('memory', `activity log error: ${e?.message ?? e}`);
   }
@@ -245,7 +264,7 @@ export function syncCoreMemoryFiles() {
 
   const userText = renderLinesWithinBudget(globalCore, USER_CHAR_LIMIT);
 
-  for (const agent of listAgents()) {
+  for (const agent of listAgentsCore()) {
     const dir = memoryDir(agent.profile);
     if (!fs.existsSync(dir)) continue;
     const policy = getMemoryPolicy('agent', agent.id);
@@ -359,7 +378,7 @@ export async function flushMemoryQueue(): Promise<{ processed: number; remaining
 }
 
 export function pendingQueueCount(): number {
-  const r = db.prepare('SELECT COUNT(*) AS n FROM memory_queue').get() as { n: number };
+  const r = db.prepare('SELECT COUNT(*) AS n FROM memory_queue WHERE attempts < 10').get() as { n: number };
   return Number(r?.n ?? 0);
 }
 
@@ -844,7 +863,7 @@ export async function recallMemories(opts: RecallOptions): Promise<{ items: Memo
   if (targetAgentId && wantScope('agent') && canReadScope(policyActor, 'agent', { agentId: targetAgentId })) {
     banks.push({ bankId: bankIdForScope('agent', { agentId: targetAgentId }), scope: 'agent', agentId: targetAgentId, scopeBoost: 1.12 });
   } else if (opts.actor.kind === 'owner' && !targetAgentId && wantScope('agent')) {
-    for (const a of listAgents()) {
+    for (const a of listAgentsCore()) {
       banks.push({ bankId: bankIdForScope('agent', { agentId: a.id }), scope: 'agent', agentId: a.id, scopeBoost: 0.98 });
     }
   }
@@ -978,7 +997,7 @@ export async function recallMemories(opts: RecallOptions): Promise<{ items: Memo
 
   results.sort((a, b) => b.score - a.score);
   const top = results.slice(0, limit);
-  recallCache.set(cacheKey, { at: Date.now(), items: top });
+  setRecallCache(cacheKey, top);
   return { items: top, provider: useHindsight ? 'hindsight' : 'sqlite-fallback', degraded: !useHindsight };
 }
 
@@ -1158,6 +1177,13 @@ export async function buildPreTurnMemoryContext(params: {
 
   const ts = now();
   const attributions: MemoryAttribution[] = [];
+  const topItems = recalled.items.slice(0, 10);
+  const candidateIds = topItems.filter((it) => !it.id.startsWith('vault:')).map((it) => it.id);
+  const localMemIds = new Set<string>(
+    candidateIds.length
+      ? (db.prepare('SELECT id FROM memory_records WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))').all(JSON.stringify(candidateIds)) as { id: string }[]).map((r) => r.id)
+      : [],
+  );
   const stmt = db.prepare(`
     INSERT INTO memory_attributions(
       id, run_id, chat_id, row_seq, agent_id, memory_id, provider_memory_id,
@@ -1165,47 +1191,50 @@ export async function buildPreTurnMemoryContext(params: {
     ) VALUES (?,?,?,NULL,?,?,?,?,?,?,?,?,?,0,?)
   `);
 
-  for (const item of recalled.items.slice(0, 10)) {
-    const aid = newId('mattr');
-    const isLocalMem = !item.id.startsWith('vault:') && Boolean(getMemoryRecord(item.id));
-    stmt.run(
-      aid,
-      params.runId,
-      params.chatId,
-      params.agentId,
-      isLocalMem ? item.id : null,
-      item.providerMemoryId,
-      item.vaultPath,
-      item.scope,
-      item.sourceLabel,
-      item.content.slice(0, 280),
-      item.score,
-      item.epistemicType,
-      ts,
-    );
-    attributions.push({
-      id: aid,
-      runId: params.runId,
-      chatId: params.chatId,
-      rowSeq: null,
-      agentId: params.agentId,
-      memoryId: isLocalMem ? item.id : null,
-      providerMemoryId: item.providerMemoryId,
-      vaultPath: item.vaultPath,
-      scope: item.scope,
-      sourceLabel: item.sourceLabel,
-      snippet: item.content.slice(0, 280),
-      score: item.score,
-      epistemicType: item.epistemicType,
-      flagged: false,
-      flaggedReason: null,
-      createdAt: ts,
-    });
-  }
+  db.transaction(() => {
+    for (const item of topItems) {
+      const aid = newId('mattr');
+      const isLocalMem = localMemIds.has(item.id);
+      const snippet = item.content.slice(0, 280);
+      stmt.run(
+        aid,
+        params.runId,
+        params.chatId,
+        params.agentId,
+        isLocalMem ? item.id : null,
+        item.providerMemoryId,
+        item.vaultPath,
+        item.scope,
+        item.sourceLabel,
+        snippet,
+        item.score,
+        item.epistemicType,
+        ts,
+      );
+      attributions.push({
+        id: aid,
+        runId: params.runId,
+        chatId: params.chatId,
+        rowSeq: null,
+        agentId: params.agentId,
+        memoryId: isLocalMem ? item.id : null,
+        providerMemoryId: item.providerMemoryId,
+        vaultPath: item.vaultPath,
+        scope: item.scope,
+        sourceLabel: item.sourceLabel,
+        snippet,
+        score: item.score,
+        epistemicType: item.epistemicType,
+        flagged: false,
+        flaggedReason: null,
+        createdAt: ts,
+      });
+    }
+  })();
 
   logMemoryActivity({
     kind: 'recall',
-    actor: getAgent(params.agentId)?.name ?? params.agentId,
+    actor: getAgentCore(params.agentId)?.name ?? params.agentId,
     scope: chatMeta.projectId ? 'project' : 'agent',
     agentId: params.agentId,
     projectId: chatMeta.projectId,
@@ -1313,7 +1342,7 @@ export function schedulePostTurnRetention(params: {
   const chatMeta = getChatMemoryMeta(params.chatId);
   const scope: MemoryScope = chatMeta.projectId ? 'project' : 'agent';
   const bankId = bankIdForScope(scope, { agentId: params.agentId, projectId: chatMeta.projectId });
-  const agent = getAgent(params.agentId);
+  const agent = getAgentCore(params.agentId);
 
   const exchange = [
     `User: ${uScrub.text.slice(0, 1500)}`,

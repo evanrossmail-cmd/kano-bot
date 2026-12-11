@@ -3,12 +3,14 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CalendarClock, Play, Plus, ArrowRight, Zap, Copy, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { EventRoutine, EventRoutineRun, EventRoutineTrigger, Routine, RoutineRun, WebhookProvider, WebhookProviderInfo } from '@shared/types';
 import { api, errorText } from '../lib/api';
-import { dateTime, until } from '../lib/format';
+import { ago, dateTime, until } from '../lib/format';
 import { useAction, useLoad } from '../lib/hooks';
 import { useStore } from '../store';
 import { AgentAvatar } from '../avatar/AgentAvatar';
 import { Async, Badge, Button, ConfirmButton, Empty, Field, Notice, Page, Toggle } from '../components/ui';
 import { RoomIntro, Discuss } from '../components/Rooms';
+import { PlaybooksPanel } from './PlaybooksPanel';
+import { WatchersPanel } from './WatchersPanel';
 
 interface RoutineList { routines: Routine[]; errors: { agentId: string; error: string }[] }
 interface ComposioPollResult { checkedToolkits: string[]; emitted: number; seeded: number; skipped?: string; errors: string[]; at: number }
@@ -45,34 +47,34 @@ function getProviderInfo(id: WebhookProvider | undefined, providers?: WebhookPro
   return list.find((p) => p.id === id) ?? list[0]!;
 }
 
-function guessConversionDefaults(r: Routine): { triggerType: EventRoutineTrigger; webhookProvider: WebhookProvider; filterVal: string; looksLikePolling: boolean } {
+function guessConversionDefaults(r: Routine): { triggerType: EventRoutineTrigger; webhookProvider: WebhookProvider; filterVal: string; looksLikePolling: boolean; hint: string } {
   const text = `${r.name} ${r.prompt}`.toLowerCase();
   const sched = `${r.schedule} ${r.scheduleDisplay ?? ''}`.toLowerCase();
   const frequent = /\bevery\s+\d+\s*(m|min|minute|minutes|h|hr|hour)\b|\*\/\d+/.test(sched)
     || /\b(check|poll|watch|monitor)\b.*\b(new|incoming|unread|latest|mention|pr|pull request|issue|webhook|alert|error|payment|invoice|email|inbox|calendar)\b/.test(text);
   if (/\b(gmail|email|inbox|mail|calendar|google\s*calendar)\b/.test(text)) {
-    const tk = /\bcalendar\b/.test(text) && !/\b(gmail|email|inbox)\b/.test(text) ? 'googlecalendar' : 'gmail';
-    return { triggerType: 'composio_event', webhookProvider: 'generic', filterVal: tk, looksLikePolling: frequent };
+    const isCal = /\bcalendar\b/.test(text) && !/\b(gmail|email|inbox)\b/.test(text);
+    return { triggerType: 'composio_event', webhookProvider: 'generic', filterVal: isCal ? 'googlecalendar' : 'gmail', looksLikePolling: frequent, hint: isCal ? 'Google Calendar trigger' : 'Gmail event trigger' };
   }
   if (/\b(github|pull request|\bpr\b|commit|repo)\b/.test(text)) {
-    return { triggerType: 'webhook', webhookProvider: 'github', filterVal: '', looksLikePolling: frequent };
+    return { triggerType: 'webhook', webhookProvider: 'github', filterVal: '', looksLikePolling: frequent, hint: 'GitHub webhook' };
   }
   if (/\bslack\b/.test(text)) {
-    return { triggerType: 'webhook', webhookProvider: 'slack', filterVal: '', looksLikePolling: frequent };
+    return { triggerType: 'webhook', webhookProvider: 'slack', filterVal: '', looksLikePolling: frequent, hint: 'Slack Events webhook' };
   }
   if (/\blinear\b/.test(text)) {
-    return { triggerType: 'webhook', webhookProvider: 'linear', filterVal: '', looksLikePolling: frequent };
+    return { triggerType: 'webhook', webhookProvider: 'linear', filterVal: '', looksLikePolling: frequent, hint: 'Linear webhook' };
   }
   if (/\bstripe\b|\b(invoice|payment|checkout|subscription)\b/.test(text)) {
-    return { triggerType: 'webhook', webhookProvider: 'stripe', filterVal: '', looksLikePolling: frequent };
+    return { triggerType: 'webhook', webhookProvider: 'stripe', filterVal: '', looksLikePolling: frequent, hint: 'Stripe webhook' };
   }
   if (/\bsentry\b/.test(text)) {
-    return { triggerType: 'webhook', webhookProvider: 'sentry', filterVal: '', looksLikePolling: frequent };
+    return { triggerType: 'webhook', webhookProvider: 'sentry', filterVal: '', looksLikePolling: frequent, hint: 'Sentry webhook' };
   }
   if (/\b(vault|obsidian|note)\b/.test(text)) {
-    return { triggerType: 'vault_change', webhookProvider: 'generic', filterVal: '', looksLikePolling: frequent };
+    return { triggerType: 'vault_change', webhookProvider: 'generic', filterVal: '', looksLikePolling: frequent, hint: 'Vault change trigger' };
   }
-  return { triggerType: 'webhook', webhookProvider: 'generic', filterVal: '', looksLikePolling: frequent };
+  return { triggerType: 'webhook', webhookProvider: 'generic', filterVal: '', looksLikePolling: frequent, hint: 'event trigger' };
 }
 
 const failed = (r: Routine) => !!r.lastError || ['error', 'failed', 'interrupted', 'blocked_config', 'delivery_failed'].includes(r.lastStatus ?? '');
@@ -94,21 +96,22 @@ export function Routines({ onBack }: { onBack?: () => void }) {
   const agents = useStore((s) => s.agents), approvals = useStore((s) => s.approvals), tz = useStore((s) => s.config?.timezone ?? 'Europe/London');
   const list = useLoad(() => api.get<RoutineList>('/routines'), [], ['routines']);
   const events = useLoad(() => api.get<EventRoutineList>('/event-routines'), [], ['routines']);
-  const [mode, setMode] = useState<'scheduled' | 'events'>('scheduled');
+  const [mode, setMode] = useState<'scheduled' | 'events' | 'watchers' | 'playbooks'>('scheduled');
   const [adding, setAdding] = useState(false);
   const [pollingApps, setPollingApps] = useState(false);
   const [pollMsg, setPollMsg] = useState<string | null>(null);
   const loadingRef = useRef(list.loading);
   loadingRef.current = mode === 'scheduled' ? list.loading : events.loading;
+  const hasActiveRoutine = (list.data?.routines ?? []).some((r) => !!r.execution);
   useEffect(() => {
+    if (mode !== 'scheduled' || !hasActiveRoutine) return;
     const t = setInterval(() => {
       if (!document.hidden && !loadingRef.current) {
-        if (mode === 'scheduled') list.reload();
-        else events.reload();
+        list.reload();
       }
     }, 5000);
     return () => clearInterval(t);
-  }, [list.reload, events.reload, mode]);
+  }, [list.reload, mode, hasActiveRoutine]);
 
   const providers = events.data?.webhookProviders?.length ? events.data.webhookProviders : DEFAULT_WEBHOOK_PROVIDERS;
   const eventCount = events.data?.routines.length ?? 0;
@@ -142,25 +145,33 @@ export function Routines({ onBack }: { onBack?: () => void }) {
   return (
     <Page
       title="Routines"
-      subtitle="Scheduled work and event-driven triggers"
+      subtitle="Scheduled work, event triggers, watchers, and multi-step playbooks"
       onBack={onBack}
       actions={
         <div className="row">
           <div className="autonomy-seg" role="group" aria-label="Routine type">
             <button type="button" className={mode === 'scheduled' ? 'is-on' : ''} onClick={() => { setMode('scheduled'); setAdding(false); }}>Scheduled</button>
-            <button type="button" className={mode === 'events' ? 'is-on' : ''} onClick={() => { setMode('events'); setAdding(false); }}>Event triggers{eventCount ? ` (${eventCount})` : ''}</button>
+            <button type="button" className={mode === 'events' ? 'is-on' : ''} onClick={() => { setMode('events'); setAdding(false); }}>Events{eventCount ? ` (${eventCount})` : ''}</button>
+            <button type="button" className={mode === 'watchers' ? 'is-on' : ''} onClick={() => { setMode('watchers'); setAdding(false); }}>Watchers</button>
+            <button type="button" className={mode === 'playbooks' ? 'is-on' : ''} onClick={() => { setMode('playbooks'); setAdding(false); }}>Playbooks</button>
           </div>
           {mode === 'events' && hasComposioTrigger && (
-            <Button size="sm" busy={pollingApps} onClick={() => void pollNow()}>Poll connected apps</Button>
+            <Button size="sm" busy={pollingApps} onClick={() => void pollNow()}>Check apps</Button>
           )}
-          <Button size="sm" variant="primary" icon={adding ? undefined : <Plus size={14} />} onClick={() => setAdding(!adding)}>
-            {adding ? 'Close' : mode === 'scheduled' ? 'New routine' : 'New trigger'}
-          </Button>
+          {mode !== 'playbooks' && mode !== 'watchers' && (
+            <Button size="sm" variant="primary" icon={adding ? undefined : <Plus size={14} />} onClick={() => setAdding(!adding)}>
+              {adding ? 'Close' : mode === 'scheduled' ? 'New routine' : 'New trigger'}
+            </Button>
+          )}
         </div>
       }
     >
       <div className="room room-routines">
-        {mode === 'scheduled' ? (
+        {mode === 'watchers' ? (
+          <WatchersPanel />
+        ) : mode === 'playbooks' ? (
+          <PlaybooksPanel />
+        ) : mode === 'scheduled' ? (
           <>
             <RoomIntro eyebrow={tz.replace('/', ' / ')} title="Your day, in motion">Scheduled work has a place. So does anything that needs you.</RoomIntro>
             {adding && <RoutineForm onDone={() => { setAdding(false); list.reload(); }} />}
@@ -224,19 +235,19 @@ export function Routines({ onBack }: { onBack?: () => void }) {
         ) : (
           <>
             <RoomIntro eyebrow="EVENT-DRIVEN AUTOMATION" title="React when things happen">
-              Fire agents automatically on verified GitHub, Slack, Linear, Stripe, Sentry, or generic webhooks, Knowledge Vault note edits, Feed matches, completed runs, or connected apps.
+              Fire agents immediately on verified webhooks, vault edits, feed matches, or connected apps.
             </RoomIntro>
             {pollMsg && <Notice tone="info">{pollMsg}</Notice>}
-            {adding && <EventRoutineForm providers={providers} onDone={() => { setAdding(false); events.reload(); }} />}
+            {adding && <EventRoutineForm providers={providers} onDone={() => { setAdding(false); events.reload(); }} onCancel={() => setAdding(false)} />}
             <Async state={events}>
               {({ routines }) => !routines.length ? (
                 <Empty icon={<Zap size={32} />} title="No event triggers yet" action={<Button onClick={() => setAdding(true)}>Create event trigger</Button>}>
-                  Create a verified webhook or internal trigger so your agent reacts immediately without waiting for a cron schedule.
+                  Create a verified webhook or internal trigger so your agent reacts immediately without waiting for a schedule.
                 </Empty>
               ) : (
-                <div className="event-routine-list">
-                  {routines.map((r) => <EventRoutineEntry key={r.id} routine={r} providers={providers} reload={events.reload} />)}
-                </div>
+                <ul className="compact-list">
+                  {routines.map((r) => <EventRoutineEntry key={r.id} routine={r} providers={providers} reload={events.reload} onPollApps={pollNow} pollingApps={pollingApps} />)}
+                </ul>
               )}
             </Async>
           </>
@@ -260,9 +271,10 @@ function RoutineForm({ routine: r, onDone }: { routine?: Routine; onDone: () => 
     }, setError);
   };
   return (
-    <form className="form form--card" onSubmit={submit}>
+    <form className="clean-composer" onSubmit={submit}>
+      <div className="clean-kicker">{r ? '# Edit routine' : '# New routine'}</div>
       <div className="grid2">
-        <Field label="Name"><input className="text-input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={80} /></Field>
+        <Field label="Name"><input className="text-input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={80} placeholder="Morning brief" /></Field>
         <Field label="Agent">
           <Choices disabled={!!r} value={f.agentId} onChange={(e) => setF({ ...f, agentId: e.target.value })}>
             <option value="">Main agent</option>
@@ -270,44 +282,47 @@ function RoutineForm({ routine: r, onDone }: { routine?: Routine; onDone: () => 
           </Choices>
         </Field>
       </div>
-      <Field label="When" hint={`${tz}, including daylight-saving changes. Use 0 8 * * * for 08:00 daily, or every 2h for an interval.`}>
+      <Field label="When" hint={`${tz}. Use cron (0 8 * * *) or an interval (every 2h).`}>
         <input className="text-input" value={f.schedule} onChange={(e) => setF({ ...f, schedule: e.target.value })} required maxLength={120} />
       </Field>
-      <Field label="What to do" hint="Include any conditions in the request. The agent uses only its existing authorised apps and tools.">
+      <Field label="What to do">
         <textarea className="text-input text-area" value={f.prompt} onChange={(e) => setF({ ...f, prompt: e.target.value })} rows={3} maxLength={5000} required />
       </Field>
-      <Field label="Continuity" hint="Each run sees this schedule's previous output so the agent avoids repeating what it already covered.">
-        <Toggle checked={f.continuity} onChange={(v) => setF({ ...f, continuity: v })} label={f.continuity ? 'Continuity on' : 'Continuity off'} />
-      </Field>
       {error && <Notice tone="error">{error}</Notice>}
-      <Button type="submit" busy={act.busy} variant="primary">{r ? 'Save routine' : 'Create routine'}</Button>
+      <div className="compact-row__foot">
+        <Toggle checked={f.continuity} onChange={(v) => setF({ ...f, continuity: v })} label={f.continuity ? 'Continuity on' : 'Continuity off'} />
+        <Button size="sm" type="submit" busy={act.busy} variant="primary">{r ? 'Save routine' : 'Create routine'}</Button>
+      </div>
     </form>
   );
 }
 
-function EventRoutineForm({ routine: r, providers, onDone }: { routine?: EventRoutine; providers: WebhookProviderInfo[]; onDone: () => void }) {
+function EventRoutineForm({ routine: r, providers, onDone, onCancel }: { routine?: EventRoutine; providers: WebhookProviderInfo[]; onDone: () => void; onCancel?: () => void }) {
   const agents = useStore((s) => s.agents);
   const initialTrigger: EventRoutineTrigger = r?.triggerType ?? 'webhook';
   const initialProvider: WebhookProvider = r?.webhookProvider ?? 'generic';
   const initialFilterKey = initialTrigger === 'webhook'
     ? getProviderInfo(initialProvider, providers).filterKey
     : TRIGGER_META[initialTrigger].filterKey;
+  const initialFilter = r?.filter?.[initialFilterKey] ?? r?.filter?.event ?? r?.filter?.source ?? '';
+
   const [name, setName] = useState(r?.name ?? '');
   const [agentId, setAgentId] = useState(r?.agentId ?? '');
   const [triggerType, setTriggerType] = useState<EventRoutineTrigger>(initialTrigger);
   const [webhookProvider, setWebhookProvider] = useState<WebhookProvider>(initialProvider);
   const [webhookSecret, setWebhookSecret] = useState('');
   const [clearWebhookSecret, setClearWebhookSecret] = useState(false);
-  const [filterVal, setFilterVal] = useState(r?.filter?.[initialFilterKey] ?? r?.filter?.event ?? r?.filter?.source ?? '');
+  const [filterVal, setFilterVal] = useState(initialFilter);
   const [cooldownSec, setCooldownSec] = useState(String(r?.cooldownSec ?? 60));
   const [prompt, setPrompt] = useState(r?.prompt ?? '');
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(initialFilter || r?.hasWebhookSecret || (r && r.cooldownSec !== 60)));
   const act = useAction();
   const [error, setError] = useState('');
   const meta = TRIGGER_META[triggerType];
   const pInfo = getProviderInfo(webhookProvider, providers);
   const activeFilterKey = triggerType === 'webhook' ? pInfo.filterKey : meta.filterKey;
   const activeFilterLabel = triggerType === 'webhook'
-    ? (pInfo.filterKey === 'event' ? `${pInfo.label} event filter (optional)` : 'Source filter (optional)')
+    ? (pInfo.filterKey === 'event' ? `${pInfo.label} event filter` : 'Source filter')
     : meta.filterLabel;
   const activeFilterPlaceholder = triggerType === 'webhook' ? pInfo.filterPlaceholder : meta.filterPlaceholder;
 
@@ -336,9 +351,10 @@ function EventRoutineForm({ routine: r, providers, onDone }: { routine?: EventRo
   };
 
   return (
-    <form className="form form--card" onSubmit={submit}>
+    <form className="clean-composer" onSubmit={submit}>
+      <div className="clean-kicker">{r ? '# Edit event trigger' : '# New event trigger'}</div>
       <div className="grid2">
-        <Field label="Trigger name"><input className="text-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Triage new GitHub PRs" required maxLength={120} /></Field>
+        <Field label="Name"><input className="text-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Triage new GitHub PRs" required maxLength={120} /></Field>
         <Field label="Agent">
           <Choices disabled={!!r} value={agentId} onChange={(e) => setAgentId(e.target.value)}>
             <option value="">Main agent</option>
@@ -347,7 +363,7 @@ function EventRoutineForm({ routine: r, providers, onDone }: { routine?: EventRo
         </Field>
       </div>
       <div className={triggerType === 'webhook' ? 'grid2' : undefined}>
-        <Field label="Trigger source">
+        <Field label="Source">
           <Choices value={triggerType} onChange={(e) => {
             const next = e.target.value as EventRoutineTrigger;
             setTriggerType(next);
@@ -358,61 +374,59 @@ function EventRoutineForm({ routine: r, providers, onDone }: { routine?: EventRo
           </Choices>
         </Field>
         {triggerType === 'webhook' && (
-          <Field label="Webhook provider" hint={pInfo.setupHint}>
-            <Choices value={webhookProvider} onChange={(e) => {
-              const next = e.target.value as WebhookProvider;
-              setWebhookProvider(next);
-            }}>
+          <Field label="Webhook provider">
+            <Choices value={webhookProvider} onChange={(e) => setWebhookProvider(e.target.value as WebhookProvider)}>
               {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </Choices>
           </Field>
         )}
       </div>
-      <div className="grid2">
-        <Field label={activeFilterLabel} hint="Comma-separated values match any listed item.">
-          <input className="text-input" value={filterVal} onChange={(e) => setFilterVal(e.target.value)} placeholder={activeFilterPlaceholder} maxLength={200} />
-        </Field>
-        <Field label="Cooldown (seconds)" hint="Minimum seconds between automatic fires (0 = no cooldown).">
-          <input className="text-input" type="number" min={0} max={86400} value={cooldownSec} onChange={(e) => setCooldownSec(e.target.value)} />
-        </Field>
-      </div>
-      {triggerType === 'webhook' && (
-        <Field
-          label="Signing secret (optional)"
-          hint={`Stored in the Keychain (never shown again). Verifies ${pInfo.signatureHeader} on incoming deliveries.`}
-        >
-          <div className="row">
-            <input
-              className="text-input"
-              type="password"
-              value={webhookSecret}
-              disabled={clearWebhookSecret}
-              onChange={(e) => setWebhookSecret(e.target.value)}
-              placeholder={r?.hasWebhookSecret ? (clearWebhookSecret ? 'Secret will be cleared on save' : 'Stored in Keychain — enter new value to rotate') : 'Paste webhook signing secret'}
-              autoComplete="new-password"
-              maxLength={512}
-            />
-            {r?.hasWebhookSecret && (
-              <Button
-                size="sm"
-                variant="ghost"
-                type="button"
-                onClick={() => {
-                  setClearWebhookSecret(!clearWebhookSecret);
-                  setWebhookSecret('');
-                }}
-              >
-                {clearWebhookSecret ? 'Keep secret' : 'Clear secret'}
-              </Button>
-            )}
-          </div>
-        </Field>
-      )}
-      <Field label="Prompt for agent" hint="The normalized event summary and JSON payload are automatically appended when this trigger fires.">
-        <textarea className="text-input text-area" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={8000} placeholder="Inspect the event payload and summarize next steps or update the relevant vault note." required />
+      <Field label="What should the agent do?">
+        <textarea className="text-input text-area" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={8000} placeholder="Inspect the event payload and summarize next steps." required />
       </Field>
+
+      {showAdvanced && (
+        <div className="grid3">
+          <Field label={activeFilterLabel}>
+            <input className="text-input" value={filterVal} onChange={(e) => setFilterVal(e.target.value)} placeholder={activeFilterPlaceholder} maxLength={200} />
+          </Field>
+          {triggerType === 'webhook' && (
+            <Field label={`Signing secret (${pInfo.signatureHeader})`}>
+              <div className="row">
+                <input
+                  className="text-input"
+                  type="password"
+                  value={webhookSecret}
+                  disabled={clearWebhookSecret}
+                  onChange={(e) => setWebhookSecret(e.target.value)}
+                  placeholder={r?.hasWebhookSecret ? (clearWebhookSecret ? 'Will clear on save' : 'Stored — enter to rotate') : 'Optional HMAC secret'}
+                  autoComplete="new-password"
+                  maxLength={512}
+                />
+                {r?.hasWebhookSecret && (
+                  <Button size="sm" variant="ghost" type="button" onClick={() => { setClearWebhookSecret(!clearWebhookSecret); setWebhookSecret(''); }}>
+                    {clearWebhookSecret ? 'Keep' : 'Clear'}
+                  </Button>
+                )}
+              </div>
+            </Field>
+          )}
+          <Field label="Cooldown (sec)">
+            <input className="text-input" type="number" min={0} max={86400} value={cooldownSec} onChange={(e) => setCooldownSec(e.target.value)} />
+          </Field>
+        </div>
+      )}
+
       {error && <Notice tone="error">{error}</Notice>}
-      <Button type="submit" busy={act.busy} variant="primary">{r ? 'Save trigger' : 'Create trigger'}</Button>
+      <div className="compact-row__foot">
+        <Button size="sm" variant="ghost" type="button" onClick={() => setShowAdvanced((x) => !x)}>
+          {showAdvanced ? '− Hide advanced' : '+ Advanced (filter, signature, cooldown)'}
+        </Button>
+        <div className="row">
+          {onCancel && <Button size="sm" variant="ghost" type="button" onClick={onCancel}>Cancel</Button>}
+          <Button size="sm" type="submit" busy={act.busy} variant="primary">{r ? 'Save trigger' : 'Create trigger'}</Button>
+        </div>
+      </div>
     </form>
   );
 }
@@ -435,6 +449,7 @@ function ConvertRoutineForm({
   const [filterVal, setFilterVal] = useState(defaults.filterVal);
   const [cooldownSec, setCooldownSec] = useState('60');
   const [originalAction, setOriginalAction] = useState<'pause' | 'delete' | 'keep'>('pause');
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(defaults.filterVal));
   const [error, setError] = useState('');
   const act = useAction();
 
@@ -468,77 +483,88 @@ function ConvertRoutineForm({
   };
 
   return (
-    <form className="form form--card" onSubmit={submit}>
-      <div className="room-kicker">Switch to event-driven trigger</div>
-      <div className="grid2">
-        <Field label="Trigger source">
+    <form className="clean-composer" onSubmit={submit}>
+      <div className="clean-kicker"># Convert to event trigger</div>
+      <div className="grid3">
+        <Field label="Source">
           <Choices value={triggerType} onChange={(e) => { setTriggerType(e.target.value as EventRoutineTrigger); setFilterVal(''); }}>
             {ALL_TRIGGERS.map((t) => <option key={t} value={t}>{TRIGGER_META[t].label}</option>)}
           </Choices>
         </Field>
-        {triggerType === 'webhook' ? (
-          <Field label="Webhook provider" hint={pInfo.setupHint}>
+        {triggerType === 'webhook' && (
+          <Field label="Webhook provider">
             <Choices value={webhookProvider} onChange={(e) => setWebhookProvider(e.target.value as WebhookProvider)}>
               {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </Choices>
           </Field>
-        ) : (
-          <Field label="Cooldown (seconds)">
-            <input className="text-input" type="number" min={0} max={86400} value={cooldownSec} onChange={(e) => setCooldownSec(e.target.value)} />
-          </Field>
         )}
-      </div>
-      <div className="grid2">
-        <Field label={triggerType === 'webhook' ? `${pInfo.label} filter (optional)` : meta.filterLabel}>
-          <input className="text-input" value={filterVal} onChange={(e) => setFilterVal(e.target.value)} placeholder={activeFilterPlaceholder} maxLength={200} />
+        <Field label="Original schedule">
+          <Choices value={originalAction} onChange={(e) => setOriginalAction(e.target.value as 'pause' | 'delete' | 'keep')}>
+            <option value="pause">Pause original</option>
+            <option value="delete">Delete original</option>
+            <option value="keep">Keep both</option>
+          </Choices>
         </Field>
-        {triggerType === 'webhook' ? (
-          <Field label="Signing secret (optional)" hint={`Verifies ${pInfo.signatureHeader}.`}>
-            <input className="text-input" type="password" value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} placeholder="Optional signing secret" autoComplete="new-password" maxLength={512} />
-          </Field>
-        ) : (
-          <Field label="Original scheduled routine">
-            <Choices value={originalAction} onChange={(e) => setOriginalAction(e.target.value as 'pause' | 'delete' | 'keep')}>
-              <option value="pause">Pause original schedule (recommended)</option>
-              <option value="delete">Delete original schedule</option>
-              <option value="keep">Keep both active</option>
-            </Choices>
-          </Field>
-        )}
       </div>
-      {triggerType === 'webhook' && (
-        <div className="grid2">
-          <Field label="Original scheduled routine">
-            <Choices value={originalAction} onChange={(e) => setOriginalAction(e.target.value as 'pause' | 'delete' | 'keep')}>
-              <option value="pause">Pause original schedule (recommended)</option>
-              <option value="delete">Delete original schedule</option>
-              <option value="keep">Keep both active</option>
-            </Choices>
+
+      {showAdvanced && (
+        <div className="grid3">
+          <Field label={triggerType === 'webhook' ? `${pInfo.label} filter` : meta.filterLabel}>
+            <input className="text-input" value={filterVal} onChange={(e) => setFilterVal(e.target.value)} placeholder={activeFilterPlaceholder} maxLength={200} />
           </Field>
-          <Field label="Cooldown (seconds)">
+          {triggerType === 'webhook' && (
+            <Field label={`Signing secret (${pInfo.signatureHeader})`}>
+              <input className="text-input" type="password" value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} placeholder="Optional secret" autoComplete="new-password" maxLength={512} />
+            </Field>
+          )}
+          <Field label="Cooldown (sec)">
             <input className="text-input" type="number" min={0} max={86400} value={cooldownSec} onChange={(e) => setCooldownSec(e.target.value)} />
           </Field>
         </div>
       )}
+
       {error && <Notice tone="error">{error}</Notice>}
-      <div className="row">
-        <Button type="submit" busy={act.busy} variant="primary" icon={<Zap size={13} />}>Convert to event trigger</Button>
-        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+      <div className="compact-row__foot">
+        <Button size="sm" variant="ghost" type="button" onClick={() => setShowAdvanced((x) => !x)}>
+          {showAdvanced ? '− Hide options' : '+ Filter, signature & cooldown'}
+        </Button>
+        <div className="row">
+          <Button size="sm" type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button size="sm" type="submit" busy={act.busy} variant="primary" icon={<Zap size={13} />}>Convert</Button>
+        </div>
       </div>
     </form>
   );
 }
 
-function EventRoutineEntry({ routine: r, providers, reload }: { routine: EventRoutine; providers: WebhookProviderInfo[]; reload: () => void }) {
+function EventRoutineEntry({
+  routine: r,
+  providers,
+  reload,
+  onPollApps,
+  pollingApps,
+}: {
+  routine: EventRoutine;
+  providers: WebhookProviderInfo[];
+  reload: () => void;
+  onPollApps: () => Promise<void>;
+  pollingApps: boolean;
+}) {
   const agent = useStore((s) => s.agents.find((a) => a.id === r.agentId));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const act = useAction();
-  const runs = useLoad(() => open ? api.get<EventRoutineRun[]>(`/event-routines/${r.id}/runs`) : Promise.resolve<EventRoutineRun[]>([]), [open, r.id, r.lastFiredAt, r.fireCount], ['routines']);
+  const runs = useLoad(
+    () => (open && showHistory) ? api.get<EventRoutineRun[]>(`/event-routines/${r.id}/runs`) : Promise.resolve<EventRoutineRun[]>([]),
+    [open, showHistory, r.id, r.lastFiredAt, r.fireCount],
+    ['routines'],
+  );
   const meta = TRIGGER_META[r.triggerType];
   const pInfo = r.triggerType === 'webhook' ? getProviderInfo(r.webhookProvider, providers) : null;
   const fullWebhookUrl = r.webhookPath ? `${window.location.origin}${r.webhookPath}` : null;
   const filterEntries = Object.entries(r.filter || {}).filter(([, v]) => !!v);
+  const sourceBadge = pInfo && pInfo.id !== 'generic' ? pInfo.label : (meta?.label ?? r.triggerType);
 
   const copyWebhook = () => {
     if (!fullWebhookUrl) return;
@@ -548,98 +574,108 @@ function EventRoutineEntry({ routine: r, providers, reload }: { routine: EventRo
   };
 
   return (
-    <article className="routine-entry event-routine-entry">
-      <header>
-        {agent && <AgentAvatar agent={agent} size={42} />}
-        <div>
-          <h3>{r.name}</h3>
-          <span className="room-meta">
-            {agent?.name ?? 'Removed agent'} · {pInfo && pInfo.id !== 'generic' ? `${pInfo.label} webhook` : (meta?.label ?? r.triggerType)}
-            {filterEntries.length > 0 && ` · ${filterEntries.map(([k, v]) => `${k}=${v}`).join(', ')}`}
-            {` · ${r.cooldownSec}s cooldown`}
-          </span>
+    <li className="compact-row">
+      <div className="compact-row__head compact-row__head--clickable" onClick={() => setOpen((x) => !x)}>
+        <div className="compact-row__main">
+          <div className="compact-row__title">
+            <span>{r.name}</span>
+            <Badge>{sourceBadge}</Badge>
+            {r.triggerType === 'webhook' && r.hasWebhookSecret && <Badge tone="ok"><ShieldCheck size={11} /> Signed</Badge>}
+            {!r.enabled && <Badge>Paused</Badge>}
+          </div>
+          <div className="compact-row__meta">
+            <span>{agent?.name ?? 'Removed agent'}</span>
+            {filterEntries.length > 0 && <><span>·</span><span>{filterEntries.map(([, v]) => v).join(', ')}</span></>}
+            <span>·</span>
+            <span>{r.fireCount} {r.fireCount === 1 ? 'fire' : 'fires'}{r.lastFiredAt ? ` · ${ago(r.lastFiredAt)}` : ''}</span>
+          </div>
         </div>
-        <div className="row">
-          {r.triggerType === 'webhook' && r.hasWebhookSecret && (
-            <Badge tone="ok"><ShieldCheck size={11} /> Signed</Badge>
+        <div className="compact-row__right" onClick={(e) => e.stopPropagation()}>
+          {fullWebhookUrl && (
+            <Button size="sm" variant="ghost" icon={<Copy size={12} />} onClick={copyWebhook}>Copy URL</Button>
           )}
-          <Badge tone={r.enabled ? 'ok' : 'neutral'}>{r.enabled ? `Armed (${r.fireCount})` : 'Paused'}</Badge>
+          {r.triggerType === 'composio_event' && (
+            <Button size="sm" variant="ghost" busy={pollingApps} onClick={() => void onPollApps()}>Check now</Button>
+          )}
+          <Toggle
+            label={`Enable ${r.name}`}
+            checked={r.enabled}
+            disabled={act.busy}
+            onChange={(v) => act.run(async () => { await api.patch(`/event-routines/${r.id}`, { enabled: v }); reload(); })}
+          />
         </div>
-        <Toggle
-          label={`Enable ${r.name}`}
-          checked={r.enabled}
-          disabled={act.busy}
-          onChange={(v) => act.run(async () => { await api.patch(`/event-routines/${r.id}`, { enabled: v }); reload(); })}
-        />
-      </header>
-
-      {fullWebhookUrl && (
-        <div className="event-routine__hook">
-          <code className="mono">{fullWebhookUrl}</code>
-          <Button size="sm" variant="ghost" icon={<Copy size={13} />} onClick={copyWebhook}>Copy URL</Button>
-          <ConfirmButton
-            confirm="Rotate webhook token"
-            onConfirm={() => act.run(async () => { await api.patch(`/event-routines/${r.id}`, { rotateToken: true }); reload(); useStore.getState().notify('Webhook token rotated.'); })}
-          >
-            <RefreshCw size={12} /> Rotate
-          </ConfirmButton>
-        </div>
-      )}
-
-      <div className="room-toolbar">
-        <Button
-          size="sm"
-          icon={<Play size={13} />}
-          busy={act.busy}
-          onClick={() => act.run(async () => {
-            await api.post(`/event-routines/${r.id}/test`, {});
-            reload();
-            useStore.getState().notify(`Test trigger fired for "${r.name}".`);
-          })}
-        >
-          Test trigger
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? 'Hide details' : 'Details & history'} <ArrowRight size={13} />
-        </Button>
-        <span className="room-meta">{r.lastFiredAt ? `Last fired ${dateTime(r.lastFiredAt)}` : 'Never fired yet'}</span>
       </div>
 
       {open && (
-        <div className="routine-detail">
-          <p>{r.prompt}</p>
-          {pInfo && (
-            <p className="muted">
-              {pInfo.setupHint}
-              {r.hasWebhookSecret ? ` Signature verification is enabled (${pInfo.signatureHeader}).` : ' No signing secret configured yet — edit trigger to enforce HMAC verification.'}
-            </p>
+        <div className="compact-row__drawer">
+          <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>{r.prompt}</p>
+
+          {fullWebhookUrl && (
+            <div className="event-routine__hook" style={{ margin: 0 }}>
+              <code className="mono">{fullWebhookUrl}</code>
+              <Button size="sm" variant="ghost" icon={<Copy size={12} />} onClick={copyWebhook}>Copy</Button>
+              <ConfirmButton
+                confirm="Rotate webhook token"
+                onConfirm={() => act.run(async () => { await api.patch(`/event-routines/${r.id}`, { rotateToken: true }); reload(); useStore.getState().notify('Webhook token rotated.'); })}
+              >
+                <RefreshCw size={12} /> Rotate
+              </ConfirmButton>
+            </div>
           )}
-          <div className="room-toolbar">
-            <Button size="sm" onClick={() => setEditing(!editing)}>Edit trigger</Button>
-            <ConfirmButton confirm="Delete trigger" onConfirm={() => act.run(async () => { await api.del(`/event-routines/${r.id}`); reload(); })}>Delete</ConfirmButton>
+
+          {pInfo && (
+            <span className="room-meta">
+              {pInfo.setupHint}
+              {r.hasWebhookSecret ? ` Verifies ${pInfo.signatureHeader}.` : ' Edit trigger to add a signing secret.'}
+            </span>
+          )}
+
+          <div className="compact-row__foot">
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <Button
+                size="sm"
+                icon={<Play size={12} />}
+                busy={act.busy}
+                onClick={() => act.run(async () => {
+                  await api.post(`/event-routines/${r.id}/test`, {});
+                  reload();
+                  useStore.getState().notify(`Test trigger fired for "${r.name}".`);
+                })}
+              >
+                Test fire
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditing((x) => !x)}>{editing ? 'Close edit' : 'Edit'}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setShowHistory((x) => !x)}>
+                {showHistory ? 'Hide history' : `History (${r.fireCount})`}
+              </Button>
+            </div>
+            <ConfirmButton variant="ghost" confirm="Delete trigger" onConfirm={() => act.run(async () => { await api.del(`/event-routines/${r.id}`); reload(); })}>Delete</ConfirmButton>
           </div>
-          {editing && <EventRoutineForm routine={r} providers={providers} onDone={() => { setEditing(false); reload(); }} />}
-          <h4>Trigger history</h4>
-          <Async state={runs}>
-            {(history) => !history.length ? (
-              <p className="muted">No trigger fires recorded yet.</p>
-            ) : (
-              <ol className="routine-history">
-                {history.map((x) => (
-                  <li key={x.id}>
-                    <div>
-                      <Badge tone={x.status === 'triggered' || x.status === 'fired' ? 'ok' : 'warn'}>{x.status}</Badge>
-                      <time>{dateTime(x.createdAt)}</time>
-                    </div>
-                    <p>{x.eventSummary || x.triggerType}</p>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Async>
+
+          {editing && <EventRoutineForm routine={r} providers={providers} onDone={() => { setEditing(false); reload(); }} onCancel={() => setEditing(false)} />}
+
+          {showHistory && (
+            <Async state={runs}>
+              {(history) => !history.length ? (
+                <p className="muted">No trigger fires recorded yet.</p>
+              ) : (
+                <ol className="routine-history">
+                  {history.map((x) => (
+                    <li key={x.id}>
+                      <div>
+                        <Badge tone={x.status === 'triggered' || x.status === 'fired' ? 'ok' : 'warn'}>{x.status}</Badge>
+                        <time>{dateTime(x.createdAt)}</time>
+                      </div>
+                      <p>{x.eventSummary || x.triggerType}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Async>
+          )}
         </div>
       )}
-    </article>
+    </li>
   );
 }
 
@@ -670,7 +706,7 @@ function RoutineEntry({
   return (
     <article className={`routine-entry ${r.execution ? 'is-live' : ''}`}>
       <header>
-        {agent && <AgentAvatar agent={agent} size={42} />}
+        {agent && <AgentAvatar agent={agent} size={40} />}
         <div><h3>{r.name}</h3><span className="room-meta">{agent?.name ?? 'Removed agent'} · {r.scheduleDisplay || r.schedule}{r.continuity ? ' · Continuity' : ''}</span></div>
         <Badge tone={r.execution ? 'agent' : failed(r) ? 'error' : 'neutral'}>{st}</Badge>
         <Toggle label={`Enable ${r.name}`} checked={r.enabled} disabled={act.busy} onChange={(v) => act.run(async () => { await api.patch(`/routines/${r.id}${q}`, { enabled: v }); reload(); })} />
@@ -680,29 +716,28 @@ function RoutineEntry({
           {r.execution.status === 'running' ? 'Hermes is executing this routine.' : 'Hermes has claimed this run; execution is pending.'}
           {r.execution.startedAt && <span>Started {fmtInTz(r.execution.startedAt, tz)}</span>}
           {r.execution.progressAt && <span>Last activity {fmtInTz(r.execution.progressAt, tz)}</span>}
-          <p>No completion estimate. You can leave this view; execution continues on this Mac.</p>
         </div>
       )}
       {!r.execution && open && runs.data?.[0] && <div className="routine-result"><span className="room-kicker">Latest result</span><p>{runs.data[0].summary.slice(0, 220) || 'No result text recorded.'}</p></div>}
       {r.lastError && !r.execution && <Notice tone="error">{r.lastError}</Notice>}
+      {pollingGuess.looksLikePolling && !r.execution && !converting && (
+        <div className="poll-nudge">
+          <span>Looks like a polling loop — switch to a {pollingGuess.hint} to run only when events arrive.</span>
+          <Button size="sm" variant="primary" onClick={() => { setOpen(true); setEditing(false); setConverting(true); }}>Convert →</Button>
+        </div>
+      )}
       <div className="room-toolbar">
         <Button size="sm" icon={<Play size={13} />} busy={act.busy} disabled={!!r.execution} onClick={() => act.run(async () => { await api.post(`/routines/${r.id}/run${q}`); reload(); useStore.getState().notify('Run requested. Waiting for Hermes to confirm execution.'); })}>
           {failed(r) ? 'Retry run' : 'Run now'}
         </Button>
-        {pollingGuess.looksLikePolling && !r.execution && (
-          <Button size="sm" variant="ghost" icon={<Zap size={13} />} onClick={() => { setOpen(true); setEditing(false); setConverting(true); }}>
-            Switch to event trigger
-          </Button>
-        )}
         <Button size="sm" variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide details' : 'Details & history'} <ArrowRight size={13} /></Button>
-        <span className="room-meta">{r.lastStatus && !r.execution ? `Last result: ${formatStatus(r.lastStatus)}` : r.nextRunAt ? until(r.nextRunAt) : ''}</span>
+        <span className="room-meta">{r.lastStatus && !r.execution ? `Last: ${formatStatus(r.lastStatus)}` : r.nextRunAt ? until(r.nextRunAt) : ''}</span>
       </div>
       {open && (
         <div className="routine-detail">
           <p>{r.prompt}</p>
           <dl className="kv">
-            <dt>Next scheduled</dt><dd>{r.nextRunAt ? fmtInTz(r.nextRunAt, tz) : 'Not scheduled'}</dd>
-            <dt>Schedule timezone</dt><dd>{r.timezone}</dd>
+            <dt>Next run</dt><dd>{r.nextRunAt ? fmtInTz(r.nextRunAt, tz) : 'Not scheduled'} ({r.timezone})</dd>
             <dt>Continuity</dt>
             <dd>
               <Toggle
@@ -712,17 +747,17 @@ function RoutineEntry({
                 onChange={(v) => act.run(async () => { await api.patch(`/routines/${r.id}${q}`, { continuity: v }); reload(); })}
               />
               {' '}
-              {r.continuity ? 'On — each run sees the previous output to avoid repeating work.' : 'Off — each run starts fresh.'}
+              {r.continuity ? 'On — sees previous output' : 'Off — starts fresh'}
             </dd>
-            <dt>Conditions</dt><dd>Conditions are evaluated from the request above; there is no separate trigger rule.</dd>
-            <dt>Permissions</dt><dd>Uses {agent?.name ?? 'this agent'}’s existing tool and app grants. Any required approvals still apply.</dd>
           </dl>
-          <div className="room-toolbar">
-            <Button size="sm" onClick={() => { setEditing(!editing); setConverting(false); }}>Edit routine</Button>
-            <Button size="sm" icon={<Zap size={13} />} onClick={() => { setConverting(!converting); setEditing(false); }}>Switch to event trigger</Button>
-            <Button size="sm" onClick={() => useStore.getState().setView('settings', 'apps')}>Connected apps</Button>
-            <Discuss kind="routines" id={r.id} agentId={r.agentId} />
-            <ConfirmButton confirm="Delete routine" onConfirm={() => act.run(async () => { await api.del(`/routines/${r.id}${q}`); reload(); })}>Delete</ConfirmButton>
+          <div className="compact-row__foot">
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <Button size="sm" onClick={() => { setEditing(!editing); setConverting(false); }}>Edit</Button>
+              <Button size="sm" variant="ghost" icon={<Zap size={13} />} onClick={() => { setConverting(!converting); setEditing(false); }}>Convert to event</Button>
+              <Button size="sm" variant="ghost" onClick={() => useStore.getState().setView('settings', 'apps')}>Apps</Button>
+              <Discuss kind="routines" id={r.id} agentId={r.agentId} />
+            </div>
+            <ConfirmButton variant="ghost" confirm="Delete routine" onConfirm={() => act.run(async () => { await api.del(`/routines/${r.id}${q}`); reload(); })}>Delete</ConfirmButton>
           </div>
           {editing && <RoutineForm routine={r} onDone={() => { setEditing(false); reload(); }} />}
           {converting && (
@@ -751,5 +786,3 @@ function RoutineEntry({
     </article>
   );
 }
-
-

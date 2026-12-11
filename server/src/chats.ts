@@ -201,22 +201,39 @@ function bumpRev(chatId: string): number {
   return (db.prepare('UPDATE chats SET rev = rev + 1, updated_at=? WHERE id=? RETURNING rev').get(now(), chatId) as any).rev;
 }
 
-function indexRow(chatId: string, seq: number, body: RowBody) {
+function indexableText(body: RowBody): string | null {
+  if (body.type === 'message') return body.streaming ? null : (body.text || null);
+  if (body.type === 'card') {
+    if (body.card === 'email') return `${body.draft.subject}\n${body.draft.body}`;
+    if (body.card === 'document') return `${body.title}\n${body.excerpt}`;
+  }
+  return null;
+}
+
+function indexRow(chatId: string, seq: number, body: RowBody, isNew = false) {
+  const text = indexableText(body);
+  if (isNew) {
+    if (text) db.prepare('INSERT INTO rows_fts(text, chat_id, seq) VALUES (?,?,?)').run(text, chatId, seq);
+    return;
+  }
+  if (body.type !== 'message' && body.type !== 'card') return;
   db.prepare('DELETE FROM rows_fts WHERE chat_id=? AND seq=?').run(chatId, seq);
-  const text = body.type === 'message' && !body.streaming ? body.text : body.type === 'card' && body.card === 'email' ? `${body.draft.subject}\n${body.draft.body}` : body.type === 'card' && body.card === 'document' ? `${body.title}\n${body.excerpt}` : null;
   if (text) db.prepare('INSERT INTO rows_fts(text, chat_id, seq) VALUES (?,?,?)').run(text, chatId, seq);
 }
 
 export function appendRow(chatId: string, kind: RowKind, body: RowBody, opts: { unread?: boolean } = {}): Row {
   const tx = db.transaction(() => {
-    const c = db.prepare('UPDATE chats SET next_seq = next_seq + 1 WHERE id=? RETURNING next_seq, agent_id').get(chatId) as any;
+    const t = now();
+    const c = db.prepare(
+      opts.unread
+        ? 'UPDATE chats SET next_seq = next_seq + 1, rev = rev + 1, updated_at=?, unread = unread + 1 WHERE id=? RETURNING next_seq, rev'
+        : 'UPDATE chats SET next_seq = next_seq + 1, rev = rev + 1, updated_at=? WHERE id=? RETURNING next_seq, rev',
+    ).get(t, chatId) as { next_seq: number; rev: number } | undefined;
     if (!c) throw new Error(`chat ${chatId} not found`);
     const seq = c.next_seq - 1;
-    const rev = bumpRev(chatId);
-    const t = now();
+    const rev = c.rev;
     db.prepare('INSERT INTO rows(chat_id,seq,updated_seq,kind,body,created_at) VALUES (?,?,?,?,?,?)').run(chatId, seq, rev, kind, JSON.stringify(body), t);
-    indexRow(chatId, seq, body);
-    if (opts.unread) db.prepare('UPDATE chats SET unread = unread + 1 WHERE id=?').run(chatId);
+    indexRow(chatId, seq, body, true);
     return { chatId, seq, updatedSeq: rev, kind, body, createdAt: t } as Row;
   });
   const row = tx();
@@ -228,12 +245,12 @@ export function appendRow(chatId: string, kind: RowKind, body: RowBody, opts: { 
 /** Rewrite a row (streaming text, card status, reactions). `quiet` skips indexing while a message streams. */
 export function updateRow(chatId: string, seq: number, body: RowBody, quiet = false): Row | null {
   const tx = db.transaction(() => {
-    const existing = db.prepare('SELECT * FROM rows WHERE chat_id=? AND seq=?').get(chatId, seq) as any;
+    const existing = db.prepare('SELECT kind, created_at FROM rows WHERE chat_id=? AND seq=?').get(chatId, seq) as { kind: RowKind; created_at: number } | undefined;
     if (!existing) return null;
     const rev = bumpRev(chatId);
     db.prepare('UPDATE rows SET body=?, updated_seq=? WHERE chat_id=? AND seq=?').run(JSON.stringify(body), rev, chatId, seq);
-    if (!quiet) indexRow(chatId, seq, body);
-    return { ...toRow(existing), body, updatedSeq: rev } as Row;
+    if (!quiet) indexRow(chatId, seq, body, false);
+    return { chatId, seq, updatedSeq: rev, kind: existing.kind, body, createdAt: existing.created_at } as Row;
   });
   const row = tx();
   if (row) hub.emit({ type: 'rows', chatId, rows: [row] });
@@ -287,8 +304,16 @@ export function getLive(chatId: string, agentId: string): LiveState {
   return live.get(liveKey(chatId, agentId)) ?? { chatId, agentId, runId: null, state: null, activity: null, queued: 0, startedAt: null };
 }
 export function setLive(chatId: string, agentId: string, patch: Partial<LiveState>) {
+  const key = liveKey(chatId, agentId);
   const next = { ...getLive(chatId, agentId), ...patch, chatId, agentId };
-  live.set(liveKey(chatId, agentId), next);
+  live.delete(key); // refresh insertion order for LRU pruning
+  live.set(key, next);
+  if (live.size > 400) {
+    for (const [k, v] of live) {
+      if (live.size <= 300) break;
+      if (v.state !== 'running' && v.state !== 'queued' && v.queued === 0) live.delete(k);
+    }
+  }
   hub.emit({ type: 'live', state: next });
 }
 export const allLive = () => [...live.values()];

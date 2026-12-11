@@ -13,6 +13,7 @@ import {
   updateMemory,
 } from '../memory/orchestrator.js';
 import type { LibrarianProposal, MemoryRecord, MemoryScope } from '../memory/types.js';
+import { onLibrarianProposalResolved } from '../proactive/context.js';
 import { listVaultNotesWithContent, readVaultNote, writeVaultNote } from '../vault-notes.js';
 
 /**
@@ -196,6 +197,18 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
   };
 
   try {
+    // Preload pending proposal signatures once so checks inside loops are O(1) instead of querying SQLite per pair.
+    const pendingKeys = new Set<string>();
+    const pendingRows = db.prepare("SELECT kind, payload_json FROM librarian_proposals WHERE status='pending'").all() as { kind: string; payload_json: string }[];
+    for (const pr of pendingRows) {
+      try {
+        const parsed = JSON.parse(pr.payload_json || '{}');
+        if (typeof parsed?.signature === 'string') pendingKeys.add(`${pr.kind}\0${parsed.signature}`);
+      } catch { /* ignore */ }
+    }
+    const hasPending = (kind: string, sig: string) => pendingKeys.has(`${kind}\0${sig}`);
+    const markPending = (kind: string, sig: string) => { pendingKeys.add(`${kind}\0${sig}`); };
+
     const active = listMemoryRecords({ status: 'active', limit: 400 });
     const byBank = new Map<string, MemoryRecord[]>();
     for (const m of active) {
@@ -216,7 +229,7 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
 
           if (looksContradictory(a, b, sim)) {
             stats.contradictionsFound += 1;
-            if (!hasPendingProposal('contradiction', sig)) {
+            if (!hasPending('contradiction', sig)) {
               const newer = a.updatedAt >= b.updatedAt ? a : b;
               const older = newer.id === a.id ? b : a;
               createProposal({
@@ -230,11 +243,12 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
                 targetMemoryIds: [newer.id, older.id],
                 payload: { signature: sig, keepId: newer.id, supersedeId: older.id },
               });
+              markPending('contradiction', sig);
               stats.proposalsCreated += 1;
             }
           } else if (sim >= 0.72) {
             stats.duplicatesFound += 1;
-            if (!hasPendingProposal('duplicate_merge', sig)) {
+            if (!hasPending('duplicate_merge', sig)) {
               const keep = a.updatedAt >= b.updatedAt ? a : b;
               const drop = keep.id === a.id ? b : a;
               createProposal({
@@ -248,6 +262,7 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
                 targetMemoryIds: [keep.id, drop.id],
                 payload: { signature: sig, keepId: keep.id, supersedeId: drop.id, similarity: Number(sim.toFixed(2)) },
               });
+              markPending('duplicate_merge', sig);
               stats.proposalsCreated += 1;
             }
           }
@@ -262,7 +277,7 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
       if ((m.epistemicType === 'unconfirmed' || m.epistemicType === 'inferred') && m.updatedAt < staleCutoff) {
         stats.staleFound += 1;
         const sig = `stale:${m.id}`;
-        if (!hasPendingProposal('stale_review', sig)) {
+        if (!hasPending('stale_review', sig)) {
           createProposal({
             kind: 'stale_review',
             title: `Review aging ${m.epistemicType} memory`,
@@ -274,6 +289,7 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
             targetMemoryIds: [m.id],
             payload: { signature: sig, memoryId: m.id },
           });
+          markPending('stale_review', sig);
           stats.proposalsCreated += 1;
         }
       }
@@ -281,17 +297,27 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
 
     // 3. Vault link suggestions (notes mentioning another note's title without [[WikiLink]])
     const notes = listVaultNotesWithContent();
+    const compiledTargets = notes
+      .filter((t) => t.title.length >= 4)
+      .map((t) => ({
+        path: t.path,
+        title: t.title,
+        titleLower: t.title.toLowerCase(),
+        stemLower: t.path.replace(/\.md$/i, '').toLowerCase(),
+        re: new RegExp(`\\b${t.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'),
+      }));
+    outerLinks:
     for (const src of notes.slice(0, 60)) {
       const existingLinks = new Set(src.wikilinks.map((w) => w.toLowerCase()));
       const lowerBody = src.content.toLowerCase();
-      for (const target of notes) {
-        if (target.path === src.path || target.title.length < 4) continue;
-        if (existingLinks.has(target.title.toLowerCase()) || existingLinks.has(target.path.replace(/\.md$/i, '').toLowerCase())) continue;
-        const escaped = target.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (new RegExp(`\\b${escaped}\\b`, 'i').test(lowerBody)) {
+      for (const target of compiledTargets) {
+        if (target.path === src.path) continue;
+        if (existingLinks.has(target.titleLower) || existingLinks.has(target.stemLower)) continue;
+        if (!lowerBody.includes(target.titleLower)) continue;
+        if (target.re.test(lowerBody)) {
           const sig = `link:${src.path}->${target.path}`;
           stats.linkSuggestions += 1;
-          if (!hasPendingProposal('link_suggestion', sig) && stats.linkSuggestions <= 5) {
+          if (!hasPending('link_suggestion', sig)) {
             createProposal({
               kind: 'link_suggestion',
               title: `Link "${src.title}" → "${target.title}"`,
@@ -301,8 +327,10 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
               targetVaultPath: src.path,
               payload: { signature: sig, sourcePath: src.path, targetPath: target.path, targetTitle: target.title },
             });
+            markPending('link_suggestion', sig);
             stats.proposalsCreated += 1;
           }
+          if (stats.linkSuggestions >= 5) break outerLinks;
         }
       }
     }
@@ -327,7 +355,7 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
       const existingDoc = readVaultNote(vaultRel);
       if (!existingDoc || existingDoc.content.trim() !== digest.trim()) {
         stats.projectSummaries += 1;
-        if (!hasPendingProposal('project_summary', sig)) {
+        if (!hasPending('project_summary', sig)) {
           createProposal({
             kind: 'project_summary',
             title: `Update project summary for ${p.name}`,
@@ -338,6 +366,7 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
             targetVaultPath: vaultRel,
             payload: { signature: sig, projectId: p.id, vaultPath: vaultRel, content: digest },
           });
+          markPending('project_summary', sig);
           stats.proposalsCreated += 1;
         }
       }
@@ -458,6 +487,7 @@ export async function approveProposal(id: string): Promise<{ ok: boolean; propos
       detail: { proposalId: id, kind: p.kind },
     });
     hub.emit({ type: 'changed', what: 'brain' });
+    onLibrarianProposalResolved(true);
     return { ok: true, proposal: getProposal(id), detail: 'Applied.' };
   } catch (e: any) {
     return { ok: false, proposal: p, detail: String(e?.message ?? e) };
@@ -476,6 +506,7 @@ export function rejectProposal(id: string): LibrarianProposal | null {
     detail: { proposalId: id, kind: p.kind },
   });
   hub.emit({ type: 'changed', what: 'brain' });
+  onLibrarianProposalResolved(false);
   return getProposal(id);
 }
 

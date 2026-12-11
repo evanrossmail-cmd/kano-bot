@@ -2,10 +2,11 @@ import { reactionFrom, type Reaction } from './avatar/state';
 import { create } from 'zustand';
 import type { Agent, Approval, Chat, ComputerState, DeviceActionEvent, Limits, LiveState, Notification, QueuedPrompt, Row, RunRecord, ServerEvent } from '@shared/types';
 import { api, errorText } from './lib/api';
+import { deliverBrowserNotification } from './lib/desktopNotify';
 import { getClientDevice } from './lib/device';
 
 export type View = 'agent' | 'feed' | 'goals' | 'routines' | 'experiments' | 'brain' | 'settings';
-export type SettingsTab = 'permissions' | 'orchestrator' | 'curator' | 'apps' | 'computer' | 'devices' | 'vault' | 'usage' | 'history' | 'account' | 'platform' | 'runtime' | 'memory' | 'related';
+export type SettingsTab = 'permissions' | 'orchestrator' | 'curator' | 'apps' | 'mcp' | 'custom_tools' | 'computer' | 'devices' | 'vault' | 'usage' | 'history' | 'account' | 'platform' | 'runtime' | 'memory' | 'related';
 
 /**
  * Workspace tabs. Every agent has its own strip in the right-hand panel:
@@ -14,9 +15,9 @@ export type SettingsTab = 'permissions' | 'orchestrator' | 'curator' | 'apps' | 
  *   computer, terminal, documents, tasks   one of each at most
  *   doc         a single opened document
  */
-export type TabKind = 'main' | 'chat' | 'computer' | 'terminal' | 'documents' | 'tasks' | 'doc';
-export type SingletonTab = 'computer' | 'terminal' | 'documents' | 'tasks';
-export interface Tab { id: string; kind: TabKind; chatId?: string; docId?: string; title?: string }
+export type TabKind = 'main' | 'chat' | 'computer' | 'terminal' | 'documents' | 'tasks' | 'context' | 'doc' | 'app';
+export type SingletonTab = 'computer' | 'terminal' | 'documents' | 'tasks' | 'context';
+export interface Tab { id: string; kind: TabKind; chatId?: string; docId?: string; appId?: string; title?: string }
 export interface Workspace { tabs: Tab[]; active: string; open: boolean }
 export const MAIN_TAB: Tab = { id: 'main', kind: 'main' };
 const EMPTY_WS: Workspace = { tabs: [MAIN_TAB], active: 'main', open: false };
@@ -90,7 +91,7 @@ interface State {
   onboarding: 'new' | 'upgrade' | 'again' | null;
 
   init: () => Promise<void>;
-  bootstrap: () => Promise<void>;
+  bootstrap: (opts?: { skipChatLoad?: boolean }) => Promise<void>;
   selectAgent: (id: string) => void;
   selectConvo: (chatId: string) => void;
   /** Go to a chat wherever it lives: Main in the centre, a team or group chat in the centre, any other chat as a tab. */
@@ -116,6 +117,7 @@ interface State {
   setTheme: (t: Theme) => void;
   setDraft: (chatId: string, text: string) => void;
   showDocument: (agentId: string, documentId: string, title?: string) => void;
+  showApp: (agentId: string, appId: string, title?: string) => void;
   openModal: (m: Modal | null) => void;
   notify: (text: string, tone?: 'info' | 'error') => void;
   handleEvent: (ev: ServerEvent) => void;
@@ -140,6 +142,18 @@ function syncAgentUnread(agents: Agent[], chats: Record<string, Chat[]>): Agent[
 }
 
 function mergeRows(cur: Row[] | undefined, incoming: Row[]): Row[] {
+  if (!incoming.length) return cur ?? [];
+  if (incoming.length === 1 && cur && cur.length > 0) {
+    const r = incoming[0];
+    const last = cur[cur.length - 1];
+    if (r.seq > last.seq) return [...cur, r];
+    if (r.seq === last.seq) {
+      if (r.updatedSeq < last.updatedSeq) return cur;
+      const next = cur.slice();
+      next[next.length - 1] = r;
+      return next;
+    }
+  }
   const map = new Map((cur ?? []).map((r) => [r.seq, r]));
   for (const r of incoming) {
     const old = map.get(r.seq);
@@ -209,7 +223,7 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  async bootstrap() {
+  async bootstrap(opts) {
     if (bootstrapInFlight) return bootstrapInFlight;
     const run = (async () => {
       const b = await api.get<Bootstrap>('/bootstrap');
@@ -237,9 +251,11 @@ export const useStore = create<State>((set, get) => ({
         panelWidth: typeof ui.panelWidth === 'number' ? Math.max(PANEL_MIN, Math.min(1400, ui.panelWidth)) : PANEL_DEFAULT,
       });
       api.get<{ state: ComputerState }>('/computer').then((c) => set({ computer: c.state })).catch(() => {});
-      const st = get();
-      const centre = st.convoId ?? (selected ? mainChatOf(st, selected.id)?.id : null);
-      if (centre) void st.loadChat(centre);
+      if (!opts?.skipChatLoad) {
+        const st = get();
+        const centre = st.convoId ?? (selected ? mainChatOf(st, selected.id)?.id : null);
+        if (centre) void st.loadChat(centre);
+      }
     })();
     bootstrapInFlight = run;
     try { await run; } finally { if (bootstrapInFlight === run) bootstrapInFlight = null; }
@@ -426,6 +442,10 @@ export const useStore = create<State>((set, get) => ({
     if (get().selectedAgentId !== agentId || get().convoId || get().view !== 'agent') get().selectAgent(agentId);
     get().openTab(agentId, { id: `doc:${documentId}`, kind: 'doc', docId: documentId, ...(title ? { title } : {}) });
   },
+  showApp(agentId, appId, title) {
+    if (get().selectedAgentId !== agentId || get().convoId || get().view !== 'agent') get().selectAgent(agentId);
+    get().openTab(agentId, { id: `app:${appId}`, kind: 'app', appId, ...(title ? { title } : {}) });
+  },
   setDraft(chatId, text) { set((s) => ({ drafts: { ...s.drafts, [chatId]: text } })); },
   openModal(modal) { set({ modal }); },
   notify(text, tone = 'info') {
@@ -531,6 +551,20 @@ export const useStore = create<State>((set, get) => ({
       case 'pause':
         set({ pause: { paused: ev.paused, reason: ev.reason } });
         return;
+      case 'notification': {
+        const n = ev.notification;
+        set((s) => ({
+          notifications: [n, ...s.notifications.filter((x) => x.id !== n.id)].slice(0, 80),
+        }));
+        deliverBrowserNotification(n, (clicked) => {
+          if (clicked.agentId && clicked.chatId) {
+            void get().openChat(clicked.agentId, clicked.chatId);
+          } else if (clicked.agentId) {
+            get().selectAgent(clicked.agentId);
+          }
+        });
+        return;
+      }
       case 'changed':
         set((s) => ({ tick: { ...s.tick, [ev.what]: (s.tick[ev.what] ?? 0) + 1 } }));
         if (ev.what === 'notifications') api.get<Notification[]>('/notifications').then((notifications) => set({ notifications })).catch(() => {});
@@ -584,7 +618,7 @@ export const workspaceOf = (s: Pick<State, 'workspaces'>, agentId: string): Work
 /** Saved tabs, checked against what still exists. Installs from before tabs get theirs from the panel and chat they had open. */
 function restoreWorkspaces(ui: Record<string, any>, agents: Agent[], chats: Record<string, Chat[]>): Record<string, Workspace> {
   const out: Record<string, Workspace> = {};
-  const KINDS: TabKind[] = ['main', 'chat', 'computer', 'terminal', 'documents', 'tasks', 'doc'];
+  const KINDS: TabKind[] = ['main', 'chat', 'computer', 'terminal', 'documents', 'tasks', 'context', 'doc', 'app'];
   for (const a of agents) {
     const own = (chats[a.id] ?? []).filter((c) => !isShared(c) && c.kind !== 'main' && !c.archived);
     const saved = ui.workspaces?.[a.id];
@@ -593,7 +627,8 @@ function restoreWorkspaces(ui: Record<string, any>, agents: Agent[], chats: Reco
       for (const t of saved.tabs as Tab[]) {
         if (!t || typeof t.id !== 'string' || !KINDS.includes(t.kind) || t.kind === 'main' || tabs.some((x) => x.id === t.id)) continue;
         if (t.kind === 'chat' && !own.some((c) => c.id === t.chatId)) continue; // the chat was deleted meanwhile
-        tabs.push({ id: t.id, kind: t.kind, ...(t.chatId ? { chatId: t.chatId } : {}), ...(t.docId ? { docId: t.docId } : {}), ...(t.title ? { title: String(t.title).slice(0, 120) } : {}) });
+        if (t.kind === 'app' && !t.appId) continue;
+        tabs.push({ id: t.id, kind: t.kind, ...(t.chatId ? { chatId: t.chatId } : {}), ...(t.docId ? { docId: t.docId } : {}), ...(t.appId ? { appId: t.appId } : {}), ...(t.title ? { title: String(t.title).slice(0, 120) } : {}) });
       }
       out[a.id] = { tabs, active: tabs.some((t) => t.id === saved.active) ? saved.active : 'main', open: !!saved.open };
       continue;

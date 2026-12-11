@@ -295,6 +295,21 @@ export async function useSecretForHost(agent: Pick<Agent, 'id'>, name: string, h
   return { ok: true, value, username: r.username, resolvedName: r.name };
 }
 
+/**
+ * Resolve an owner-configured `vault:<id_or_name>` secret reference server-side
+ * (e.g. for MCP Hub env vars or HTTP headers). Never return raw values to agents or UI.
+ */
+export async function resolveOwnerSecretRef(ref: string): Promise<{ ok: true; value: string; name: string } | { ok: false; error: string }> {
+  const key = ref.trim();
+  if (!key) return { ok: false, error: 'Empty vault reference.' };
+  const r = (db.prepare('SELECT * FROM secrets WHERE id=? OR lower(name)=lower(?)').get(key, key) as any) ?? null;
+  if (!r) return { ok: false, error: `Vault secret "${key}" not found.` };
+  const value = await keychain.get(r.keychain_account);
+  if (value == null) return { ok: false, error: `Vault secret "${r.name}" is missing from Keychain.` };
+  db.prepare('UPDATE secrets SET last_used_at=? WHERE id=?').run(now(), r.id);
+  return { ok: true, value, name: r.name };
+}
+
 // ---------- provider keys for Hermes ----------
 export interface EnvKey { name: string; scope: 'shared' | string; present: boolean }
 const envList = () => getSetting<{ name: string; scope: string }[]>('vault.envKeys', []);

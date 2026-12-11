@@ -2,33 +2,85 @@
 
 # Kano Bot
 
-A personal AI agent platform that runs on your own Mac and is used from a browser
-on the Mac or an iPhone. You keep a small team of persistent agents, each with its
-own look, personality, model, tools and memory, and talk to them like texting.
+A self-hosted personal AI agent platform for macOS. You keep a small team of
+persistent agents, each with its own pixel-art character, personality, model,
+tools, memory and schedule, and talk to them like texting. You can use them from
+the native Mac app, or from a browser on your Mac or iPhone.
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) is the runtime for
-every agent. Kano Bot is the app around it: chats, cards, approvals, memory,
-the vault, usage, and the workspace panels.
+every agent. Kano Bot is everything around it: chat, cards, approvals, memory,
+the agents' computer, connected apps, schedules and usage.
 
-![Chat with a weather card](docs/screenshots/02-chat-weather.png)
+<!-- DRAFT: uncomment once the 90-second demo is recorded.
+**[Watch the 90-second demo →](VIDEO_URL)**
+-->
+
+<!-- DRAFT: uncomment once there is a new screenshot of the native Mac app with a
+     real model (not test mode). docs/screenshots/ is gitignored and those images show
+     the "Test mode" banner, so put fresh ones in a tracked folder such as docs/images/.
+![Kano Bot on macOS](docs/images/kano-mac.png)
+-->
+
+## What it does
+
+- **Persistent agents.** Each agent is its own Hermes profile with its own
+  personality, model, skills, memory and scheduled jobs. Agents can ask each
+  other for help, and you can put several in a group chat.
+- **Orchestration.** `/orchestrator` splits a task between a planner model and
+  an executor model.
+- **Second Brain.** A vault of notes the agents read and write, rendered like
+  Obsidian. Memory refuses to store anything that looks like a credential.
+- **Approvals.** A permission hook inside Hermes pauses risky actions until you
+  approve them from a card in the chat.
+- **The agents' computer.** A local Linux VM (or Orgo's cloud computer) with a
+  live view, where you can take control and hand it back.
+- **Connected apps.** Third-party apps through Composio, with read and write
+  access granted per agent.
+- **Routines and triggers.** Schedules that pass along the previous run's output,
+  plus webhook triggers from providers with verified signatures.
+- **Secrets that agents never see.** Keys live in the macOS Keychain. Agents can
+  call an HTTPS API with a secret attached, limited to that secret's allowed
+  hosts, without ever seeing its value.
+- **Voice.** Live voice calls and voice memos.
+- **Usage.** Token and cost tracking per agent and per task.
+- **Two clients.** A native SwiftUI/AppKit Mac app, and a web app you can use
+  from an iPhone over Tailscale. Work started on one device can carry on from
+  another.
+
+## Grok in Kano
+
+- **Voice calls** run on xAI's realtime API (`grok-voice-latest`) and transcription
+  (`grok-voice-transcribe-2.0`). The voice agent talks with you and hands real
+  work to a text agent as a tracked Hermes run.
+- **Agent model.** Any agent, and the orchestrator's planner and executor, can
+  run on Grok through Hermes's xAI provider.
+  <!-- DRAFT: keep this bullet only once you are actually running agents on Grok,
+       and say what for, e.g. "My main agent runs on grok-X for ..." -->
 
 ## Status
 
-The redesigned app is running on this Mac at http://localhost:8787. It has a
-floating agent header, persistent workspace tabs, pinned agents and layouts for
-desktop and iPhone. Hermes remains the runtime.
+Kano Bot is a personal project in active development by one person, started in
+November 2026. It is built for a single owner on one Mac. It is not a hosted
+service and has no multi-user accounts.
 
-The local Linux computer is installed and tested: desktop viewing, browser and
-input tools, Take control / Hand back, bounded desktop concurrency, and files
-surviving shutdown. Orgo remains optional. Connected apps use Composio behind
-Kano Bot's own screen; its developer key belongs in Settings → Platform.
+<!-- DRAFT: one honest line about what you use it for day to day. -->
 
-Checks passed: 15 unit, 36 integration, 27 browser and 15 authentication/connection
-checks, plus build and type checks. The 8 real-VM checks passed on 13 November;
-the existing VM remains running. Model-driven tests use a scripted model with real Hermes.
-Real model responses and external Composio, Orgo, voice and Honcho services have
-not been verified. Add a model in the agent's settings → Model to start chatting.
-See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for evidence and limitations.
+## How it works
+
+```
+Mac app / browser (Mac or iPhone)    desktop/macos, web/
+   │  HTTPS or loopback · session cookie · SSE for live updates
+   ▼
+Kano server (Node, Hono, SQLite)     server/      policy, vault, cards, usage
+   │  REST + SSE · one bearer key per agent
+   ▼
+Hermes gateway (pinned, unmodified) ── kano-bridge plugin (Kano's tools + permission hook)
+   │  one Hermes profile per agent
+   ▼
+Model providers · web tools · the agents' computer · connected apps
+```
+
+More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
@@ -41,13 +93,14 @@ scripts/install-hermes.sh        # installs the pinned Hermes into ~/.kanobot
 scripts/kano-run.sh              # runs in the foreground on http://localhost:8787
 ```
 
-Open http://localhost:8787 on the Mac, create the owner, then open the main
-agent's settings → Model to add a provider. To run it as a service that starts at
-login, use `scripts/kano-service.sh install`.
+Open http://localhost:8787, create the owner account, then open the main agent's
+settings → Model to add a provider. To run it as a service that starts at login,
+use `scripts/kano-service.sh install`.
 
 ### Native Mac app
 
-On macOS 14 or later with the Xcode Command Line Tools installed, build the SwiftUI and AppKit client after completing the setup above. The app connects to the same local service and uses the same chats, agent workspaces, Keychain credentials, schedules and computers.
+Needs macOS 14 or later and the Xcode Command Line Tools. Install the service
+first, then build the app:
 
 ```sh
 scripts/kano-service.sh install
@@ -55,49 +108,41 @@ scripts/install-mac-app.sh
 open "$HOME/Applications/Kano Bot.app"
 ```
 
-The application draws its sidebar, conversations, settings, workspaces and activity views with native controls. HTML documents open in an isolated, script-disabled document preview. Running the app installer again replaces the application bundle. Sign in with the existing owner account on first open. Native integration checks run with `npm run test:native` in a temporary installation. See [Mac app installation, updates and verification](docs/MAC-APP.md) for details.
+Sign in with the owner account. See [docs/MAC-APP.md](docs/MAC-APP.md).
 
 ## Documents
 
 | | |
 |---|---|
-| [docs/AVATAR-ATTENTION.md](docs/AVATAR-ATTENTION.md) | Neutral palette, pointer tracking, stacked header, streaming gaze and eye-state fix |
-| [docs/REFINEMENT.md](docs/REFINEMENT.md) | Latest visual/activity changes and verification evidence |
-| [docs/SIGNIN-AND-APPS.md](docs/SIGNIN-AND-APPS.md) | Exact Google sign-in and built-in Composio setup checklist |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Set up, service, iPhone access over Tailscale, credentials still needed, costs, backup, restore, upgrade |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How a request travels from the UI to Hermes and its tools, who owns which state, permissions, secrets |
-| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Requirement completion matrix and which checks passed |
-| [docs/UPSTREAM.md](docs/UPSTREAM.md) | Upstream projects, exact commits, licences, what was taken from each |
-| [docs/screenshots/](docs/screenshots/) | Desktop and iPhone screenshots written by the browser tests |
-
-## Layout
-
-| Folder | What |
-|---|---|
-| `server/` | Node server (Hono, SQLite): API, policy, vault, cards, the Hermes adapter in `server/src/hermes/` |
-| `web/` | React app |
-| `hermes-plugin/kano-bridge/` | The only code that runs inside Hermes: Kano's tools and the permission hook |
-| `scripts/`, `deploy/`, `config/` | Install, service, health check, backup and restore; launchd plists; example config |
-| `tests/` | Unit, integration (real Hermes, scripted model) and browser suites |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | How a request travels from the app to Hermes and its tools, who owns which state, permissions, secrets |
+| [MAC-APP.md](docs/MAC-APP.md) | Installing, updating and testing the native Mac app |
+| [OPERATIONS.md](docs/OPERATIONS.md) | Running the service, iPhone access over Tailscale, backup, restore, upgrades |
+| [DESIGN-LANGUAGE.md](docs/DESIGN-LANGUAGE.md) | The visual system |
+| [UPSTREAM.md](docs/UPSTREAM.md) | Upstream projects, exact commits, licences, and what was taken from each |
 
 ## Tests
 
 ```sh
 npm run typecheck
-npm test                    # 15 unit tests
-npm run test:integration    # 36 checks against the real pinned Hermes
-npm run test:signin         # 15 checks with local OAuth/Composio stand-ins
-node tests/browser/signin.mjs # browser sign-in/connection flow and recording
-npm run test:browser        # 27 checks in Chrome; rewrites docs/screenshots/
-npm run test:vm             # 8 checks using the real VM; stop the service first
+npm test                    # unit tests
+npm run test:integration    # against the real pinned Hermes, with a scripted model
+npm run test:browser        # Chrome
+npm run test:native         # the Mac app, in a temporary installation
 ```
 
-The integration and browser suites start a throwaway Kano Bot in a temporary
-folder. They do not touch `~/.kanobot`, the Keychain or any outside account. The VM suite uses the real local computer;
-see [OPERATIONS.md](docs/OPERATIONS.md) before running it.
+These suites run a throwaway Kano Bot in a temporary folder with a scripted model.
+They never touch `~/.kanobot`, the Keychain or any real account.
 
-## Licences
+## Credits and licences
 
-Kano Bot builds on grokbot-clone (MIT), hermes-agent (MIT, installed unmodified)
-and patterns from bops (FSL-1.1-ALv2, personal use). Details and notices are in
-[docs/UPSTREAM.md](docs/UPSTREAM.md) and `licenses/`.
+Kano Bot's own code is MIT-licensed ([LICENSE](LICENSE)).
+
+- It started from [grokbot-clone](https://github.com/nickvasilescu/grokbot-clone)
+  by Nick Vasilescu (MIT). Kano kept its stack, texting layout, and voice,
+  computer and connected-app plumbing, and added everything else listed above.
+- [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research
+  (MIT) runs every agent, installed unmodified.
+- The goals feature adapts the TELOS structure from
+  [LifeOS](https://github.com/danielmiessler/LifeOS) by Daniel Miessler (MIT).
+
+Details and licence texts are in [docs/UPSTREAM.md](docs/UPSTREAM.md) and `licenses/`.

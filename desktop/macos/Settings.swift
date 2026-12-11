@@ -130,11 +130,13 @@ struct NativeComputer: View {
                 do {
                     let s:Snapshot = try await model.request("computer")
                     info = s.state; options = s.settings; loadError = ""; onComputerState(s.state)
-                    delay = 5
+                    let transitioning = s.state.progress != nil
+                        || ["creating", "starting", "waking", "stopping", "suspending", "deleting"].contains(s.state.status)
+                    delay = transitioning ? 3 : 20
                 } catch {
                     if Task.isCancelled { break }
                     loadError = error.localizedDescription
-                    delay = min(delay * 2, 30)
+                    delay = min(max(delay, 5) * 2, 60)
                 }
                 try? await Task.sleep(for:.seconds(delay))
             }
@@ -148,32 +150,179 @@ struct NativeComputer: View {
         }
     }
 }
+private struct SettingsSubItem: Identifiable {
+    let tab: String
+    let label: String
+    let subtitle: String
+    let keywords: String
+    var id: String { tab }
+}
+
+private struct SettingsPillar: Identifiable {
+    let id: String
+    let label: String
+    let subtitle: String
+    let items: [SettingsSubItem]
+}
+
+private let nativeSettingsPillars: [SettingsPillar] = [
+    SettingsPillar(
+        id: "general",
+        label: "General",
+        subtitle: "Sign-in, notifications, and appearance",
+        items: [
+            SettingsSubItem(tab: "Account", label: "General", subtitle: "Sign-in, notifications, and appearance", keywords: "account theme appearance dark light notifications passphrase password sign out logout"),
+        ]
+    ),
+    SettingsPillar(
+        id: "autonomy",
+        label: "Autonomy",
+        subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules",
+        items: [
+            SettingsSubItem(tab: "Permissions", label: "Permissions & Autonomy", subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules", keywords: "permissions autonomy presets yolo supervised standing rules approvals terminal shell"),
+        ]
+    ),
+    SettingsPillar(
+        id: "ai",
+        label: "Models & AI",
+        subtitle: "API keys, Two-Model Orchestrator, and background Skill Curator",
+        items: [
+            SettingsSubItem(tab: "Platform", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys openai anthropic gemini openrouter providers models voice"),
+            SettingsSubItem(tab: "Orchestrator", label: "Orchestrator", subtitle: "Two-model Planner + Executor pairing", keywords: "orchestrator two-model planner executor routing"),
+            SettingsSubItem(tab: "Curator", label: "Skill Curator", subtitle: "Background skill maintenance, pruning, consolidation and rollback", keywords: "curator skills maintenance prune consolidate rollback hermes"),
+        ]
+    ),
+    SettingsPillar(
+        id: "connections",
+        label: "Connections",
+        subtitle: "Connected apps, MCP servers, custom tools, and encrypted secrets",
+        items: [
+            SettingsSubItem(tab: "Connected apps", label: "Connected Apps", subtitle: "Apps your agents can use on your behalf", keywords: "connected apps oauth google gmail calendar github slack linear integrations"),
+            SettingsSubItem(tab: "MCP Hub", label: "MCP Servers", subtitle: "Connect external stdio and HTTP MCP servers with Vault secret injection", keywords: "mcp servers stdio http presets model context protocol tools"),
+            SettingsSubItem(tab: "Custom Tools", label: "Custom Tools", subtitle: "Build reusable Node/Python/Bash tools agents can invoke directly", keywords: "custom tools forge scripts node python bash"),
+            SettingsSubItem(tab: "Secrets", label: "Secrets Vault", subtitle: "Passwords, API keys and Keychain credentials", keywords: "secrets vault passwords keychain tokens credentials"),
+        ]
+    ),
+    SettingsPillar(
+        id: "environment",
+        label: "Environment",
+        subtitle: "Computer automation, cross-device mesh, and Hermes runtime",
+        items: [
+            SettingsSubItem(tab: "Computer", label: "Computer", subtitle: "Where agents browse, automate the web, and integrate with macOS apps", keywords: "computer browser linux sandbox macos desktop accessibility"),
+            SettingsSubItem(tab: "Devices", label: "Devices", subtitle: "Cross-device clients, Tailscale mesh and paired SSH machines", keywords: "devices tailscale mesh ssh peers remote handoff"),
+            SettingsSubItem(tab: "Runtime", label: "Runtime", subtitle: "Hermes and diagnostics", keywords: "runtime hermes diagnostics logs version health"),
+        ]
+    ),
+    SettingsPillar(
+        id: "activity",
+        label: "Activity",
+        subtitle: "Token spend, audit history, and linked items",
+        items: [
+            SettingsSubItem(tab: "Usage", label: "Usage", subtitle: "Tokens, time and cost", keywords: "usage tokens spend cost billing analytics"),
+            SettingsSubItem(tab: "History", label: "History", subtitle: "Every change and who made it", keywords: "history audit log events changes"),
+            SettingsSubItem(tab: "Related", label: "Related", subtitle: "How your projects, decisions, chats and documents connect", keywords: "related links graph connections projects decisions"),
+        ]
+    ),
+]
+
 struct NativeSettings: View {
     @EnvironmentObject private var model:Model
     @Environment(\.dismiss) private var dismiss
     @State private var tab:String
-    init(initial:String = "Permissions") { _tab = State(initialValue:initial == "Memory" ? "Permissions" : initial) }
-    let groups = [
-        ("Agent Controls",["Permissions","Orchestrator","Curator","Connected apps","Computer","Devices","Secrets"]),
-        ("Activity & Knowledge",["History","Usage","Related"]),
-        ("This installation",["Account","Platform","Runtime"])
-    ]
-    let blurbs = [
-        "Permissions":"Autonomy presets, always-allow terminal/tools, and standing rules",
-        "Orchestrator":"Two-model Planner + Executor pairing",
-        "Curator":"Background skill maintenance, pruning, consolidation and rollback",
-        "Connected apps":"Apps your agents can use on your behalf",
-        "Computer":"Where agents browse and run commands",
-        "Devices":"Cross-device clients, Tailscale mesh and paired SSH machines",
-        "Secrets":"Passwords, API keys and Keychain credentials",
-        "Related":"How your projects, decisions, chats and documents connect",
-        "History":"Every change and who made it",
-        "Usage":"Tokens, time and cost",
-        "Account":"Sign-in and appearance",
-        "Platform":"Keys for the services Kano Bot is built on",
-        "Runtime":"Hermes and diagnostics"
-    ]
-    func navigation(_ title:String) -> some View { DetailNavButton(title:title,selected:tab == title) { tab = title } }
+    @State private var search = ""
+    init(initial:String = "Account") {
+        let mapped: String
+        switch initial {
+        case "Memory": mapped = "Permissions"
+        case "General": mapped = "Account"
+        case "Autonomy": mapped = "Permissions"
+        default: mapped = initial
+        }
+        _tab = State(initialValue: mapped)
+    }
+
+    private var activePillar: SettingsPillar {
+        nativeSettingsPillars.first { p in p.items.contains { $0.tab == tab } } ?? nativeSettingsPillars[0]
+    }
+    private var activeItem: SettingsSubItem {
+        activePillar.items.first { $0.tab == tab } ?? activePillar.items[0]
+    }
+    private var trimmedQuery: String {
+        search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+    private var matchingPillars: [SettingsPillar] {
+        guard !trimmedQuery.isEmpty else { return nativeSettingsPillars }
+        return nativeSettingsPillars.filter { p in
+            p.label.lowercased().contains(trimmedQuery)
+                || p.subtitle.lowercased().contains(trimmedQuery)
+                || p.items.contains {
+                    $0.label.lowercased().contains(trimmedQuery)
+                        || $0.subtitle.lowercased().contains(trimmedQuery)
+                        || $0.keywords.contains(trimmedQuery)
+                }
+        }
+    }
+    private var directMatches: [SettingsSubItem] {
+        guard !trimmedQuery.isEmpty else { return [] }
+        return nativeSettingsPillars.flatMap(\.items).filter {
+            $0.label.lowercased().contains(trimmedQuery)
+                || $0.subtitle.lowercased().contains(trimmedQuery)
+                || $0.keywords.contains(trimmedQuery)
+        }
+    }
+
+    private func pillarButton(_ pillar: SettingsPillar) -> some View {
+        let isSelected = activePillar.id == pillar.id
+        return Button {
+            if activePillar.id != pillar.id {
+                tab = pillar.items[0].tab
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(pillar.label)
+                    .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if pillar.items.count > 1 {
+                    Text("\(pillar.items.count)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(isSelected ? Color.canvas.opacity(0.75) : .secondary)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? Color.primary : Color.clear)
+            .foregroundStyle(isSelected ? Color.canvas : Color.primary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    var searchBox: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            TextField("Search settings…", text: $search)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5, design: .monospaced))
+            if !search.isEmpty {
+                Button { search = "" } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(Color.floating)
+        .border(Color.primary.opacity(0.25))
+    }
+
     var openBrainButton: some View {
         Button {
             model.destination = "Brain"
@@ -192,40 +341,107 @@ struct NativeSettings: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.top, 4)
+        .padding(.top, 8)
     }
+
     @ViewBuilder var pane:some View {
         switch tab {
         case "Orchestrator": OrchestratorSettingsView()
         case "Curator": CuratorSettingsView()
         case "Connected apps": ConnectedAppsView()
-        case "Computer": ScrollView { NativeComputer().padding(16).detailSurface().padding(2) }
+        case "MCP Hub": McpHubView()
+        case "Custom Tools": ScrollView { CustomToolsPanelView().padding(2).padding(.bottom, 28) }
+        case "Computer": ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                NativeComputer().padding(16).detailSurface()
+                StructuredBrowserAndMacosPanel()
+            }.padding(2).padding(.bottom, 28)
+        }
         case "Devices": DevicesSettingsView()
         case "Account": AccountPanel()
         default: Administration(section:tab).id(tab)
         }
     }
+
     var body:some View {
         GeometryReader { geo in
             let narrow = geo.size.width < 620
             VStack(alignment:.leading,spacing:0) {
                 VStack(alignment:.leading,spacing:3) {
-                    Text(tab == "Account" ? "General" : tab == "Permissions" ? "Permissions & Autonomy" : tab).font(.system(size:19,weight:.semibold)); Text(blurbs[tab] ?? "").font(.system(size:13)).foregroundStyle(.secondary)
+                    Text(activePillar.items.count > 1 ? "\(activePillar.label) · \(activeItem.label)" : activeItem.label)
+                        .font(.system(size:19,weight:.semibold))
+                    Text(activeItem.subtitle).font(.system(size:13)).foregroundStyle(.secondary)
                 }.padding(.leading,narrow ? 16 : 28).padding(.trailing,narrow ? 56 : 68).padding(.vertical,16)
                 Divider()
                 if narrow {
-                    ScrollViewReader { reader in ScrollView(.horizontal) { HStack(spacing:3) { ForEach(groups.flatMap(\.1),id:\.self) { title in navigation(title).fixedSize().id(title) } } }.scrollIndicators(.hidden).onAppear { reader.scrollTo(tab,anchor:.center) } }.padding(.horizontal,12).padding(.vertical,8)
+                    VStack(alignment: .leading, spacing: 8) {
+                        searchBox
+                        ScrollViewReader { reader in
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 4) {
+                                    ForEach(matchingPillars) { pillar in
+                                        pillarButton(pillar).fixedSize().id(pillar.id)
+                                    }
+                                }
+                            }
+                            .scrollIndicators(.hidden)
+                            .onAppear { reader.scrollTo(activePillar.id, anchor: .center) }
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
                 }
-                HStack(alignment:.top,spacing:narrow ? 0 : 32) {
-                    if !narrow { ScrollView { VStack(alignment:.leading,spacing:15) {
-                        ForEach(groups,id:\.0) { group in VStack(alignment:.leading,spacing:1) {
-                            Text("# " + group.0).accessibilityLabel(group.0).font(.system(size:10.5,weight:.medium,design:.monospaced)).foregroundStyle(.secondary).padding(.horizontal,10).padding(.bottom,4)
-                            ForEach(group.1,id:\.self) { navigation($0) }
-                            if group.0 == "Activity & Knowledge" { openBrainButton }
-                        } }
-                    }.padding(2) }.frame(width:210) }
-                    pane.settingsTypography().frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                }.padding(.horizontal,narrow ? 16 : 26).padding(.top,narrow ? 4 : 22).frame(maxWidth:1120).frame(maxWidth:.infinity)
+                HStack(alignment:.top,spacing:narrow ? 0 : 28) {
+                    if !narrow {
+                        ScrollView {
+                            VStack(alignment:.leading,spacing:12) {
+                                searchBox
+                                VStack(alignment:.leading,spacing:2) {
+                                    Text("# Settings").accessibilityLabel("Settings")
+                                        .font(.system(size:10.5,weight:.medium,design:.monospaced))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal,10).padding(.bottom,4)
+                                    ForEach(matchingPillars) { pillar in
+                                        pillarButton(pillar)
+                                    }
+                                    if matchingPillars.isEmpty {
+                                        Text("No settings match \"\(search)\"")
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 10).padding(.vertical, 6)
+                                    }
+                                }
+                                if !directMatches.isEmpty {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("# Jump to").accessibilityLabel("Jump to")
+                                            .font(.system(size:10.5,weight:.medium,design:.monospaced))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal,10).padding(.bottom,4)
+                                        ForEach(directMatches) { item in
+                                            DetailNavButton(title: item.label, selected: tab == item.tab) {
+                                                tab = item.tab
+                                                search = ""
+                                            }
+                                        }
+                                    }
+                                }
+                                openBrainButton
+                            }.padding(2)
+                        }.frame(width:214)
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        if activePillar.items.count > 1 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                SquareSegments(
+                                    label: "\(activePillar.label) sections",
+                                    selection: $tab,
+                                    options: activePillar.items.map { ($0.tab, $0.label) }
+                                )
+                            }
+                        }
+                        pane.settingsTypography().frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                }.padding(.horizontal,narrow ? 16 : 26).padding(.top,narrow ? 4 : 20).frame(maxWidth:1120).frame(maxWidth:.infinity)
             }.background(Color.canvas)
         }
     }
@@ -239,59 +455,86 @@ struct AccountPanel:View {
     @State private var next = ""
     @State private var confirmation = ""
     @State private var result = ""
+    @State private var changePassphraseOpen = false
     @State private var busy = false
     func credential(_ label:String,_ value:Binding<String>) -> some View {
         VStack(alignment:.leading,spacing:4) { Text(label).font(.system(size:13,weight:.medium)); SecureField("",text:value).accessibilityLabel(label) }
     }
     var body:some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:16) {
-                VStack(alignment:.leading,spacing:10) {
-                    Text("Appearance").font(.headline)
+            VStack(alignment:.leading,spacing:12) {
+                VStack(alignment:.leading,spacing:8) {
+                    Text("# Appearance").font(.systemLabel).foregroundStyle(.secondary)
                     SquareSegments(label:"Theme",selection:Binding(get:{appearance},set:{ theme in
                         Task {
                             do { let _:Receipt = try await model.request("ui",["theme":theme.lowercased()],method:"PUT"); appearance = theme; await model.connect() }
                             catch { model.report(error) }
                         }
                     }),options:[("System","Match this device"),("Light","Light"),("Dark","Dark")])
-                    Text("Dates and times are shown in " + model.timezoneIdentifier + " time.").foregroundStyle(.secondary)
-                }
-                Divider(); GoogleAccountPanel(); Divider()
+                    Text("Dates and times are shown in " + model.timezoneIdentifier + " time.").font(.caption).foregroundStyle(.secondary)
+                }.padding(14).detailSurface()
+
+                NotificationPreferencesSection()
+
+                GoogleAccountPanel().padding(14).detailSurface()
+
                 VStack(alignment:.leading,spacing:10) {
-                    Text("Passphrase").font(.headline)
-                    Text("Your passphrase also works when Google sign-in is unavailable.").foregroundStyle(.secondary)
-                    credential("Current passphrase",$current)
-                    ViewThatFits(in:.horizontal) {
-                        HStack(alignment:.top,spacing:12) { credential("New passphrase",$next).frame(minWidth:155); credential("New passphrase again",$confirmation).frame(minWidth:155) }
-                        VStack(alignment:.leading,spacing:8) { credential("New passphrase",$next); credential("New passphrase again",$confirmation) }
-                    }
-                    Text("At least 10 characters.").font(.caption).foregroundStyle(.secondary)
-                    if !result.isEmpty { Text(result) }
-                    Button("Change passphrase") {
-                        busy = true
-                        Task { defer { busy = false }
-                            do { let _:Receipt = try await model.request("auth/passphrase",["current":current,"next":next]); current = ""; next = ""; confirmation = ""; result = "Passphrase changed." }
-                            catch { model.report(error) }
+                    HStack {
+                        VStack(alignment:.leading,spacing:2) {
+                            Text("# Sign-in & passphrase").font(.systemLabel).foregroundStyle(.secondary)
+                            Text("Your passphrase works even when Google sign-in is unavailable.").font(.caption).foregroundStyle(.secondary)
                         }
-                    }.disabled(busy || current.isEmpty || next.count < 10 || confirmation != next)
-                    Button("Sign out of this app") {
+                        Spacer()
+                        Button(changePassphraseOpen ? "Cancel" : "Change passphrase") {
+                            changePassphraseOpen.toggle()
+                            if !changePassphraseOpen { current = ""; next = ""; confirmation = "" }
+                        }
+                        Button("Sign out") {
+                            busy = true
+                            Task { defer { busy = false }
+                                do { let _:Receipt = try await model.request("auth/logout",[:]); dismiss(); model.workspace = nil; await model.connect() }
+                                catch { model.report(error) }
+                            }
+                        }.disabled(busy)
+                    }
+                    if !result.isEmpty { Text(result).font(.caption).foregroundStyle(.secondary) }
+                    if changePassphraseOpen {
+                        Divider()
+                        credential("Current passphrase",$current)
+                        ViewThatFits(in:.horizontal) {
+                            HStack(alignment:.top,spacing:12) { credential("New passphrase",$next).frame(minWidth:155); credential("Confirm new passphrase",$confirmation).frame(minWidth:155) }
+                            VStack(alignment:.leading,spacing:8) { credential("New passphrase",$next); credential("Confirm new passphrase",$confirmation) }
+                        }
+                        HStack {
+                            Text("At least 10 characters.").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Save passphrase") {
+                                busy = true
+                                Task { defer { busy = false }
+                                    do { let _:Receipt = try await model.request("auth/passphrase",["current":current,"next":next]); current = ""; next = ""; confirmation = ""; changePassphraseOpen = false; result = "Passphrase changed." }
+                                    catch { model.report(error) }
+                                }
+                            }.buttonStyle(RoomControlStyle(primary:true)).disabled(busy || current.isEmpty || next.count < 10 || confirmation != next)
+                        }
+                    }
+                }.padding(14).detailSurface()
+
+                DisclosureGroup("Using Kano Bot from your iPhone") {
+                    Text("With Tailscale configured, open this Mac’s private HTTPS address on your iPhone and sign in with the same passphrase.")
+                        .font(.caption).foregroundStyle(.secondary).padding(.top,6)
+                }.padding(14).detailSurface()
+
+                HStack {
+                    Text("Kano Bot " + (model.workspace?.config.version ?? "")).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Show welcome guide") {
                         busy = true
                         Task { defer { busy = false }
-                            do { let _:Receipt = try await model.request("auth/logout",[:]); dismiss(); model.workspace = nil; await model.connect() }
+                            do { let _:Receipt = try await model.request("onboarding/reopen",[:]); dismiss(); await model.connect() }
                             catch { model.report(error) }
                         }
                     }.disabled(busy)
-                }
-                Divider(); Text("Using it from your iPhone").font(.headline); Text("With Tailscale configured, open this Mac’s private HTTPS address on your iPhone and sign in with the same passphrase.").foregroundStyle(.secondary)
-                Divider(); Text("Welcome guide").font(.headline)
-                Button("Show the welcome guide again") {
-                    busy = true
-                    Task { defer { busy = false }
-                        do { let _:Receipt = try await model.request("onboarding/reopen",[:]); dismiss(); await model.connect() }
-                        catch { model.report(error) }
-                    }
-                }.disabled(busy)
-                Text("Kano Bot " + (model.workspace?.config.version ?? "")).font(.caption)
+                }.padding(12).detailSurface()
             }.frame(maxWidth:.infinity,alignment:.leading).padding(2).padding(.bottom,28)
         }
     }
@@ -333,3 +576,167 @@ struct ComputerPreferences:View {
         }.formStyle(SquareForm()).settingsTypography().padding(22).background(Color.detailBody).frame(width:560)
     }
 }
+
+private struct BrowserStatusDTO: Decodable {
+    let available: Bool
+    let executablePath: String?
+    let activeSessions: Int
+    let cdpUrl: String?
+}
+
+private struct MacosNativeSettingsDTO: Codable {
+    var supported: Bool
+    var enabled: Bool
+    var calendar: Bool
+    var reminders: Bool
+    var notes: Bool
+    var contacts: Bool
+    var shortcuts: Bool
+    var clipboard: Bool
+    var finder: Bool?
+    var mail: Bool?
+}
+
+struct StructuredBrowserAndMacosPanel: View {
+    @EnvironmentObject private var model: Model
+    @State private var browser: BrowserStatusDTO?
+    @State private var cdpUrl = ""
+    @State private var macos: MacosNativeSettingsDTO?
+    @State private var feedback = ""
+    @State private var busy = false
+
+    private func load() async {
+        do {
+            let b: BrowserStatusDTO = try await model.request("browser/status")
+            let m: MacosNativeSettingsDTO = try await model.request("macos-native")
+            if !Task.isCancelled {
+                browser = b
+                cdpUrl = b.cdpUrl ?? ""
+                macos = m
+            }
+        } catch {
+            if !Task.isCancelled { feedback = error.localizedDescription }
+        }
+    }
+
+    private func saveMacos(_ next: MacosNativeSettingsDTO) {
+        macos = next
+        Task {
+            do {
+                let updated: MacosNativeSettingsDTO = try await model.request("macos-native", [
+                    "enabled": next.enabled,
+                    "calendar": next.calendar,
+                    "reminders": next.reminders,
+                    "notes": next.notes,
+                    "contacts": next.contacts,
+                    "shortcuts": next.shortcuts,
+                    "clipboard": next.clipboard,
+                    "finder": next.finder ?? true,
+                    "mail": next.mail ?? false
+                ], method: "PUT")
+                macos = updated
+            } catch {
+                model.report(error)
+            }
+        }
+    }
+
+    private func saveCdp() {
+        busy = true
+        feedback = ""
+        Task {
+            defer { busy = false }
+            do {
+                let updated: BrowserStatusDTO = try await model.request("browser/config", ["cdpUrl": cdpUrl], method: "PUT")
+                browser = updated
+                feedback = cdpUrl.isEmpty ? "Using local Chrome/Chromium." : "Custom CDP endpoint saved."
+            } catch {
+                model.report(error)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("# Structured Browser Automation (CDP)").font(.systemLabel).foregroundStyle(.secondary)
+                        Text("DOM accessibility refs (e1, e2…), structured extraction, and Vault domain-matched login autofill.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let browser {
+                        Text(browser.available ? "READY" : "UNAVAILABLE")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(browser.available ? Color.primary : Color.red)
+                    }
+                }
+                if let browser {
+                    if let exe = browser.executablePath, !exe.isEmpty {
+                        Text("Browser: " + exe).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
+                    Text("Active agent tabs: \(browser.activeSessions)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    DisclosureGroup("Remote CDP endpoint (optional)") {
+                        HStack(spacing: 8) {
+                            TextField("http://127.0.0.1:9222 or ws://...", text: $cdpUrl)
+                            Button("Save") { saveCdp() }.disabled(busy)
+                        }.padding(.top, 6)
+                    }
+                } else {
+                    ProgressView()
+                }
+            }
+            .padding(16)
+            .detailSurface()
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("# Native macOS Integration & Quick-Bar").font(.systemLabel).foregroundStyle(.secondary)
+                        Text("Let agents read/write Apple Calendar, Reminders, Notes, Contacts, Shortcuts, Clipboard, Finder/Spotlight, and Apple Mail. Press ⌘⇧Space anywhere to open Quick-Bar.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Open Quick-Bar") { KanoQuickBar.shared.show() }
+                }
+
+                if let m = macos {
+                    if !m.supported {
+                        Text("Native macOS tools are only available when running Kano Server on macOS.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Toggle("Enable native macOS tools", isOn: Binding(
+                            get: { m.enabled },
+                            set: { var n = m; n.enabled = $0; saveMacos(n) }
+                        ))
+                        DisclosureGroup("Per-app permissions") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Toggle("Apple Calendar (list & create events)", isOn: Binding(get: { m.calendar }, set: { var n = m; n.calendar = $0; saveMacos(n) }))
+                                Toggle("Apple Reminders (list, create, complete)", isOn: Binding(get: { m.reminders }, set: { var n = m; n.reminders = $0; saveMacos(n) }))
+                                Toggle("Apple Notes (search & create notes)", isOn: Binding(get: { m.notes }, set: { var n = m; n.notes = $0; saveMacos(n) }))
+                                Toggle("Apple Contacts (search contacts)", isOn: Binding(get: { m.contacts }, set: { var n = m; n.contacts = $0; saveMacos(n) }))
+                                Toggle("Apple Shortcuts (list & run)", isOn: Binding(get: { m.shortcuts }, set: { var n = m; n.shortcuts = $0; saveMacos(n) }))
+                                Toggle("macOS Clipboard (read & write)", isOn: Binding(get: { m.clipboard }, set: { var n = m; n.clipboard = $0; saveMacos(n) }))
+                                Toggle("Finder & Spotlight (search, list, reveal, move)", isOn: Binding(get: { m.finder ?? true }, set: { var n = m; n.finder = $0; saveMacos(n) }))
+                                Toggle("Apple Mail (search & read messages)", isOn: Binding(get: { m.mail ?? false }, set: { var n = m; n.mail = $0; saveMacos(n) }))
+                            }
+                            .padding(.top, 6)
+                            .disabled(!m.enabled)
+                        }
+                    }
+                } else {
+                    ProgressView()
+                }
+                if !feedback.isEmpty {
+                    Text(feedback).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(16)
+            .detailSurface()
+        }
+        .task { await load() }
+        .onChange(of: model.deviceTick) { _, _ in Task { await load() } }
+    }
+}
+

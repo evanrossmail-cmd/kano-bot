@@ -2,8 +2,10 @@ import { appendRow, patchRow } from './chats.js';
 import { emailRoute, sendEmail } from './connections.js';
 import { db, now } from './db.js';
 import { OWNER, recordChange, type Actor } from './history.js';
+import { hub } from './lib/hub.js';
 import { newId, payloadHash } from './lib/ids.js';
 import { addChatNote } from './notes.js';
+import { onEmailDraftDiscarded, onEmailDraftSent } from './proactive/context.js';
 import type { CardBody, EmailDraft } from './types.js';
 
 /**
@@ -41,6 +43,7 @@ export function createDraft(ctx: { chatId: string; agentId: string; runId: strin
   db.prepare('INSERT INTO email_drafts(id,chat_id,agent_id,run_id,draft,payload_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)').run(id, ctx.chatId, ctx.agentId, ctx.runId, JSON.stringify(draft), draftHash(draft), now(), now());
   const row = appendRow(ctx.chatId, 'card', card(getRow_(id)), { unread: true });
   db.prepare('UPDATE email_drafts SET row_seq=? WHERE id=?').run(row.seq, id);
+  hub.emit({ type: 'changed', what: 'proactive' });
   return card(getRow_(id));
 }
 
@@ -58,11 +61,13 @@ export function saveDraft(id: string, input: Partial<EmailDraft>, expectedVersio
   return { ok: true, card: refresh(id) };
 }
 
-export function discardDraft(id: string) {
+export function discardDraft(id: string, opts?: { skipFeedback?: boolean }) {
   const r = getRow_(id);
   if (!r || !['draft', 'failed'].includes(r.status)) return null;
   db.prepare("UPDATE email_drafts SET status='discarded', approved_hash=NULL, updated_at=? WHERE id=?").run(now(), id);
   addChatNote(r.chat_id, r.agent_id, 'The owner discarded the email draft without sending it.');
+  if (!opts?.skipFeedback) onEmailDraftDiscarded();
+  hub.emit({ type: 'changed', what: 'proactive' });
   return refresh(id);
 }
 
@@ -96,6 +101,8 @@ export async function sendDraft(id: string, approvedHash: string, actor: Actor =
     db.prepare("UPDATE email_drafts SET status='sent', provider_message_id=?, sent_at=?, updated_at=? WHERE id=?").run(res.messageId ?? null, now(), now(), id);
     recordChange({ actor, targetType: 'external', targetId: id, targetLabel: `Email to ${draft.to.join(', ')}: ${draft.subject || '(no subject)'}`, action: 'send', reason: `Sent by you from the draft card (${res.via})`, runId: r.run_id, chatId: r.chat_id, after: JSON.stringify(draft), restorable: false, restoreNote: 'A sent email cannot be unsent.' });
     addChatNote(r.chat_id, r.agent_id, `The owner reviewed and sent the email "${draft.subject}" to ${draft.to.join(', ')}.`);
+    onEmailDraftSent(draft);
+    hub.emit({ type: 'changed', what: 'proactive' });
     return { ok: true, card: refresh(id), replayed: false };
   }
   db.prepare('UPDATE email_drafts SET status=?, error=?, updated_at=? WHERE id=?').run(res.ambiguous ? 'unknown' : 'failed', res.error ?? 'Sending failed.', now(), id);

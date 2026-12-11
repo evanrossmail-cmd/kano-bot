@@ -29,6 +29,7 @@ import AppKit
     var placement: (field:NSTextView, frame:NSRect)? { (block.superview as? NSTextView).map { ($0,block.frame) } }
 
     private func release() {
+        guard editor != nil || block.superview != nil || lastResponder != nil else { return }
         block.removeFromSuperview()
         if let editor, let previousColour { editor.insertionPointColor = previousColour }
         editor = nil; previousColour = nil
@@ -36,6 +37,9 @@ import AppKit
     }
 
     func refresh(restartBlink:Bool) {
+        if !restartBlink && editor == nil && !(NSApp.keyWindow?.firstResponder is NSTextView) {
+            return
+        }
         // Prefer the window in front, but keep showing a (hollow) block where typing would resume in the others.
         let candidates = [NSApp.keyWindow,editor?.window].compactMap { $0 } + NSApp.windows.filter(\.isVisible)
         let found = candidates.lazy.compactMap { $0.firstResponder as? NSTextView }.first { $0.isEditable && $0.window != nil }

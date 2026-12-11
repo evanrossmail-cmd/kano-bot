@@ -65,3 +65,49 @@
 .task__title { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; color: var(--color-ink); }
 .task__note { font-size: 13px; line-height: 19px; color: var(--color-text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
 .task__foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--color-text-tertiary); }
+
+/* ---------- Context tab: instructions, memory, skills ---------- */
+.context-panel { gap: 24px; }
+.ctx-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ctx-hint { margin: 0 10px; font-size: 12px; line-height: 18px; color: var(--color-text-tertiary); }
+.ctx-instructions { width: 100%; min-height: 260px; resize: vertical; font-family: var(--font-mono-stack); font-size: 13px; line-height: 1.55; tab-size: 2; }
+.ctx-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--color-text-tertiary); }
+.ctx-foot .is-over { color: var(--color-danger-text); }
+.ctx-foot__actions { display: flex; gap: 6px; margin-left: auto; }
+.ctx-draft { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--edge-strong); background: var(--surface-raised); }
+.ctx-draft__head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ctx-draft__sum { font-size: 13px; line-height: 19px; color: var(--color-ink); min-width: 0; overflow-wrap: anywhere; }
+.ctx-draftform, .ctx-add { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--edge); background: var(--surface-well); }
+.ctx-add { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.ctx-add .text-input { flex: 1 1 200px; min-width: 0; }
+.ctx-sub { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 6px 10px 0; font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }
+.ctx-sub span { font-weight: 400; color: var(--color-text-tertiary); }
+.ctx-count { font-size: 12px; color: var(--color-text-tertiary); padding-right: 6px; }
+.ctx-fact { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px; border-bottom: 1px solid var(--edge-soft); }
+.ctx-fact:last-child { border-bottom: 0; }
+.ctx-fact.is-editing { align-items: center; }
+.ctx-fact.is-editing .text-input { flex: 1 1 auto; min-width: 0; }
+.ctx-fact__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; line-height: 19px; color: var(--color-ink); overflow-wrap: anywhere; }
+.ctx-fact__meta { font-size: 11.5px; color: var(--color-text-tertiary); }
+.ctx-fact__actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ctx-files pre, .draft__text { max-height: 320px; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ctx-skills { max-height: 420px; overflow-y: auto; }
+
+/* ---------- pinned apps ---------- */
+.app-panel__head { align-items: flex-start; }
+.app-panel__title { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.app-panel__title .panel__title { overflow-wrap: anywhere; }
+.app-panel__meta { font-size: 12px; color: var(--color-text-tertiary); }
+.app-panel__perm { display: flex; align-items: center; gap: 10px; margin: 0 16px 10px; padding: 8px 10px; border: 1px solid var(--edge); background: var(--surface-well); }
+.app-panel__perm > span:nth-child(2) { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.app-panel__perm-title { font-size: 13px; color: var(--color-ink); }
+.app-panel__perm-sub { font-size: 12px; line-height: 17px; color: var(--color-text-tertiary); }
+.app-panel__frame { flex: 1 1 0; min-height: 320px; width: calc(100% - 32px); margin: 0 16px calc(16px + env(safe-area-inset-bottom)); border: 1px solid var(--edge); background: #141414; }
+
+/* ---------- MCP skills in the hub ---------- */
+.mcp-skills { display: flex; flex-direction: column; gap: 8px; margin: 0 12px 12px; padding: 10px 12px; border: 1px solid var(--edge-soft); background: var(--surface-well); }
+.mcp-skills__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mcp-skills__title { font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.mcp-skills__actions { display: flex; gap: 6px; margin-left: auto; }
+.mcp-skills__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12.5px; line-height: 18px; color: var(--color-text-secondary); }
+.mcp-skills__preview pre { max-height: 320px; overflow: auto; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,6 +1,6 @@
 import { Choices } from '../components/Choices';
 import { useState } from 'react';
-import { History as HistoryIcon, Undo2 } from 'lucide-react';
+import { Filter, History as HistoryIcon, Undo2 } from 'lucide-react';
 import type { Change, ChangeDetail } from '@shared/types';
 import { api, qs } from '../lib/api';
 import { dateTime } from '../lib/format';
@@ -18,6 +18,7 @@ const TYPES: [string, string][] = [['', 'Everything'], ['document', 'Documents']
  */
 export function HistoryView({ onBack }: { onBack?: () => void }) {
   const [type, setType] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
   const list = useLoad(() => api.get<Change[]>(`/history${qs({ targetType: type, limit: 150 })}`), [type], ['history']);
   const [picked, setPicked] = useState<string[]>([]);
   const [preview, setPreview] = useState<PreviewItem[] | null>(null);
@@ -35,10 +36,35 @@ export function HistoryView({ onBack }: { onBack?: () => void }) {
   });
   const showDetail = (c: Change) => act.run(async () => { setDetail(detail?.id === c.id ? null : await api.get<ChangeDetail>(`/history/${c.id}`)); });
   const flip = (arr: string[], set: (v: string[]) => void, id: string) => set(arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
+  const activeLabel = TYPES.find(([v]) => v === type)?.[1] ?? 'Everything';
 
   return (
-    <Page title="History" subtitle="Every change, who made it, and what can be put back" onBack={onBack}
-      actions={<Choices value={type} onChange={(e) => { setType(e.target.value); setPicked([]); setPreview(null); }} aria-label="Kind of change">{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Choices>}>
+    <Page
+      title="History"
+      subtitle="Every change, who made it, and what can be put back"
+      onBack={onBack}
+      actions={
+        <Button
+          size="sm"
+          variant={type ? 'primary' : 'secondary'}
+          icon={<Filter size={13} />}
+          onClick={() => setShowFilters((v) => !v)}
+        >
+          {type ? `Filter: ${activeLabel}` : 'Filter'}
+        </Button>
+      }
+    >
+      {showFilters && (
+        <div className="clean-composer" style={{ marginBottom: 14 }}>
+          <Choices
+            value={type}
+            onChange={(e) => { setType(e.target.value); setPicked([]); setPreview(null); }}
+            aria-label="Kind of change"
+          >
+            {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Choices>
+        </div>
+      )}
       {results && (
         <Notice tone={results.every((r) => r.ok) ? 'ok' : 'warn'}>
           {results.filter((r) => r.ok).length} put back{results.some((r) => !r.ok) ? `, ${results.filter((r) => !r.ok).length} left as they were` : ''}.

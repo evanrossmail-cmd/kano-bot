@@ -82,10 +82,21 @@ struct SwarmRunDTO: Decodable, Identifiable {
     let synthesis: String
 }
 
+struct ResearchRunDTO: Decodable, Identifiable {
+    let id: String
+    let chatId: String
+    let agentId: String
+    let topic: String
+    let status: String
+    let phase: String
+    let subQuestions: [String]
+}
+
 struct ChatAutomationsDTO: Decodable {
     let goals: [GoalRunDTO]
     let loops: [LoopRunDTO]
     let swarms: [SwarmRunDTO]
+    let research: [ResearchRunDTO]?
 }
 
 struct BtwChatMessage: Identifiable {
@@ -149,9 +160,11 @@ struct EventRoutineListDTO: Decodable {
 enum SlashCatalog {
     static let fallback: [SlashCommandDTO] = [
         SlashCommandDTO(name: "goal", usage: "/goal <desired outcome>", description: "Work non-stop in execute-verify iterations until verified complete", category: "execution", insertsOnly: nil),
+        SlashCommandDTO(name: "research", usage: "/research <topic> [--pdf] [--deep]", description: "Run parallel deep research, save a cited brief to Knowledge Vault, and optionally attach PDF", category: "execution", insertsOnly: nil),
         SlashCommandDTO(name: "btw", usage: "/btw <question>", description: "Temporary floating side chat using current context (not saved to chat)", category: "chat", insertsOnly: true),
         SlashCommandDTO(name: "orchestrator", usage: "/orchestrator [on|off|status|reset]", description: "Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat", category: "chat", insertsOnly: nil),
         SlashCommandDTO(name: "curator", usage: "/curator [status|dry-run|run|consolidate|pause|resume|backup]", description: "Inspect or run Hermes Skill Curator maintenance for this agent", category: "workflow", insertsOnly: nil),
+        SlashCommandDTO(name: "playbook", usage: "/playbook [list | <name> [input]]", description: "Run a saved multi-step Playbook workflow or list available playbooks", category: "workflow", insertsOnly: nil),
         SlashCommandDTO(name: "grill-me", usage: "/grill-me [topic]", description: "Interview you one sharp question at a time before acting", category: "workflow", insertsOnly: nil),
         SlashCommandDTO(name: "loop", usage: "/loop [5m|30s|3x] <task>", description: "Repeat a prompt on an interval or fixed count until stopped", category: "execution", insertsOnly: nil),
         SlashCommandDTO(name: "swarm", usage: "/swarm <task>", description: "Split task across parallel workers + verifier and synthesize results", category: "execution", insertsOnly: nil),
@@ -204,11 +217,13 @@ struct AutonomySettingsView: View {
     @State private var busy = false
     @State private var loadError = ""
     @State private var statusMessage = ""
+    @State private var showCategories = false
+    @State private var showAgents = false
 
-    private let modes: [(id: String, label: String, desc: String)] = [
-        ("ask", "Ask Every Time", "Prompt before dangerous terminal commands, destructive writes, and external app actions."),
-        ("workspace_auto", "Workspace Auto", "Auto-allow terminal, files, computer, web, and vault tools. Still ask before external sends or secrets."),
-        ("full_auto", "Full Auto (Always Allow)", "Auto-allow all tools & terminal commands without prompting. Global Pause and Never Allow rules still apply."),
+    private let modes: [(id: String, label: String, short: String, desc: String)] = [
+        ("ask", "Ask Every Time", "Ask", "Prompt before dangerous terminal commands, destructive writes, and external app actions."),
+        ("workspace_auto", "Workspace Auto", "Workspace Auto", "Auto-allow terminal, files, computer, web, and vault tools. Still ask before external sends or secrets."),
+        ("full_auto", "Full Auto", "Full Auto", "Auto-allow all tools & terminal commands without prompting. Global Pause and Never Allow rules still apply."),
     ]
 
     private let categories: [(id: String, label: String, desc: String)] = [
@@ -245,135 +260,124 @@ struct AutonomySettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Agent Autonomy & Always-Allow").font(.headline)
-                Text("Choose how freely agents can run terminal commands, edit files, and use tools without stopping to ask you every time.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
+        VStack(alignment: .leading, spacing: 12) {
             if !loadError.isEmpty {
                 HStack {
                     Text(loadError).font(.caption).foregroundStyle(.red)
                     Spacer()
                     Button("Retry") { Task { await load() } }
-                }
+                }.padding(12).detailSurface()
             }
             if !statusMessage.isEmpty {
                 Text(statusMessage).font(.caption).foregroundStyle(.secondary)
             }
 
             if let st = state {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(modes, id: \.id) { mode in
-                        let active = st.global.mode == mode.id
-                        Button {
-                            update("autonomy", ["mode": mode.id], note: "Global autonomy set to \(mode.label).")
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(mode.label).font(.system(size: 13, weight: .semibold))
-                                    Spacer()
-                                    if active {
-                                        Text("ACTIVE")
-                                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                            .padding(.horizontal, 6).padding(.vertical, 2)
-                                            .background(Color.canvas.opacity(0.2))
-                                    }
-                                }
-                                Text(mode.desc)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(active ? Color.canvas.opacity(0.85) : Color.secondary)
-                                    .multilineTextAlignment(.leading)
+                let activeMode = modes.first { $0.id == st.global.mode } ?? modes[0]
+                let customCatCount = st.global.categories.count
+                let customAgentCount = st.agents.values.compactMap { $0 }.count
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("# Default autonomy").font(.systemLabel).foregroundStyle(.secondary)
+                    SquareSegments(
+                        label: "Global autonomy mode",
+                        selection: Binding(
+                            get: { st.global.mode },
+                            set: { next in
+                                let label = modes.first { $0.id == next }?.label ?? next
+                                update("autonomy", ["mode": next], note: "Global autonomy set to \(label).")
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .foregroundStyle(active ? Color.canvas : Color.primary)
-                            .background(active ? Color.primary : Color.floating)
-                            .border(active ? Color.primary : Color.primary.opacity(0.22))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(busy)
-                    }
-                }
+                        ),
+                        options: modes.map { ($0.id, $0.short) }
+                    )
+                    .disabled(busy)
+                    Text(activeMode.desc).font(.caption).foregroundStyle(.secondary)
+                }.padding(14).detailSurface()
 
-                Divider()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("# Tool Category Overrides").font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
-                    ForEach(categories, id: \.id) { cat in
-                        let current = st.global.categories[cat.id] ?? "inherit"
-                        HStack(alignment: .center, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(cat.label).font(.system(size: 13, weight: .medium))
-                                Text(cat.desc).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 8)
-                            SquareSegments(
-                                label: cat.label,
-                                selection: Binding(
-                                    get: { current },
-                                    set: { nextPerm in
-                                        var updated = st.global.categories
-                                        if nextPerm == "inherit" { updated.removeValue(forKey: cat.id) }
-                                        else { updated[cat.id] = nextPerm }
-                                        update("autonomy", ["categories": updated], note: "Updated \(cat.label) override.")
-                                    }
-                                ),
-                                options: [("inherit", "Preset"), ("allow", "Allow"), ("ask", "Ask"), ("deny", "Deny")]
-                            )
-                        }
-                        .padding(.vertical, 3)
-                    }
-                }
-
-                if let agents = model.workspace?.agents, !agents.isEmpty {
-                    Divider()
+                DisclosureGroup(
+                    customCatCount > 0 ? "Tool category overrides (\(customCatCount) custom)" : "Tool category overrides",
+                    isExpanded: $showCategories
+                ) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("# Per-Agent Autonomy").font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
-                        ForEach(agents) { agent in
-                            let ov = st.agents[agent.id] ?? nil
-                            let current = ov?.mode ?? "inherit"
-                            let eff = st.effective[agent.id]?.mode ?? st.global.mode
-                            let modeLabel: (String) -> String = { raw in
-                                switch raw {
-                                case "ask": return "Ask"
-                                case "workspace_auto": return "Workspace"
-                                case "full_auto": return "Full Auto"
-                                default: return raw.replacingOccurrences(of: "_", with: " ").capitalized
-                                }
-                            }
-                            HStack(spacing: 10) {
+                        ForEach(categories, id: \.id) { cat in
+                            let current = st.global.categories[cat.id] ?? "inherit"
+                            HStack(alignment: .center, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(agent.name).font(.system(size: 13, weight: .medium))
-                                    Text("Effective: \(modeLabel(eff))").font(.caption).foregroundStyle(.secondary)
+                                    Text(cat.label).font(.system(size: 13, weight: .medium))
+                                    Text(cat.desc).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8)
                                 SquareSegments(
-                                    label: agent.name + " autonomy",
+                                    label: cat.label,
                                     selection: Binding(
                                         get: { current },
-                                        set: { choice in
-                                            if choice == "inherit" {
-                                                update("autonomy/" + agent.id, ["inherit": true], note: "\(agent.name) now inherits global autonomy.")
-                                            } else {
-                                                update("autonomy/" + agent.id, ["mode": choice], note: "\(agent.name) set to \(modeLabel(choice)).")
-                                            }
+                                        set: { nextPerm in
+                                            var updated = st.global.categories
+                                            if nextPerm == "inherit" { updated.removeValue(forKey: cat.id) }
+                                            else { updated[cat.id] = nextPerm }
+                                            update("autonomy", ["categories": updated], note: "Updated \(cat.label) override.")
                                         }
                                     ),
-                                    options: [("inherit", "Default"), ("ask", "Ask"), ("workspace_auto", "Workspace"), ("full_auto", "Full Auto")]
+                                    options: [("inherit", "Preset"), ("allow", "Allow"), ("ask", "Ask"), ("deny", "Deny")]
                                 )
                             }
                             .padding(.vertical, 3)
                         }
+                    }.padding(.top, 8)
+                }
+                .padding(14)
+                .detailSurface()
+
+                if let agents = model.workspace?.agents, !agents.isEmpty {
+                    DisclosureGroup(
+                        customAgentCount > 0 ? "Per-agent autonomy (\(customAgentCount) custom)" : "Per-agent autonomy (\(agents.count))",
+                        isExpanded: $showAgents
+                    ) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(agents) { agent in
+                                let ov = st.agents[agent.id] ?? nil
+                                let current = ov?.mode ?? "inherit"
+                                let eff = st.effective[agent.id]?.mode ?? st.global.mode
+                                let modeLabel: (String) -> String = { raw in
+                                    switch raw {
+                                    case "ask": return "Ask"
+                                    case "workspace_auto": return "Workspace"
+                                    case "full_auto": return "Full Auto"
+                                    default: return raw.replacingOccurrences(of: "_", with: " ").capitalized
+                                    }
+                                }
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(agent.name).font(.system(size: 13, weight: .medium))
+                                        Text("Effective: \(modeLabel(eff))").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 8)
+                                    SquareSegments(
+                                        label: agent.name + " autonomy",
+                                        selection: Binding(
+                                            get: { current },
+                                            set: { choice in
+                                                if choice == "inherit" {
+                                                    update("autonomy/" + agent.id, ["inherit": true], note: "\(agent.name) now inherits global autonomy.")
+                                                } else {
+                                                    update("autonomy/" + agent.id, ["mode": choice], note: "\(agent.name) set to \(modeLabel(choice)).")
+                                                }
+                                            }
+                                        ),
+                                        options: [("inherit", "Default"), ("ask", "Ask"), ("workspace_auto", "Workspace"), ("full_auto", "Full Auto")]
+                                    )
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }.padding(.top, 8)
                     }
+                    .padding(14)
+                    .detailSurface()
                 }
             } else if loadError.isEmpty {
                 ProgressView("Loading autonomy settings…")
             }
         }
-        .padding(14)
-        .detailSurface()
         .task { await load() }
     }
 }
@@ -391,6 +395,7 @@ struct OrchestratorSettingsView: View {
     @State private var executorModel = ""
     @State private var executorEffort = "low"
     @State private var escalateOnError = true
+    @State private var showEffort = false
     @State private var busy = false
     @State private var loadError = ""
     @State private var statusMessage = ""
@@ -469,17 +474,7 @@ struct OrchestratorSettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Two-Model Orchestrator").font(.headline)
-                        Text("Two-model Planner + Executor pairing: a strong frontier model plans and diagnoses errors while a fast model executes routine tool calls. Also toggleable per chat via /orchestrator.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Refresh") { Task { await load() } }
-                }
-
+            VStack(alignment: .leading, spacing: 12) {
                 if !loadError.isEmpty {
                     Text(loadError).font(.caption).foregroundStyle(.red)
                 }
@@ -489,9 +484,14 @@ struct OrchestratorSettingsView: View {
 
                 if let st = state {
                     VStack(alignment: .leading, spacing: 12) {
-                        Toggle("Enable Orchestrator by default", isOn: $enabled)
+                        HStack {
+                            Toggle("Enable two-model Orchestrator by default", isOn: $enabled)
+                            Spacer()
+                            Text("Also toggleable per chat via /orchestrator")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
 
-                        HStack(alignment: .top, spacing: 12) {
+                        HStack(alignment: .top, spacing: 10) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Planner provider").font(.caption).foregroundStyle(.secondary)
                                 TextField("e.g. anthropic, openai-codex", text: $plannerProvider)
@@ -502,7 +502,7 @@ struct OrchestratorSettingsView: View {
                             }
                         }
 
-                        HStack(alignment: .top, spacing: 12) {
+                        HStack(alignment: .top, spacing: 10) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Executor provider").font(.caption).foregroundStyle(.secondary)
                                 TextField("e.g. anthropic, google", text: $executorProvider)
@@ -513,36 +513,57 @@ struct OrchestratorSettingsView: View {
                             }
                         }
 
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            SquareSegments(label: "Planner reasoning effort", selection: $plannerEffort, options: efforts)
-                        }
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            SquareSegments(label: "Executor reasoning effort", selection: $executorEffort, options: efforts)
+                        Button(showEffort ? "Hide effort & escalation" : "+ Effort & escalation (\(plannerEffort) / \(executorEffort))") {
+                            showEffort.toggle()
                         }
 
-                        Toggle("Escalate Executor failures to Planner for recovery diagnosis", isOn: $escalateOnError)
+                        if showEffort {
+                            VStack(alignment: .leading, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Planner reasoning effort").font(.caption).foregroundStyle(.secondary)
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        SquareSegments(label: "Planner reasoning effort", selection: $plannerEffort, options: efforts)
+                                    }
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Executor reasoning effort").font(.caption).foregroundStyle(.secondary)
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        SquareSegments(label: "Executor reasoning effort", selection: $executorEffort, options: efforts)
+                                    }
+                                }
+                                Toggle("Escalate Executor failures to Planner for recovery diagnosis", isOn: $escalateOnError)
+                            }
+                        }
 
-                        Button("Save Orchestrator defaults") { saveDefault() }
-                            .buttonStyle(RoomControlStyle(primary: true))
-                            .disabled(busy)
+                        HStack {
+                            Button("Save defaults") { saveDefault() }
+                                .buttonStyle(RoomControlStyle(primary: true))
+                                .disabled(busy)
+                            Spacer()
+                            Button("Refresh") { Task { await load() } }
+                        }
                     }
                     .padding(14)
                     .detailSurface()
 
                     if let agents = model.workspace?.agents, !agents.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("# Per-Agent Orchestrator Mode")
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("# Per-agent override")
+                                .font(.systemLabel)
                                 .foregroundStyle(.secondary)
-                            ForEach(agents) { agent in
+                                .padding(.horizontal, 14)
+                                .padding(.top, 12)
+                                .padding(.bottom, 8)
+                            ForEach(Array(agents.enumerated()), id: \.element.id) { idx, agent in
                                 let ov = st.agents[agent.id] ?? nil
                                 let mode = ov == nil ? "inherit" : (ov?.enabled == true ? "on" : "off")
                                 let eff = st.effective[agent.id] ?? st.default
+                                if idx > 0 { Divider() }
                                 HStack(spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(agent.name).font(.system(size: 13, weight: .medium))
                                         Text(eff.enabled
-                                             ? "Planner: \(eff.plannerModel.isEmpty ? agent.model : eff.plannerModel) → Executor: \(eff.executorModel.isEmpty ? agent.model : eff.executorModel)"
+                                             ? "\(eff.plannerModel.isEmpty ? agent.model : eff.plannerModel) → \(eff.executorModel.isEmpty ? agent.model : eff.executorModel)"
                                              : "Single model (\(agent.model))")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
@@ -556,10 +577,10 @@ struct OrchestratorSettingsView: View {
                                         options: [("inherit", "Default"), ("on", "On"), ("off", "Off")]
                                     )
                                 }
-                                .padding(.vertical, 3)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
                             }
                         }
-                        .padding(14)
                         .detailSurface()
                     }
                 } else if loadError.isEmpty {
@@ -830,6 +851,8 @@ struct AutomationBarView: View {
     let chatId: String
     @State private var data: ChatAutomationsDTO?
     @State private var stoppingId: String?
+    @State private var stoppingAll = false
+    @State private var expanded = false
 
     func load() async {
         do {
@@ -852,48 +875,120 @@ struct AutomationBarView: View {
         }
     }
 
+    func stopAll(goals: [GoalRunDTO], research: [ResearchRunDTO], loops: [LoopRunDTO], swarms: [SwarmRunDTO]) {
+        stoppingAll = true
+        Task {
+            defer { stoppingAll = false }
+            for g in goals { let _: Receipt? = try? await model.request("slash/goals/\(g.id)/stop", [:]) }
+            for r in research { let _: Receipt? = try? await model.request("slash/research/\(r.id)/stop", [:]) }
+            for l in loops { let _: Receipt? = try? await model.request("slash/loops/\(l.id)/stop", [:]) }
+            for s in swarms { let _: Receipt? = try? await model.request("slash/swarms/\(s.id)/stop", [:]) }
+            await load()
+        }
+    }
+
     var body: some View {
         let activeGoals = (data?.goals ?? []).filter { $0.status == "running" }
         let activeLoops = (data?.loops ?? []).filter { $0.status == "running" }
         let activeSwarms = (data?.swarms ?? []).filter { ["planning", "running", "verifying"].contains($0.status) }
+        let activeResearch = (data?.research ?? []).filter { $0.status == "running" }
+        let total = activeGoals.count + activeLoops.count + activeSwarms.count + activeResearch.count
+        let showRows = total == 1 || expanded
+
         Group {
-            if !activeGoals.isEmpty || !activeLoops.isEmpty || !activeSwarms.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(activeGoals) { g in
+            if total > 0 {
+                VStack(alignment: .leading, spacing: 0) {
+                    if total > 1 {
                         HStack(spacing: 8) {
-                            Text("/GOAL").font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 5).padding(.vertical, 2).background(Color.primary).foregroundStyle(Color.canvas)
-                            Text("\(g.objective) · iter \(g.iteration)/\(g.maxIterations)\(g.summary.isEmpty ? "" : " · " + g.summary)")
-                                .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.tail)
+                            Rectangle().fill(Color.green).frame(width: 6, height: 6)
+                            Text("\(total) active automations")
+                                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            if !activeGoals.isEmpty {
+                                Text("/GOAL\(activeGoals.count > 1 ? " ×\(activeGoals.count)" : "")")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .padding(.horizontal, 4).padding(.vertical, 1)
+                                    .background(Color.primary.opacity(0.1))
+                            }
+                            if !activeResearch.isEmpty {
+                                Text("/RESEARCH\(activeResearch.count > 1 ? " ×\(activeResearch.count)" : "")")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .padding(.horizontal, 4).padding(.vertical, 1)
+                                    .background(Color.primary.opacity(0.1))
+                            }
+                            if !activeLoops.isEmpty {
+                                Text("/LOOP\(activeLoops.count > 1 ? " ×\(activeLoops.count)" : "")")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .padding(.horizontal, 4).padding(.vertical, 1)
+                                    .background(Color.primary.opacity(0.1))
+                            }
+                            if !activeSwarms.isEmpty {
+                                Text("/SWARM\(activeSwarms.count > 1 ? " ×\(activeSwarms.count)" : "")")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .padding(.horizontal, 4).padding(.vertical, 1)
+                                    .background(Color.primary.opacity(0.1))
+                            }
                             Spacer()
-                            Button("Stop") { stop(kind: "goals", id: g.id) }.disabled(stoppingId == g.id)
+                            Button(expanded ? "Hide" : "Details") { expanded.toggle() }
+                                .buttonStyle(RoomControlStyle())
+                            Button("Stop all") {
+                                stopAll(goals: activeGoals, research: activeResearch, loops: activeLoops, swarms: activeSwarms)
+                            }
+                            .buttonStyle(RoomControlStyle())
+                            .disabled(stoppingAll)
                         }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
                     }
-                    ForEach(activeLoops) { l in
-                        HStack(spacing: 8) {
-                            Text("/LOOP").font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 5).padding(.vertical, 2).background(Color.primary).foregroundStyle(Color.canvas)
-                            Text("\(l.prompt) · iter \(l.iteration)\(l.maxIterations > 0 ? "/\(l.maxIterations)" : "") · every \(l.intervalSec)s")
-                                .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.tail)
-                            Spacer()
-                            Button("Stop") { stop(kind: "loops", id: l.id) }.disabled(stoppingId == l.id)
+
+                    if showRows {
+                        if total > 1 { Divider() }
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(activeGoals) { g in
+                                HStack(spacing: 8) {
+                                    Text("/GOAL").font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                        .padding(.horizontal, 5).padding(.vertical, 2).background(Color.primary).foregroundStyle(Color.canvas)
+                                    Text("\(g.objective) · iter \(g.iteration)/\(g.maxIterations)\(g.summary.isEmpty ? "" : " · " + g.summary)")
+                                        .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.tail)
+                                    Spacer()
+                                    Button("Stop") { stop(kind: "goals", id: g.id) }.buttonStyle(RoomControlStyle()).disabled(stoppingId == g.id)
+                                }
+                            }
+                            ForEach(activeResearch) { r in
+                                HStack(spacing: 8) {
+                                    Text("/RESEARCH").font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                        .padding(.horizontal, 5).padding(.vertical, 2).background(Color.primary).foregroundStyle(Color.canvas)
+                                    Text("\(r.topic) · \(r.phase)\(r.subQuestions.isEmpty ? "" : " (\(r.subQuestions.count) threads)")")
+                                        .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.tail)
+                                    Spacer()
+                                    Button("Stop") { stop(kind: "research", id: r.id) }.buttonStyle(RoomControlStyle()).disabled(stoppingId == r.id)
+                                }
+                            }
+                            ForEach(activeLoops) { l in
+                                HStack(spacing: 8) {
+                                    Text("/LOOP").font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                        .padding(.horizontal, 5).padding(.vertical, 2).background(Color.primary).foregroundStyle(Color.canvas)
+                                    Text("\(l.prompt) · iter \(l.iteration)\(l.maxIterations > 0 ? "/\(l.maxIterations)" : "") · every \(l.intervalSec)s")
+                                        .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.tail)
+                                    Spacer()
+                                    Button("Stop") { stop(kind: "loops", id: l.id) }.buttonStyle(RoomControlStyle()).disabled(stoppingId == l.id)
+                                }
+                            }
+                            ForEach(activeSwarms) { s in
+                                let done = s.workers.filter { $0.status == "done" }.count
+                                HStack(spacing: 8) {
+                                    Text("/SWARM").font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                        .padding(.horizontal, 5).padding(.vertical, 2).background(Color.primary).foregroundStyle(Color.canvas)
+                                    Text("\(s.objective) · \(s.status) (\(done)/\(s.workers.count) done)")
+                                        .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.tail)
+                                    Spacer()
+                                    Button("Stop") { stop(kind: "swarms", id: s.id) }.buttonStyle(RoomControlStyle()).disabled(stoppingId == s.id)
+                                }
+                            }
                         }
-                    }
-                    ForEach(activeSwarms) { s in
-                        let done = s.workers.filter { $0.status == "done" }.count
-                        HStack(spacing: 8) {
-                            Text("/SWARM").font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 5).padding(.vertical, 2).background(Color.primary).foregroundStyle(Color.canvas)
-                            Text("\(s.objective) · \(s.status) (\(done)/\(s.workers.count) done)")
-                                .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.tail)
-                            Spacer()
-                            Button("Stop") { stop(kind: "swarms", id: s.id) }.disabled(stoppingId == s.id)
-                        }
+                        .padding(.horizontal, 10).padding(.vertical, 7)
                     }
                 }
-                .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(Color.floating)
-                .border(Color.primary.opacity(0.35))
+                .border(Color.primary.opacity(0.32))
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
             }
@@ -931,6 +1026,7 @@ struct EventRoutinesPanel: View {
     @State private var busy = false
     @State private var statusBanner = ""
     @State private var expandedId: String?
+    @State private var historyOpenId: String?
     @State private var runsByRoutine: [String: [EventRoutineRunDTO]] = [:]
     @State private var deletingRoutine: EventRoutineDTO?
     @State private var editingSecretRoutineId: String?
@@ -945,6 +1041,7 @@ struct EventRoutinesPanel: View {
     @State private var newFilter = ""
     @State private var newCooldown = "60"
     @State private var newPrompt = ""
+    @State private var showCreateAdvanced = false
 
     private let triggerMeta: [(id: String, label: String, filterKey: String, filterPlaceholder: String)] = [
         ("webhook", "Webhook", "source", "Source filter (optional, e.g. github)"),
@@ -1047,7 +1144,7 @@ struct EventRoutinesPanel: View {
                     }
                 }
                 let _: Receipt = try await model.request("event-routines", payload)
-                newName = ""; newFilter = ""; newPrompt = ""; newCooldown = "60"; newWebhookSecret = ""; newWebhookProvider = "generic"
+                newName = ""; newFilter = ""; newPrompt = ""; newCooldown = "60"; newWebhookSecret = ""; newWebhookProvider = "generic"; showCreateAdvanced = false
                 showCreateForm = false
                 statusBanner = "Event trigger created."
                 await load()
@@ -1058,22 +1155,22 @@ struct EventRoutinesPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             if !loadError.isEmpty {
                 HStack {
                     Text(loadError).foregroundStyle(.red)
                     Spacer()
                     Button("Retry") { Task { await load() } }
-                }.roomCard()
+                }.roomCard(compact: true)
             }
 
             if routines.contains(where: { $0.triggerType == "composio_event" }) {
                 HStack(spacing: 10) {
-                    Text("Connected apps (Gmail & Google Calendar) are polled every 2 minutes, and inbound webhooks are active.")
+                    Text("Connected apps (Gmail & Calendar) poll every 2 min; inbound webhooks are live.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Poll connected apps") { pollComposioNow() }.disabled(busy)
-                }.roomCard()
+                    Button("Check now") { pollComposioNow() }.disabled(busy)
+                }.padding(12).detailSurface()
             }
 
             if !statusBanner.isEmpty {
@@ -1084,210 +1181,258 @@ struct EventRoutinesPanel: View {
                 let m = meta(for: newTrigger)
                 let pInfo = WebhookProviderCatalog.info(for: newWebhookProvider, from: webhookProviders)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("New Event-Driven Trigger").font(.headline)
+                    HStack {
+                        Text("# New event trigger").font(.systemLabel).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Cancel") { showCreateForm = false }
+                    }
                     TextField("Trigger name", text: $newName)
                     SquareChoices(label: "Agent", selection: $newAgentId, options: model.agentChoices("Main agent"))
                     SquareChoices(label: "Trigger source", selection: $newTrigger, options: triggerMeta.map { ($0.id, $0.label) })
                     if newTrigger == "webhook" {
                         SquareChoices(label: "Webhook provider", selection: $newWebhookProvider, options: webhookProviders.map { ($0.id, $0.label) })
-                        Text(pInfo.setupHint).font(.caption).foregroundStyle(.secondary)
-                        SecureField("Signing secret (optional — verifies \(pInfo.signatureHeader))", text: $newWebhookSecret)
-                    }
-                    HStack(spacing: 10) {
-                        TextField(newTrigger == "webhook" ? pInfo.filterPlaceholder : m.filterPlaceholder, text: $newFilter)
-                        TextField("Cooldown (sec)", text: $newCooldown).frame(width: 140)
                     }
                     TextField("Prompt for agent when triggered", text: $newPrompt, axis: .vertical)
+                    Button(showCreateAdvanced ? "Hide advanced" : "+ Advanced (filter, cooldown\(newTrigger == "webhook" ? ", signing secret" : ""))") {
+                        showCreateAdvanced.toggle()
+                    }
+                    if showCreateAdvanced {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if newTrigger == "webhook" {
+                                Text(pInfo.setupHint).font(.caption).foregroundStyle(.secondary)
+                                SecureField("Signing secret (optional — verifies \(pInfo.signatureHeader))", text: $newWebhookSecret)
+                            }
+                            HStack(spacing: 10) {
+                                TextField(newTrigger == "webhook" ? pInfo.filterPlaceholder : m.filterPlaceholder, text: $newFilter)
+                                TextField("Cooldown (sec)", text: $newCooldown).frame(width: 130)
+                            }
+                        }
+                    }
                     HStack {
                         Button("Create trigger") { createTrigger() }
                             .buttonStyle(RoomControlStyle(primary: true))
                             .disabled(busy || newName.trimmingCharacters(in: .whitespaces).isEmpty || newPrompt.trimmingCharacters(in: .whitespaces).isEmpty)
-                        Button("Cancel") { showCreateForm = false }
                     }
                 }
-                .roomCard()
+                .roomCard(compact: true)
             }
 
             if !loaded {
                 ProgressView("Loading event triggers…")
             } else if routines.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: "bolt").font(.system(size: 28))
+                    Image(systemName: "bolt").font(.system(size: 24))
                     Text("No event triggers yet").font(.headline)
-                    Text("Fire agents automatically on verified GitHub, Slack, Linear, Stripe, Sentry, or generic webhooks, Knowledge Vault note edits, Feed matches, completed runs, or Composio events.")
-                        .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
+                    Text("Fire agents instantly on verified GitHub, Slack, Linear, Stripe, Sentry, or generic webhooks, Knowledge Vault edits, Feed matches, or Composio events.")
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
                     Button("Create event trigger") { showCreateForm = true }
-                }.frame(maxWidth: .infinity).padding(24)
+                        .buttonStyle(RoomControlStyle(primary: true))
+                }.frame(maxWidth: .infinity).padding(24).detailSurface()
             } else {
-                ForEach(routines) { r in
-                    let agentName = model.workspace?.agents.first(where: { $0.id == r.agentId })?.name ?? "Agent"
-                    let m = meta(for: r.triggerType)
-                    let pInfo = r.triggerType == "webhook" ? WebhookProviderCatalog.info(for: r.webhookProvider, from: webhookProviders) : nil
-                    let eyebrowText = (pInfo != nil && pInfo!.id != "generic") ? "\(pInfo!.label) webhook" : m.label
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            RoomEyebrow(text: eyebrowText)
-                            if r.triggerType == "webhook", r.hasWebhookSecret == true {
-                                Text("SIGNED")
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Color.primary.opacity(0.1))
-                            }
-                            Spacer()
-                            Text(r.enabled ? "Armed (\(r.fireCount))" : "Paused")
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.name).font(.system(size: 20, weight: .semibold))
-                                Text("\(agentName) · \(r.cooldownSec)s cooldown" + (r.filter.isEmpty ? "" : " · " + r.filter.map { "\($0.key)=\($0.value)" }.joined(separator: ", ")))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Toggle("", isOn: Binding(
-                                get: { r.enabled },
-                                set: { nextVal in
-                                    busy = true
-                                    Task {
-                                        defer { busy = false }
-                                        do {
-                                            let _: Receipt = try await model.request("event-routines/\(r.id)", ["enabled": nextVal], method: "PATCH")
-                                            await load()
-                                        } catch { model.report(error) }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(routines.enumerated()), id: \.element.id) { idx, r in
+                        let agentName = model.workspace?.agents.first(where: { $0.id == r.agentId })?.name ?? "Agent"
+                        let m = meta(for: r.triggerType)
+                        let pInfo = r.triggerType == "webhook" ? WebhookProviderCatalog.info(for: r.webhookProvider, from: webhookProviders) : nil
+                        let badgeText = (pInfo != nil && pInfo!.id != "generic") ? pInfo!.label : m.label
+                        let isExpanded = expandedId == r.id
+                        let url = fullWebhookUrl(r.webhookPath)
+
+                        if idx > 0 { Divider() }
+
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(spacing: 10) {
+                                Button {
+                                    expandedId = isExpanded ? nil : r.id
+                                    if !isExpanded { editingSecretRoutineId = nil; historyOpenId = nil }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 12)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack(spacing: 6) {
+                                                Text(r.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                                Text(badgeText)
+                                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                                    .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .background(Color.sidebar, in: RoundedRectangle(cornerRadius: 0))
+                                                if r.triggerType == "webhook", r.hasWebhookSecret == true {
+                                                    Text("SIGNED")
+                                                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                                        .padding(.horizontal, 5).padding(.vertical, 2)
+                                                        .background(Color.primary.opacity(0.1))
+                                                }
+                                            }
+                                            Text("\(agentName) · \(r.enabled ? "Armed" : "Paused") · \(r.fireCount) fire\(r.fireCount == 1 ? "" : "s")" + (r.filter.isEmpty ? "" : " · " + r.filter.map { "\($0.key)=\($0.value)" }.joined(separator: ", ")))
+                                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 8)
                                     }
+                                    .contentShape(Rectangle())
                                 }
-                            )).labelsHidden().disabled(busy)
-                        }
+                                .buttonStyle(.plain)
 
-                        Text(r.prompt).font(.system(size: 13)).foregroundStyle(.secondary)
-
-                        if let url = fullWebhookUrl(r.webhookPath) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 8) {
-                                    Text(url).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                                    Spacer()
+                                if let url {
                                     Button("Copy URL") {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(url, forType: .string)
                                         statusBanner = "Copied webhook URL to clipboard."
                                     }
-                                    Button("Rotate token") {
+                                }
+
+                                Toggle("", isOn: Binding(
+                                    get: { r.enabled },
+                                    set: { nextVal in
                                         busy = true
                                         Task {
                                             defer { busy = false }
                                             do {
-                                                let _: Receipt = try await model.request("event-routines/\(r.id)", ["rotateToken": true], method: "PATCH")
-                                                statusBanner = "Webhook token rotated."
+                                                let _: Receipt = try await model.request("event-routines/\(r.id)", ["enabled": nextVal], method: "PATCH")
                                                 await load()
                                             } catch { model.report(error) }
                                         }
-                                    }.disabled(busy)
-                                }
-                                if let pInfo {
-                                    Text(pInfo.setupHint).font(.caption2).foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(8)
-                            .background(Color.canvas)
-                            .border(Color.primary.opacity(0.2))
-                        }
-
-                        if editingSecretRoutineId == r.id {
-                            HStack(spacing: 8) {
-                                SecureField("New signing secret (stored in Keychain)", text: $secretDraft)
-                                Button("Save secret") {
-                                    let nextSecret = secretDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    guard !nextSecret.isEmpty else { return }
-                                    busy = true
-                                    Task {
-                                        defer { busy = false }
-                                        do {
-                                            let _: Receipt = try await model.request("event-routines/\(r.id)", ["webhookSecret": nextSecret], method: "PATCH")
-                                            editingSecretRoutineId = nil
-                                            secretDraft = ""
-                                            statusBanner = "Signing secret saved to Keychain."
-                                            await load()
-                                        } catch { model.report(error) }
                                     }
-                                }.disabled(busy || secretDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                if r.hasWebhookSecret == true {
-                                    Button("Clear secret") {
-                                        busy = true
-                                        Task {
-                                            defer { busy = false }
-                                            do {
-                                                let _: Receipt = try await model.request("event-routines/\(r.id)", ["clearWebhookSecret": true], method: "PATCH")
-                                                editingSecretRoutineId = nil
+                                )).labelsHidden().disabled(busy)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+
+                            if isExpanded {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(r.prompt).font(.system(size: 13)).foregroundStyle(.secondary)
+                                    Text("Cooldown: \(r.cooldownSec)s").font(.caption.monospaced()).foregroundStyle(.secondary)
+
+                                    if let url {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack(spacing: 8) {
+                                                Text(url).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                                                Spacer()
+                                                Button("Rotate token") {
+                                                    busy = true
+                                                    Task {
+                                                        defer { busy = false }
+                                                        do {
+                                                            let _: Receipt = try await model.request("event-routines/\(r.id)", ["rotateToken": true], method: "PATCH")
+                                                            statusBanner = "Webhook token rotated."
+                                                            await load()
+                                                        } catch { model.report(error) }
+                                                    }
+                                                }.disabled(busy)
+                                            }
+                                            if let pInfo {
+                                                Text(pInfo.setupHint).font(.caption2).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        .padding(8)
+                                        .background(Color.canvas)
+                                        .border(Color.primary.opacity(0.18))
+                                    }
+
+                                    if editingSecretRoutineId == r.id {
+                                        HStack(spacing: 8) {
+                                            SecureField("New signing secret (stored in Keychain)", text: $secretDraft)
+                                            Button("Save") {
+                                                let nextSecret = secretDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                                guard !nextSecret.isEmpty else { return }
+                                                busy = true
+                                                Task {
+                                                    defer { busy = false }
+                                                    do {
+                                                        let _: Receipt = try await model.request("event-routines/\(r.id)", ["webhookSecret": nextSecret], method: "PATCH")
+                                                        editingSecretRoutineId = nil
+                                                        secretDraft = ""
+                                                        statusBanner = "Signing secret saved to Keychain."
+                                                        await load()
+                                                    } catch { model.report(error) }
+                                                }
+                                            }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || secretDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                            if r.hasWebhookSecret == true {
+                                                Button("Clear") {
+                                                    busy = true
+                                                    Task {
+                                                        defer { busy = false }
+                                                        do {
+                                                            let _: Receipt = try await model.request("event-routines/\(r.id)", ["clearWebhookSecret": true], method: "PATCH")
+                                                            editingSecretRoutineId = nil
+                                                            secretDraft = ""
+                                                            statusBanner = "Signing secret cleared."
+                                                            await load()
+                                                        } catch { model.report(error) }
+                                                    }
+                                                }.disabled(busy)
+                                            }
+                                            Button("Cancel") { editingSecretRoutineId = nil; secretDraft = "" }
+                                        }
+                                    }
+
+                                    HStack(spacing: 8) {
+                                        Button("Test fire") {
+                                            busy = true
+                                            Task {
+                                                defer { busy = false }
+                                                do {
+                                                    let _: Receipt = try await model.request("event-routines/\(r.id)/test", [:])
+                                                    statusBanner = "Test trigger fired for \"\(r.name)\"."
+                                                    await load()
+                                                    if historyOpenId == r.id { await loadRuns(r.id) }
+                                                } catch { model.report(error) }
+                                            }
+                                        }.disabled(busy)
+
+                                        if r.triggerType == "webhook" {
+                                            Button(r.hasWebhookSecret == true ? "Signing secret" : "Add secret") {
+                                                editingSecretRoutineId = (editingSecretRoutineId == r.id) ? nil : r.id
                                                 secretDraft = ""
-                                                statusBanner = "Signing secret cleared."
-                                                await load()
-                                            } catch { model.report(error) }
+                                            }.disabled(busy)
                                         }
-                                    }.disabled(busy)
-                                }
-                                Button("Cancel") { editingSecretRoutineId = nil; secretDraft = "" }
-                            }
-                        }
 
-                        HStack(spacing: 8) {
-                            Button("Test trigger") {
-                                busy = true
-                                Task {
-                                    defer { busy = false }
-                                    do {
-                                        let _: Receipt = try await model.request("event-routines/\(r.id)/test", [:])
-                                        statusBanner = "Test trigger fired for \"\(r.name)\"."
-                                        await load()
-                                        if expandedId == r.id { await loadRuns(r.id) }
-                                    } catch { model.report(error) }
-                                }
-                            }.disabled(busy)
+                                        Button(historyOpenId == r.id ? "Hide history" : "History") {
+                                            if historyOpenId == r.id { historyOpenId = nil }
+                                            else {
+                                                historyOpenId = r.id
+                                                Task { await loadRuns(r.id) }
+                                            }
+                                        }
 
-                            if r.triggerType == "webhook" {
-                                Button(r.hasWebhookSecret == true ? "Signing secret" : "Add signing secret") {
-                                    editingSecretRoutineId = (editingSecretRoutineId == r.id) ? nil : r.id
-                                    secretDraft = ""
-                                }.disabled(busy)
-                            }
+                                        Spacer()
 
-                            Button(expandedId == r.id ? "Hide history" : "Trigger history") {
-                                if expandedId == r.id { expandedId = nil }
-                                else {
-                                    expandedId = r.id
-                                    Task { await loadRuns(r.id) }
-                                }
-                            }
+                                        Button("Delete", role: .destructive) {
+                                            deletingRoutine = r
+                                        }.disabled(busy)
+                                    }
 
-                            Spacer()
-
-                            Button("Delete", role: .destructive) {
-                                deletingRoutine = r
-                            }.disabled(busy)
-                        }
-
-                        if expandedId == r.id {
-                            let history = runsByRoutine[r.id] ?? []
-                            VStack(alignment: .leading, spacing: 6) {
-                                Divider()
-                                if history.isEmpty {
-                                    Text("No trigger fires recorded yet.").font(.caption).foregroundStyle(.secondary)
-                                } else {
-                                    ForEach(history) { run in
-                                        HStack {
-                                            Text(run.status.uppercased()).font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                            Text(run.eventSummary).font(.caption).lineLimit(1)
-                                            Spacer()
-                                            Text(Date(timeIntervalSince1970: run.createdAt / 1000).formatted(date: .abbreviated, time: .shortened))
-                                                .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                    if historyOpenId == r.id {
+                                        let history = runsByRoutine[r.id] ?? []
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Divider()
+                                            if history.isEmpty {
+                                                Text("No trigger fires recorded yet.").font(.caption).foregroundStyle(.secondary)
+                                            } else {
+                                                ForEach(history) { run in
+                                                    HStack {
+                                                        Text(run.status.uppercased()).font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                                        Text(run.eventSummary).font(.caption).lineLimit(1)
+                                                        Spacer()
+                                                        Text(Date(timeIntervalSince1970: run.createdAt / 1000).formatted(date: .abbreviated, time: .shortened))
+                                                            .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 12)
+                                .padding(.top, 4)
+                                .background(Color.canvas.opacity(0.45))
                             }
                         }
                     }
-                    .roomCard()
                 }
+                .detailSurface()
             }
         }
         .confirmationDialog(
@@ -1329,6 +1474,7 @@ struct ConvertRoutineSheet: View {
     @State private var filterVal = ""
     @State private var cooldownSec = "60"
     @State private var originalAction = "pause"
+    @State private var showAdvanced = false
     @State private var busy = false
     @State private var errorMessage = ""
 
@@ -1381,18 +1527,27 @@ struct ConvertRoutineSheet: View {
             SquareChoices(label: "Trigger source", selection: $triggerType, options: triggerOptions)
             if triggerType == "webhook" {
                 SquareChoices(label: "Webhook provider", selection: $webhookProvider, options: WebhookProviderCatalog.fallback.map { ($0.id, $0.label) })
-                Text(pInfo.setupHint).font(.caption).foregroundStyle(.secondary)
-                SecureField("Signing secret (optional — \(pInfo.signatureHeader))", text: $webhookSecret)
-            }
-            HStack(spacing: 10) {
-                TextField(triggerType == "webhook" ? pInfo.filterPlaceholder : "Filter (optional, comma-separated)", text: $filterVal)
-                TextField("Cooldown (sec)", text: $cooldownSec).frame(width: 120)
             }
             SquareChoices(label: "Original schedule", selection: $originalAction, options: [
-                ("pause", "Pause original schedule"),
-                ("delete", "Delete original schedule"),
-                ("keep", "Keep both active"),
+                ("pause", "Pause original"),
+                ("delete", "Delete original"),
+                ("keep", "Keep both"),
             ])
+            Button(showAdvanced ? "Hide advanced" : "+ Advanced (filter, cooldown\(triggerType == "webhook" ? ", signing secret" : ""))") {
+                showAdvanced.toggle()
+            }
+            if showAdvanced {
+                VStack(alignment: .leading, spacing: 8) {
+                    if triggerType == "webhook" {
+                        Text(pInfo.setupHint).font(.caption).foregroundStyle(.secondary)
+                        SecureField("Signing secret (optional — \(pInfo.signatureHeader))", text: $webhookSecret)
+                    }
+                    HStack(spacing: 10) {
+                        TextField(triggerType == "webhook" ? pInfo.filterPlaceholder : "Filter (optional, comma-separated)", text: $filterVal)
+                        TextField("Cooldown (sec)", text: $cooldownSec).frame(width: 120)
+                    }
+                }
+            }
             if !errorMessage.isEmpty {
                 Text(errorMessage).font(.caption).foregroundStyle(.red)
             }

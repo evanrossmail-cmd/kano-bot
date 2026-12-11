@@ -501,14 +501,15 @@ export function computeCounts(skills: CuratorSkillInfo[]): CuratorCounts {
   return counts;
 }
 
-export function getAgentCuratorSnapshot(agent: CuratorAgentRef): CuratorAgentSnapshot {
+export function getAgentCuratorSnapshot(agent: CuratorAgentRef, opts: { includeDetails?: boolean } = {}): CuratorAgentSnapshot {
+  const includeDetails = opts.includeDetails !== false;
   const cfg = readCuratorConfig(agent.profile);
   const state = readCuratorState(agent.profile);
   const skills = readCuratorSkills(agent.profile);
   const backups = readCuratorBackups(agent.profile);
-  const ledger = readCuratorLedger(agent.profile, 40);
+  const ledger = includeDetails ? readCuratorLedger(agent.profile, 40) : [];
   const counts = computeCounts(skills);
-  const lastReport = readLastReport(agent.profile, state.lastReportPath);
+  const lastReport = includeDetails ? readLastReport(agent.profile, state.lastReportPath) : null;
   return {
     agentId: agent.id,
     name: agent.name,
@@ -535,7 +536,8 @@ export function getCuratorOverview(
     : agents[0]?.id ?? null;
 
   for (const a of agents) {
-    const snap = getAgentCuratorSnapshot(a);
+    const isTarget = a.id === targetId;
+    const snap = getAgentCuratorSnapshot(a, { includeDetails: isTarget });
     summaries.push({
       agentId: snap.agentId,
       name: snap.name,
@@ -554,7 +556,7 @@ export function getCuratorOverview(
       archivedCount: snap.counts.archived,
       backupCount: snap.backups.length,
     });
-    if (a.id === targetId) selected = snap;
+    if (isTarget) selected = snap;
   }
 
   return {

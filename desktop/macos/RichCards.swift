@@ -202,12 +202,17 @@ struct VoiceMemoView: View {
     @Published var elapsed: TimeInterval = 0
     @Published var duration: TimeInterval = 0
     private var player: AVAudioPlayer?
-    private var ticker: Timer?
-    private var loadTask: Task<Void, Never>?
+    nonisolated(unsafe) private var ticker: Timer?
+    nonisolated(unsafe) private var loadTask: Task<Void, Never>?
+
+    deinit {
+        ticker?.invalidate()
+        loadTask?.cancel()
+    }
 
     func toggle(url: URL, report: @escaping (Error) -> Void) {
         if let player {
-            if player.isPlaying { player.pause(); playing = false; ticker?.invalidate() } else { start(player) }
+            if player.isPlaying { player.pause(); playing = false; ticker?.invalidate(); ticker = nil } else { start(player) }
             return
         }
         guard loadTask == nil else { return }
@@ -229,7 +234,7 @@ struct VoiceMemoView: View {
         }
     }
 
-    func stop() { loadTask?.cancel(); loadTask = nil; player?.stop(); playing = false; ticker?.invalidate() }
+    func stop() { loadTask?.cancel(); loadTask = nil; player?.stop(); playing = false; ticker?.invalidate(); ticker = nil }
 
     private func start(_ player: AVAudioPlayer) {
         player.play(); playing = true
@@ -240,6 +245,258 @@ struct VoiceMemoView: View {
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in self.playing = false; self.elapsed = 0; self.ticker?.invalidate() }
+        Task { @MainActor in self.playing = false; self.elapsed = 0; self.ticker?.invalidate(); self.ticker = nil }
+    }
+}
+
+/// Inline 1-click staged proactive action card (Calendar event, Reminder, Finder move, Vault note, or bundle).
+struct StagedActionCardView: View {
+    let card: Line.Body
+    @EnvironmentObject private var model: Model
+    @State private var busy = false
+    @State private var localError = ""
+
+    private var status: String { card.status ?? "pending" }
+    private var actionable: Bool { status == "pending" || status == "failed" }
+    private var kindLabel: String {
+        switch card.kind ?? "" {
+        case "calendar_event": return "CALENDAR"
+        case "reminder_create": return "REMINDER"
+        case "finder_move": return "FINDER"
+        case "vault_note": return "VAULT NOTE"
+        case "draft_bundle": return "BUNDLE"
+        default: return "STAGED"
+        }
+    }
+    private var statusBadgeText: String {
+        switch status {
+        case "applied": return "APPLIED"
+        case "applying": return "APPLYING…"
+        case "discarded": return "DISCARDED"
+        case "failed": return "FAILED"
+        default: return "STAGED · \(kindLabel)"
+        }
+    }
+    private var accent: Color {
+        switch status {
+        case "applied": return Color(hex24: 0x3D9970)
+        case "failed": return Color.red
+        case "discarded": return Color.secondary
+        default: return Color(hex24: 0xD99B26)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(card.title ?? "Staged action")
+                    .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 8)
+                Text(statusBadgeText)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(accent)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(accent.opacity(0.12))
+                    .overlay { Rectangle().strokeBorder(accent.opacity(0.45)) }
+            }
+
+            if let summary = card.summary, !summary.isEmpty {
+                Text(summary)
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+
+            if let details = card.details, !details.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(details.enumerated()), id: \.offset) { _, row in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text(row.string("label"))
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 78, alignment: .leading)
+                            Text(row.string("value"))
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(Color.primary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(8)
+                .background(Color.primary.opacity(0.04))
+                .overlay { Rectangle().strokeBorder(Color.primary.opacity(0.14)) }
+            }
+
+            if let res = card.resultText, !res.isEmpty {
+                Label(res, systemImage: "checkmark")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+
+            if let err = (!localError.isEmpty ? localError : (status == "failed" ? card.error : nil)), !err.isEmpty {
+                Text(err)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Color.red)
+            }
+
+            if actionable, let id = card.actionId {
+                HStack(spacing: 8) {
+                    Button(status == "failed" ? "Retry apply" : "Apply") {
+                        perform("apply", id: id)
+                    }
+                    .buttonStyle(RoomControlStyle(primary: true))
+                    .disabled(busy)
+
+                    Button("Discard") {
+                        perform("discard", id: id)
+                    }
+                    .buttonStyle(RoomControlStyle())
+                    .disabled(busy)
+                }
+            }
+        }
+        .frame(maxWidth: 480, alignment: .leading)
+        .onChange(of: status) { _, _ in localError = "" }
+    }
+
+    private func perform(_ verb: String, id: String) {
+        busy = true
+        localError = ""
+        Task {
+            defer { busy = false }
+            do {
+                let _: Receipt = try await model.request("proactive/staged/\(id)/\(verb)", [:])
+                KanoQuickBar.shared.refreshReadyStatus()
+            } catch {
+                localError = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// Inline self-scheduling conditional follow-up card (Watching / Triggered / Auto-resolved / Cancelled).
+struct FollowupCardView: View {
+    let card: Line.Body
+    @EnvironmentObject private var model: Model
+    @State private var busy = false
+    @State private var localError = ""
+
+    private var status: String { card.status ?? "watching" }
+    private var watching: Bool { status == "watching" }
+    private var statusLabel: String {
+        switch status {
+        case "watching": return "WATCHING"
+        case "triggered": return "TRIGGERED"
+        case "auto_resolved": return "AUTO-RESOLVED"
+        case "cancelled": return "CANCELLED"
+        default: return "EXPIRED"
+        }
+    }
+    private var accent: Color {
+        switch status {
+        case "watching": return Color(hex24: 0xD99B26)
+        case "triggered", "auto_resolved": return Color(hex24: 0x3D9970)
+        default: return Color.secondary
+        }
+    }
+    private var checkTimeText: String {
+        guard let ms = card.checkAt else { return "" }
+        let d = Date(timeIntervalSince1970: ms / 1000)
+        return d.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(card.title ?? "Conditional follow-up")
+                    .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 8)
+                Text(statusLabel)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(accent)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(accent.opacity(0.12))
+                    .overlay { Rectangle().strokeBorder(accent.opacity(0.45)) }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if let cond = card.conditionText, !cond.isEmpty {
+                    kvRow("If", cond)
+                }
+                if let act = card.actionText, !act.isEmpty {
+                    kvRow("Then", act)
+                }
+                if !checkTimeText.isEmpty {
+                    kvRow("Check", checkTimeText)
+                }
+            }
+            .padding(8)
+            .background(Color.primary.opacity(0.04))
+            .overlay { Rectangle().strokeBorder(Color.primary.opacity(0.14)) }
+
+            if let out = card.outcomeText, !out.isEmpty {
+                Text(out)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+
+            if !localError.isEmpty {
+                Text(localError)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Color.red)
+            }
+
+            if watching, let id = card.followupId {
+                HStack(spacing: 8) {
+                    Button("Run now") { perform("run", id: id) }
+                        .buttonStyle(RoomControlStyle())
+                        .disabled(busy)
+                    Button("Cancel") { perform("cancel", id: id) }
+                        .buttonStyle(RoomControlStyle())
+                        .disabled(busy)
+                }
+            }
+        }
+        .frame(maxWidth: 480, alignment: .leading)
+        .onChange(of: status) { _, _ in localError = "" }
+    }
+
+    private func kvRow(_ key: String, _ val: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(key)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 52, alignment: .leading)
+            Text(val)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(Color.primary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func perform(_ verb: String, id: String) {
+        busy = true
+        localError = ""
+        Task {
+            defer { busy = false }
+            do {
+                let _: Receipt = try await model.request("proactive/followups/\(id)/\(verb)", [:])
+                KanoQuickBar.shared.refreshReadyStatus()
+            } catch {
+                localError = error.localizedDescription
+            }
+        }
     }
 }

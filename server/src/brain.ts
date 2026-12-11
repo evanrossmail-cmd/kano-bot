@@ -384,9 +384,16 @@ export function getBrainGraph(opts: { visibleTo?: string; sharedOnly?: boolean; 
       addEdge({ id: `st:dec:${d.id}:prj:${d.projectId}`, from: nodeKey('decision', d.id), to: nodeKey('project', d.projectId), relation: 'decided for', kind: 'structural', status: 'confirmed' });
     }
   }
+  const vaultPathLookup = new Map<string, string>();
+  for (const vn of vaultNotes) {
+    vaultPathLookup.set(vn.path.toLowerCase().replace(/\.md$/, ''), vn.path);
+    const base = vn.path.split('/').pop()!.toLowerCase().replace(/\.md$/, '');
+    if (!vaultPathLookup.has(base)) vaultPathLookup.set(base, vn.path);
+    vaultPathLookup.set(vn.title.trim().toLowerCase(), vn.path);
+  }
   for (const e of entities) {
     if (e.vaultPath) {
-      const resolved = resolveVaultNotePath(e.vaultPath);
+      const resolved = vaultPathLookup.get(e.vaultPath.trim().toLowerCase().replace(/\.md$/, '')) ?? null;
       if (resolved) addEdge({ id: `st:ent:${e.id}:v:${resolved}`, from: nodeKey('entity', e.id), to: nodeKey('vault', resolved), relation: 'manual', kind: 'structural', status: 'confirmed' });
     }
   }
@@ -545,9 +552,8 @@ function hydrateMissingFactNodes(
   opts: { visibleTo?: string; sharedOnly?: boolean },
 ): BrainGraphNode[] {
   if (!missingFactIds.length) return [];
-  const placeholders = missingFactIds.map(() => '?').join(',');
-  let sql = `SELECT * FROM facts WHERE deleted_at IS NULL AND id IN (${placeholders})`;
-  const args: unknown[] = [...missingFactIds];
+  let sql = 'SELECT * FROM facts WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))';
+  const args: unknown[] = [JSON.stringify(missingFactIds)];
   if (opts.sharedOnly) {
     sql += " AND scope='shared'";
   } else if (opts.visibleTo) {

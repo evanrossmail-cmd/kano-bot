@@ -47,10 +47,13 @@ private func brainColorFor(_ type: String) -> Color {
     }
 }
 
+private let brainFrontmatterRegex = try? NSRegularExpression(
+    pattern: #"^---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)"#,
+    options: []
+)
+
 private func stripFrontmatter(_ md: String) -> String {
-    guard let regex = try? NSRegularExpression(pattern: #"^---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)"#, options: []) else {
-        return md
-    }
+    guard let regex = brainFrontmatterRegex else { return md }
     let range = NSRange(md.startIndex..., in: md)
     guard let match = regex.firstMatch(in: md, options: [], range: range),
           let swiftRange = Range(match.range, in: md) else {
@@ -91,24 +94,39 @@ private struct BrainGraphCanvas: View {
                 }, uniquingKeysWith: { first, _ in first })
                 Canvas { ctx, size in
                     let step: CGFloat = 36
+                    var gridPath = Path()
                     var gx: CGFloat = 0
                     while gx < size.width {
-                        var p = Path(); p.move(to: CGPoint(x: gx, y: 0)); p.addLine(to: CGPoint(x: gx, y: size.height))
-                        ctx.stroke(p, with: .color(Color.primary.opacity(0.028)), lineWidth: 1)
+                        gridPath.move(to: CGPoint(x: gx, y: 0))
+                        gridPath.addLine(to: CGPoint(x: gx, y: size.height))
                         gx += step
                     }
                     var gy: CGFloat = 0
                     while gy < size.height {
-                        var p = Path(); p.move(to: CGPoint(x: 0, y: gy)); p.addLine(to: CGPoint(x: size.width, y: gy))
-                        ctx.stroke(p, with: .color(Color.primary.opacity(0.028)), lineWidth: 1)
+                        gridPath.move(to: CGPoint(x: 0, y: gy))
+                        gridPath.addLine(to: CGPoint(x: size.width, y: gy))
                         gy += step
                     }
+                    ctx.stroke(gridPath, with: .color(Color.primary.opacity(0.028)), lineWidth: 1)
+
+                    var normalEdges = Path()
+                    var activeEdges = Path()
                     for e in edges {
-                        guard let a = posMap[e.string("from")], let b = posMap[e.string("to")] else { continue }
-                        let active = selectedNodeId != nil && (e.string("from") == selectedNodeId || e.string("to") == selectedNodeId)
-                        var line = Path(); line.move(to: a); line.addLine(to: b)
-                        ctx.stroke(line, with: .color(Color.primary.opacity(active ? 0.72 : (selectedNodeId == nil ? 0.18 : 0.06))), lineWidth: active ? 1.5 : 1)
+                        let from = e.string("from"), to = e.string("to")
+                        guard let a = posMap[from], let b = posMap[to] else { continue }
+                        if selectedNodeId != nil && (from == selectedNodeId || to == selectedNodeId) {
+                            activeEdges.move(to: a); activeEdges.addLine(to: b)
+                        } else {
+                            normalEdges.move(to: a); normalEdges.addLine(to: b)
+                        }
                     }
+                    if !normalEdges.isEmpty {
+                        ctx.stroke(normalEdges, with: .color(Color.primary.opacity(selectedNodeId == nil ? 0.18 : 0.06)), lineWidth: 1)
+                    }
+                    if !activeEdges.isEmpty {
+                        ctx.stroke(activeEdges, with: .color(Color.primary.opacity(0.72)), lineWidth: 1.5)
+                    }
+
                     for n in nodes {
                         let id = n.string("id")
                         guard let pt = posMap[id] else { continue }
@@ -437,16 +455,56 @@ struct BrainView: View {
         Task { await openVaultNote(path) }
     }
 
+    private var primaryTab: String {
+        switch tab {
+        case "overview": return "overview"
+        case "memories", "projects": return "memories"
+        case "knowledge": return "vault"
+        default: return "setup"
+        }
+    }
+
+    private var primaryTabBinding: Binding<String> {
+        Binding(
+            get: { primaryTab },
+            set: { next in
+                switch next {
+                case "overview": tab = "overview"
+                case "memories": if tab != "memories" && tab != "projects" { tab = "memories" }
+                case "vault": tab = "knowledge"
+                case "setup": if tab != "settings" && tab != "connections" && tab != "activity" { tab = "settings" }
+                default: break
+                }
+            }
+        )
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Brain").font(.title2.bold())
-                        Text("Hindsight memory engine, Knowledge Vault, projects, Librarian, and MCP")
+                        Text("Second Brain").font(.title2.bold())
+                        Text("Memories, Knowledge Vault, projects, and Hindsight engine")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if let ov = overview {
+                        let hs = ov["health"].string("state")
+                        if !hs.isEmpty {
+                            HStack(spacing: 6) {
+                                Rectangle()
+                                    .fill(hs == "ready" ? Color.green : (hs == "error" ? Color.red : Color.orange))
+                                    .frame(width: 6, height: 6)
+                                Text("Hindsight: \(hs)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .background(Color.floating)
+                            .border(softEdge)
+                        }
+                    }
                     Button("Refresh") {
                         Task {
                             await loadActiveTab()
@@ -457,16 +515,28 @@ struct BrainView: View {
                     }.buttonStyle(RoomControlStyle()).disabled(busy)
                 }
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    SquareSegments(label: "Second brain sections", selection: $tab, options: [
-                        ("overview", "Overview"),
-                        ("memories", "Memories"),
-                        ("knowledge", "Knowledge"),
-                        ("projects", "Projects"),
-                        ("connections", "Connections"),
-                        ("activity", "Activity"),
-                        ("settings", "Settings"),
-                    ])
+                VStack(alignment: .leading, spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        SquareSegments(label: "Second brain sections", selection: primaryTabBinding, options: [
+                            ("overview", "Overview"),
+                            ("memories", "Memories"),
+                            ("vault", "Vault"),
+                            ("setup", "Setup"),
+                        ])
+                    }
+
+                    if primaryTab == "memories" {
+                        SquareSegments(label: "Memories view", selection: $tab, options: [
+                            ("memories", "All Memories"),
+                            ("projects", "Projects"),
+                        ])
+                    } else if primaryTab == "setup" {
+                        SquareSegments(label: "Setup tools", selection: $tab, options: [
+                            ("settings", "Engine & MCP"),
+                            ("connections", "Graph Explorer"),
+                            ("activity", "Activity Log"),
+                        ])
+                    }
                 }
 
                 if !loadError.isEmpty {
@@ -506,12 +576,13 @@ struct BrainView: View {
                 vaultSearchHits = r["results"].elements
             }
         }
-        .onChange(of: model.brainTick) { _, _ in
-            Task {
-                await loadActiveTab()
-                if tab == "knowledge", !vaultDirty, let cur = selectedVaultPath {
-                    await openVaultNote(cur, silent: true)
-                }
+        .task(id: model.brainTick) {
+            guard model.brainTick > 0 else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await loadActiveTab()
+            if !Task.isCancelled, tab == "knowledge", !vaultDirty, let cur = selectedVaultPath {
+                await openVaultNote(cur, silent: true)
             }
         }
         .onChange(of: memScope) { _, _ in if tab == "memories" { Task { await loadActiveTab() } } }
@@ -817,62 +888,64 @@ struct BrainView: View {
         if memories.isEmpty {
             Text("No matching memories.").font(.caption).foregroundStyle(.secondary).padding(12)
         } else {
-            ForEach(memories, id: \.brainKey) { m in
-                let mid = m.string("id")
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Text(friendlyScope(m.string("scope")).uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
-                        Text(friendlyEpistemic(m.string("epistemicType"))).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                        if m.boolValue("pinnedCore") {
-                            Text("PINNED CORE").font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.14))
-                        }
-                        Spacer()
-                        Text(friendlySyncState(m.string("syncState"))).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                    }
-
-                    if editingMemId == mid {
-                        TextField("Memory content", text: $editMemText, axis: .vertical)
-                            .lineLimit(2...5).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
-                        HStack(spacing: 8) {
-                            Toggle("Supersede old (keep history)", isOn: $editSupersede).toggleStyle(TerminalToggle())
-                            Spacer()
-                            Button("Save") {
-                                runAction("Memory updated") {
-                                    let _: Value = try await model.request("brain/memories/" + mid, ["content": editMemText.trimmingCharacters(in: .whitespacesAndNewlines), "supersedeOld": editSupersede], method: "PATCH")
-                                    editingMemId = nil
-                                    await loadActiveTab()
-                                }
-                            }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
-                            Button("Cancel") { editingMemId = nil }.buttonStyle(RoomControlStyle())
-                        }
-                    } else {
-                        Text(m.string("content")).font(.system(size: 13)).textSelection(.enabled)
-                        let confPct = Int(((m.doubleValue("confidence") ?? 0.8) * 100).rounded())
-                        let srcPath = m.string("sourceVaultPath")
-                        HStack(spacing: 8) {
-                            Text("Bank: \(m.string("bankId")) · Importance: \(m.intValue("importance"))/3 · Confidence: \(confPct)%")
-                                .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                            if !srcPath.isEmpty {
-                                Button(srcPath) { jumpToVault(srcPath) }.buttonStyle(RoomControlStyle())
+            LazyVStack(alignment: .leading, spacing: 14) {
+                ForEach(memories, id: \.brainKey) { m in
+                    let mid = m.string("id")
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Text(friendlyScope(m.string("scope")).uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
+                            Text(friendlyEpistemic(m.string("epistemicType"))).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            if m.boolValue("pinnedCore") {
+                                Text("PINNED CORE").font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.14))
                             }
                             Spacer()
-                            Button("Edit") {
-                                editingMemId = mid
-                                editMemText = m.string("content")
-                                editSupersede = true
-                            }.buttonStyle(RoomControlStyle())
-                            Button(m.boolValue("pinnedCore") ? "Unpin" : "Pin Core") {
-                                runAction("Updated core pin") {
-                                    let _: Value = try await model.request("brain/memories/" + mid, ["pinnedCore": !m.boolValue("pinnedCore")], method: "PATCH")
-                                    await loadActiveTab()
-                                }
-                            }.buttonStyle(RoomControlStyle()).disabled(busy)
-                            Button("Delete") {
-                                confirmDeleteMemId = mid
-                            }.buttonStyle(RoomControlStyle()).disabled(busy)
+                            Text(friendlySyncState(m.string("syncState"))).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                         }
-                    }
-                }.padding(12).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+
+                        if editingMemId == mid {
+                            TextField("Memory content", text: $editMemText, axis: .vertical)
+                                .lineLimit(2...5).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                            HStack(spacing: 8) {
+                                Toggle("Supersede old (keep history)", isOn: $editSupersede).toggleStyle(TerminalToggle())
+                                Spacer()
+                                Button("Save") {
+                                    runAction("Memory updated") {
+                                        let _: Value = try await model.request("brain/memories/" + mid, ["content": editMemText.trimmingCharacters(in: .whitespacesAndNewlines), "supersedeOld": editSupersede], method: "PATCH")
+                                        editingMemId = nil
+                                        await loadActiveTab()
+                                    }
+                                }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                                Button("Cancel") { editingMemId = nil }.buttonStyle(RoomControlStyle())
+                            }
+                        } else {
+                            Text(m.string("content")).font(.system(size: 13)).textSelection(.enabled)
+                            let confPct = Int(((m.doubleValue("confidence") ?? 0.8) * 100).rounded())
+                            let srcPath = m.string("sourceVaultPath")
+                            HStack(spacing: 8) {
+                                Text("Bank: \(m.string("bankId")) · Importance: \(m.intValue("importance"))/3 · Confidence: \(confPct)%")
+                                    .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                                if !srcPath.isEmpty {
+                                    Button(srcPath) { jumpToVault(srcPath) }.buttonStyle(RoomControlStyle())
+                                }
+                                Spacer()
+                                Button("Edit") {
+                                    editingMemId = mid
+                                    editMemText = m.string("content")
+                                    editSupersede = true
+                                }.buttonStyle(RoomControlStyle())
+                                Button(m.boolValue("pinnedCore") ? "Unpin" : "Pin Core") {
+                                    runAction("Updated core pin") {
+                                        let _: Value = try await model.request("brain/memories/" + mid, ["pinnedCore": !m.boolValue("pinnedCore")], method: "PATCH")
+                                        await loadActiveTab()
+                                    }
+                                }.buttonStyle(RoomControlStyle()).disabled(busy)
+                                Button("Delete") {
+                                    confirmDeleteMemId = mid
+                                }.buttonStyle(RoomControlStyle()).disabled(busy)
+                            }
+                        }
+                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                }
             }
         }
     }
@@ -947,19 +1020,21 @@ struct BrainView: View {
             VStack(alignment: .leading, spacing: 8) {
                 TextField("Search vault notes…", text: $vaultSearch).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
                 SquareChoices(label: "Folder", selection: $vaultFolder, options: [("", "All folders")] + folders.map { ($0, $0) })
-                ForEach(filteredNotes, id: \.brainKey) { n in
-                    let p = n.string("path")
-                    let sel = selectedVaultPath == p
-                    Button { Task { await openVaultNote(p) } } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(n.string("title").isEmpty ? p : n.string("title")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                            Text(p).font(.system(size: 10, design: .monospaced)).foregroundStyle(sel ? Color.canvas.opacity(0.8) : .secondary).lineLimit(1)
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(7)
-                            .background(sel ? Color.primary : Color.canvas)
-                            .foregroundStyle(sel ? Color.canvas : Color.primary)
-                            .border(softEdge)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(filteredNotes, id: \.brainKey) { n in
+                        let p = n.string("path")
+                        let sel = selectedVaultPath == p
+                        Button { Task { await openVaultNote(p) } } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(n.string("title").isEmpty ? p : n.string("title")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                                Text(p).font(.system(size: 10, design: .monospaced)).foregroundStyle(sel ? Color.canvas.opacity(0.8) : .secondary).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(7)
+                                .background(sel ? Color.primary : Color.canvas)
+                                .foregroundStyle(sel ? Color.canvas : Color.primary)
+                                .border(softEdge)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
                 }
                 if filteredNotes.isEmpty {
                     Text("No notes found.").font(.caption).foregroundStyle(.secondary).padding(6)
@@ -1323,17 +1398,19 @@ struct BrainView: View {
         if activityEvents.isEmpty {
             Text("No memory activity recorded yet.").font(.caption).foregroundStyle(.secondary).padding(12)
         } else {
-            ForEach(activityEvents, id: \.brainKey) { ev in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(ev.string("kind").uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
-                        Text(ev.string("actor")).font(.system(size: 12, weight: .semibold))
-                        if !ev.string("scope").isEmpty {
-                            Text("scope: \(ev.string("scope"))").font(.caption).foregroundStyle(.secondary)
+            LazyVStack(alignment: .leading, spacing: 14) {
+                ForEach(activityEvents, id: \.brainKey) { ev in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(ev.string("kind").uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
+                            Text(ev.string("actor")).font(.system(size: 12, weight: .semibold))
+                            if !ev.string("scope").isEmpty {
+                                Text("scope: \(ev.string("scope"))").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
-                    }
-                    Text(ev.string("summary")).font(.system(size: 12))
-                }.padding(10).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                        Text(ev.string("summary")).font(.system(size: 12))
+                    }.padding(10).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                }
             }
         }
     }

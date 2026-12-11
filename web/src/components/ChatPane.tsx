@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, FileText, Flag, ListPlus, Lock, Mic, Pencil, Phone, PhoneOff, Play, Plus, SmilePlus, Square, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { Agent, Attachment, Chat, MessageBody, QueuedPrompt, Row, Task, ToolBody } from '@shared/types';
@@ -56,6 +56,7 @@ function buildItems(rows: Row[]): Item[] {
 }
 
 const STARTERS = ['What can you help me with?', 'What do you remember about me?', 'Start my LifeOS review.', 'Check the weather for today.'];
+const EMPTY_AGENTS: Agent[] = [];
 
 /**
  * One conversation: transcript and composer. Used for the centre (with room left
@@ -64,11 +65,12 @@ const STARTERS = ['What can you help me with?', 'What do you remember about me?'
  * two on screen at once never share messages, drafts or run state.
  */
 export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: Chat; pill?: boolean; compact?: boolean }) {
+  const shared = chat.kind === 'group' || chat.kind === 'team';
   const rows = useStore((s) => s.rows[chat.id]);
   const state = useStore((s) => s.rowState[chat.id]);
   const hasOlder = useStore((s) => s.hasOlder[chat.id]);
   const memberIds = useStore((s) => s.members[chat.id]);
-  const agents = useStore((s) => s.agents);
+  const agents = useStore((s) => (shared ? s.agents : EMPTY_AGENTS));
   const focus = useStore((s) => s.focus);
   const loadChat = useStore((s) => s.loadChat);
   const loadOlder = useStore((s) => s.loadOlder);
@@ -78,6 +80,7 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   const stick = useRef(true);
   const lastScrollTop = useRef(0);
   const autoScrolling = useRef(false);
+  const scrollRaf = useRef(0);
   const loadingOlderRef = useRef(false);
   const seenSeq = useRef<number | null>(null);
   const [showJump, setShowJump] = useState(false);
@@ -111,14 +114,16 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   }, [unread, hasUnreadNotice, pageActive, nearBottom, chat.id, markChatRead]);
 
   const items = useMemo(() => buildItems(rows ?? []), [rows]);
-  const members = useMemo(() => (memberIds ?? [chat.agentId]).map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a), [memberIds, agents, chat.agentId]);
-  const shared = chat.kind === 'group' || chat.kind === 'team';
+  const members = useMemo(
+    () => (shared ? (memberIds ?? [chat.agentId]).map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a) : [agent]),
+    [shared, memberIds, agents, chat.agentId, agent],
+  );
   const hasTaskCards = useMemo(() => (rows ?? []).some((r) => r.body.type === 'card' && r.body.card === 'task'), [rows]);
-  const tasks = useLoad<Task[]>(() => (hasTaskCards ? api.get<Task[]>('/tasks') : Promise.resolve([])), [hasTaskCards], ['tasks']);
+  const tasks = useLoad<Task[]>(() => (hasTaskCards ? api.get<Task[]>('/tasks') : Promise.resolve([])), [hasTaskCards], hasTaskCards ? ['tasks'] : []);
   const taskMap = useMemo(() => new Map((tasks.data ?? []).map((t) => [t.id, t])), [tasks.data]);
   const chatMem = useLoad<{ isPrivate: boolean; projectId: string | null; attributions: ChatMemoryAttribution[] }>(
     () => api.get<{ isPrivate: boolean; projectId: string | null; attributions: ChatMemoryAttribution[] }>(`/brain/chats/${chat.id}/memory`).catch(() => ({ isPrivate: !!chat.isPrivate, projectId: chat.projectId ?? null, attributions: [] })),
-    [chat.id, rows?.length],
+    [chat.id],
     ['memory', 'brain'],
   );
   const attrsByRow = useMemo(() => {
@@ -166,15 +171,26 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
     const el = scroller.current;
     if (!el) return;
     if (smooth) {
+      if (scrollRaf.current) { cancelAnimationFrame(scrollRaf.current); scrollRaf.current = 0; }
       autoScrolling.current = true;
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-    } else {
-      autoScrolling.current = true;
-      el.scrollTop = el.scrollHeight;
-      lastScrollTop.current = el.scrollTop;
-      requestAnimationFrame(() => { autoScrolling.current = false; });
+      return;
     }
+    if (scrollRaf.current) return;
+    autoScrolling.current = true;
+    el.scrollTop = el.scrollHeight;
+    lastScrollTop.current = el.scrollTop;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = 0;
+      const node = scroller.current;
+      if (node && stick.current) {
+        node.scrollTop = node.scrollHeight;
+        lastScrollTop.current = node.scrollTop;
+      }
+      autoScrolling.current = false;
+    });
   }, []);
+  useEffect(() => () => { if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current); }, []);
   const pinToBottom = useCallback(() => {
     stick.current = true;
     setNearBottom(true);
@@ -212,16 +228,17 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   // initial history, paging backwards and remounts never replay entrances.
   useLayoutEffect(() => {
     if (!rows || state !== 'ready') return;
-    const high = Math.max(0, ...rows.map((r) => r.seq));
-    if (seenSeq.current !== null && !loadingOlder && !matchMedia('(prefers-reduced-motion: reduce)').matches && document.visibilityState === 'visible') {
-      for (const row of rows) if (row.seq > seenSeq.current) {
-        scroller.current?.querySelector<HTMLElement>(`[data-seq="${row.seq}"]`)?.animate(
+    const high = rows.length ? rows[rows.length - 1].seq : 0;
+    const prev = seenSeq.current;
+    if (prev !== null && high > prev && !loadingOlder && !matchMedia('(prefers-reduced-motion: reduce)').matches && document.visibilityState === 'visible') {
+      for (let i = rows.length - 1; i >= 0 && rows[i].seq > prev; i -= 1) {
+        scroller.current?.querySelector<HTMLElement>(`[data-seq="${rows[i].seq}"]`)?.animate(
           [{ opacity: .35, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
           { duration: 180, easing: 'ease-out' },
         );
       }
     }
-    seenSeq.current = Math.max(seenSeq.current ?? 0, high);
+    seenSeq.current = Math.max(prev ?? 0, high);
   }, [rows, state, loadingOlder]);
 
   // Arriving from search: bring the message into view and mark it briefly.
@@ -258,9 +275,49 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   };
 
   const empty = state === 'ready' && (rows?.length ?? 0) === 0;
+  const dropUploadRef = useRef<((files: File[]) => void) | null>(null);
+  const dragDepthRef = useRef(0);
+  const [droppingFiles, setDroppingFiles] = useState(false);
+
+  const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types ?? []).includes('Files');
+  const onChatDragEnter = (e: DragEvent) => {
+    if (chat.kind === 'team' || !hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setDroppingFiles(true);
+  };
+  const onChatDragOver = (e: DragEvent) => {
+    if (chat.kind === 'team' || !hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+  const onChatDragLeave = (e: DragEvent) => {
+    if (chat.kind === 'team' || !hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDroppingFiles(false);
+  };
+  const onChatDrop = (e: DragEvent) => {
+    if (chat.kind === 'team' || !hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setDroppingFiles(false);
+    const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length) dropUploadRef.current?.(dropped);
+  };
 
   return (
-    <div className={`chat${pill ? ' has-pill' : ''}${compact ? ' is-compact' : ''}`} style={agentVars(agent.avatarColor)} data-chat-id={chat.id} data-session={chat.hermesSessionId}>
+    <div
+      className={`chat${pill ? ' has-pill' : ''}${compact ? ' is-compact' : ''}${droppingFiles ? ' is-drop-target' : ''}`}
+      style={agentVars(agent.avatarColor)}
+      data-chat-id={chat.id}
+      data-session={chat.hermesSessionId}
+      onDragEnter={onChatDragEnter}
+      onDragOver={onChatDragOver}
+      onDragLeave={onChatDragLeave}
+      onDrop={onChatDrop}
+    >
       <div className="transcript-wrap">
         <div className="transcript" ref={scroller} onScroll={onScroll}>
           <div className="transcript__col" ref={contentRef}>
@@ -290,7 +347,7 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
             {items.map((it) =>
               it.type === 'divider' ? <div key={it.key} className="divider">{dividerLabel(it.at)}</div>
                 : it.type === 'steps' ? <Steps key={it.key} rows={it.rows} />
-                : <RowView key={it.key} row={it.row} agent={agent} chatId={chat.id} chatAgentId={chat.agentId} members={members} shared={shared} tasks={taskMap} attributions={attrsByRow.get(it.row.seq)} onFlagAttr={() => chatMem.reload()} />,
+                : <RowView key={it.key} row={it.row} agent={agent} chatId={chat.id} chatAgentId={chat.agentId} members={members} shared={shared} tasks={taskMap} attributions={attrsByRow.get(it.row.seq)} onFlagAttr={chatMem.reload} />,
             )}
           </div>
         </div>
@@ -303,12 +360,25 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
           </Notice>
         </div>
       )}
-      {chat.kind !== 'team' && <Composer agent={agent} chat={chat} members={members} compact={compact} focusRef={composerFocus} onSent={pinToBottom} />}
+      {chat.kind !== 'team' && <Composer agent={agent} chat={chat} members={members} compact={compact} focusRef={composerFocus} dropUploadRef={dropUploadRef} onSent={pinToBottom} />}
+      {droppingFiles && chat.kind !== 'team' && (
+        <div className="chat__drop-overlay" aria-hidden="true">
+          <span>Drop images or files to attach</span>
+        </div>
+      )}
     </div>
   );
 }
 
 // ---------- tool steps ----------
+function sameSteps(prev: { rows: Row[] }, next: { rows: Row[] }): boolean {
+  if (prev.rows.length !== next.rows.length) return false;
+  for (let i = 0; i < prev.rows.length; i += 1) {
+    if (prev.rows[i].seq !== next.rows[i].seq || prev.rows[i].updatedSeq !== next.rows[i].updatedSeq) return false;
+  }
+  return true;
+}
+
 const Steps = memo(function Steps({ rows }: { rows: Row[] }) {
   const [open, setOpen] = useState(false);
   const tools = rows.filter((r) => r.body.type === 'tool').map((r) => r.body as ToolBody);
@@ -346,7 +416,7 @@ const Steps = memo(function Steps({ rows }: { rows: Row[] }) {
       )}
     </div>
   );
-});
+}, sameSteps);
 
 // ---------- one row ----------
 interface RowProps {
@@ -455,17 +525,21 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
   };
   const counts = new Map<string, number>();
   for (const r of body.reactions ?? []) counts.set(r.emoji, (counts.get(r.emoji) ?? 0) + 1);
-  // Pictures stand on their own, without a bubble around them; other files stay in the bubble as chips.
+  // Pictures stand on their own just above the message bubble; other files stay in the bubble as chips.
   const images = (body.attachments ?? []).filter(isPicture);
   const audios = (body.attachments ?? []).filter((a) => a.mime.startsWith('audio/'));
   const files = (body.attachments ?? []).filter((a) => !isPicture(a) && !a.mime.startsWith('audio/'));
   const imageOnly = !user && !body.streaming && IMAGE_ONLY.test(body.text ?? '');
   // A voice memo is its audio, with the transcript a tap away, so its text is not repeated in a bubble.
   const showBubble = files.length > 0 || !!body.streaming || (!!body.text?.trim() && !imageOnly && !(body.voice && audios.length));
-  const media = images.length > 0 || audios.length > 0 || imageOnly ? (
+  const imageMedia = images.length > 0 || imageOnly ? (
     <div className="msg__media">
       {imageOnly && <div className="msg__media-md"><Markdown text={body.text!} /></div>}
       {images.map((a) => <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="msg-image"><img src={`/api/attachments/${a.id}`} alt={a.name} loading="lazy" /></a>)}
+    </div>
+  ) : null;
+  const audioMedia = audios.length > 0 ? (
+    <div className="msg__media">
       {audios.map((a) => (
         <div key={a.id} className="voice-memo">
           <span className="voice-memo__label"><Mic size={13} aria-hidden /> {body.voice ? 'Voice memo' : a.name}</span>
@@ -484,13 +558,14 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
       {!user && shared && author && (
         <div className="msg__author"><Avatar shape={author.avatarShape} color={author.avatarColor} size={18} /> {author.name}</div>
       )}
+      {showBubble && imageMedia}
       <div className="msg__line">
         {showBubble ? (
           <div className={`bubble ${user ? 'is-user' : 'is-agent'}${body.streaming ? ' is-streaming' : ''}`}>
             {files.length > 0 && <Attachments list={files} />}
-            {user ? (body.text ? <div className="bubble__plain">{sections.length > 1 ? sections.map((section, i) => <div className="bubble__section" key={i}>{section}</div>) : body.text}</div> : null) : (imageOnly ? null : <Markdown text={body.text || (body.streaming ? '…' : '')} />)}
+            {user ? (body.text ? <div className="bubble__plain">{sections.length > 1 ? sections.map((section, i) => <div className="bubble__section" key={i}>{section}</div>) : body.text}</div> : null) : (imageOnly ? null : <Markdown text={body.text || (body.streaming ? '…' : '')} streaming={!!body.streaming} />)}
           </div>
-        ) : media}
+        ) : (imageMedia ?? audioMedia)}
         <div className="msg__side">
           <span className="msg__time">{clock(row.createdAt)}</span>
           {!body.streaming ? (
@@ -508,7 +583,7 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
           )}
         </div>
       </div>
-      {showBubble && media}
+      {(showBubble || imageMedia) && audioMedia}
       {!user && !body.streaming && attributions && attributions.length > 0 && (
         <MemoryCitations items={attributions} onFlag={onFlagAttr} />
       )}
@@ -549,6 +624,7 @@ function PromptQueueTray({
   onEdit: (item: QueuedPrompt) => void;
 }) {
   const [acting, setActing] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
   if (!items.length) return null;
 
   const hasStaged = items.some((i) => !i.autoSend);
@@ -579,17 +655,29 @@ function PromptQueueTray({
     finally { setActing(null); }
   };
 
+  const showList = items.length === 1 || expanded;
+  const firstPreview = (items[0]?.text || '').trim() || (items[0]?.attachments.length ? `${items[0].attachments.length} attachment(s)` : '');
+
   return (
     <div className="prompt-queue" aria-label="Prompt queue">
       <div className="prompt-queue__head">
-        <span className="prompt-queue__title">PROMPT QUEUE · {items.length}</span>
-        <span className="prompt-queue__hint">
-          {busy ? 'auto-runs next when current reply finishes' : hasStaged ? 'staged in queue · press Run or send a message' : 'waiting to run'}
-        </span>
+        <span className="prompt-queue__title">QUEUE · {items.length}</span>
+        {!showList && firstPreview ? (
+          <span className="prompt-queue__preview">Next: {firstPreview}</span>
+        ) : (
+          <span className="prompt-queue__hint">
+            {busy ? 'auto-runs next when reply finishes' : hasStaged ? 'staged · press Run or send' : 'waiting to run'}
+          </span>
+        )}
         <div className="prompt-queue__head-actions">
+          {items.length > 1 && (
+            <button type="button" className="prompt-queue__btn" onClick={() => setExpanded((e) => !e)}>
+              {expanded ? 'Hide' : 'Show all'}
+            </button>
+          )}
           {!busy && (
             <button type="button" className="prompt-queue__btn prompt-queue__btn--primary" onClick={() => void runAll()} disabled={acting !== null}>
-              <Play size={11} /> Run queue
+              <Play size={11} /> Run{items.length > 1 ? ' queue' : ''}
             </button>
           )}
           {items.length > 1 && (
@@ -599,42 +687,44 @@ function PromptQueueTray({
           )}
         </div>
       </div>
-      <div className="prompt-queue__list">
-        {items.map((item, idx) => (
-          <div key={item.id} className="prompt-queue__item" data-queue-id={item.id}>
-            <div className="prompt-queue__meta">
-              <span className="prompt-queue__badge">#{idx + 1} IN QUEUE</span>
-              <span className="prompt-queue__state">{item.autoSend ? 'runs next' : 'staged'}</span>
-              {item.originDevice && <span className="prompt-queue__device">from {item.originDevice}</span>}
-              <div className="prompt-queue__actions">
-                <button type="button" className="prompt-queue__btn" onClick={() => void runOne(item.id)} disabled={acting !== null} title="Run now" aria-label="Run queued prompt now">
-                  <Play size={11} /> Run
-                </button>
-                <button type="button" className="prompt-queue__btn" onClick={() => onEdit(item)} disabled={acting !== null} title="Move back to composer to edit" aria-label="Edit queued prompt">
-                  <Pencil size={11} /> Edit
-                </button>
-                <button type="button" className="prompt-queue__btn prompt-queue__btn--icon" onClick={() => void removeOne(item.id)} disabled={acting !== null} title="Remove from queue" aria-label="Remove queued prompt">
-                  <X size={12} />
-                </button>
+      {showList && (
+        <div className="prompt-queue__list">
+          {items.map((item, idx) => (
+            <div key={item.id} className="prompt-queue__item" data-queue-id={item.id}>
+              <div className="prompt-queue__meta">
+                <span className="prompt-queue__badge">#{idx + 1}</span>
+                <span className="prompt-queue__state">{item.autoSend ? 'runs next' : 'staged'}</span>
+                {item.originDevice && <span className="prompt-queue__device">from {item.originDevice}</span>}
+                <div className="prompt-queue__actions">
+                  <button type="button" className="prompt-queue__btn" onClick={() => void runOne(item.id)} disabled={acting !== null} title="Run now" aria-label="Run queued prompt now">
+                    <Play size={11} /> Run
+                  </button>
+                  <button type="button" className="prompt-queue__btn" onClick={() => onEdit(item)} disabled={acting !== null} title="Move back to composer to edit" aria-label="Edit queued prompt">
+                    <Pencil size={11} /> Edit
+                  </button>
+                  <button type="button" className="prompt-queue__btn prompt-queue__btn--icon" onClick={() => void removeOne(item.id)} disabled={acting !== null} title="Remove from queue" aria-label="Remove queued prompt">
+                    <X size={12} />
+                  </button>
+                </div>
               </div>
+              {item.text && <div className="prompt-queue__text">{item.text}</div>}
+              {item.attachments.length > 0 && (
+                <div className="prompt-queue__files">
+                  {item.attachments.map((f) => (
+                    <span key={f.id} className="prompt-queue__file"><FileText size={11} /> {f.name}</span>
+                  ))}
+                </div>
+              )}
             </div>
-            {item.text && <div className="prompt-queue__text">{item.text}</div>}
-            {item.attachments.length > 0 && (
-              <div className="prompt-queue__files">
-                {item.attachments.map((f) => (
-                  <span key={f.id} className="prompt-queue__file"><FileText size={11} /> {f.name}</span>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 // ---------- composer ----------
-function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: Agent; chat: Chat; members: Agent[]; compact?: boolean; focusRef: React.MutableRefObject<(() => void) | null>; onSent?: () => void }) {
+function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSent }: { agent: Agent; chat: Chat; members: Agent[]; compact?: boolean; focusRef: React.MutableRefObject<(() => void) | null>; dropUploadRef?: React.MutableRefObject<((files: File[]) => void) | null>; onSent?: () => void }) {
   const text = useStore((s) => s.drafts[chat.id] ?? '');
   const queued = useStore((s) => s.queues[chat.id] ?? EMPTY_QUEUE);
   const setDraft = useStore((s) => s.setDraft);
@@ -690,7 +780,7 @@ function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: 
     agent.voiceLanguage && agent.voiceLanguage !== 'auto' ? agent.voiceLanguage.slice(0, 2) : undefined,
   );
 
-  const upload = async (list: File[]) => {
+  const upload = useCallback(async (list: File[]) => {
     if (!list.length) return;
     setUploading(true); setError(null);
     try {
@@ -700,7 +790,13 @@ function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: 
       setFiles((cur) => [...cur, ...saved].slice(0, 8));
     } catch (e) { setError(errorText(e)); }
     finally { setUploading(false); if (picker.current) picker.current.value = ''; }
-  };
+  }, [chat.id]);
+
+  useEffect(() => {
+    if (!dropUploadRef) return;
+    dropUploadRef.current = (list: File[]) => { void upload(list); };
+    return () => { dropUploadRef.current = null; };
+  }, [dropUploadRef, upload]);
   const onPaste = (e: ClipboardEvent) => {
     const pasted = [...e.clipboardData.files];
     if (pasted.length) { e.preventDefault(); void upload(pasted); }
@@ -832,7 +928,6 @@ function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: 
           onClose={() => { setBtwOpen(false); setBtwInitial(undefined); input.current?.focus(); }}
         />
       )}
-      <AutomationBar chatId={chat.id} />
       {slashVisible && (
         <SlashPalette
           commands={slashMatches}
@@ -842,7 +937,6 @@ function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: 
           onClose={() => setSlashDismissed(true)}
         />
       )}
-      <PromptQueueTray chatId={chat.id} items={queued} busy={runningCount > 0} onEdit={(it) => void editQueued(it)} />
       {error && <div className="composer__error" role="alert"><span>{error}</span><IconButton label="Dismiss" plain onClick={() => setError(null)}><X size={14} /></IconButton></div>}
       {shared && (
         <div className="mentions">
@@ -850,12 +944,22 @@ function Composer({ agent, chat, members, compact, focusRef, onSent }: { agent: 
           {chat.kind === 'group' && <button type="button" className="mention" onClick={() => mention('all')}>@all</button>}
         </div>
       )}
+      <div className="composer-dock">
+        <AutomationBar chatId={chat.id} />
+        <PromptQueueTray chatId={chat.id} items={queued} busy={runningCount > 0} onEdit={(it) => void editQueued(it)} />
+      </div>
       <div className={files.length ? "composer has-files" : "composer"}>
         {files.length > 0 && (
           <div className="composer__files">
-            {files.map((f) => (
-              <span key={f.id} className="file-chip">{f.mime.startsWith('image/') ? <img className="composer-thumb" src={`/api/attachments/${f.id}`} alt={f.name} /> : <><FileText size={15} /><span className="file-chip__name">{f.name}</span></>}<button type="button" onClick={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))} aria-label={`Remove ${f.name}`}><X size={12} /></button></span>
-            ))}
+            {files.map((f) => {
+              const isImg = f.mime.startsWith('image/');
+              return (
+                <span key={f.id} className={isImg ? 'file-chip is-image' : 'file-chip'}>
+                  {isImg ? <img className="composer-thumb" src={`/api/attachments/${f.id}`} alt={f.name} /> : <><FileText size={15} /><span className="file-chip__name">{f.name}</span></>}
+                  <button type="button" onClick={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))} aria-label={`Remove ${f.name}`}><X size={12} /></button>
+                </span>
+              );
+            })}
           </div>
         )}
         <div className="composer__row">

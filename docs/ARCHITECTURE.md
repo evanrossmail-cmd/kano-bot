@@ -123,8 +123,26 @@ removes them the adapter falls back to waiting for Hermes's own 30-second rescan
   Nothing in them can grant a permission: permissions change only through owner
   actions on authenticated routes.
 - **Cards.** The server chooses the card type and validates every action. The UI
-  renders fixed components; it never runs model-written markup or code. Saved pages
-  are shown in a sandboxed frame with scripts disabled.
+  renders fixed components; model-written markup never runs in the app's own page.
+  Saved pages are shown in a sandboxed frame with scripts disabled.
+- **HTML artifacts and pinned apps.** An HTML or SVG artifact runs in a frame Kano
+  serves from its own URL (`/api/frames/…`, `server/src/artifact-frame.ts`) with its
+  own policy: its scripts run, but it has no network, cannot navigate or submit forms,
+  and has an opaque origin (`sandbox allow-scripts`), so it never holds the owner's
+  session. (It is not inlined with `srcdoc`: that would inherit the app's policy, which
+  forbids inline scripts.) Its only way out is `window.kano` over `postMessage`: saved
+  state, once the owner pins it as an app, and a message to its agent, only when the
+  owner switches that on for the app. Such a message is an ordinary turn in the app's
+  own chat with the agent's usual permissions. The Mac app runs the same documents in
+  WebKit with the same policy and a native bridge.
+- **MCP servers asking back.** While a tool runs, a connected MCP server may ask the
+  owner for input (elicitation). It appears as a form card in the chat the call came
+  from; the answer goes only to that server and the card keeps no copy. A slow tool
+  can run as a background task (MCP Tasks): its card tracks progress, the agent's turn
+  goes on, and the result starts a new turn in the same chat. Skills and prompts a
+  server ships are third-party instructions, so agents see them only once the owner
+  allows that server's skills; they load one by name when a request matches
+  (`load_mcp_skill`), and they never grant permissions.
 - **Connected apps and the computer** go through the same gate: see their sections
   below.
 

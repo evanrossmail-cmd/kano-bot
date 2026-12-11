@@ -67,11 +67,37 @@ extension View {
         .overlay { RoundedRectangle(cornerRadius:0).strokeBorder(.primary.opacity(0.08)).allowsHitTesting(false) }
          }
     func settingsTypography() -> some View { font(.system(size:14)).textFieldStyle(DetailField()).buttonStyle(RoomControlStyle()) }
-    func inspectorTab(_ active:Bool) -> some View { font(.system(size:13,weight:active ? .semibold : .regular)).padding(.horizontal,10).frame(height:32)
-        .foregroundStyle(active ? Color.canvas : Color.primary)
-        .background(active ? Color.primary : .clear)
-        .contentShape(Rectangle())
-        .interfaceMotion(active) }
+    func inspectorTab(_ active:Bool, accent: Color? = nil) -> some View {
+        let mark = accent ?? Color.primary
+        return font(.system(size:13,weight:active ? .semibold : .regular)).padding(.horizontal,10).frame(height:32)
+            .foregroundStyle(active ? (accent != nil ? Color.primary : Color.canvas) : Color.primary.opacity(0.75))
+            .background {
+                if active {
+                    if let accent {
+                        ZStack {
+                            Color.detailBody
+                            accent.opacity(0.11)
+                        }
+                    } else {
+                        Color.primary
+                    }
+                } else {
+                    Color.clear
+                }
+            }
+            .overlay(alignment: .top) {
+                if active, accent != nil {
+                    Rectangle().fill(mark).frame(height: 2).allowsHitTesting(false)
+                }
+            }
+            .overlay {
+                if active, accent != nil {
+                    Rectangle().strokeBorder(Color.primary.opacity(0.16)).allowsHitTesting(false)
+                }
+            }
+            .contentShape(Rectangle())
+            .interfaceMotion(active)
+    }
 }
 
 extension Color { static let detailPanel = surface(0xEEEFEF,0x121212); static let detailBody = surface(0xF8F8F6,0x141414); static let detailRaised = surface(0xFDFDFC,0x202020) }

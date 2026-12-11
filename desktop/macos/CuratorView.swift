@@ -178,7 +178,10 @@ struct CuratorSettingsView: View {
     @State private var outputText = ""
     @State private var showLastReport = false
     @State private var busy = false
+    @State private var tab = "skills"
     @State private var filter = "all"
+    @State private var showFilter = false
+    @State private var moreActionsOpen = false
     @State private var searchText = ""
     @State private var confirming: CuratorConfirm?
 
@@ -404,21 +407,20 @@ struct CuratorSettingsView: View {
         }
     }
 
+    private var filterDisplayLabel: String {
+        switch filter {
+        case "managed": return "Managed"
+        case "unmanaged": return "Unmanaged"
+        case "pinned": return "Pinned"
+        case "locked": return "Locked"
+        case "archived": return "Archived"
+        default: return "All"
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Skill Curator").font(.headline)
-                        Text("Hermes's inactivity-triggered background maintenance for agent-created skills: tracks usage, marks stale skills, archives unused ones (recoverable), optionally consolidates overlaps, and keeps automatic rollback snapshots.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Refresh") { Task { await load() } }
-                        .buttonStyle(RoomControlStyle())
-                        .disabled(busy)
-                }
-
                 if !loadError.isEmpty {
                     Text(loadError).font(.caption).foregroundStyle(.red)
                 }
@@ -434,32 +436,62 @@ struct CuratorSettingsView: View {
                             .background(Color.floating).border(Color.orange.opacity(0.4))
                     }
 
-                    // Agent selector bar
-                    if data.agents.count > 1 {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 6) {
-                                ForEach(data.agents) { a in
-                                    let isSel = a.agentId == snap.agentId
-                                    let tag = !a.enabled ? "off" : a.paused ? "paused" : "\(a.managedCount)m"
-                                    Button("\(a.name) (\(tag))") {
-                                        outputText = ""
-                                        showLastReport = false
-                                        Task { await load(agentId: a.agentId) }
+                    // Agent selector + Refresh bar
+                    HStack(spacing: 8) {
+                        if data.agents.count > 1 {
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 6) {
+                                    ForEach(data.agents) { a in
+                                        let isSel = a.agentId == snap.agentId
+                                        let tag = !a.enabled ? "off" : a.paused ? "paused" : "\(a.managedCount)m"
+                                        Button("\(a.name) (\(tag))") {
+                                            outputText = ""
+                                            showLastReport = false
+                                            Task { await load(agentId: a.agentId) }
+                                        }
+                                        .buttonStyle(RoomControlStyle(primary: isSel))
+                                        .disabled(busy)
                                     }
-                                    .buttonStyle(RoomControlStyle(primary: isSel))
-                                    .disabled(busy)
                                 }
-                            }
-                        }.scrollIndicators(.hidden)
+                            }.scrollIndicators(.hidden)
+                        } else {
+                            Spacer()
+                        }
+                        Button("Refresh") { Task { await load() } }
+                            .buttonStyle(RoomControlStyle())
+                            .disabled(busy)
                     }
 
-                    // Status & actions card
-                    VStack(alignment: .leading, spacing: 10) {
+                    // Compact status & primary actions strip
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
-                            Text("\(snap.name) · Curator").font(.system(size: 13.5, weight: .semibold))
+                            Text(snap.name).font(.system(size: 13.5, weight: .semibold))
                             badge(!snap.config.enabled ? "DISABLED" : snap.state.paused ? "PAUSED" : "ACTIVE", highlight: snap.config.enabled && !snap.state.paused)
-                            badge(snap.config.consolidate ? "CONSOLIDATE: ON" : "PRUNE ONLY")
+                            if snap.config.consolidate { badge("CONSOLIDATE") }
                             Spacer()
+                            Button("Run now") { triggerRun(snap, dryRun: false, consolidate: false) }
+                                .buttonStyle(RoomControlStyle(primary: true))
+                                .disabled(busy || !data.hermesInstalled)
+                            Button(snap.state.paused ? "Resume" : "Pause") { togglePaused(snap) }
+                                .buttonStyle(RoomControlStyle())
+                                .disabled(busy)
+                            Button("⋯") { moreActionsOpen.toggle() }
+                                .buttonStyle(RoomControlStyle())
+                                .accessibilityLabel("More curator actions")
+                                .actionPanel("Curator actions", isPresented: $moreActionsOpen, alignTrailing: true) {
+                                    PanelAction("Preview (Dry run)") { triggerRun(snap, dryRun: true, consolidate: false) }
+                                        .disabled(busy || !data.hermesInstalled)
+                                    PanelAction("Run + Consolidate") { triggerRun(snap, dryRun: false, consolidate: true) }
+                                        .disabled(busy || !data.hermesInstalled)
+                                    PanelAction("Take snapshot") { takeBackup(snap) }
+                                        .disabled(busy || !data.hermesInstalled)
+                                    if let report = snap.lastReport, !report.isEmpty {
+                                        PanelAction.divider
+                                        PanelAction(showLastReport ? "Hide last report" : "View last report") {
+                                            showLastReport.toggle()
+                                        }
+                                    }
+                                }
                         }
 
                         Text("\(snap.state.runCount) \(snap.state.runCount == 1 ? "run" : "runs") · Last run: \(formatIso(snap.state.lastRunAt)) · \(snap.counts.managed) managed, \(snap.counts.stale) stale, \(snap.counts.archived) archived, \(snap.backups.count) \(snap.backups.count == 1 ? "snapshot" : "snapshots")")
@@ -470,31 +502,6 @@ struct CuratorSettingsView: View {
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
-                        }
-
-                        FlowLayout(spacing: 8) {
-                            Button("Preview (Dry run)") { triggerRun(snap, dryRun: true, consolidate: false) }
-                                .buttonStyle(RoomControlStyle())
-                                .disabled(busy || !data.hermesInstalled)
-                            Button("Run now") { triggerRun(snap, dryRun: false, consolidate: false) }
-                                .buttonStyle(RoomControlStyle(primary: true))
-                                .disabled(busy || !data.hermesInstalled)
-                            Button("Run + Consolidate") { triggerRun(snap, dryRun: false, consolidate: true) }
-                                .buttonStyle(RoomControlStyle())
-                                .disabled(busy || !data.hermesInstalled)
-                            Button(snap.state.paused ? "Resume" : "Pause") { togglePaused(snap) }
-                                .buttonStyle(RoomControlStyle())
-                                .disabled(busy)
-                            Button("Take snapshot") { takeBackup(snap) }
-                                .buttonStyle(RoomControlStyle())
-                                .disabled(busy || !data.hermesInstalled)
-                        }
-
-                        if let report = snap.lastReport, !report.isEmpty {
-                            Button(showLastReport ? "Hide last report" : "View last report") {
-                                showLastReport.toggle()
-                            }
-                            .buttonStyle(RoomControlStyle())
                         }
 
                         if !outputText.isEmpty {
@@ -516,7 +523,11 @@ struct CuratorSettingsView: View {
 
                         if showLastReport, let report = snap.lastReport {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("Last curator report").font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                HStack {
+                                    Text("Last curator report").font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                    Spacer()
+                                    Button("Hide") { showLastReport = false }.buttonStyle(RoomControlStyle())
+                                }
                                 Text(report)
                                     .font(.system(size: 11.5, design: .monospaced))
                                     .textSelection(.enabled)
@@ -530,209 +541,198 @@ struct CuratorSettingsView: View {
                     .padding(14)
                     .detailSurface()
 
-                    // Configuration card
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("# Configuration (\(snap.name))")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                    // Sub-tabs
+                    SquareSegments(label: "Curator section", selection: $tab, options: [
+                        ("skills", "Skills (\(snap.counts.total))"),
+                        ("settings", "Settings"),
+                        ("history", "Snapshots & Ledger (\(snap.backups.count + snap.ledger.count))")
+                    ])
 
-                        Toggle("Enable background Curator", isOn: $cfgEnabled)
-                        Toggle("LLM consolidation pass (opt-in — merges overlapping skills using aux model)", isOn: $cfgConsolidate)
-                        Toggle("Automatic rollback snapshots before runs", isOn: $cfgBackupEnabled)
-                        Toggle("Prune unused built-in skills", isOn: $cfgPruneBuiltins)
-
-                        HStack(alignment: .top, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Review interval (hours)").font(.caption).foregroundStyle(.secondary)
-                                TextField("168", text: $cfgIntervalHours)
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Min idle before run (hours)").font(.caption).foregroundStyle(.secondary)
-                                TextField("2", text: $cfgMinIdleHours)
-                            }
-                        }
-
-                        HStack(alignment: .top, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Mark stale after (days)").font(.caption).foregroundStyle(.secondary)
-                                TextField("14", text: $cfgStaleAfterDays)
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Archive after (days)").font(.caption).foregroundStyle(.secondary)
-                                TextField("30", text: $cfgArchiveAfterDays)
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Snapshots to keep").font(.caption).foregroundStyle(.secondary)
-                                TextField("2", text: $cfgBackupKeep)
-                            }
-                        }
-
-                        HStack(spacing: 8) {
-                            Button("Save for \(snap.name)") { saveConfig(snap, applyToAll: false) }
-                                .buttonStyle(RoomControlStyle(primary: true))
-                                .disabled(busy)
-                            if data.agents.count > 1 {
-                                Button("Apply to all agents") { confirming = .applyAll }
+                    if tab == "skills" {
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(spacing: 8) {
+                                TextField("Filter skills by name…", text: $searchText)
+                                Button(filter == "all" ? "Filter" : "Filter: \(filterDisplayLabel)") {
+                                    showFilter.toggle()
+                                }.buttonStyle(RoomControlStyle(primary: filter != "all"))
+                                if filter != "all" {
+                                    Button("Clear") { filter = "all" }.buttonStyle(RoomControlStyle())
+                                }
+                                if snap.counts.unmanaged > 0 && data.hermesInstalled {
+                                    Button("Adopt all (\(snap.counts.unmanaged))") {
+                                        confirming = .adoptAll(snap.counts.unmanaged)
+                                    }
                                     .buttonStyle(RoomControlStyle())
                                     .disabled(busy)
+                                }
+                            }
+                            .padding(14)
+
+                            if showFilter {
+                                Divider()
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    SquareSegments(
+                                        label: "Skill filter",
+                                        selection: $filter,
+                                        options: [
+                                            ("all", "All (\(snap.counts.total))"),
+                                            ("managed", "Managed (\(snap.counts.managed))"),
+                                            ("unmanaged", "Unmanaged (\(snap.counts.unmanaged))"),
+                                            ("pinned", "Pinned (\(snap.counts.pinned))"),
+                                            ("locked", "Locked (\(snap.counts.locked))"),
+                                            ("archived", "Archived (\(snap.counts.archived))"),
+                                        ]
+                                    )
+                                }
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                            }
+
+                            Divider()
+                            let visible = filteredSkills(snap)
+                            if visible.isEmpty {
+                                Text("No skills match this filter.").font(.caption).foregroundStyle(.secondary).padding(14)
+                            } else {
+                                ForEach(Array(visible.prefix(80).enumerated()), id: \.element.id) { index, s in
+                                    if index > 0 { Divider() }
+                                    CuratorSkillRow(
+                                        skill: s,
+                                        hermesInstalled: data.hermesInstalled,
+                                        busy: busy,
+                                        lastActiveText: formatIso(s.lastActivityAt),
+                                        onAction: { action in skillAction(snap, skill: s.name, action: action) },
+                                        onArchive: { confirming = .archiveSkill(s.name) }
+                                    )
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
+                                }
                             }
                         }
-                    }
-                    .padding(14)
-                    .detailSurface()
-
-                    // Skills section
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("# Skills (\(snap.counts.total))")
+                        .detailSurface()
+                    } else if tab == "settings" {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("# Schedule & lifecycle (\(snap.name))")
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(.secondary)
-                            Spacer()
-                            if snap.counts.unmanaged > 0 && data.hermesInstalled {
-                                Button("Adopt all unmanaged (\(snap.counts.unmanaged))") {
-                                    confirming = .adoptAll(snap.counts.unmanaged)
-                                }
-                                .buttonStyle(RoomControlStyle())
-                                .disabled(busy)
-                            }
-                        }
 
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            SquareSegments(
-                                label: "Skill filter",
-                                selection: $filter,
-                                options: [
-                                    ("all", "All (\(snap.counts.total))"),
-                                    ("managed", "Managed (\(snap.counts.managed))"),
-                                    ("unmanaged", "Unmanaged (\(snap.counts.unmanaged))"),
-                                    ("pinned", "Pinned (\(snap.counts.pinned))"),
-                                    ("locked", "Locked (\(snap.counts.locked))"),
-                                    ("archived", "Archived (\(snap.counts.archived))"),
-                                ]
-                            )
-                        }
+                            Toggle("Enable background Curator", isOn: $cfgEnabled)
+                            Toggle("LLM consolidation pass (opt-in — merges overlapping skills)", isOn: $cfgConsolidate)
+                            Toggle("Automatic rollback snapshots before runs", isOn: $cfgBackupEnabled)
+                            Toggle("Prune unused built-in skills", isOn: $cfgPruneBuiltins)
 
-                        TextField("Filter skills by name…", text: $searchText)
+                            Divider()
 
-                        let visible = filteredSkills(snap)
-                        if visible.isEmpty {
-                            Text("No skills match this filter.").font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(visible.prefix(80)) { s in
-                                HStack(alignment: .center, spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack(spacing: 6) {
-                                            Text(s.name).font(.system(size: 13, weight: .medium))
-                                            badge(s.state, highlight: s.state == "stale")
-                                            badge(s.provenance)
-                                            if s.unmanaged { badge("unmanaged") }
-                                            if s.pinned { badge("pinned", highlight: true) }
-                                            if s.locked { badge("locked") }
+                            DisclosureGroup("Timing & retention thresholds") {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("Review interval (hours)").font(.caption).foregroundStyle(.secondary)
+                                            TextField("168", text: $cfgIntervalHours)
                                         }
-                                        Text("Uses: \(s.useCount) · Views: \(s.viewCount) · Patches: \(s.patchCount) · Last active: \(formatIso(s.lastActivityAt))")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 8)
-                                    HStack(spacing: 6) {
-                                        if s.state == "archived" {
-                                            Button("Restore") { skillAction(snap, skill: s.name, action: "restore") }
-                                                .buttonStyle(RoomControlStyle(primary: true))
-                                                .disabled(busy || !data.hermesInstalled)
-                                        } else {
-                                            Button(s.pinned ? "Unpin" : "Pin") {
-                                                skillAction(snap, skill: s.name, action: s.pinned ? "unpin" : "pin")
-                                            }
-                                            .buttonStyle(RoomControlStyle(primary: s.pinned))
-                                            .disabled(busy)
-
-                                            Button(s.locked ? "Unlock" : "Lock") {
-                                                skillAction(snap, skill: s.name, action: s.locked ? "unlock" : "lock")
-                                            }
-                                            .buttonStyle(RoomControlStyle(primary: s.locked))
-                                            .disabled(busy)
-
-                                            if s.unmanaged {
-                                                Button("Adopt") { skillAction(snap, skill: s.name, action: "adopt") }
-                                                    .buttonStyle(RoomControlStyle())
-                                                    .disabled(busy)
-                                            }
-                                            if s.provenance != "bundled" && s.provenance != "hub" && data.hermesInstalled {
-                                                Button("Archive") { confirming = .archiveSkill(s.name) }
-                                                    .buttonStyle(RoomControlStyle())
-                                                    .disabled(busy)
-                                            }
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("Min idle before run (hours)").font(.caption).foregroundStyle(.secondary)
+                                            TextField("2", text: $cfgMinIdleHours)
                                         }
                                     }
-                                }
-                                .padding(.vertical, 4)
-                                Divider()
-                            }
-                        }
-                    }
-                    .padding(14)
-                    .detailSurface()
-
-                    // Rollback snapshots
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("# Rollback Snapshots (\(snap.backups.count))")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                        if snap.backups.isEmpty {
-                            Text("No snapshots yet. Take a snapshot above or run Curator to create one automatically.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(snap.backups) { b in
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(b.id).font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                                        Text("Reason: \(b.reason) · \(b.skillFiles) \(b.skillFiles == 1 ? "file" : "files") · \(formatBytes(b.archiveBytes)) · \(formatIso(b.createdAt))")
-                                            .font(.caption).foregroundStyle(.secondary)
+                                    HStack(alignment: .top, spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("Mark stale after (days)").font(.caption).foregroundStyle(.secondary)
+                                            TextField("14", text: $cfgStaleAfterDays)
+                                        }
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("Archive after (days)").font(.caption).foregroundStyle(.secondary)
+                                            TextField("30", text: $cfgArchiveAfterDays)
+                                        }
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("Snapshots to keep").font(.caption).foregroundStyle(.secondary)
+                                            TextField("2", text: $cfgBackupKeep)
+                                        }
                                     }
-                                    Spacer()
-                                    Button("Rollback") { confirming = .rollbackBackup(b.id) }
+                                }.padding(.top, 8)
+                            }
+
+                            HStack(spacing: 8) {
+                                Button("Save for \(snap.name)") { saveConfig(snap, applyToAll: false) }
+                                    .buttonStyle(RoomControlStyle(primary: true))
+                                    .disabled(busy)
+                                if data.agents.count > 1 {
+                                    Button("Apply to all agents") { confirming = .applyAll }
                                         .buttonStyle(RoomControlStyle())
-                                        .disabled(busy || !data.hermesInstalled)
+                                        .disabled(busy)
                                 }
-                                .padding(.vertical, 3)
-                                Divider()
                             }
                         }
-                    }
-                    .padding(14)
-                    .detailSurface()
-
-                    // Audit Ledger
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("# Audit Ledger (\(snap.ledger.count))")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                        if snap.ledger.isEmpty {
-                            Text("No skill mutations recorded in the ledger yet.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(snap.ledger) { entry in
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text("\(entry.action) · \(entry.skill)").font(.system(size: 12.5, weight: .medium))
-                                            badge(entry.actor, highlight: entry.actor == "curator")
-                                            Text(entry.id).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary)
+                        .padding(14)
+                        .detailSurface()
+                    } else {
+                        // Rollback snapshots
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack {
+                                Text("# Rollback snapshots (\(snap.backups.count))")
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Take snapshot") { takeBackup(snap) }
+                                    .buttonStyle(RoomControlStyle())
+                                    .disabled(busy || !data.hermesInstalled)
+                            }
+                            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+                            if snap.backups.isEmpty {
+                                Text("No snapshots yet. Take a snapshot or run Curator to create one automatically.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 14).padding(.bottom, 12)
+                            } else {
+                                ForEach(Array(snap.backups.enumerated()), id: \.element.id) { index, b in
+                                    Divider()
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(b.id).font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                                            Text("Reason: \(b.reason) · \(b.skillFiles) \(b.skillFiles == 1 ? "file" : "files") · \(formatBytes(b.archiveBytes)) · \(formatIso(b.createdAt))")
+                                                .font(.caption).foregroundStyle(.secondary)
                                         }
-                                        Text(entry.detail.map { "\(formatIso(entry.ts)) · \($0)" } ?? formatIso(entry.ts))
-                                            .font(.caption).foregroundStyle(.secondary)
+                                        Spacer()
+                                        Button("Rollback") { confirming = .rollbackBackup(b.id) }
+                                            .buttonStyle(RoomControlStyle())
+                                            .disabled(busy || !data.hermesInstalled)
                                     }
-                                    Spacer()
-                                    Button("Undo") { confirming = .rollbackEntry(entry.id, entry.skill) }
-                                        .buttonStyle(RoomControlStyle())
-                                        .disabled(busy || !data.hermesInstalled)
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
                                 }
-                                .padding(.vertical, 3)
-                                Divider()
                             }
                         }
+                        .detailSurface()
+
+                        // Audit Ledger
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("# Audit ledger (\(snap.ledger.count))")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+                            if snap.ledger.isEmpty {
+                                Text("No skill mutations recorded in the ledger yet.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 14).padding(.bottom, 12)
+                            } else {
+                                ForEach(Array(snap.ledger.enumerated()), id: \.element.id) { index, entry in
+                                    Divider()
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 6) {
+                                                Text("\(entry.action) · \(entry.skill)").font(.system(size: 12.5, weight: .medium))
+                                                badge(entry.actor, highlight: entry.actor == "curator")
+                                                Text(entry.id).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary)
+                                            }
+                                            Text(entry.detail.map { "\(formatIso(entry.ts)) · \($0)" } ?? formatIso(entry.ts))
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Button("Undo") { confirming = .rollbackEntry(entry.id, entry.skill) }
+                                            .buttonStyle(RoomControlStyle())
+                                            .disabled(busy || !data.hermesInstalled)
+                                    }
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
+                                }
+                            }
+                        }
+                        .detailSurface()
                     }
-                    .padding(14)
-                    .detailSurface()
                 } else if overview != nil {
                     Text("No agents exist yet. Create an agent first to use Curator.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -741,6 +741,7 @@ struct CuratorSettingsView: View {
                 }
             }
             .padding(2)
+            .padding(.bottom, 24)
         }
         .task { await load() }
         .confirmationDialog(
@@ -760,6 +761,63 @@ struct CuratorSettingsView: View {
             }
         } message: { item in
             Text(item.message)
+        }
+    }
+}
+
+private struct CuratorSkillRow: View {
+    let skill: CuratorSkillInfoDTO
+    let hermesInstalled: Bool
+    let busy: Bool
+    let lastActiveText: String
+    let onAction: (String) -> Void
+    let onArchive: () -> Void
+    @State private var menuOpen = false
+
+    private func badge(_ text: String, highlight: Bool = false) -> some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(highlight ? Color.canvas : Color.secondary)
+            .background(highlight ? Color.primary : Color.floating)
+            .border(Color.primary.opacity(highlight ? 0.9 : 0.22))
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(skill.name).font(.system(size: 13, weight: .medium))
+                    if skill.state != "active" { badge(skill.state, highlight: skill.state == "stale") }
+                    badge(skill.provenance)
+                    if skill.unmanaged { badge("unmanaged") }
+                    if skill.pinned { badge("pinned", highlight: true) }
+                    if skill.locked { badge("locked") }
+                }
+                Text("Uses: \(skill.useCount) · Views: \(skill.viewCount) · Patches: \(skill.patchCount) · Last active: \(lastActiveText)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if skill.state == "archived" {
+                Button("Restore") { onAction("restore") }
+                    .buttonStyle(RoomControlStyle(primary: true))
+                    .disabled(busy || !hermesInstalled)
+            } else {
+                Button("⋯") { menuOpen.toggle() }
+                    .buttonStyle(RoomControlStyle())
+                    .accessibilityLabel("Actions for \(skill.name)")
+                    .actionPanel(skill.name, isPresented: $menuOpen, alignTrailing: true) {
+                        PanelAction(skill.pinned ? "Unpin" : "Pin") { onAction(skill.pinned ? "unpin" : "pin") }.disabled(busy)
+                        PanelAction(skill.locked ? "Unlock" : "Lock") { onAction(skill.locked ? "unlock" : "lock") }.disabled(busy)
+                        if skill.unmanaged {
+                            PanelAction("Adopt") { onAction("adopt") }.disabled(busy)
+                        }
+                        if skill.provenance != "bundled" && skill.provenance != "hub" && hermesInstalled {
+                            PanelAction.divider
+                            PanelAction("Archive", role: .destructive) { onArchive() }.disabled(busy)
+                        }
+                    }
+            }
         }
     }
 }

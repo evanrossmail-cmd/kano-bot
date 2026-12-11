@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Laptop, Radio, RefreshCw, Server, Smartphone, Terminal, Wifi } from 'lucide-react';
+import { ChevronDown, ChevronRight, Laptop, Plus, Radio, RefreshCw, Server, Smartphone, Terminal, Wifi, X } from 'lucide-react';
 import type { DevicesOverview, RemoteDevice, RemoteDeviceKind, TailscalePeer } from '@shared/types';
 import { Choices } from '../../components/Choices';
 import { Async, Badge, Button, ConfirmButton, Empty, Field, Notice, Section } from '../../components/ui';
@@ -40,25 +40,30 @@ function statusTone(status: RemoteDevice['lastStatus']): 'ok' | 'warn' | 'error'
   return 'neutral';
 }
 
+const EMPTY_FORM = {
+  name: '',
+  kind: 'mac' as RemoteDeviceKind,
+  host: '',
+  port: '22',
+  username: '',
+  sshKeyPath: '',
+  workspacePath: '',
+  notes: '',
+  allowShell: true,
+  allowFiles: true,
+};
+
 export function DevicesSettings() {
   const data = useLoad(() => api.get<DevicesOverview>('/devices'), [], ['devices']);
   const act = useAction();
   const [error, setError] = useState<string | null>(null);
   const [pingResult, setPingResult] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [localLabel, setLocalLabel] = useState(() => getClientDevice().name);
-
-  const [form, setForm] = useState({
-    name: '',
-    kind: 'mac' as RemoteDeviceKind,
-    host: '',
-    port: '22',
-    username: '',
-    sshKeyPath: '',
-    workspacePath: '',
-    notes: '',
-    allowShell: true,
-    allowFiles: true,
-  });
+  const [renaming, setRenaming] = useState(false);
+  const [showPair, setShowPair] = useState(false);
+  const [showAdvancedPair, setShowAdvancedPair] = useState(false);
+  const [openDevice, setOpenDevice] = useState<string | null>(null);
+  const [form, setForm] = useState(EMPTY_FORM);
 
   const call = (fn: () => Promise<unknown>) =>
     act.run(async () => {
@@ -82,18 +87,9 @@ export function DevicesSettings() {
         allowShell: form.allowShell,
         allowFiles: form.allowFiles,
       });
-      setForm({
-        name: '',
-        kind: 'mac',
-        host: '',
-        port: '22',
-        username: '',
-        sshKeyPath: '',
-        workspacePath: '',
-        notes: '',
-        allowShell: true,
-        allowFiles: true,
-      });
+      setForm(EMPTY_FORM);
+      setShowPair(false);
+      setShowAdvancedPair(false);
       useStore.getState().notify('Remote device paired');
     });
   };
@@ -109,7 +105,8 @@ export function DevicesSettings() {
       port: '22',
       notes: peer.os ? `Tailscale peer (${peer.os})` : 'Tailscale peer',
     }));
-    useStore.getState().notify(`Pre-filled ${peer.hostname} below — verify SSH username and click Pair`);
+    setShowPair(true);
+    useStore.getState().notify(`Pre-filled ${peer.hostname} — verify SSH username and click Pair`);
   };
 
   const testSsh = (dev: RemoteDevice) => {
@@ -146,328 +143,403 @@ export function DevicesSettings() {
     e.preventDefault();
     const updated = setClientDeviceName(localLabel);
     setLocalLabel(updated.name);
+    setRenaming(false);
     useStore.getState().notify(`Device renamed to "${updated.name}". Reload to update across connected devices.`);
   };
 
   const localId = getClientDevice().id;
 
   return (
-    <Async state={data}>{(d) => (
-      <>
-        <Section
-          title="Cross-device mesh"
-          hint="Agents can run commands, read and write files, move attachments, and push links or clipboard items across this host, your VM, paired Tailscale/SSH machines, and your live browsers/Mac app."
-          action={<Button size="sm" icon={<RefreshCw size={13} />} onClick={() => data.reload()}>Refresh</Button>}
-        >
-          <div className="device-host-card">
-            <div className="device-host-card__row">
-              <Server size={15} />
+    <Async state={data}>{(d) => {
+      const unpairedPeers = d.tailscale.peers.filter((p) => !p.alreadyPaired);
+      return (
+        <>
+          <div className="clean-bar">
+            <div className="status-pill">
+              <span className="status-dot" />
+              <Server size={13} />
               <b>{d.host.hostname}</b>
-              <Badge tone="ok">Host</Badge>
-              <span className="muted">{d.host.platform}/{d.host.arch} · user <code>{d.host.user}</code></span>
-            </div>
-            <div className="device-host-card__row">
-              <Wifi size={15} />
-              <span>Tailscale:</span>
+              <span className="muted">{d.host.platform}/{d.host.arch} · <code>{d.host.user}</code></span>
+              <span className="muted">·</span>
+              <Wifi size={13} />
               {d.tailscale.running ? (
                 <>
                   <Badge tone="ok">{d.tailscale.backendState}</Badge>
                   {d.tailscale.self?.dnsName && <code>{d.tailscale.self.dnsName}</code>}
-                  {d.tailscale.self?.ips?.[0] && <span className="muted">({d.tailscale.self.ips[0]})</span>}
                 </>
               ) : d.tailscale.installed ? (
-                <Badge tone="warn">{d.tailscale.backendState || 'Stopped'}</Badge>
+                <Badge tone="warn">{d.tailscale.backendState || 'Tailscale stopped'}</Badge>
               ) : (
-                <Badge>Not installed</Badge>
+                <Badge>No Tailscale</Badge>
               )}
             </div>
-            {d.host.publicUrl && (
-              <div className="device-host-card__row">
-                <span className="muted">URL: <code>{d.host.publicUrl}</code></span>
-              </div>
-            )}
+            <div className="rowitem__actions">
+              <Button size="sm" variant="ghost" onClick={() => setRenaming((v) => !v)}>
+                {renaming ? 'Cancel rename' : 'Rename this device'}
+              </Button>
+              <Button size="sm" icon={<RefreshCw size={13} />} onClick={() => data.reload()}>Refresh</Button>
+            </div>
           </div>
 
-          <form className="inline-form" onSubmit={saveLocalLabel} style={{ marginTop: 10 }}>
-            <input
-              className="text-input"
-              value={localLabel}
-              onChange={(e) => setLocalLabel(e.target.value)}
-              placeholder="Name this browser or device"
-              maxLength={80}
-              aria-label="This device name"
-            />
-            <Button type="submit" size="sm">Rename this device</Button>
-          </form>
-        </Section>
+          {d.host.publicUrl && (
+            <p className="muted" style={{ marginTop: 0 }}>Reachable URL: <code>{d.host.publicUrl}</code></p>
+          )}
 
-        {error && <Notice tone="error">{error}</Notice>}
+          {renaming && (
+            <form className="clean-composer" onSubmit={saveLocalLabel}>
+              <div className="inline-form">
+                <input
+                  className="text-input"
+                  value={localLabel}
+                  onChange={(e) => setLocalLabel(e.target.value)}
+                  placeholder="Name this browser or device"
+                  maxLength={80}
+                  aria-label="This device name"
+                  autoFocus
+                />
+                <Button type="submit" size="sm" variant="primary">Save name</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setRenaming(false)}>Cancel</Button>
+              </div>
+            </form>
+          )}
 
-        <Section
-          title={`Live connected clients (${d.clients.length})`}
-          hint="Every browser, phone, and macOS app currently connected to Kano. Agents can hand off links, clipboard snippets, and notifications directly to any of them."
-        >
-          {d.clients.length === 0 ? (
-            <Empty icon={<Smartphone size={24} />} title="No live clients detected" />
-          ) : (
-            <ul className="rows">
-              {d.clients.map((c) => (
-                <li key={c.id} className="rowitem">
-                  <div className="rowitem__main">
-                    <b>
-                      {c.name}{' '}
-                      {c.id === localId && <Badge tone="ok">This device</Badge>}
-                    </b>
-                    <span>
-                      <code>{c.platform}</code> · connected {ago(c.connectedAt)} · active {ago(c.lastSeenAt)}
-                    </span>
-                  </div>
-                  <Button size="sm" icon={<Radio size={12} />} busy={act.busy} onClick={() => pingClient(c.id, c.name)}>
-                    Test ping
+          {error && <Notice tone="error">{error}</Notice>}
+
+          <Section
+            title={`Paired remote machines (${d.remoteDevices.length})`}
+            hint="SSH and Tailscale SSH hosts agents can run commands on and transfer files with."
+            action={
+              <Button
+                size="sm"
+                variant={showPair ? 'ghost' : 'primary'}
+                icon={showPair ? <X size={13} /> : <Plus size={13} />}
+                onClick={() => setShowPair((v) => !v)}
+              >
+                {showPair ? 'Cancel' : 'Pair machine'}
+              </Button>
+            }
+          >
+            {showPair && (
+              <form className="clean-composer" onSubmit={addDevice}>
+                <div className="grid2">
+                  <Field label="Device name">
+                    <input
+                      className="text-input"
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      maxLength={80}
+                      required
+                      placeholder="MacBook Pro"
+                      autoFocus
+                    />
+                  </Field>
+                  <Field label="Kind">
+                    <Choices value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as RemoteDeviceKind })}>
+                      {Object.entries(KIND_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                    </Choices>
+                  </Field>
+                  <Field label="Host or Tailscale DNS">
+                    <input
+                      className="text-input"
+                      value={form.host}
+                      onChange={(e) => setForm({ ...form, host: e.target.value })}
+                      maxLength={253}
+                      required
+                      spellCheck={false}
+                      placeholder="macbook.tailnet.ts.net or 100.x.y.z"
+                    />
+                  </Field>
+                  <Field label="SSH username">
+                    <input
+                      className="text-input"
+                      value={form.username}
+                      onChange={(e) => setForm({ ...form, username: e.target.value })}
+                      maxLength={64}
+                      spellCheck={false}
+                      placeholder={d.host.user}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grants">
+                  <span>Permissions:</span>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={form.allowShell}
+                      onChange={(e) => setForm({ ...form, allowShell: e.target.checked })}
+                    />{' '}
+                    Shell commands
+                  </label>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={form.allowFiles}
+                      onChange={(e) => setForm({ ...form, allowFiles: e.target.checked })}
+                    />{' '}
+                    Files &amp; transfers
+                  </label>
+                </div>
+
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setShowAdvancedPair((v) => !v)}
+                  >
+                    {showAdvancedPair ? 'Hide SSH options' : '+ SSH port, key path, workspace & notes'}
                   </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
+                </div>
 
-        <Section
-          title={`Paired remote machines (${d.remoteDevices.length})`}
-          hint="Machines reachable over SSH or Tailscale SSH (non-interactive key auth). Agents use device_exec, device_read_file, device_write_file, and device_transfer_file to work seamlessly across them."
-        >
-          {d.remoteDevices.length === 0 ? (
-            <Empty icon={<Laptop size={24} />} title="No remote machines paired yet">
-              Pair another Mac, Linux workstation, or VPS over Tailscale or SSH so Kano agents can work across all your devices.
-            </Empty>
-          ) : (
-            <ul className="rows">
-              {d.remoteDevices.map((dev) => (
-                <li key={dev.id} className="rowitem rowitem--stack">
-                  <div className="rowitem__line">
-                    <div className="rowitem__main">
-                      <b>
-                        {dev.name}{' '}
-                        <Badge tone={statusTone(dev.lastStatus)}>{STATUS_LABELS[dev.lastStatus] ?? dev.lastStatus}</Badge>{' '}
-                        <Badge>{KIND_LABELS[dev.kind] ?? dev.kind}</Badge>
-                      </b>
-                      <span>
-                        <code>{dev.username ? `${dev.username}@` : ''}{dev.host}{dev.port !== 22 ? `:${dev.port}` : ''}</code>
-                        {dev.workspacePath ? ` · cwd ${dev.workspacePath}` : ''}
-                        {dev.lastSeenAt ? ` · seen ${ago(dev.lastSeenAt)}` : ''}
-                      </span>
-                      {dev.notes && <span className="muted">{dev.notes}</span>}
-                      {dev.lastError && <span className="device-err">{dev.lastError}</span>}
-                      {pingResult[dev.id] && (
-                        <span className={pingResult[dev.id].ok ? 'muted' : 'device-err'}>
-                          {pingResult[dev.id].text}
-                        </span>
-                      )}
+                {showAdvancedPair && (
+                  <>
+                    <div className="grid2">
+                      <Field label="SSH port">
+                        <input
+                          className="text-input"
+                          value={form.port}
+                          onChange={(e) => setForm({ ...form, port: e.target.value })}
+                          inputMode="numeric"
+                          placeholder="22"
+                        />
+                      </Field>
+                      <Field label="SSH key path (optional)">
+                        <input
+                          className="text-input"
+                          value={form.sshKeyPath}
+                          onChange={(e) => setForm({ ...form, sshKeyPath: e.target.value })}
+                          maxLength={300}
+                          spellCheck={false}
+                          placeholder="~/.ssh/id_ed25519"
+                        />
+                      </Field>
                     </div>
-                    <div className="rowitem__actions">
-                      <Button size="sm" icon={<Terminal size={12} />} busy={act.busy} onClick={() => testSsh(dev)}>
-                        Test SSH
-                      </Button>
-                      <ConfirmButton
-                        variant="ghost"
-                        confirm="Remove device"
-                        busy={act.busy}
-                        onConfirm={() => call(() => api.del(`/devices/${dev.id}`))}
+                    <div className="grid2">
+                      <Field label="Default workspace path">
+                        <input
+                          className="text-input"
+                          value={form.workspacePath}
+                          onChange={(e) => setForm({ ...form, workspacePath: e.target.value })}
+                          maxLength={300}
+                          spellCheck={false}
+                          placeholder="~/projects"
+                        />
+                      </Field>
+                      <Field label="Notes">
+                        <input
+                          className="text-input"
+                          value={form.notes}
+                          onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                          maxLength={500}
+                          placeholder="Laptop with Xcode, GPU server, etc."
+                        />
+                      </Field>
+                    </div>
+                  </>
+                )}
+
+                <div className="form__row">
+                  <Button variant="primary" size="sm" type="submit" busy={act.busy} disabled={!form.name.trim() || !form.host.trim()}>
+                    Pair remote machine
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setShowPair(false)}>Cancel</Button>
+                </div>
+              </form>
+            )}
+
+            {d.remoteDevices.length === 0 ? (
+              <Empty icon={<Laptop size={22} />} title="No remote machines paired">
+                Pair another Mac, Linux workstation, or VPS over Tailscale or SSH.
+              </Empty>
+            ) : (
+              <ul className="compact-list">
+                {d.remoteDevices.map((dev) => {
+                  const isOpen = openDevice === dev.id;
+                  const ping = pingResult[dev.id];
+                  return (
+                    <li key={dev.id} className="compact-row">
+                      <div
+                        className="compact-row__head compact-row__head--clickable"
+                        onClick={() => setOpenDevice(isOpen ? null : dev.id)}
                       >
-                        Remove
-                      </ConfirmButton>
-                    </div>
-                  </div>
-                  <div className="grants">
-                    <span>Agent access:</span>
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        checked={dev.allowShell}
-                        disabled={act.busy}
-                        onChange={(e) => call(() => api.patch(`/devices/${dev.id}`, { allowShell: e.target.checked }))}
-                      />{' '}
-                      Run shell commands
-                    </label>
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        checked={dev.allowFiles}
-                        disabled={act.busy}
-                        onChange={(e) => call(() => api.patch(`/devices/${dev.id}`, { allowFiles: e.target.checked }))}
-                      />{' '}
-                      Read / write / transfer files
-                    </label>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+                        <div className="compact-row__main">
+                          <div className="compact-row__title">
+                            {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                            <b>{dev.name}</b>
+                            <Badge tone={statusTone(dev.lastStatus)}>{STATUS_LABELS[dev.lastStatus] ?? dev.lastStatus}</Badge>
+                            <Badge>{KIND_LABELS[dev.kind] ?? dev.kind}</Badge>
+                          </div>
+                          <div className="compact-row__meta">
+                            <code>{dev.username ? `${dev.username}@` : ''}{dev.host}{dev.port !== 22 ? `:${dev.port}` : ''}</code>
+                            {dev.lastSeenAt ? ` · seen ${ago(dev.lastSeenAt)}` : ''}
+                            {ping && (
+                              <span className={ping.ok ? '' : 'device-err'}> · {ping.text}</span>
+                            )}
+                            {!ping && dev.lastError && <span className="device-err"> · {dev.lastError}</span>}
+                          </div>
+                        </div>
+                        <div className="compact-row__right" onClick={(e) => e.stopPropagation()}>
+                          <Button size="sm" icon={<Terminal size={12} />} busy={act.busy} onClick={() => testSsh(dev)}>
+                            Test SSH
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setOpenDevice(isOpen ? null : dev.id)}>
+                            {isOpen ? 'Done' : 'Manage'}
+                          </Button>
+                        </div>
+                      </div>
 
-          {d.tailscale.peers.length > 0 && (
-            <div className="device-peers">
-              <div className="autonomy-sub__title">Discovered on Tailscale</div>
-              <ul className="rows">
-                {d.tailscale.peers.map((p) => (
-                  <li key={p.id} className="rowitem">
-                    <div className="rowitem__main">
-                      <b>
-                        {p.hostname}{' '}
-                        <Badge tone={p.online ? 'ok' : 'neutral'}>{p.online ? 'Online' : 'Offline'}</Badge>
-                        {p.alreadyPaired && <Badge tone="ok">Paired</Badge>}
-                      </b>
-                      <span>
-                        <code>{p.dnsName || p.ips[0]}</code>
-                        {p.os ? ` · ${p.os}` : ''}
-                      </span>
+                      {isOpen && (
+                        <div className="compact-row__drawer">
+                          {dev.workspacePath && (
+                            <div className="compact-row__meta">Default workspace: <code>{dev.workspacePath}</code></div>
+                          )}
+                          {dev.notes && <div className="compact-row__meta">{dev.notes}</div>}
+                          <div className="grants">
+                            <span>Agent access:</span>
+                            <label className="check">
+                              <input
+                                type="checkbox"
+                                checked={dev.allowShell}
+                                disabled={act.busy}
+                                onChange={(e) => call(() => api.patch(`/devices/${dev.id}`, { allowShell: e.target.checked }))}
+                              />{' '}
+                              Run shell commands
+                            </label>
+                            <label className="check">
+                              <input
+                                type="checkbox"
+                                checked={dev.allowFiles}
+                                disabled={act.busy}
+                                onChange={(e) => call(() => api.patch(`/devices/${dev.id}`, { allowFiles: e.target.checked }))}
+                              />{' '}
+                              Read / write / transfer files
+                            </label>
+                          </div>
+                          <div className="compact-row__foot">
+                            <ConfirmButton
+                              variant="ghost"
+                              confirm="Remove device"
+                              busy={act.busy}
+                              onConfirm={() => call(() => api.del(`/devices/${dev.id}`))}
+                            >
+                              Remove machine
+                            </ConfirmButton>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {d.tailscale.peers.length > 0 && (
+              <details className="autonomy-more" open={unpairedPeers.length > 0 && d.remoteDevices.length === 0}>
+                <summary>
+                  Discovered on Tailscale ({d.tailscale.peers.length}{unpairedPeers.length > 0 ? `, ${unpairedPeers.length} unpaired` : ''})
+                </summary>
+                <ul className="compact-list" style={{ marginTop: 8 }}>
+                  {d.tailscale.peers.map((p) => (
+                    <li key={p.id} className="compact-row">
+                      <div className="compact-row__head">
+                        <div className="compact-row__main">
+                          <div className="compact-row__title">
+                            <b>{p.hostname}</b>
+                            <Badge tone={p.online ? 'ok' : 'neutral'}>{p.online ? 'Online' : 'Offline'}</Badge>
+                            {p.alreadyPaired && <Badge tone="ok">Paired</Badge>}
+                          </div>
+                          <div className="compact-row__meta">
+                            <code>{p.dnsName || p.ips[0]}</code>
+                            {p.os ? ` · ${p.os}` : ''}
+                          </div>
+                        </div>
+                        {!p.alreadyPaired && (
+                          <div className="compact-row__right">
+                            <Button size="sm" onClick={() => pairTailscalePeer(p, d.host.user)}>
+                              Pre-fill
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </Section>
+
+          <Section
+            title={`Live clients (${d.clients.length})`}
+            hint="Browsers, phones, and macOS apps currently connected for link, clipboard, and notification handoff."
+          >
+            {d.clients.length === 0 ? (
+              <Empty icon={<Smartphone size={22} />} title="No live clients detected" />
+            ) : (
+              <ul className="compact-list">
+                {d.clients.map((c) => (
+                  <li key={c.id} className="compact-row">
+                    <div className="compact-row__head">
+                      <div className="compact-row__main">
+                        <div className="compact-row__title">
+                          <b>{c.name}</b>
+                          {c.id === localId && <Badge tone="ok">This device</Badge>}
+                        </div>
+                        <div className="compact-row__meta">
+                          <code>{c.platform}</code> · connected {ago(c.connectedAt)} · active {ago(c.lastSeenAt)}
+                        </div>
+                      </div>
+                      <div className="compact-row__right">
+                        <Button size="sm" icon={<Radio size={12} />} busy={act.busy} onClick={() => pingClient(c.id, c.name)}>
+                          Test ping
+                        </Button>
+                      </div>
                     </div>
-                    {!p.alreadyPaired && (
-                      <Button size="sm" onClick={() => pairTailscalePeer(p, d.host.user)}>
-                        Pre-fill to pair
-                      </Button>
-                    )}
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
+            )}
+          </Section>
 
-          <form className="form form--card" onSubmit={addDevice} style={{ marginTop: 12 }}>
-            <div className="grid2">
-              <Field label="Device name">
-                <input
-                  className="text-input"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  maxLength={80}
-                  required
-                  placeholder="MacBook Pro"
-                />
-              </Field>
-              <Field label="Kind">
-                <Choices value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as RemoteDeviceKind })}>
-                  {Object.entries(KIND_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </Choices>
-              </Field>
-              <Field label="Host or Tailscale DNS">
-                <input
-                  className="text-input"
-                  value={form.host}
-                  onChange={(e) => setForm({ ...form, host: e.target.value })}
-                  maxLength={253}
-                  required
-                  spellCheck={false}
-                  placeholder="macbook.tailnet.ts.net or 100.x.y.z"
-                />
-              </Field>
-              <Field label="SSH username">
-                <input
-                  className="text-input"
-                  value={form.username}
-                  onChange={(e) => setForm({ ...form, username: e.target.value })}
-                  maxLength={64}
-                  spellCheck={false}
-                  placeholder={d.host.user}
-                />
-              </Field>
-              <Field label="SSH port">
-                <input
-                  className="text-input"
-                  value={form.port}
-                  onChange={(e) => setForm({ ...form, port: e.target.value })}
-                  inputMode="numeric"
-                  placeholder="22"
-                />
-              </Field>
-              <Field label="SSH key path (optional)">
-                <input
-                  className="text-input"
-                  value={form.sshKeyPath}
-                  onChange={(e) => setForm({ ...form, sshKeyPath: e.target.value })}
-                  maxLength={300}
-                  spellCheck={false}
-                  placeholder="~/.ssh/id_ed25519 (leave empty for default / Tailscale SSH)"
-                />
-              </Field>
+          <details className="autonomy-more">
+            <summary>Signed-in sessions ({d.sessions.length})</summary>
+            <div style={{ marginTop: 8 }}>
+              {d.sessions.length === 0 ? (
+                <p className="muted">No active sessions found.</p>
+              ) : (
+                <ul className="compact-list">
+                  {d.sessions.map((s) => (
+                    <li key={s.id} className="compact-row">
+                      <div className="compact-row__head">
+                        <div className="compact-row__main">
+                          <div className="compact-row__title">
+                            <b>{s.label || 'Browser session'}</b>
+                            {s.current && <Badge tone="ok">Current</Badge>}
+                          </div>
+                          <div className="compact-row__meta">Signed in {ago(s.createdAt)}</div>
+                        </div>
+                        {!s.current && (
+                          <div className="compact-row__right">
+                            <ConfirmButton
+                              variant="ghost"
+                              confirm="Revoke session"
+                              busy={act.busy}
+                              onConfirm={() => call(() => api.del(`/devices/sessions/${s.id}`))}
+                            >
+                              Sign out
+                            </ConfirmButton>
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-            <Field label="Default workspace path (optional)">
-              <input
-                className="text-input"
-                value={form.workspacePath}
-                onChange={(e) => setForm({ ...form, workspacePath: e.target.value })}
-                maxLength={300}
-                spellCheck={false}
-                placeholder="~/projects"
-              />
-            </Field>
-            <Field label="Notes (optional)">
-              <input
-                className="text-input"
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                maxLength={500}
-                placeholder="Laptop with Xcode, GPU server, etc."
-              />
-            </Field>
-            <div className="grants">
-              <span>Permissions:</span>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={form.allowShell}
-                  onChange={(e) => setForm({ ...form, allowShell: e.target.checked })}
-                />{' '}
-                Allow shell commands
-              </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={form.allowFiles}
-                  onChange={(e) => setForm({ ...form, allowFiles: e.target.checked })}
-                />{' '}
-                Allow file read/write/transfer
-              </label>
-            </div>
-            <div className="form__row">
-              <Button variant="primary" type="submit" busy={act.busy} disabled={!form.name.trim() || !form.host.trim()}>
-                Pair remote machine
-              </Button>
-            </div>
-          </form>
-        </Section>
-
-        <Section
-          title={`Signed-in sessions (${d.sessions.length})`}
-          hint="Active sessions authorized to access this Kano host. Revoke any device you no longer use."
-        >
-          {d.sessions.length === 0 ? (
-            <p className="muted">No active sessions found.</p>
-          ) : (
-            <ul className="rows">
-              {d.sessions.map((s) => (
-                <li key={s.id} className="rowitem">
-                  <div className="rowitem__main">
-                    <b>
-                      {s.label || 'Browser session'}{' '}
-                      {s.current && <Badge tone="ok">Current session</Badge>}
-                    </b>
-                    <span>Signed in {ago(s.createdAt)}</span>
-                  </div>
-                  {!s.current && (
-                    <ConfirmButton
-                      variant="ghost"
-                      confirm="Revoke session"
-                      busy={act.busy}
-                      onConfirm={() => call(() => api.del(`/devices/sessions/${s.id}`))}
-                    >
-                      Sign out
-                    </ConfirmButton>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-      </>
-    )}</Async>
+          </details>
+        </>
+      );
+    }}</Async>
   );
 }
+

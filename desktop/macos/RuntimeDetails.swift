@@ -8,6 +8,7 @@ struct RuntimeDetails:View {
     @State private var updateInfo:Value?
     @State private var logs:String?
     @State private var source = "kano"
+    @State private var tab = "status"
     @State private var confirm:String?
     @State private var note = ""
     @State private var busy = false
@@ -34,75 +35,166 @@ struct RuntimeDetails:View {
             if (error as NSError).code == 409 { confirm = "update-force" }
         }
     }
-    var body:some View {
-        VStack(alignment:.leading,spacing:12) {
-            let runtime = report["hermes"]
-            LabeledContent("Hermes version",value:runtime.string("version"))
-            Text(runtime["pinMatches"].display == "true" ? "Matches pinned " + runtime.string("pinnedTag") : "Expected " + runtime.string("pinnedTag")).font(.caption)
-            Text(runtime.string("commit")).font(.caption.monospaced()).textSelection(.enabled)
-            LabeledContent("Gateway",value:runtime.string("gateway"))
-            Button("Restart Hermes gateway") { confirm = "restart" }
-            if let u = updateInfo {
-                VStack(alignment:.leading,spacing:8) {
-                    Text("Server Updates (GitHub)").font(.headline)
-                    let branch = u.string("branch")
-                    let commit = u.string("commit")
-                    let remote = u.string("remoteUrl")
-                    let behind = Int(Double(u["behindCount"].display) ?? 0)
-                    let dirty = u["dirty"].display == "true"
-                    LabeledContent("Branch / commit",value:(branch.isEmpty ? "–" : branch) + " · " + (commit.isEmpty ? "–" : commit))
-                    LabeledContent("Remote",value:remote.isEmpty ? "Not connected" : remote)
-                    LabeledContent("Status",value:behind > 0 ? "\(behind) update(s) ready (\(u.string("latestCommit")))" : (remote.isEmpty ? "Local repo" : "Up to date"))
-                    if dirty { Text("Server has uncommitted local edits.").font(.caption).foregroundStyle(.orange) }
-                    Text("Updates only pull code & rebuild; your API keys, Connected Apps, chats, and Vault in ~/.kanobot are never touched.").font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing:8) {
-                        Button("Check for updates") {
-                            run {
-                                let fresh:Value = try await model.request("runtime/update/check",[:])
-                                updateInfo = fresh
-                                let b = Int(Double(fresh["behindCount"].display) ?? 0)
-                                note = b > 0 ? "\(b) update(s) ready on GitHub (\(fresh.string("latestCommit")))." : "Server is up to date (\(fresh.string("commit")))."
-                            }
-                        }.disabled(remote.isEmpty)
-                        Button(behind > 0 ? "Update & restart (\(behind) new)" : "Pull, rebuild & restart") {
-                            confirm = "update"
-                        }.disabled(remote.isEmpty || dirty || u["updating"].display == "true")
-                    }
-                }.roomCard()
+    @ViewBuilder
+    private func agentRow(_ agent:Value) -> some View {
+        let ok = agent["reachable"].display == "true"
+        let modelLine = "\(agent.string("provider")) / \(agent.string("model"))"
+        let bridgeLine = agent["bridgeEnabled"].display == "true" ? "Kano tools connected" : "Kano tools unavailable"
+        let errLine = agent.string("error")
+        DisclosureGroup {
+            VStack(alignment:.leading,spacing:4) {
+                Text(modelLine).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(bridgeLine).font(.caption).foregroundStyle(.secondary)
+                if !errLine.isEmpty { Text(errLine).font(.caption).foregroundStyle(.red) }
+            }.padding(.top,4)
+        } label: {
+            HStack(spacing:8) {
+                Text(agent.string("name")).font(.system(size:13,weight:.medium))
+                Text(agent.string("profile")).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(ok ? "Reachable" : "Unreachable").font(.caption.monospaced()).foregroundStyle(ok ? Color.secondary : Color.red)
             }
-            ForEach(Array(report["agents"].elements.enumerated()),id:\.offset) { _, agent in
-                DisclosureGroup(agent.string("name") + " · " + agent.string("profile")) {
-                    Text(agent.string("provider") + " / " + agent.string("model"))
-                    Text(agent["reachable"].display == "true" ? "Reachable" : "Unreachable")
-                    Text(agent["bridgeEnabled"].display == "true" ? "Kano tools connected" : "Kano tools unavailable")
-                    if !agent.string("error").isEmpty { Text(agent.string("error")) }
+        }.padding(.horizontal,14).padding(.vertical,10)
+    }
+
+    @ViewBuilder
+    private var statusTab:some View {
+        let runtime = report["hermes"]
+        let agents = report["agents"].elements
+        let pinMatches = runtime["pinMatches"].display == "true"
+        let pinLine = (pinMatches ? "Matches pinned " : "Expected ") + runtime.string("pinnedTag")
+        let commitText = runtime.string("commit")
+
+        VStack(alignment:.leading,spacing:8) {
+            HStack(alignment:.center) {
+                VStack(alignment:.leading,spacing:2) {
+                    Text("# Hermes gateway").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
+                    HStack(spacing:8) {
+                        Text(runtime.string("version").isEmpty ? "Hermes" : runtime.string("version")).font(.system(size:14,weight:.semibold,design:.monospaced))
+                        Text(runtime.string("gateway")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button("Restart gateway") { confirm = "restart" }.buttonStyle(RoomControlStyle())
+            }
+            Text(pinLine).font(.caption).foregroundStyle(.secondary)
+            if !commitText.isEmpty {
+                Text(commitText).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+        }.padding(14).detailSurface()
+
+        VStack(alignment:.leading,spacing:0) {
+            Text("# Agents (\(agents.count))").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
+                .padding(.horizontal,14).padding(.top,12).padding(.bottom,8)
+            if agents.isEmpty {
+                Text("No agents registered.").font(.caption).foregroundStyle(.secondary).padding(.horizontal,14).padding(.bottom,12)
+            } else {
+                ForEach(Array(agents.enumerated()),id:\.offset) { index, agent in
+                    if index > 0 { Divider() }
+                    agentRow(agent)
                 }
             }
-            DisclosureGroup("Kano Bot") {
+        }.detailSurface()
+
+        DisclosureGroup("Kano Bot installation") {
+            VStack(alignment:.leading,spacing:6) {
                 LabeledContent("Version",value:report["kano"].string("version"))
                 LabeledContent("Timezone",value:report["kano"].string("timezone"))
                 let sec = report["secrets"]
                 if !sec.string("backend").isEmpty {
-                    LabeledContent("Secret storage",value:sec.string("backend") + " (" + sec["encryptedCount"].display + " keys)")
+                    let secValue = "\(sec.string("backend")) (\(sec["encryptedCount"].display) keys)"
+                    LabeledContent("Secret storage",value:secValue)
                 }
-                Text(report["kano"].string("home")).textSelection(.enabled)
-                ForEach(report["integrations"].elements,id:\.identifier) { row in LabeledContent(row.string("name"),value:row.string("health")) }
-            }
-            DisclosureGroup("Logs") {
-                SquareChoices(label:"Log",selection:$source,options:[("kano","Kano Bot"),("gateway","Hermes gateway")]).onChange(of:source) { _,_ in logs = nil }
+                Text(report["kano"].string("home")).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                ForEach(report["integrations"].elements,id:\.identifier) { row in
+                    LabeledContent(row.string("name"),value:row.string("health"))
+                }
+            }.padding(.top,6)
+        }.padding(14).detailSurface()
+
+        if let existing {
+            DisclosureGroup("Another Hermes on this Mac") {
+                VStack(alignment:.leading,spacing:8) {
+                    Text(existing.string("note")).font(.caption).foregroundStyle(.secondary)
+                    Text(existing.string("home")).font(.caption.monospaced()).textSelection(.enabled)
+                    if !existing["memoryFiles"].elements.isEmpty {
+                        Button("Back up and import memory notes") { confirm = "import" }.buttonStyle(RoomControlStyle())
+                    }
+                }.padding(.top,6)
+            }.padding(14).detailSurface()
+        }
+    }
+
+    @ViewBuilder
+    private var updatesTab:some View {
+        if let u = updateInfo {
+            let branch = u.string("branch")
+            let commit = u.string("commit")
+            let remote = u.string("remoteUrl")
+            let behind = Int(Double(u["behindCount"].display) ?? 0)
+            let dirty = u["dirty"].display == "true"
+            let branchCommit = "\(branch.isEmpty ? "–" : branch) · \(commit.isEmpty ? "–" : commit)"
+            let statusValue = behind > 0 ? "\(behind) update(s) ready (\(u.string("latestCommit")))" : (remote.isEmpty ? "Local repo" : "Up to date")
+            VStack(alignment:.leading,spacing:8) {
+                Text("# Server updates (GitHub)").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
+                LabeledContent("Branch / commit",value:branchCommit)
+                LabeledContent("Remote",value:remote.isEmpty ? "Not connected" : remote)
+                LabeledContent("Status",value:statusValue)
+                if dirty { Text("Server has uncommitted local edits.").font(.caption).foregroundStyle(.orange) }
+                Text("Updates only pull code & rebuild; your API keys, Connected Apps, chats, and Vault in ~/.kanobot are never touched.").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing:8) {
+                    Button("Check for updates") {
+                        run {
+                            let fresh:Value = try await model.request("runtime/update/check",[:])
+                            updateInfo = fresh
+                            let b = Int(Double(fresh["behindCount"].display) ?? 0)
+                            note = b > 0 ? "\(b) update(s) ready on GitHub (\(fresh.string("latestCommit")))." : "Server is up to date (\(fresh.string("commit")))."
+                        }
+                    }.buttonStyle(RoomControlStyle()).disabled(remote.isEmpty)
+                    Button(behind > 0 ? "Update & restart (\(behind) new)" : "Pull, rebuild & restart") {
+                        confirm = "update"
+                    }.buttonStyle(RoomControlStyle(primary:behind > 0)).disabled(remote.isEmpty || dirty || u["updating"].display == "true")
+                }
+            }.padding(14).detailSurface()
+        }
+
+        VStack(alignment:.leading,spacing:10) {
+            Text("# Logs").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
+            HStack(spacing:10) {
+                SquareSegments(label:"Log source",selection:$source,options:[("kano","Kano Bot"),("gateway","Hermes gateway")])
+                    .onChange(of:source) { _,_ in logs = nil }
+                Spacer()
                 Button("Read recent log") { run {
                     let r:Value = try await model.request("runtime/logs?which=" + source)
                     logs = r.string("text").isEmpty ? "No log entries." : r.string("text")
-                } }
-                if let logs { Text(logs).font(.caption.monospaced()).textSelection(.enabled) }
+                } }.buttonStyle(RoomControlStyle())
             }
-            if let existing {
-                DisclosureGroup("Another Hermes on this Mac") {
-                    Text(existing.string("note")); Text(existing.string("home")).textSelection(.enabled)
-                    if !existing["memoryFiles"].elements.isEmpty { Button("Back up and import memory notes") { confirm = "import" } }
-                }
+            if let logs {
+                Text(logs).font(.caption.monospaced()).textSelection(.enabled)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(10).background(Color.canvas).border(Color.primary.opacity(0.18))
             }
-            if !note.isEmpty { Text(note).textSelection(.enabled) }
+        }.padding(14).detailSurface()
+    }
+
+    var body:some View {
+        let behindCount = Int(Double(updateInfo?["behindCount"].display ?? "0") ?? 0)
+        let updatesLabel = behindCount > 0 ? "Updates (\(behindCount)) & Logs" : "Updates & Logs"
+        VStack(alignment:.leading,spacing:12) {
+            SquareSegments(label:"Runtime view",selection:$tab,options:[
+                ("status","Status & Agents"),
+                ("updates",updatesLabel)
+            ])
+
+            if !note.isEmpty {
+                Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+
+            if tab == "status" {
+                statusTab
+            } else {
+                updatesTab
+            }
         }.disabled(busy).task {
             do { existing = try await model.request("runtime/existing-hermes") } catch { if !Task.isCancelled { note = error.localizedDescription } }
             updateInfo = try? await model.request("runtime/update")

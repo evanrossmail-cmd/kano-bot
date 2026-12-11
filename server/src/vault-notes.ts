@@ -414,11 +414,34 @@ function resolveProjectIdForNote(rel: string, fm: Record<string, unknown>): stri
   return null;
 }
 
+function buildTargetIndexFromDb(): Map<string, string[]> {
+  const rows = db.prepare('SELECT path, title, aliases_json FROM vault_index').all() as { path: string; title: string; aliases_json: string }[];
+  if (!rows.length) return buildTargetIndex(loadAllVaultNotes().notes);
+  const map = new Map<string, string[]>();
+  const add = (key: string, p: string) => {
+    const k = key.trim().toLowerCase().replace(/\.md$/, '');
+    if (!k) return;
+    const list = map.get(k) ?? [];
+    if (!list.includes(p)) list.push(p);
+    map.set(k, list);
+  };
+  for (const r of rows) {
+    add(r.path, r.path);
+    add(path.basename(r.path, '.md'), r.path);
+    add(r.title, r.path);
+    try {
+      const aliases = JSON.parse(r.aliases_json || '[]');
+      if (Array.isArray(aliases)) for (const a of aliases) if (typeof a === 'string') add(a, r.path);
+    } catch { /* ignore */ }
+  }
+  return map;
+}
+
 /**
  * Incrementally index one vault file into SQLite (vault_index, vault_links, vault_fts)
  * and queue loop-free Hindsight document indexing when its SHA-256 changed.
  */
-export async function indexSingleVaultFile(relPath: string, opts: { syncHindsight?: boolean } = {}): Promise<boolean> {
+export async function indexSingleVaultFile(relPath: string, opts: { syncHindsight?: boolean; targetIndex?: Map<string, string[]> } = {}): Promise<boolean> {
   let rel: string;
   try { rel = normalizeVaultPath(relPath); } catch { return false; }
   const abs = absVaultPath(rel);
@@ -482,9 +505,9 @@ export async function indexSingleVaultFile(relPath: string, opts: { syncHindsigh
   db.prepare('INSERT INTO vault_fts(title, body, tags, path, folder) VALUES (?,?,?,?,?)')
     .run(note.title, content, note.tags.join(' '), rel, note.folder);
 
-  // Update vault_links incrementally
+  // Update vault_links incrementally without rescanning the entire vault disk tree
   db.prepare('DELETE FROM vault_links WHERE from_path=?').run(rel);
-  const targetIndex = buildTargetIndex(loadAllVaultNotes().notes);
+  const targetIndex = opts.targetIndex ?? buildTargetIndexFromDb();
   const linkStmt = db.prepare('INSERT OR IGNORE INTO vault_links(from_path, to_target, resolved_path, kind) VALUES (?,?,?,?)');
   for (const wl of note.wikilinks) {
     const key = wl.trim().toLowerCase().replace(/\.md$/, '');
@@ -493,6 +516,26 @@ export async function indexSingleVaultFile(relPath: string, opts: { syncHindsigh
   }
   for (const emb of note.embeds) {
     linkStmt.run(rel, emb, `Attachments/${path.basename(emb)}`, 'embed');
+  }
+
+  // Resolve any previously-dangling incoming wikilinks that now point to this note
+  const selfKeys = new Set<string>();
+  const addSelfKey = (k: string) => {
+    const norm = k.trim().toLowerCase().replace(/\.md$/, '');
+    if (!norm) return;
+    selfKeys.add(norm);
+    selfKeys.add(`${norm}.md`);
+  };
+  addSelfKey(rel);
+  addSelfKey(path.basename(rel, '.md'));
+  addSelfKey(note.title);
+  for (const a of note.aliases) addSelfKey(a);
+  if (selfKeys.size > 0) {
+    db.prepare(`
+      UPDATE vault_links SET resolved_path = ?
+      WHERE resolved_path IS NULL AND kind = 'wikilink' AND from_path != ?
+        AND lower(trim(to_target)) IN (SELECT value FROM json_each(?))
+    `).run(rel, rel, JSON.stringify([...selfKeys]));
   }
 
   invalidateRecallCache();
@@ -548,7 +591,8 @@ export async function removeVaultFileFromIndex(rel: string): Promise<void> {
   const existing = db.prepare('SELECT hindsight_doc_id, hindsight_bank FROM vault_index WHERE path=?').get(rel) as any;
   db.prepare('DELETE FROM vault_index WHERE path=?').run(rel);
   db.prepare('DELETE FROM vault_fts WHERE path=?').run(rel);
-  db.prepare('DELETE FROM vault_links WHERE from_path=? OR resolved_path=?').run(rel, rel);
+  db.prepare('DELETE FROM vault_links WHERE from_path=?').run(rel);
+  db.prepare('UPDATE vault_links SET resolved_path=NULL WHERE resolved_path=?').run(rel);
   invalidateRecallCache();
 
   if (existing?.hindsight_doc_id && existing?.hindsight_bank && (await hindsightProvider.isAvailable())) {
@@ -577,9 +621,10 @@ export async function syncVaultIndex(opts: { syncHindsight?: boolean } = {}): Pr
     }
   }
 
+  const { targetIndex } = loadAllVaultNotes();
   let indexed = 0;
   for (const rel of files) {
-    const changed = await indexSingleVaultFile(rel, opts);
+    const changed = await indexSingleVaultFile(rel, { ...opts, targetIndex });
     if (changed) indexed += 1;
   }
 
@@ -698,20 +743,35 @@ export function listVaultNotes(opts: { folder?: string; tag?: string; projectId?
 export function readVaultNote(relPath: string): VaultNote | null {
   let rel: string;
   try { rel = normalizeVaultPath(relPath); } catch { return null; }
+  const root = path.resolve(vaultRoot());
   const abs = absVaultPath(rel);
   if (!fs.existsSync(abs)) return null;
   const stat = fs.lstatSync(abs);
   if (stat.isSymbolicLink() || !stat.isFile()) return null;
   if (stat.size > MAX_NOTE_BYTES) throw new Error('Vault note is too large to open (over 1 MB).');
-  const { notes, backlinkMap } = loadAllVaultNotes();
-  const hit = notes.find((n) => n.path === rel);
-  if (hit) return { ...hit, backlinks: backlinkMap.get(rel) ?? [] };
-  const content = fs.readFileSync(abs, 'utf8');
-  return { ...parseNote(rel, content, stat), backlinks: backlinkMap.get(rel) ?? [] };
+
+  const cacheKey = `${root}\0${rel}`;
+  const cached = noteCache.get(cacheKey);
+  let parsed: VaultNote & { frontmatter: Record<string, unknown>; embeds: string[]; markdownLinks: string[] };
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    parsed = cached.note;
+  } else {
+    const content = fs.readFileSync(abs, 'utf8');
+    parsed = parseNote(rel, content, stat);
+    noteCache.set(cacheKey, { mtimeMs: stat.mtimeMs, size: stat.size, note: parsed });
+  }
+
+  const indexedCount = Number((db.prepare('SELECT COUNT(*) AS n FROM vault_index').get() as any)?.n ?? 0);
+  if (indexedCount > 0) {
+    const backlinks = (db.prepare("SELECT DISTINCT from_path FROM vault_links WHERE resolved_path=? AND kind='wikilink' ORDER BY from_path").all(rel) as { from_path: string }[]).map((r) => r.from_path);
+    return { ...parsed, backlinks };
+  }
+  const { backlinkMap } = loadAllVaultNotes();
+  return { ...parsed, backlinks: backlinkMap.get(rel) ?? [] };
 }
 
 export function resolveVaultNotePath(ref: string): string | null {
-  const { targetIndex } = loadAllVaultNotes();
+  const targetIndex = buildTargetIndexFromDb();
   const key = ref.trim().toLowerCase().replace(/\.md$/, '');
   return targetIndex.get(key)?.[0] ?? null;
 }
@@ -872,26 +932,30 @@ export function listVaultFolders(): string[] {
 }
 
 export function relatedVaultNotes(relPath: string, limit = 8): Array<{ path: string; title: string; reason: string; score: number }> {
-  const note = readVaultNote(relPath);
+  const { notes, backlinkMap, targetIndex } = loadAllVaultNotes();
+  let rel: string;
+  try { rel = normalizeVaultPath(relPath); } catch { return []; }
+  const note = notes.find((n) => n.path === rel);
   if (!note) return [];
-  const all = listVaultNotes();
+  const byPath = new Map(notes.map((n) => [n.path, n]));
   const out = new Map<string, { path: string; title: string; reason: string; score: number }>();
 
-  for (const bl of note.backlinks) {
-    const target = all.find((n) => n.path === bl);
+  for (const bl of backlinkMap.get(rel) ?? []) {
+    const target = byPath.get(bl);
     if (target) out.set(bl, { path: bl, title: target.title, reason: 'Backlink', score: 3 });
   }
   for (const wl of note.wikilinks) {
-    const resolved = resolveVaultNotePath(wl);
+    const key = wl.trim().toLowerCase().replace(/\.md$/, '');
+    const resolved = targetIndex.get(key)?.[0] ?? null;
     if (!resolved || resolved === note.path) continue;
-    const target = all.find((n) => n.path === resolved);
+    const target = byPath.get(resolved);
     if (target) {
       const prev = out.get(resolved);
       out.set(resolved, { path: resolved, title: target.title, reason: prev ? 'Mutual link' : 'Wikilink', score: (prev?.score ?? 0) + 3 });
     }
   }
   const tagSet = new Set(note.tags);
-  for (const other of all) {
+  for (const other of notes) {
     if (other.path === note.path) continue;
     const sharedTags = other.tags.filter((t) => tagSet.has(t));
     const sameFolder = note.folder && other.folder === note.folder;
@@ -934,11 +998,17 @@ export function saveVaultAttachment(filename: string, data: Buffer): VaultAttach
   return { name: clean, path: `Attachments/${clean}`, sizeBytes: st.size, updatedAt: Math.round(st.mtimeMs) };
 }
 
-export function readVaultAttachment(filename: string): { path: string; data: Buffer } | null {
+export function resolveVaultAttachmentPath(filename: string): { rel: string; abs: string } | null {
   const clean = normalizeAttachmentName(filename);
   const abs = path.join(vaultRoot(), 'Attachments', clean);
   if (!fs.existsSync(abs) || fs.lstatSync(abs).isSymbolicLink()) return null;
-  return { path: `Attachments/${clean}`, data: fs.readFileSync(abs) };
+  return { rel: `Attachments/${clean}`, abs };
+}
+
+export function readVaultAttachment(filename: string): { path: string; data: Buffer } | null {
+  const hit = resolveVaultAttachmentPath(filename);
+  if (!hit) return null;
+  return { path: hit.rel, data: fs.readFileSync(hit.abs) };
 }
 
 export function exportVaultBundle(folder?: string): { exportedAt: string; root: string; notes: Array<{ path: string; content: string; updatedAt: number }> } {
@@ -993,20 +1063,18 @@ export function searchVaultNotes(query: string, limit = 15): { path: string; tit
         ORDER BY rank ASC
         LIMIT ?
       `).all(ftsQ, limit) as any[];
-      if (rows.length) {
-        return rows.map((r) => {
-          let tags: string[] = [];
-          try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
-          return {
-            path: r.path,
-            title: r.title,
-            summary: r.excerpt ?? '',
-            tags,
-            excerpt: String(r.snip || r.excerpt || '').replace(/\s+/g, ' ').trim(),
-            score: Number((10 / (1 + Math.max(0, -Number(r.rank ?? 0) * 0.1 + 0.2))).toFixed(2)),
-          };
-        });
-      }
+      return rows.map((r) => {
+        let tags: string[] = [];
+        try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
+        return {
+          path: r.path,
+          title: r.title,
+          summary: r.excerpt ?? '',
+          tags,
+          excerpt: String(r.snip || r.excerpt || '').replace(/\s+/g, ' ').trim(),
+          score: Number((10 / (1 + Math.max(0, -Number(r.rank ?? 0) * 0.1 + 0.2))).toFixed(2)),
+        };
+      });
     } catch { /* fallback below */ }
   }
 

@@ -1,15 +1,16 @@
 import fs from 'node:fs';
 import { config } from './config.js';
 import { clearLiveForAgent, ensureMainChat, listAllChatsByAgent, listChats } from './chats.js';
-import { db, getSetting, now } from './db.js';
+import { db, deleteSetting, getSetting, now, setSetting } from './db.js';
 import { hub } from './lib/hub.js';
 import { newId, safeEqual, sha256 } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { evictHermesClient } from './hermes/client.js';
 import { profileChanged } from './hermes/gateway.js';
-import { defaultSoul, deleteProfile, profileNameFor, syncProfile, touchProfileEnv, writeSoul, readSoul } from './hermes/profiles.js';
+import { defaultSoul, deleteProfile, presetSoulSection, profileNameFor, syncProfile, touchProfileEnv, writeSoul, readSoul } from './hermes/profiles.js';
 import { effectiveOrchestrator } from './orchestrator.js';
 import { effectiveAutonomy } from './policy.js';
+import { presetById, presetForRole } from './presets.js';
 import { AGENT_COLORS, AVATAR_SHAPES, type Agent, type AgentColor, type AvatarShape, type Chat, type Effort, type ExecTarget } from './types.js';
 
 /** Hermes toolsets a new agent starts with. Nothing here can touch this Mac's files or shell. */
@@ -68,6 +69,10 @@ export function toAgent(r: any): Agent {
 
 export const getAgentRow = (id: string) => db.prepare('SELECT * FROM agents WHERE id=?').get(id) as any;
 export const getAgent = (id: string): Agent | null => { const r = getAgentRow(id); return r ? toAgent(r) : null; };
+/** Lightweight agent lookup without loading all chats or latest previews. */
+export const getAgentCore = (id: string): Agent | null => { const r = getAgentRow(id); return r ? toAgentCore(r) : null; };
+export const listAgentsCore = (): Agent[] =>
+  (db.prepare('SELECT * FROM agents ORDER BY is_main DESC, pinned DESC, sort ASC, created_at ASC').all() as any[]).map(toAgentCore);
 export const agentByProfile = (profile: string): Agent | null => { const r = db.prepare('SELECT * FROM agents WHERE profile=?').get(profile) as any; return r ? toAgent(r) : null; };
 
 export function listAgentsAndChats(): { agents: Agent[]; chats: Record<string, Chat[]> } {
@@ -80,7 +85,10 @@ export function listAgentsAndChats(): { agents: Agent[]; chats: Record<string, C
 }
 
 export const listAgents = (): Agent[] => listAgentsAndChats().agents;
-export const mainAgent = (): Agent | null => listAgents().find((a) => a.isMain) ?? null;
+export const mainAgent = (): Agent | null => {
+  const r = db.prepare('SELECT * FROM agents WHERE is_main=1 LIMIT 1').get() as any;
+  return r ? toAgent(r) : null;
+};
 export const agentToolsets = (id: string): string[] => JSON.parse(getAgentRow(id)?.toolsets ?? '[]');
 
 /** Resolves a bridge call to the agent whose profile holds this token. */
@@ -117,6 +125,20 @@ function effectiveToolsets(r: any): string[] {
   return [...set];
 }
 
+/**
+ * An agent made before presets existed, or whose role was later set to a preset's (such as Bob, "Coder"), gets that
+ * preset's working habits appended to its SOUL.md once. Recorded per agent and preset, so a section the owner deletes
+ * stays deleted.
+ */
+function addPresetHabits(r: any) {
+  const preset = presetForRole(r.role);
+  if (!preset?.habits.length || getSetting<string>(`presetHabits:${r.id}`, '') === preset.id) return;
+  const soul = readSoul(r.profile);
+  const section = presetSoulSection(r.role);
+  if (soul && section.length && !soul.includes(section[1])) writeSoul(r.profile, `${soul.trimEnd()}\n${section.join('\n')}\n`);
+  setSetting(`presetHabits:${r.id}`, preset.id);
+}
+
 /** Bring the Hermes profile in line with the agent row. Safe to call repeatedly. */
 export async function provisionAgent(id: string): Promise<Agent> {
   const r = getAgentRow(id);
@@ -142,6 +164,9 @@ export async function provisionAgent(id: string): Promise<Agent> {
     if (res.created) {
       const owner = db.prepare('SELECT name FROM owner WHERE id=1').get() as any;
       writeSoul(r.profile, defaultSoul(r.name, r.role, r.description, owner?.name ?? 'the owner'));
+      setSetting(`presetHabits:${r.id}`, presetForRole(r.role)?.id ?? '');
+    } else {
+      addPresetHabits(r);
     }
     const status = r.model ? 'ready' : 'needs_model';
     const detail = r.model ? null : 'Choose a provider and model for this agent.';
@@ -157,6 +182,8 @@ export async function provisionAgent(id: string): Promise<Agent> {
 export interface AgentInput {
   name: string; role?: string; description?: string; avatarShape?: string; avatarColor?: string;
   provider?: string; model?: string; effort?: string; isMain?: boolean; pinned?: boolean; execTarget?: ExecTarget;
+  /** A preset id from presets.ts: fills role, description, effort, execution scope and toolsets that were not given. */
+  preset?: string;
 }
 
 export async function createAgent(input: AgentInput): Promise<Agent> {
@@ -168,14 +195,18 @@ export async function createAgent(input: AgentInput): Promise<Agent> {
   const hasMain = !!db.prepare('SELECT 1 FROM agents WHERE is_main=1').get();
   const template = db.prepare('SELECT provider, model, effort FROM agents WHERE is_main=1').get() as any;
   const count = (db.prepare('SELECT COUNT(*) n FROM agents').get() as any).n;
+  const preset = presetById(input.preset);
+  const role = input.role?.trim() || preset?.role || '';
+  const description = input.description?.trim() || preset?.description || '';
+  const toolsets = [...new Set([...BASE_TOOLSETS, ...(preset?.extraToolsets ?? [])])];
   db.prepare(
     `INSERT INTO agents(id,profile,name,role,description,avatar_shape,avatar_color,is_main,pinned,sort,provider,model,effort,exec_target,toolsets,created_at,updated_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
-    id, profile, name, (input.role ?? '').slice(0, 80), (input.description ?? '').slice(0, 600), shape, color,
+    id, profile, name, role.slice(0, 80), description.slice(0, 600), shape, color,
     input.isMain && !hasMain ? 1 : 0, input.pinned ? 1 : 0, count,
-    input.provider ?? template?.provider ?? '', input.model ?? template?.model ?? '', input.effort ?? template?.effort ?? 'medium',
-    input.execTarget ?? 'remote', JSON.stringify(BASE_TOOLSETS), now(), now(),
+    input.provider ?? template?.provider ?? '', input.model ?? template?.model ?? '', input.effort ?? preset?.effort ?? template?.effort ?? 'medium',
+    input.execTarget ?? preset?.execTarget ?? 'remote', JSON.stringify(toolsets), now(), now(),
   );
   ensureMainChat(id);
   hub.emit({ type: 'roster' });
@@ -205,7 +236,7 @@ export async function updateAgent(id: string, p: Partial<AgentInput> & { voice?:
   if (p.effort !== undefined && EFFORTS.includes(p.effort as Effort) && p.effort !== r.effort) { set('effort', p.effort); reprovision = true; }
   if (p.execTarget !== undefined && ['remote', 'local', 'host', 'none'].includes(p.execTarget) && p.execTarget !== r.exec_target) { set('exec_target', p.execTarget); reprovision = true; }
   if (p.toolsets !== undefined) { set('toolsets', JSON.stringify(p.toolsets.filter((t) => /^[a-z0-9_-]{1,40}$/.test(t)))); reprovision = true; }
-  if (p.customBaseUrl !== undefined) { const { setSetting } = await import('./db.js'); setSetting(`customBaseUrl:${id}`, p.customBaseUrl); reprovision = true; }
+  if (p.customBaseUrl !== undefined) { setSetting(`customBaseUrl:${id}`, p.customBaseUrl); reprovision = true; }
   if (reprovision) return provisionAgent(id);
   emitAgent(id);
   return getAgent(id);
@@ -216,7 +247,7 @@ export async function deleteAgent(id: string): Promise<boolean> {
   if (!r || r.is_main) return false;
   const ownedChats = (db.prepare('SELECT id FROM chats WHERE agent_id=?').all(id) as { id: string }[]).map((c) => c.id);
   const attachPaths = ownedChats.length
-    ? (db.prepare(`SELECT path FROM attachments WHERE chat_id IN (${ownedChats.map(() => '?').join(',')})`).all(...ownedChats) as { path: string }[]).map((a) => a.path)
+    ? (db.prepare('SELECT path FROM attachments WHERE chat_id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ownedChats)) as { path: string }[]).map((a) => a.path)
     : [];
   db.transaction(() => {
     for (const cid of ownedChats) {
@@ -235,7 +266,9 @@ export async function deleteAgent(id: string): Promise<boolean> {
     db.prepare("DELETE FROM facts WHERE scope='agent' AND agent_id=?").run(id);
     db.prepare('DELETE FROM budgets WHERE agent_id=?').run(id);
     db.prepare('UPDATE goals SET agent_id=NULL WHERE agent_id=?').run(id);
-    db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run(`customBaseUrl:${id}`, `memory.rendered:${id}`);
+    deleteSetting(`customBaseUrl:${id}`);
+    deleteSetting(`presetHabits:${id}`);
+    deleteSetting(`memory.rendered:${id}`);
     db.prepare('DELETE FROM agents WHERE id=?').run(id);
   })();
   for (const p of attachPaths) { try { fs.unlinkSync(p); } catch { /* already gone */ } }

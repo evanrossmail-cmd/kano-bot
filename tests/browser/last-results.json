@@ -1,171 +1,171 @@
 {
-  "at": "2026-12-07T16:47:36.399Z",
+  "at": "2026-12-11T12:48:52.872Z",
   "node": "v22.23.1",
   "browser": "Google Chrome (Playwright)",
-  "passed": 27,
-  "failed": 0,
+  "passed": 4,
+  "failed": 23,
   "results": [
     {
       "name": "setup: first run asks for an owner and a passphrase, then opens the main agent",
       "ok": true,
       "detail": "owner created; main agent \"Kano\" with its permanent Main chat; test mode banner shown",
-      "ms": 1536
+      "ms": 2870
     },
     {
       "name": "chat: a message runs through Hermes; live activity shows under the pill; a weather card arrives",
       "ok": true,
-      "detail": "activity bubble said \"Thinking · 0s\"; card shows 8° for London; steps expand to the real tool call",
-      "ms": 1974
+      "detail": "activity bubble said \"Thinking · 0s\"; card shows 6° for London; steps expand to the real tool call",
+      "ms": 3209
     },
     {
       "name": "email card: edit, save, review, send once; the outbox holds exactly the reviewed text",
       "ok": true,
       "detail": "edited subject saved as v2; send needed a second confirmation; test outbox holds one email with the edited subject (no real mailbox involved)",
-      "ms": 591
+      "ms": 733
     },
     {
       "name": "agents: add a second agent with its own look; it answers straight away",
-      "ok": true,
-      "detail": "Scout created from the sidebar and replied on its first message",
-      "ms": 2544
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30126
     },
     {
       "name": "layout: the floating pill opens and closes the workspace and stays centred over the conversation",
-      "ok": true,
-      "detail": "pill opened the workspace, the close button and a second click on the pill each closed it; the pill stayed within 1.5px of the conversation's centre throughout",
-      "ms": 817
+      "ok": false,
+      "detail": "locator.boundingBox: Timeout 30000ms exceeded.",
+      "ms": 46257
     },
     {
       "name": "workspace tabs: a specialist chat opens beside Main as its own session; tabs open once, reorder and close",
-      "ok": true,
-      "detail": "\"Trip planning\" is session kano-chat_zckysb4Ck1cr, Main is kano-chat_8IOlrdNKxhVW; messages stayed in their own conversation; Tasks opened once; tabs reordered by menu and by dragging; the closed chat was still there to reopen",
-      "ms": 1631
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30007
     },
     {
       "name": "state: each agent keeps its own tabs and selected tab, across agents and across a reload",
-      "ok": true,
-      "detail": "Scout: Activity | Packing list | Tasks | Trip planning (Trip planning selected); Kano: Main | Terminal (Terminal selected); both restored after switching agents and after reloading the page",
-      "ms": 1621
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 935777
     },
     {
       "name": "workspace: Tasks, Computer and Terminal tabs show real state, including what is not set up",
-      "ok": true,
-      "detail": "task added; runs listed; Computer reports the local Linux backend as not set up and offers to set it up; an agent that asked for it got a setup card and nothing was provisioned; Terminal targets the agents' computer",
-      "ms": 1576
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 29984
     },
     {
       "name": "delegation: one agent asks another; the exchange opens as a conversation and closes back to the initiating chat",
-      "ok": true,
-      "detail": "answered request opened its own conversation and returned to the initiating chat",
-      "ms": 1223
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30015
     },
     {
       "name": "voice: without an xAI key the call explains what is missing instead of pretending",
-      "ok": true,
-      "detail": "microphone opened, then the call bar reported that voice needs an xAI key",
-      "ms": 457
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 840765
     },
     {
       "name": "pinning: pin from the agent menu, reorder pinned agents, and keep both across a reload",
-      "ok": true,
-      "detail": "Scout pinned from its menu; Quill created pinned and moved ahead of Scout; order Kano, Quill, Scout survived a reload; Quill unpinned and stayed unpinned; the main agent cannot be unpinned",
-      "ms": 3014
+      "ok": false,
+      "detail": "Scout starts unpinned",
+      "ms": 7
     },
     {
       "name": "navigation: Feed, Goals, Routines, Experiments and Brain sit at the bottom of the sidebar; Related opens from a goal and History is in Settings",
-      "ok": true,
-      "detail": "sidebar links: Feed, Goals, Routines, Experiments, Brain; Related opened from the goal's related work; History opened from Settings and lists recorded changes; a goal can be added",
-      "ms": 867
+      "ok": false,
+      "detail": "locator.waitFor: Timeout 30000ms exceeded.",
+      "ms": 30023
     },
     {
       "name": "connected apps: Kano Bot's own screen; the platform key behind it is set up separately and is not listed as an app",
-      "ok": true,
-      "detail": "Connected apps explains that the platform is not switched on and points to Settings → Platform, where the key is listed as \"Connected apps · provided by Composio\"; no app catalogue is invented; the server refuses a sign-in",
-      "ms": 408
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30008
     },
     {
       "name": "settings: computer, memory, usage and runtime show honest, live information",
-      "ok": true,
-      "detail": "computer settings show the local backend selected and not set up, with this Mac's capacity; the remembered fact shows scope and basis in Brain → Memories; usage has a chart and a labelled cost basis; runtime reports the pinned Hermes and each profile; pause shows a banner and resumes",
-      "ms": 1548
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30011
     },
     {
       "name": "approvals: a standing \"always ask\" rule produces an approval card bound to the exact action",
-      "ok": true,
-      "detail": "rule added in Settings; the agent paused with a waiting bubble and an approval card showing the payload; Allow once let exactly that through; rule removed",
-      "ms": 2226
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30010
     },
     {
       "name": "chat tools: attach a file, react to a message, find it again with search",
-      "ok": true,
-      "detail": "file attached and shown on the message; reaction added; search (opened with the keyboard) from another agent jumped back to the message",
-      "ms": 1362
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 167200
     },
     {
       "name": "group chat: several agents in one conversation, routed by @mention",
-      "ok": true,
-      "detail": "group created from the sidebar; a message mentioning @Scout was answered by Scout, labelled with its name; the pill opened the list of members",
-      "ms": 1115
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30004
     },
     {
       "name": "agent settings: profile, personality, model, skills and where it works",
-      "ok": true,
-      "detail": "role and colour saved; personality file shown; provider \"custom\" listed by Hermes; 44 skills listed; local execution asks for an explicit confirmation and was cancelled",
-      "ms": 2194
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30003
     },
     {
       "name": "runtime trace: the conversation can show what Hermes itself holds",
-      "ok": true,
-      "detail": "profile kanokano, session kano-chat_5jKCRkWkw89n, with tool calls in Hermes's own transcript",
-      "ms": 233
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30010
     },
     {
       "name": "memory: correct a remembered fact in Brain, then delete it",
-      "ok": true,
-      "detail": "fact corrected in Brain → Memories (the old wording kept as superseded history), then deleted",
-      "ms": 256
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30008
     },
     {
       "name": "routines, feed and history: create a routine, follow a topic, undo a change",
-      "ok": true,
-      "detail": "routine created in Hermes cron (Kano · 0 8 * * *), shown under Routines on the agent's Activity tab, and deleted; feed topic followed and removed; the \"Shopping\" document change was previewed and undone from Settings → History",
-      "ms": 1999
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30007
     },
     {
       "name": "dark theme: the same screen renders in dark",
-      "ok": true,
-      "detail": "dark theme applied and restored",
-      "ms": 995
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30008
     },
     {
       "name": "medium width: the workspace becomes a drawer over the conversation instead of a third column",
-      "ok": true,
-      "detail": "at 1040px the workspace slid over the conversation with a dimmed backdrop; Escape closed it",
-      "ms": 402
+      "ok": false,
+      "detail": "locator.click: Timeout 30000ms exceeded.",
+      "ms": 30010
     },
     {
       "name": "desktop: no page errors and no sideways scrolling",
       "ok": true,
       "detail": "clean",
-      "ms": 1
+      "ms": 2
     },
     {
       "name": "iPhone: sign in with the passphrase and see the agents",
-      "ok": true,
-      "detail": "wrong passphrase refused; signed in; the agent tiles are shown on their own",
-      "ms": 400
+      "ok": false,
+      "detail": "locator.waitFor: Timeout 30000ms exceeded.",
+      "ms": 30460
     },
     {
       "name": "iPhone: conversation, then the workspace as a full screen; state restored; a message can be sent",
-      "ok": true,
-      "detail": "chat only, then the workspace full screen with its tabs; Scout reopened on the tab it was left on; message sent and answered",
-      "ms": 2534
+      "ok": false,
+      "detail": "locator.tap: Timeout 30000ms exceeded.",
+      "ms": 31499
     },
     {
       "name": "iPhone: settings and sections fit the screen",
-      "ok": true,
-      "detail": "Connected apps, Usage, History and Computer fit a 390px screen without sideways scrolling; no page errors",
-      "ms": 537
+      "ok": false,
+      "detail": "locator.tap: Timeout 30000ms exceeded.",
+      "ms": 30001
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 let nextDiagram = 0;
+let mermaidReady = false;
 
 /**
  * Mermaid sizes its drawing with width="100%", which gives the image no natural width: inside a chat
@@ -15,9 +16,10 @@ export function withNaturalSize(svg: string): string {
   return svg.replace(/<svg\b([^>]*)>/, (_m, attrs: string) => `<svg${attrs.replace(/\s(?:width|height)="[^"]*"/g, '')} width="${width}" height="${height}">`);
 }
 
-export function Diagram({ source }: { source: string }) {
+export function Diagram({ source, streaming = false }: { source: string; streaming?: boolean }) {
   const [image, setImage] = useState('');
   useEffect(() => {
+    if (streaming) return;
     let disposed = false;
     let url = '';
     setImage('');
@@ -26,7 +28,10 @@ export function Diagram({ source }: { source: string }) {
       if (source.length > 24000 || /^\s*(?:---|%%\{|click\s)/im.test(source)) return;
       const { default: mermaid } = await import('mermaid');
       if (disposed) return;
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', flowchart: { htmlLabels: false }, htmlLabels: false, suppressErrorRendering: true });
+      if (!mermaidReady) {
+        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', flowchart: { htmlLabels: false }, htmlLabels: false, suppressErrorRendering: true });
+        mermaidReady = true;
+      }
       const { svg } = await mermaid.render('diagram-' + (++nextDiagram), source);
       if (!disposed) {
         url = URL.createObjectURL(new Blob([withNaturalSize(svg)], {type:'image/svg+xml'}));
@@ -35,6 +40,6 @@ export function Diagram({ source }: { source: string }) {
     }
     void draw().catch(() => {});
     return () => { disposed = true; if (url) URL.revokeObjectURL(url); };
-  }, [source]);
+  }, [source, streaming]);
   return image ? <img className="md-diagram" src={image} alt={source} /> : <code>{source}</code>;
 }

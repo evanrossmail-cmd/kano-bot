@@ -139,11 +139,50 @@ import WebKit
         print("PASS native agent workspace, exact specialist conversation and close")
         for room in ["Feed","Goals","Routines","Experiments"] {
             try await press(room,in:window)
-            let title = ["Feed":"Your briefing","Goals":"What’s your next step?","Routines":"Your day, in motion","Experiments":"A question. A few possibilities."][room]!
-            precondition(find(label:title,in:window) != nil,"Missing room heading " + title)
+            // Only the Feed still has a room heading; the others lead straight with their content.
+            if let title = ["Feed":"Your briefing"][room] { precondition(find(label:title,in:window) != nil,"Missing room heading " + title) }
         }
         recorder.cancel(); await recorder.value
         print("PASS native sidebar navigation through accessibility controls")
+        // Instructions & memory beside the chat, and a pinned app with its native window.kano bridge.
+        let contextHost = NSHostingView(rootView:AgentContextView(agent:owner).environmentObject(model))
+        window.contentView = contextHost
+        var instructionsShown = false
+        for _ in 0..<80 {
+            if views(NSTextView.self,in:contextHost).contains(where:{ $0.string.contains("You are " + owner.name) }) { instructionsShown = true; break }
+            try await Task.sleep(for:.milliseconds(100))
+        }
+        precondition(instructionsShown,"The Context tab shows the agent's instructions in an editor")
+        try await press("Show files",in:window)
+        if let view = window.contentView { try capture(view,name:"Context") }
+        let directive = "[[tool:show_artifact {\"title\":\"Native app\",\"kind\":\"html\",\"content\":\"<p id=p>ready</p>\"}]]"
+        let _:Receipt = try await model.request("chats/" + chat.id + "/messages",["text":directive])
+        var artifactSeq:Int?
+        for _ in 0..<90 {
+            let transcript:ChatSnapshot = try await model.request("chats/" + chat.id)
+            if let row = transcript.rows.last(where:{ $0.body.card == "artifact" && $0.body.title == "Native app" }) { artifactSeq = row.seq; break }
+            try await Task.sleep(for:.seconds(1))
+        }
+        guard let artifactSeq else { fatalError("The scripted model did not show the artifact") }
+        let pinnedApp:Value = try await model.request("chats/" + chat.id + "/rows/" + String(artifactSeq) + "/pin",[:])
+        let appHost = NSHostingView(rootView:PinnedAppView(appId:pinnedApp.identifier).environmentObject(model))
+        window.contentView = appHost
+        var appView:WKWebView?
+        for _ in 0..<100 {
+            if let view = views(WKWebView.self,in:appHost).first, (try? await view.evaluateJavaScript("document.getElementById('p') ? document.getElementById('p').textContent : ''")) as? String == "ready" { appView = view; break }
+            try await Task.sleep(for:.milliseconds(100))
+        }
+        guard let appView else { fatalError("The pinned app did not load") }
+        let stored = try await appView.callAsyncJavaScript("await kano.state.set('n', 5); return await kano.state.get('n')",arguments:[:],in:nil,contentWorld:.page)
+        precondition((stored as? NSNumber)?.intValue == 5,"window.kano keeps state")
+        let saved:Value = try await model.request("pinned-apps/" + pinnedApp.identifier + "/state?key=n")
+        precondition(saved["value"].display == "5","The app's state is kept on the server")
+        let network = try await appView.callAsyncJavaScript("try { await fetch('https://example.com'); return 'fetched' } catch (e) { return 'blocked' }",arguments:[:],in:nil,contentWorld:.page)
+        precondition(network as? String == "blocked","A pinned app has no network")
+        let asked = try await appView.callAsyncJavaScript("try { await kano.ask('hi'); return 'asked' } catch (e) { return String(e.message || e) }",arguments:[:],in:nil,contentWorld:.page)
+        precondition((asked as? String)?.contains("not allowed") == true,"An app can message its agent only once the owner allows it")
+        if let view = window.contentView { try capture(view,name:"Pinned-app") }
+        print("PASS native Context tab, pinned app, window.kano state, no network, ask gate"); fflush(stdout)
         let markdown = MessageText.formatted("## Heading\n\n1. **First**\n2. Second\n\nA [link](https://example.com)")
         precondition(markdown.string.contains("1. First") && markdown.string.contains("2. Second") && markdown.string.contains("Heading\n"))
         let layout = NSLayoutManager(), storage = NSTextStorage(string:"A long reply with words that wrap, then a line break.\nEnd",attributes:[.font:NSFont.systemFont(ofSize:15)])

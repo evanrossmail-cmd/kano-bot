@@ -34,7 +34,7 @@ export function startEvents(): () => void {
 
   const resync = () => {
     const st = useStore.getState();
-    st.bootstrap().then(() => {
+    st.bootstrap({ skipChatLoad: true }).then(() => {
       const s = useStore.getState();
       const visible = visibleChatIds();
       // Evict hidden cached chats so they re-fetch fresh data when reopened, and reload visible chats.

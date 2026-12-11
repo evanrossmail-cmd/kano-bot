@@ -164,10 +164,6 @@ select.text-input { padding-right: 6px; }
 .avatar__prop-bg { fill: var(--color-bg-pane); stroke: var(--color-border-primary); stroke-width: 0.8; }
 .avatar__star-bg { fill: #C79A45; stroke: var(--color-bg-sidebar); stroke-width: 1.6; }
 .avatar__star-glyph { fill: #FFFEFB; }
-.avatar__lid { fill: #EFECE4; stroke: #3D382E; stroke-opacity: 0.3; stroke-width: 0.8; }
-.avatar__base { fill: #D8D3C7; stroke: #3D382E; stroke-opacity: 0.3; stroke-width: 0.8; }
-.avatar__lid-dot { fill: #3D382E; fill-opacity: 0.3; }
-.avatar__lid-mark { stroke: #3D382E; stroke-opacity: 0.62; }
 .avatar--group { position: relative; }
 .avatar--group__one { position: absolute; display: inline-flex; }
 .avatar__prop-bg.is-attention { fill: var(--color-warn); stroke: none; }

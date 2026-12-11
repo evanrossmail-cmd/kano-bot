@@ -9,6 +9,7 @@ import {
   runBtwQuery,
   stopGoalRun,
   stopLoopRun,
+  stopResearchRun,
   stopSwarmRun,
 } from '../slash.js';
 import { bad, body, chatOf, fail, notFound, str } from './util.js';
@@ -82,5 +83,10 @@ slashApi.post('/slash/loops/:id/stop', async (c) => {
 
 slashApi.post('/slash/swarms/:id/stop', async (c) => {
   const r = await stopSwarmRun(c.req.param('id'));
+  return r ? c.json(r) : notFound(c);
+});
+
+slashApi.post('/slash/research/:id/stop', (c) => {
+  const r = stopResearchRun(c.req.param('id'));
   return r ? c.json(r) : notFound(c);
 });

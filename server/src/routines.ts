@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { clip } from './activity.js';
-import { getAgent, listAgents } from './agents.js';
-import { appendRow, createChat, listChats } from './chats.js';
+import { getAgentCore, listAgentsCore } from './agents.js';
+import { appendRow, createChat, getChat } from './chats.js';
 import { config } from './config.js';
 import { db, now } from './db.js';
 import { HermesError, hermesClient, profileDir } from './hermes/client.js';
@@ -65,11 +65,18 @@ const toRoutine = (agent: Agent, j: any): Routine => ({
 export async function listRoutines(agentId?: string): Promise<{ routines: Routine[]; errors: { agentId: string; error: string }[] }> {
   const routines: Routine[] = [];
   const errors: { agentId: string; error: string }[] = [];
-  for (const agent of agentId ? [getAgent(agentId)].filter(Boolean) as Agent[] : listAgents()) {
-    if (agent.status === 'error' || agent.status === 'provisioning') continue;
-    try { for (const j of await hermesClient(agent.profile).jobs()) { const r=toRoutine(agent,j); routines.push(r); } surfaceLiveRoutines(agent,routines.filter(r=>r.agentId===agent.id)); }
-    catch (e: any) { errors.push({ agentId: agent.id, error: e instanceof HermesError ? e.message : String(e?.message ?? e) }); }
-  }
+  const agents = (agentId ? [getAgentCore(agentId)].filter(Boolean) as Agent[] : listAgentsCore())
+    .filter((a) => a.status !== 'error' && a.status !== 'provisioning');
+  await Promise.all(agents.map(async (agent) => {
+    try {
+      const jobs = await hermesClient(agent.profile).jobs();
+      const agentRoutines = jobs.map((j) => toRoutine(agent, j));
+      routines.push(...agentRoutines);
+      surfaceLiveRoutines(agent, agentRoutines);
+    } catch (e: any) {
+      errors.push({ agentId: agent.id, error: e instanceof HermesError ? e.message : String(e?.message ?? e) });
+    }
+  }));
   return { routines, errors };
 }
 
@@ -173,19 +180,23 @@ export async function deleteRoutine(agent: Agent, id: string) {
 
 const outputDir = (agent: Agent, jobId: string) => path.join(profileDir(agent.profile), 'cron', 'output', jobId);
 
+function parseRoutineRunFile(dir: string, jobId: string, f: string): RoutineRun {
+  const full = path.join(dir, f);
+  const text = fs.readFileSync(full, 'utf8');
+  const m = f.match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})/);
+  const stat = fs.statSync(full);
+  const parsedStart = m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`) : NaN;
+  const failed = /^#+\s*.*(failed|error)/im.test(text.slice(0, 400));
+  return { id: f.replace(/\.md$/, ''), routineId: jobId, startedAt: Number.isFinite(parsedStart) ? parsedStart : stat.mtimeMs, finishedAt: stat.mtimeMs, status: failed ? 'failed' : 'ok', summary: clip(extractResponse(text), 1200) };
+}
+
 /** Run history, read from the output files Hermes writes for each run. */
 export function routineRuns(agent: Agent, jobId: string, limit = 20): RoutineRun[] {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) return [];
+  const dir = outputDir(agent, jobId);
   let files: string[] = [];
-  try { files = fs.readdirSync(outputDir(agent, jobId)).filter((f) => f.endsWith('.md')).sort().reverse().slice(0, limit); } catch { return []; }
-  return files.map((f) => {
-    const text = fs.readFileSync(path.join(outputDir(agent, jobId), f), 'utf8');
-    const m = f.match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})/);
-    const stat = fs.statSync(path.join(outputDir(agent, jobId), f));
-    const parsedStart = m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`) : NaN;
-    const failed = /^#+\s*.*(failed|error)/im.test(text.slice(0, 400));
-    return { id: f.replace(/\.md$/, ''), routineId: jobId, startedAt: Number.isFinite(parsedStart) ? parsedStart : stat.mtimeMs, finishedAt: stat.mtimeMs, status: failed ? 'failed' : 'ok', summary: clip(extractResponse(text), 1200) };
-  });
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().reverse().slice(0, limit); } catch { return []; }
+  return files.map((f) => parseRoutineRunFile(dir, jobId, f));
 }
 /** Hermes writes a small report (prompt, then the response); show the response part. */
 function extractResponse(text: string): string {
@@ -194,28 +205,45 @@ function extractResponse(text: string): string {
 }
 
 export function routinesChat(agent: Agent): Chat {
-  return listChats(agent.id, true).find((c) => c.kind === 'routine' && c.agentId === agent.id) ?? createChat(agent.id, 'routine', 'Routines');
+  const existing = db.prepare("SELECT id FROM chats WHERE agent_id=? AND kind='routine' LIMIT 1").get(agent.id) as { id: string } | undefined;
+  return (existing && getChat(existing.id)) || createChat(agent.id, 'routine', 'Routines');
 }
+
+let pollingRoutines = false;
 
 /** Show each finished routine run exactly once. Safe to call as often as we like, and after any restart. */
 export async function surfaceRoutineRuns() {
-  for (const agent of listAgents()) {
-    if (agent.status === 'error' || agent.status === 'provisioning') continue;
-    let jobs: any[] = [];
-    try { jobs = await hermesClient(agent.profile).jobs(); } catch { continue; }
-    surfaceLiveRoutines(agent, jobs.map((j) => toRoutine(agent, j)));
-    if (!fs.existsSync(path.join(profileDir(agent.profile), 'cron', 'output'))) continue;
-    for (const j of jobs) {
-      for (const run of routineRuns(agent, String(j.id), 5).reverse()) {
-        const seen = db.prepare('INSERT OR IGNORE INTO routine_runs_seen(agent_id,job_id,run_key,seen_at) VALUES (?,?,?,?)').run(agent.id, String(j.id), run.id, now());
-        if (seen.changes !== 1) continue;
-        const chat = routinesChat(agent);
-        appendRow(chat.id, 'event', { type: 'event', event: 'routine', text: `Routine "${j.name}" ran`, ref: String(j.id) });
-        appendRow(chat.id, 'message', { type: 'message', role: 'assistant', text: run.summary || '(no output)', from: { kind: 'routine', id: String(j.id), name: String(j.name) } }, { unread: true });
-        if (run.status === 'failed') notify({ kind: 'failed', text: `Routine "${j.name}" (${agent.name}) reported a failure.`, agentId: agent.id, chatId: chat.id });
-        changed(agent.id);
+  if (pollingRoutines) return;
+  pollingRoutines = true;
+  try {
+    for (const agent of listAgentsCore()) {
+      if (agent.status === 'error' || agent.status === 'provisioning') continue;
+      let jobs: any[] = [];
+      try { jobs = await hermesClient(agent.profile).jobs(); } catch { continue; }
+      surfaceLiveRoutines(agent, jobs.map((j) => toRoutine(agent, j)));
+      const cronOutRoot = path.join(profileDir(agent.profile), 'cron', 'output');
+      if (!fs.existsSync(cronOutRoot)) continue;
+      for (const j of jobs) {
+        const jobId = String(j.id);
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) continue;
+        const dir = path.join(cronOutRoot, jobId);
+        let files: string[] = [];
+        try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().reverse().slice(0, 5).reverse(); } catch { continue; }
+        for (const f of files) {
+          const runKey = f.replace(/\.md$/, '');
+          const seen = db.prepare('INSERT OR IGNORE INTO routine_runs_seen(agent_id,job_id,run_key,seen_at) VALUES (?,?,?,?)').run(agent.id, jobId, runKey, now());
+          if (seen.changes !== 1) continue;
+          const run = parseRoutineRunFile(dir, jobId, f);
+          const chat = routinesChat(agent);
+          appendRow(chat.id, 'event', { type: 'event', event: 'routine', text: `Routine "${j.name}" ran`, ref: jobId });
+          appendRow(chat.id, 'message', { type: 'message', role: 'assistant', text: run.summary || '(no output)', from: { kind: 'routine', id: jobId, name: String(j.name) } }, { unread: true });
+          if (run.status === 'failed') notify({ kind: 'failed', text: `Routine "${j.name}" (${agent.name}) reported a failure.`, agentId: agent.id, chatId: chat.id });
+          changed(agent.id);
+        }
       }
     }
+  } finally {
+    pollingRoutines = false;
   }
 }
 
@@ -223,4 +251,7 @@ let poll: NodeJS.Timeout | null = null;
 export function startRoutineWatcher() {
   poll ??= setInterval(() => { surfaceRoutineRuns().catch((e) => log.warn('routines', `watcher: ${e?.message ?? e}`)); }, 20_000);
   poll.unref?.();
+}
+export function stopRoutineWatcher() {
+  if (poll) { clearInterval(poll); poll = null; }
 }

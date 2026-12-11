@@ -8,7 +8,7 @@ kept in `licenses/`. Reference clones used during development live in `.upstream
 |---|---|---|---|
 | [nickvasilescu/grokbot-clone](https://github.com/nickvasilescu/grokbot-clone) | `7ee6a7ed8464311dbb467bb9ee7c76d9286e56be` (9 Nov 2026) | MIT for the code | The starting application |
 | [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) | `3b421578588243f920886e6fe79a6faa87ea026e`, tag `v0.23.1` (9 Nov 2026) | MIT | The runtime for every agent, installed unmodified |
-| [OrgoAI/bops](https://github.com/OrgoAI/bops) | `fa0ea1835e498d19e61599bbe606021c0db41b6b`, v0.0.53 (12 Nov 2026) | FSL-1.1-ALv2 | Computer-view patterns, used selectively |
+| [danielmiessler/LifeOS](https://github.com/danielmiessler/LifeOS) | `94bd8f25a2d4375f7e98be17b3a87acee3691be5` | MIT | The TELOS planning structure behind the LifeOS review |
 
 ## grokbot-clone (MIT)
 
@@ -39,21 +39,19 @@ The Honcho memory plugin (`plastic-labs/honcho`, commit
 `894b88321872e01702a1aa638ddfdde6ad60f173`, version 1.2.0) is third-party code that
 is downloaded only if you press **Install plugin** in Settings → Memory.
 
-## bops (FSL-1.1-ALv2)
+## LifeOS (MIT)
 
-The Functional Source License allows internal and non-commercial use and forbids
-a competing commercial use; it converts to Apache 2.0 two years after each
-release. Kano Bot is a personal installation, which is a permitted purpose. If
-that ever changes, this file is the list of what would need replacing.
+`server/src/bridge/lifeos.ts` adapts the TELOS planning structure from LifeOS
+(`LifeOS/install/USER/TELOS/TELOS.md`) for the `lifeos_review` tool. Nothing else
+is taken: the Pulse dashboard, installer and skill catalogue are not used. See
+[LIFEOS.md](LIFEOS.md).
 
-Adapted, with the notice kept in the file header:
+## Formerly: bops
 
-| Kano Bot file | From | What |
-|---|---|---|
-| `web/src/components/panels/ComputerPanel.tsx` | `components/app/live-desktop.tsx`, `components/app/computer.tsx` | Connection stages, retry with backoff, resting while the window is hidden, quieting noVNC's connection noise, the Take control / Hand back interaction |
-
-No Bops code is used on the server, and none of its name, mascots or artwork
-(which are trademarks) is used anywhere.
+Until December 2026, `web/src/components/panels/ComputerPanel.tsx` adapted
+patterns from [OrgoAI/bops](https://github.com/OrgoAI/bops) (FSL-1.1-ALv2). That
+file's live-screen code was rewritten from scratch, and no bops code remains in
+Kano Bot.
 
 ## Local computer
 
@@ -68,7 +66,7 @@ The interface refinement revisited grokbot-clone's sidebar, floating agent
 header, right panel, settings and dialogs. Kano's `Sidebar.tsx`, `Conversation.tsx`
 and `Workspace.tsx` implement that composition with its own character graphics,
 warm colour tokens, persistent browser-style tabs and mobile drawer behaviour.
-The Bops-derived desktop interaction above remains in use for both providers.
+The same Computer panel serves both providers.
 
 ## Other dependencies
 

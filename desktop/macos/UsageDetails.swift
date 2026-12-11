@@ -7,6 +7,8 @@ struct UsageDetails:View {
     let reload:() async -> Void
     @EnvironmentObject var model:Model
     @State private var breakdown = "byAgent"
+    @State private var chartMode = "tokens"
+    @State private var addBudgetOpen = false
     @State private var owner = ""
     @State private var period = "month"
     @State private var action = "warn"
@@ -26,35 +28,56 @@ struct UsageDetails:View {
         busy = true
         Task { defer { busy = false }; do {
             let _:Receipt = try await model.request(path,body,method:method)
-            if path == "usage/settings" { rates = [:] } else { limit = "" }
+            if path == "usage/settings" { rates = [:] } else { limit = ""; addBudgetOpen = false }
             await reload()
         } catch { model.report(error) } }
     }
-    func chart(title:String,keys:[String]) -> some View {
-        VStack(alignment:.leading) {
-            Text(title).font(.headline)
-            Chart {
-                ForEach(Array(report["series"].elements.enumerated()),id:\.offset) { _, point in
-                    ForEach(keys,id:\.self) { field in
-                        let raw = Double(point[field].display) ?? 0
-                        let category = field == "inputTokens" ? "Input" : field == "outputTokens" ? "Output" : currency
-                        BarMark(x:.value("Day",point.string("bucket")),y:.value(category,raw * (field == "costUsd" ? multiplier : 1))).foregroundStyle(by:.value("Series",category))
-                    }
+    func chart(keys:[String]) -> some View {
+        Chart {
+            ForEach(Array(report["series"].elements.enumerated()),id:\.offset) { _, point in
+                ForEach(keys,id:\.self) { field in
+                    let raw = Double(point[field].display) ?? 0
+                    let category = field == "inputTokens" ? "Input" : field == "outputTokens" ? "Output" : currency
+                    BarMark(x:.value("Day",point.string("bucket")),y:.value(category,raw * (field == "costUsd" ? multiplier : 1))).foregroundStyle(by:.value("Series",category))
                 }
-            }.chartXAxis(.hidden).frame(height:110)
-        }.roomCard()
+            }
+        }.chartXAxis(.hidden).frame(height:110)
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:14) {
-            SquareSegments(label:"Period",selection:$days,options:[7,30,90].map { ($0,"\($0) days") })
-            LabeledContent("Recorded cost",value:totals.string("costBasis") == "unavailable" ? "Unavailable" : money(totals["costUsd"]))
-            LabeledContent("Runs",value:totals["runs"].display)
-            LabeledContent("Input / output tokens",value:totals["inputTokens"].display + " / " + totals["outputTokens"].display)
-            LabeledContent("Voice seconds",value:totals["voiceSeconds"].display)
-            LabeledContent("Cloud computer seconds",value:totals["computerSeconds"].display)
-            ForEach(Array(report["notes"].elements.enumerated()),id:\.offset) { _, note in Text(note.display).font(.caption) }
-            chart(title:"Tokens per day",keys:["inputTokens","outputTokens"])
-            if totals.string("costBasis") != "unavailable" { chart(title:"Cost per day · " + currency,keys:["costUsd"]) }
+        let hasCost = totals.string("costBasis") != "unavailable"
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                SquareSegments(label:"Period",selection:$days,options:[7,30,90].map { ($0,"\($0) days") })
+                Spacer()
+            }
+
+            VStack(alignment:.leading,spacing:6) {
+                LabeledContent("Recorded cost",value:hasCost ? money(totals["costUsd"]) : "Unavailable")
+                LabeledContent("Runs",value:totals["runs"].display)
+                LabeledContent("Input / output tokens",value:totals["inputTokens"].display + " / " + totals["outputTokens"].display)
+                if totals["voiceSeconds"].display != "0" {
+                    LabeledContent("Voice seconds",value:totals["voiceSeconds"].display)
+                }
+                if totals["computerSeconds"].display != "0" {
+                    LabeledContent("Cloud computer seconds",value:totals["computerSeconds"].display)
+                }
+                ForEach(Array(report["notes"].elements.enumerated()),id:\.offset) { _, note in
+                    Text(note.display).font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(14).detailSurface()
+
+            VStack(alignment:.leading,spacing:10) {
+                HStack {
+                    Text(chartMode == "cost" && hasCost ? "# Daily cost (\(currency))" : "# Daily tokens")
+                        .font(.systemLabel).foregroundStyle(.secondary)
+                    Spacer()
+                    if hasCost {
+                        SquareSegments(label:"Chart metric",selection:$chartMode,options:[("tokens","Tokens"),("cost","Cost")])
+                    }
+                }
+                chart(keys: chartMode == "cost" && hasCost ? ["costUsd"] : ["inputTokens","outputTokens"])
+            }.padding(14).detailSurface()
+
             let orch = report["orchestrator"]
             let orchRuns = Int(Double(orch["runs"].display) ?? 0)
             let orchPlannerTurns = Int(Double(orch["planner"]["turns"].display) ?? 0)
@@ -66,32 +89,70 @@ struct UsageDetails:View {
                 let offload = Int(Double(orch["offloadPercent"].display) ?? 0)
                 let savingsPct = Int(Double(orch["estimatedSavingsPercent"].display) ?? -1)
                 VStack(alignment:.leading,spacing:6) {
-                    Text("Two-Model Orchestrator").font(.headline)
+                    Text("# Two-model orchestrator").font(.systemLabel).foregroundStyle(.secondary)
                     LabeledContent("Orchestrated runs",value:"\(orchRuns) (\(orchPlannerTurns) planner/review)")
                     LabeledContent("Executor offload",value:"\(offload)% of orchestrated tokens")
                     LabeledContent("Planner tokens / cost",value:"\(planIn + planOut) · " + money(orch["planner"]["costUsd"]))
                     LabeledContent("Executor tokens / cost",value:"\(execIn + execOut) · " + money(orch["executor"]["costUsd"]))
                     LabeledContent("Estimated savings",value:savingsPct >= 0 ? money(orch["estimatedSavingsUsd"]) + " (\(savingsPct)% vs planner-only)" : "Unavailable")
-                }.roomCard()
+                }.padding(14).detailSurface()
             }
-            SquareChoices(label:"Breakdown",selection:$breakdown,options:[("byAgent","Agent"),("byModel","Model"),("byKind","Kind"),("byTask","Task")])
-            ForEach(Array(report[breakdown].elements.enumerated()),id:\.offset) { _, row in LabeledContent(row.string("label"),value:row["runs"].display + " runs · " + money(row["costUsd"])) }
-            DisclosureGroup("Budgets") {
-                VStack(alignment:.leading) {
-                    ForEach(report["budgets"].elements,id:\.identifier) { row in
-                        Text(row["limitUsd"].display + " USD per " + row.string("period"))
-                        Text(row["spentUsd"].display + " USD recorded · " + row.string("state")).font(.caption)
-                        Button("Remove budget") { removing = row.identifier }
-                    }
-                    SquareChoices(label:"For",selection:$owner,options:model.agentChoices("Everything"))
-                    TextField("Limit in US dollars",text:$limit)
-                    SquareChoices(label:"Period",selection:$period,options:[("month","Each month"),("day","Each day")])
-                    SquareChoices(label:"At the limit",selection:$action,options:[("warn","Warn me"),("stop","Stop new work")])
-                    Button("Add budget") { save("usage/budgets",["scope":owner.isEmpty ? "all" : "agent","agentId":owner,"limitUsd":Double(limit) ?? 0,"period":period,"action":action]) }.disabled((Double(limit) ?? 0) <= 0)
+
+            VStack(alignment:.leading,spacing:10) {
+                HStack {
+                    Text("# Breakdown").font(.systemLabel).foregroundStyle(.secondary)
+                    Spacer()
+                    SquareSegments(label:"Breakdown",selection:$breakdown,options:[("byAgent","Agent"),("byModel","Model"),("byKind","Kind"),("byTask","Task")])
                 }
-            }
-            DisclosureGroup("Rates") {
-                VStack(alignment:.leading) {
+                let rows = report[breakdown].elements
+                if rows.isEmpty {
+                    Text("No usage recorded in this window.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(rows.enumerated()),id:\.offset) { idx, row in
+                        if idx > 0 { Divider() }
+                        LabeledContent(row.string("label"),value:row["runs"].display + " runs · " + money(row["costUsd"]))
+                    }
+                }
+            }.padding(14).detailSurface()
+
+            VStack(alignment:.leading,spacing:10) {
+                let budgets = report["budgets"].elements
+                HStack {
+                    Text("# Budgets (\(budgets.count))").font(.systemLabel).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(addBudgetOpen ? "Close" : "+ Add budget") { addBudgetOpen.toggle() }
+                        .buttonStyle(RoomControlStyle(primary:!addBudgetOpen))
+                }
+                if addBudgetOpen {
+                    VStack(alignment:.leading,spacing:8) {
+                        SquareChoices(label:"For",selection:$owner,options:model.agentChoices("Everything"))
+                        TextField("Limit in US dollars",text:$limit)
+                        SquareChoices(label:"Period",selection:$period,options:[("month","Each month"),("day","Each day")])
+                        SquareChoices(label:"At the limit",selection:$action,options:[("warn","Warn me"),("stop","Stop new work")])
+                        Button("Save budget") { save("usage/budgets",["scope":owner.isEmpty ? "all" : "agent","agentId":owner,"limitUsd":Double(limit) ?? 0,"period":period,"action":action]) }
+                            .buttonStyle(RoomControlStyle(primary:true))
+                            .disabled((Double(limit) ?? 0) <= 0)
+                    }.padding(12).background(Color.canvas).border(Color.primary.opacity(0.15))
+                }
+                if budgets.isEmpty {
+                    Text("No spending budgets configured.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(budgets.enumerated()),id:\.element.identifier) { idx, row in
+                        if idx > 0 { Divider() }
+                        HStack {
+                            VStack(alignment:.leading,spacing:2) {
+                                Text(row["limitUsd"].display + " USD per " + row.string("period")).font(.system(size:13.5,weight:.medium))
+                                Text(row["spentUsd"].display + " USD recorded · " + row.string("state")).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Remove") { removing = row.identifier }
+                        }
+                    }
+                }
+            }.padding(14).detailSurface()
+
+            DisclosureGroup("Currency & unit rates") {
+                VStack(alignment:.leading,spacing:8) {
                     ForEach(["usdToGbp","voiceUsdPerMinute","computerUsdPerHour"],id:\.self) { field in
                         let label = ["usdToGbp":"Pounds per US dollar","voiceUsdPerMinute":"Voice USD per minute","computerUsdPerHour":"Cloud computer USD per hour"][field]!
                         LabeledContent(label) { TextField(label,text:Binding(get:{
@@ -107,9 +168,9 @@ struct UsageDetails:View {
                         }
                         if input["usdToGbp"] is Double { input["rateBasis"] = "rate entered on " + Date.now.formatted(date:.abbreviated,time:.omitted) }
                         save("usage/settings",input,method:"PUT")
-                    }.disabled(rates.isEmpty)
-                }
-            }
+                    }.buttonStyle(RoomControlStyle(primary:true)).disabled(rates.isEmpty)
+                }.padding(.top,8)
+            }.padding(14).detailSurface()
         }.disabled(busy).confirmationDialog("Remove this budget?",isPresented:Binding(get:{removing != nil},set:{if !$0 { removing = nil }}),presenting:removing) { id in
             Button("Remove",role:.destructive) { save("usage/budgets/" + id,[:],method:"DELETE") }
         }

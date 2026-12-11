@@ -23,5 +23,16 @@
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Use the microphone for voice conversations in Kano Bot.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.kanobot.desktop.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>kano</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -6,8 +6,8 @@ import { pinMenuItem } from '../lib/chatPins';
 //
 // Tabs belong to the agent and are remembered per agent (store.workspaces).
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as RKeyboardEvent, type MouseEvent, type PointerEvent as RPointerEvent } from 'react';
-import { CalendarClock, FileText, FlaskConical, Home, ListChecks, MessageCircle, Monitor, MoreHorizontal, Plus, Settings as Cog, SquareTerminal, X } from 'lucide-react';
-import type { Agent, Chat } from '@shared/types';
+import { AppWindow, BookUser, CalendarClock, FileText, FlaskConical, Home, ListChecks, MessageCircle, Monitor, MoreHorizontal, Plus, Settings as Cog, SquareTerminal, X } from 'lucide-react';
+import type { Agent, Chat, PinnedApp } from '@shared/types';
 import { Avatar, GroupAvatar } from '../avatar/Avatar';
 import { api, errorText } from '../lib/api';
 import { agentVars } from '../lib/colors';
@@ -20,17 +20,21 @@ import { OverviewPanel } from './panels/OverviewPanel';
 import { TasksPanel } from './panels/TasksPanel';
 import { convoMembers, convoTitle } from './Sidebar';
 import { IconButton, Spinner } from './ui';
+import { useLoad } from '../lib/hooks';
 
 const ComputerPanel = lazy(() => import('./panels/ComputerPanel').then((m) => ({ default: m.ComputerPanel })));
 const TerminalPanel = lazy(() => import('./panels/TerminalPanel').then((m) => ({ default: m.TerminalPanel })));
 const DocumentsPanel = lazy(() => import('./panels/DocumentsPanel').then((m) => ({ default: m.DocumentsPanel })));
 const DocumentTab = lazy(() => import('./panels/DocumentsPanel').then((m) => ({ default: m.DocumentTab })));
+const ContextPanel = lazy(() => import('./panels/ContextPanel').then((m) => ({ default: m.ContextPanel })));
+const AppPanel = lazy(() => import('./panels/AppPanel').then((m) => ({ default: m.AppPanel })));
 
 const SINGLETONS: { id: SingletonTab; label: string; icon: typeof Monitor }[] = [
   { id: 'computer', label: 'Computer', icon: Monitor },
   { id: 'terminal', label: 'Terminal', icon: SquareTerminal },
   { id: 'documents', label: 'Documents', icon: FileText },
   { id: 'tasks', label: 'Tasks', icon: ListChecks },
+  { id: 'context', label: 'Context', icon: BookUser },
 ];
 const CHAT_ICON: Partial<Record<Chat['kind'], typeof Monitor>> = { routine: CalendarClock, experiment: FlaskConical };
 
@@ -42,10 +46,11 @@ function tabLabel(t: Tab, chats: Chat[]): string {
   if (t.kind === 'documents') return 'Library';
   if (t.kind === 'chat') return chats.find((c) => c.id === t.chatId)?.title ?? 'Chat';
   if (t.kind === 'doc') return t.title || 'Document';
+  if (t.kind === 'app') return t.title || 'App';
   return SINGLETONS.find((s) => s.id === t.kind)?.label ?? t.kind;
 }
 function TabIcon({ t, chats }: { t: Tab; chats: Chat[] }) {
-  const Icon = t.kind === 'main' ? Home : t.kind === 'doc' ? FileText : t.kind === 'chat' ? CHAT_ICON[chats.find((c) => c.id === t.chatId)?.kind ?? 'chat'] ?? MessageCircle : SINGLETONS.find((s) => s.id === t.kind)?.icon ?? FileText;
+  const Icon = t.kind === 'main' ? Home : t.kind === 'doc' ? FileText : t.kind === 'app' ? AppWindow : t.kind === 'chat' ? CHAT_ICON[chats.find((c) => c.id === t.chatId)?.kind ?? 'chat'] ?? MessageCircle : SINGLETONS.find((s) => s.id === t.kind)?.icon ?? FileText;
   return <Icon size={14} className="tab__icon" />;
 }
 
@@ -59,8 +64,9 @@ export function WorkspacePanel({ agent, mode }: { agent: Agent; mode: PanelMode 
   // A chat tab whose chat has since been deleted simply drops out of the strip.
   const tabs = ws.tabs.filter((t) => t.kind !== 'chat' || chats.some((c) => c.id === t.chatId));
   const active = tabs.find((t) => t.id === ws.active) ?? MAIN_TAB;
-  const width = active.kind === 'doc' ? documentWidth ?? Math.max(700,normalWidth) : normalWidth;
-  const setPanelWidth = (value:number) => active.kind === 'doc' ? setDocumentWidth(Math.max(PANEL_MIN, Math.min(1400,value))) : saveNormalWidth(value);
+  const wide = active.kind === 'doc' || active.kind === 'app';
+  const width = wide ? documentWidth ?? Math.max(700,normalWidth) : normalWidth;
+  const setPanelWidth = (value:number) => wide ? setDocumentWidth(Math.max(PANEL_MIN, Math.min(1400,value))) : saveNormalWidth(value);
   const ref = useRef<HTMLElement>(null);
   const startNewChatRef = useRef<(() => void) | null>(null);
   const close = () => togglePanel(agent.id, false);
@@ -138,6 +144,8 @@ export function WorkspacePanel({ agent, mode }: { agent: Agent; mode: PanelMode 
           {active.kind === 'terminal' && <TerminalPanel agent={agent} />}
           {active.kind === 'documents' && <DocumentsPanel agent={agent} />}
           {active.kind === 'doc' && active.docId && <DocumentTab key={active.docId} agent={agent} id={active.docId} tabId={active.id} />}
+          {active.kind === 'context' && <ContextPanel agent={agent} />}
+          {active.kind === 'app' && active.appId && <AppPanel key={active.appId} agent={agent} appId={active.appId} tabId={active.id} />}
         </Suspense>
         {active.kind === 'tasks' && <TasksPanel agent={agent} />}
       </div>
@@ -246,6 +254,7 @@ function TabStrip({ agent, tabs, active, chats, onNewChatRef }: { agent: Agent; 
     finally { setBusy(false); }
   };
 
+  const apps = useLoad(() => api.get<PinnedApp[]>(`/pinned-apps?agentId=${agent.id}`), [agent.id], ['apps']);
   const plusMenu = (e: MouseEvent<HTMLButtonElement>) => {
     const openIds = new Set(tabs.map((t) => t.id));
     const closed = chats.filter((c) => !openIds.has(`chat:${c.id}`));
@@ -259,6 +268,7 @@ function TabStrip({ agent, tabs, active, chats, onNewChatRef }: { agent: Agent; 
         'divider',
         // A tab that is already open is brought forward instead of being opened a second time.
         ...SINGLETONS.map((s): MenuEntry => ({ label: s.label, icon: <s.icon size={15} />, hint: openIds.has(s.id) ? 'Open' : undefined, onSelect: () => openTab(agent.id, s.id) })),
+        ...(apps.data?.length ? [{ heading: 'Pinned apps' } as MenuEntry, ...apps.data.slice(0, 12).map((a): MenuEntry => ({ label: a.title, icon: <AppWindow size={15} />, hint: openIds.has(`app:${a.id}`) ? 'Open' : undefined, onSelect: () => useStore.getState().showApp(agent.id, a.id, a.title) }))] : []),
       ],
     });
   };

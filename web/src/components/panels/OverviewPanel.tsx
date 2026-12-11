@@ -3,8 +3,8 @@
 // same sectioned layout as the Grokbot clone's details panel: what the agent is
 // doing, its other chats, what is scheduled, its computer and its voice.
 import { useState } from 'react';
-import { CalendarClock, Clock, ChevronRight, FlaskConical, MessageCircle, Monitor, Plus } from 'lucide-react';
-import type { Agent, Chat, Routine } from '@shared/types';
+import { AppWindow, BookUser, CalendarClock, Clock, ChevronRight, FlaskConical, MessageCircle, Monitor, Plus } from 'lucide-react';
+import type { Agent, Chat, PinnedApp, Routine } from '@shared/types';
 import { api, errorText } from '../../lib/api';
 import { ago, until } from '../../lib/format';
 import { useLoad } from '../../lib/hooks';
@@ -13,7 +13,7 @@ import { chatLive, mainChatOf, useStore } from '../../store';
 import { chatDropdownItems } from '../Conversation';
 import { ActionPanel, anchorFromEvent, type AnchorRect } from '../Menu';
 import { Spinner, Toggle } from '../ui';
-import { computerStatusText } from './ComputerPanel';
+import { computerStatusText } from '../../lib/computer';
 
 interface RoutineList { routines: Routine[]; errors: { agentId: string; error: string }[] }
 const KIND_ICON: Partial<Record<Chat['kind'], typeof MessageCircle>> = { routine: CalendarClock, experiment: FlaskConical };
@@ -26,6 +26,7 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
   const computer = useStore((s) => s.computer);
   const { openTab, openModal, openChat, setView } = useStore.getState();
   const routines = useLoad(() => api.get<RoutineList>(`/routines?agentId=${agent.id}`), [agent.id], ['routines']);
+  const apps = useLoad(() => api.get<PinnedApp[]>(`/pinned-apps?agentId=${agent.id}`), [agent.id], ['apps']);
   const doing = activityLine(agent, live);
   const screen = computer?.screens.find((s) => s.agentId === agent.id);
 
@@ -56,6 +57,32 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
           {(routines.data?.routines.length ?? 0) > 5 && <button type="button" className="ov-more" aria-expanded={showAllRoutines} onClick={() => setShowAllRoutines(!showAllRoutines)}>{showAllRoutines ? 'Show less' : 'Show more'}</button>}
         </div>
       </section>
+
+      <section className="ov-section">
+        <h3 className="ov-label">Context</h3>
+        <div className="ov-card">
+          <button type="button" className="ov-row ov-row--link" onClick={() => openTab(agent.id, 'context')}>
+            <BookUser size={15} className="ov-row__icon" />
+            <span className="ov-row__text"><span className="ov-row__title">Instructions &amp; memory</span><span className="ov-row__sub">What {agent.name} is given in every chat, and its skills</span></span>
+            <ChevronRight size={14} className="ov-row__chev" />
+          </button>
+        </div>
+      </section>
+
+      {(apps.data?.length ?? 0) > 0 && (
+        <section className="ov-section">
+          <h3 className="ov-label">Apps</h3>
+          <div className="ov-card">
+            {apps.data!.map((a) => (
+              <button key={a.id} type="button" className="ov-row ov-row--link" onClick={() => useStore.getState().showApp(agent.id, a.id, a.title)}>
+                <AppWindow size={15} className="ov-row__icon" />
+                <span className="ov-row__text"><span className="ov-row__title">{a.title}</span><span className="ov-row__sub">Version {a.version} · updated {ago(a.updatedAt)}{a.allowAsk ? ` · can message ${agent.name}` : ''}</span></span>
+                <ChevronRight size={14} className="ov-row__chev" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="ov-section">
         <h3 className="ov-label">Computer</h3>

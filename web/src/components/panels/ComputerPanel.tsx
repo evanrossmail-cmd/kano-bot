@@ -1,15 +1,9 @@
 // The Computer tab: one agent's desktop, live. The same panel serves both backends
-// (the Linux computer on this Mac and Orgo's cloud computer): the server relays
-// either one as the same kind of stream and reports the same states.
-//
-// The stream handling here (connection stages, retry with backoff, resting while the
-// window is hidden, quieting noVNC's connection noise, and the Take control / Hand back
-// interaction) is adapted from OrgoAI/bops, components/app/live-desktop.tsx and
-// computer.tsx, which are licensed under the Functional Source License 1.1 (ALv2 future
-// licence), Copyright 2026 Nick Vasilescu and Organic Intelligence, Inc. See
-// licenses/bops. No Bops branding or artwork is used. The relay itself, and the rule
-// about who may send input, live on the Kano server (server/src/vnc.ts).
-import { useEffect, useRef, useState } from 'react';
+// (the Linux computer on this Mac and Orgo's cloud computer): the server relays either
+// one over the same WebSocket and reports the same states. Whether the owner's mouse and
+// keyboard reach the desktop is decided by the server, per message (server/src/vnc.ts);
+// this panel only asks for control and mirrors who holds it.
+import { useEffect, useReducer, useRef, useState } from 'react';
 import type RFBType from '@novnc/novnc';
 import { Hand, Monitor, Moon, MousePointer2, Power, RefreshCw } from 'lucide-react';
 import type { Agent, ComputerState } from '@shared/types';
@@ -17,22 +11,8 @@ import { api } from '../../lib/api';
 import { duration, elapsed } from '../../lib/format';
 import { useAction, useNow } from '../../lib/hooks';
 import { useStore } from '../../store';
+import { computerStatusText } from '../../lib/computer';
 import { Badge, Button, ConfirmButton, Empty, Notice, Spinner } from '../ui';
-
-// noVNC logs ordinary connects and drops as console errors. They are handled below, so they go to the debug log.
-const NOISE = /^(Disconnection timed out\.|Failed (when connecting|while connected|when disconnecting): |Tried changing state of a disconnected RFB object|Got data while (disconnected|in an invalid state))/;
-const g = globalThis as typeof globalThis & { __kanoVncQuiet?: boolean };
-if (typeof window !== 'undefined' && !g.__kanoVncQuiet) {
-  g.__kanoVncQuiet = true;
-  const error = console.error.bind(console);
-  console.error = (...args: unknown[]) => (typeof args[0] === 'string' && NOISE.test(args[0]) ? console.debug('[screen]', ...args) : error(...args));
-}
-
-const STATUS_TEXT: Record<ComputerState['status'], string> = {
-  unconfigured: 'Not set up', absent: 'Not set up yet', creating: 'Being set up…', starting: 'Starting…', running: 'Running', suspending: 'Shutting down…',
-  suspended: 'Asleep', resuming: 'Waking…', error: 'Problem', stopped: 'Shut down',
-};
-export const computerStatusText = (c: ComputerState | null) => (c ? STATUS_TEXT[c.status] : 'Checking…');
 
 export function ComputerPanel({ agent }: { agent: Agent }) {
   const computer = useStore((s) => s.computer);
@@ -87,7 +67,7 @@ export function ComputerPanel({ agent }: { agent: Agent }) {
   } else if (computer.status === 'creating') {
     stage = <div className="screen-state"><Spinner size={22} /><span>Setting up the computer</span><span className="screen-state__fine">{computer.progress ?? 'Working…'}</span><span className="screen-state__fine">{local ? 'The first time takes a few minutes. You can keep using Kano Bot meanwhile.' : 'This usually takes under a minute.'}</span></div>;
   } else if (busy) {
-    stage = <div className="screen-state"><Spinner size={22} /><span>{STATUS_TEXT[computer.status]}</span><span className="screen-state__fine">This usually takes under a minute.</span></div>;
+    stage = <div className="screen-state"><Spinner size={22} /><span>{computerStatusText(computer)}</span><span className="screen-state__fine">This usually takes under a minute.</span></div>;
   } else if (computer.status === 'suspended' || computer.status === 'stopped') {
     stage = <div className="screen-state"><Moon size={26} /><span>The computer is {local ? 'shut down' : 'asleep'}</span><span className="screen-state__fine">{local ? 'Starting it takes about half a minute. Files are as they were left; windows that were open are closed.' : 'Waking it resumes Orgo usage.'} It also starts by itself when an agent needs it.</span><Button variant="agent" busy={act.busy} icon={<Power size={15} />} onClick={() => post('/computer/wake')}>{local ? 'Start the computer' : 'Wake computer'}</Button></div>;
   } else if (computer.status === 'error') {
@@ -95,32 +75,39 @@ export function ComputerPanel({ agent }: { agent: Agent }) {
   } else if (!screen && !wanted) {
     stage = <div className="screen-state"><Monitor size={26} /><span>{agent.name} has no desktop open yet</span><span className="screen-state__fine">One appears when {agent.name} starts work that needs it. {computer.screens.length >= computer.maxScreens ? `All ${computer.maxScreens} desktops are in use, so opening one waits in the queue.` : 'You can also open it now.'}</span><Button onClick={() => setWanted(true)}>Open {agent.name}'s desktop</Button></div>;
   } else {
-    stage = <LiveScreen key={agent.id} agentId={agent.id} interactive={mine} agentName={agent.name} />;
+    stage = <LiveScreen key={agent.id} agentId={agent.id} acceptInput={mine} agentName={agent.name} />;
   }
 
   const running = computer.status === 'running';
+  const held = mine || control?.owner === 'agent';
+  const holder = mine
+    ? `You are in control. ${agent.name} waits until you hand it back.`
+    : control?.owner === 'agent' ? `${name(control.agentId)} is working on this desktop. You are watching.`
+    : screen ? 'This desktop is idle. You are watching.' : null;
   return (
     <div ref={panel} className="panel panel--computer">
       <div className="panel__head">
-        <div className="panel__title">{agent.name}'s desktop <Badge tone={running ? 'ok' : computer.status === 'error' ? 'error' : 'neutral'}>{STATUS_TEXT[computer.status]}</Badge></div>
+        <div className="panel__title">{agent.name}'s desktop <Badge tone={running ? 'ok' : computer.status === 'error' ? 'error' : 'neutral'}>{computerStatusText(computer)}</Badge></div>
         {running && screen && document.fullscreenEnabled && <Button size="sm" onClick={() => {
           const task = fullscreen ? document.exitFullscreen() : panel.current?.requestFullscreen();
           task?.catch(() => useStore.getState().notify("Could not change full screen mode.","error"));
         }}>{fullscreen ? 'Exit full screen' : 'Full screen'}</Button>}
         {running && screen && (
-          mine
-            ? <Button size="sm" variant="agent" busy={act.busy} icon={<Hand size={14} />} onClick={() => post(`/agents/${agent.id}/handback`)}>Hand back</Button>
-            : <Button size="sm" busy={act.busy} icon={<MousePointer2 size={14} />} onClick={() => post(`/agents/${agent.id}/takeover`)}>Take control</Button>
+          <Button
+            size="sm"
+            variant={mine ? 'agent' : 'secondary'}
+            busy={act.busy}
+            icon={mine ? <Hand size={14} /> : <MousePointer2 size={14} />}
+            onClick={() => post(`/agents/${agent.id}/${mine ? 'handback' : 'takeover'}`)}
+          >
+            {mine ? 'Hand back' : 'Take control'}
+          </Button>
         )}
       </div>
       <div className={`screen${mine ? ' is-control' : ''}`}>{stage}</div>
       {running && (
         <div className="panel__foot">
-          <span className="who">
-            {mine ? <><span className="dot is-working" /> You have the mouse and keyboard. {agent.name} waits until you hand back.</>
-              : control?.owner === 'agent' ? <><span className="dot is-working" /> {name(control.agentId)} is using this desktop. You are watching.</>
-              : screen ? 'Nobody is using this desktop right now. You are watching.' : null}
-          </span>
+          <span className="who">{held && <span className="dot is-working" />}{held ? ' ' : ''}{holder}</span>
           {queue.length > 0 && (
             <div className="queue">
               <b>Waiting for a desktop</b>
@@ -140,89 +127,140 @@ export function ComputerPanel({ agent }: { agent: Agent }) {
   );
 }
 
-type Conn = 'reaching' | 'opening' | 'live' | 'reconnecting' | 'failed';
-const BACKOFF = [1500, 3000, 6000, 12_000, 20_000];
+// ---- The live stream ----------------------------------------------------------------
 
-/** noVNC over the Kano relay. Whether input is accepted is decided by the server, per message. */
-function LiveScreen({ agentId, interactive, agentName }: { agentId: string; interactive: boolean; agentName: string }) {
+/** How the viewer's link to the desktop is doing. `round` changes whenever a fresh connection should be made. */
+interface Link { phase: 'connecting' | 'live' | 'waiting' | 'gave-up'; misses: number; wasLive: boolean; round: number }
+type LinkEvent = 'connected' | 'lost' | 'try-again' | 'start-over';
+
+/** Consecutive failed connections allowed before the viewer stops and offers a button instead. */
+const MAX_MISSES = 6;
+/** Wait before the next try: 1 s, 2 s, 4 s, 8 s, then 16 s. */
+const waitAfter = (misses: number) => Math.min(1000 * 2 ** (misses - 1), 16_000);
+/** How long the window may sit in the background before the stream is let go. */
+const BACKGROUND_GRACE_MS = 60_000;
+/** How long without a picture before the "taking longer" hint appears. */
+const SLOW_HINT_MS = 10_000;
+
+function linkReducer(s: Link, e: LinkEvent): Link {
+  switch (e) {
+    case 'connected': return { ...s, phase: 'live', misses: 0, wasLive: true };
+    case 'lost': {
+      const misses = s.misses + 1;
+      return { ...s, misses, phase: misses >= MAX_MISSES ? 'gave-up' : 'waiting' };
+    }
+    case 'try-again': return { ...s, phase: 'connecting', round: s.round + 1 };
+    case 'start-over': return { ...s, phase: 'connecting', misses: 0, round: s.round + 1 };
+  }
+}
+
+/**
+ * True once the page has been hidden for `graceMs`, so a background tab does not keep
+ * the computer awake. Calls `onBack` when the page is visible again after that.
+ */
+function useBackgroundRelease(graceMs: number, onBack: () => void): boolean {
+  const [released, setReleased] = useState(false);
+  const releasedNow = useRef(false);
+  const back = useRef(onBack);
+  back.current = onBack;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      if (document.hidden) {
+        timer = setTimeout(() => { releasedNow.current = true; setReleased(true); }, graceMs);
+      } else if (releasedNow.current) {
+        releasedNow.current = false;
+        setReleased(false);
+        back.current();
+      }
+    };
+    document.addEventListener('visibilitychange', update);
+    return () => { document.removeEventListener('visibilitychange', update); clearTimeout(timer); };
+  }, [graceMs]);
+  return released;
+}
+
+/** noVNC over the Kano relay. The server decides whether input is accepted; `acceptInput` only stops the viewer sending it. */
+function LiveScreen({ agentId, acceptInput, agentName }: { agentId: string; acceptInput: boolean; agentName: string }) {
   const host = useRef<HTMLDivElement>(null);
-  const rfb = useRef<RFBType | null>(null);
-  const [conn, setConn] = useState<Conn>('reaching');
-  const [slow, setSlow] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [resting, setResting] = useState(false);
-  const everLive = useRef(false);
-  const tries = useRef(0);
+  const viewer = useRef<RFBType | null>(null);
+  const wantsInput = useRef(acceptInput);
+  wantsInput.current = acceptInput;
+  const [link, send] = useReducer(linkReducer, { phase: 'connecting', misses: 0, wasLive: false, round: 0 });
+  const released = useBackgroundRelease(BACKGROUND_GRACE_MS, () => send('start-over'));
+  const live = link.phase === 'live' && !released;
 
-  // Hidden for a minute: let the stream go and reconnect when the window is back (keeps the computer from being held awake by a background tab).
+  // One viewer per round. Its events only count while it is the current one.
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const on = () => {
-      clearTimeout(t);
-      if (document.hidden) t = setTimeout(() => setResting(true), 60_000);
-      else setResting((r) => { if (r) { tries.current = 0; setAttempt((n) => n + 1); } return false; });
-    };
-    document.addEventListener('visibilitychange', on);
-    return () => { document.removeEventListener('visibilitychange', on); clearTimeout(t); };
-  }, []);
-
-  useEffect(() => {
-    if (resting || !host.current) return;
-    let disposed = false;
-    let instance: RFBType | null = null;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    setConn(everLive.current ? 'reconnecting' : 'reaching');
-    setSlow(false);
-    const slowTimer = setTimeout(() => setSlow(true), 12_000);
-    const again = () => {
-      if (disposed || retry !== undefined) return;
-      if (tries.current >= BACKOFF.length) { setConn('failed'); return; }
-      setConn('reconnecting');
-      retry = setTimeout(() => setAttempt((n) => n + 1), BACKOFF[tries.current++]);
-    };
-    (async () => {
-      const { default: RFB } = await import('@novnc/novnc');
-      if (disposed || !host.current) return;
-      setConn((c) => (c === 'reaching' ? 'opening' : c));
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      instance = new RFB(host.current, `${proto}://${location.host}/api/agents/${agentId}/screen`, { shared: true, wsProtocols: ['binary'] });
-      instance.viewOnly = !interactive;
-      instance.scaleViewport = true;
-      instance.resizeSession = false;
-      instance.background = 'transparent';
-      instance.focusOnClick = true;
-      instance.addEventListener('connect', () => { if (disposed) return; everLive.current = true; tries.current = 0; clearTimeout(slowTimer); setConn('live'); });
-      instance.addEventListener('disconnect', () => { if (!disposed) again(); });
-      instance.addEventListener('securityfailure', () => { if (!disposed) again(); });
-      rfb.current = instance;
-    })().catch(() => again());
+    const el = host.current;
+    if (released || !el) return;
+    let current = true;
+    let reported = false;
+    let rfb: RFBType | null = null;
+    const lost = () => { if (current && !reported) { reported = true; send('lost'); } };
+    import('@novnc/novnc').then(({ default: RFB }) => {
+      if (!current) return;
+      const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+      rfb = new RFB(el, `${scheme}://${location.host}/api/agents/${agentId}/screen`, { shared: true, wsProtocols: ['binary'] });
+      Object.assign(rfb, { viewOnly: !wantsInput.current, scaleViewport: true, resizeSession: false, background: 'transparent', focusOnClick: true });
+      rfb.addEventListener('connect', () => {
+        if (!current) return;
+        send('connected');
+        if (wantsInput.current) rfb?.focus();
+      });
+      rfb.addEventListener('disconnect', lost);
+      rfb.addEventListener('securityfailure', lost);
+      viewer.current = rfb;
+    }, lost);
     return () => {
-      disposed = true;
-      clearTimeout(slowTimer); clearTimeout(retry);
-      try { instance?.disconnect(); } catch { /* already closed */ }
-      rfb.current = null;
-      if (host.current) host.current.innerHTML = '';
+      current = false;
+      try { rfb?.disconnect(); } catch { /* already closed */ }
+      if (viewer.current === rfb) viewer.current = null;
+      el.replaceChildren();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentId, attempt, resting]);
+  }, [agentId, link.round, released]);
 
-  // Taking or handing back control needs no reconnect: the server gates input, this only changes what the viewer sends.
+  // After a lost connection, wait, then start the next round.
   useEffect(() => {
-    if (!rfb.current) return;
-    rfb.current.viewOnly = !interactive;
-    if (interactive) rfb.current.focus(); else rfb.current.blur();
-  }, [interactive, conn]);
+    if (link.phase !== 'waiting') return;
+    const t = setTimeout(() => send('try-again'), waitAfter(link.misses));
+    return () => clearTimeout(t);
+  }, [link.phase, link.misses]);
+
+  // Control changes need no reconnect: the server already gates input; this just stops or resumes sending it.
+  useEffect(() => {
+    const rfb = viewer.current;
+    if (!rfb) return;
+    rfb.viewOnly = !acceptInput;
+    if (acceptInput) rfb.focus(); else rfb.blur();
+  }, [acceptInput]);
+
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (live || released) return;
+    const t = setTimeout(() => setSlow(true), SLOW_HINT_MS);
+    return () => clearTimeout(t);
+  }, [live, released]);
+
+  let overlay: React.ReactNode = null;
+  if (released) {
+    overlay = <span>Paused while this window was in the background.</span>;
+  } else if (link.phase === 'gave-up') {
+    overlay = <><span>The screen could not be reached.</span><Button size="sm" onClick={() => send('start-over')}>Reconnect</Button></>;
+  } else if (!live) {
+    overlay = <>
+      <Spinner size={20} />
+      <span>{link.wasLive ? 'Reconnecting…' : `Connecting to ${agentName}'s screen…`}</span>
+      {slow && <span className="screen-state__fine">This is taking longer than usual. If every desktop is in use, it is waiting its turn in the queue.</span>}
+    </>;
+  }
 
   return (
     <>
       <div ref={host} className="screen__canvas" />
-      {conn !== 'live' && (
-        <div className="screen__overlay">
-          {resting ? <span>Paused while this window was in the background.</span>
-            : conn === 'failed' ? <><span>The screen could not be reached.</span><Button size="sm" onClick={() => { tries.current = 0; setAttempt((n) => n + 1); }}>Reconnect</Button></>
-            : <><Spinner size={20} /><span>{conn === 'reaching' ? 'Reaching the computer…' : conn === 'opening' ? `Opening ${agentName}'s screen…` : 'Reconnecting…'}</span>{slow && <span className="screen-state__fine">This is taking longer than usual. If a display limit was reached, it is waiting in the queue.</span>}</>}
-        </div>
-      )}
+      {overlay && <div className="screen__overlay">{overlay}</div>}
     </>
   );
 }

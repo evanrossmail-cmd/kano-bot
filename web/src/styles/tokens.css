@@ -261,3 +261,18 @@
   --viz-grid: #E9E9E714;
   --viz-axis: #E9E9E73D;
 }
+
+/* Resolve each agent's subtle theme-appropriate accent (deeper action tone on light, softer matte fill on dark). */
+.convo-pane, .chat, .wpanel, .atile, .vcall, .msg {
+  --agent-accent: var(--agent-accent-l, var(--agent-action, var(--color-primary)));
+  --accent: var(--agent-accent);
+}
+:root[data-theme='dark'] .convo-pane,
+:root[data-theme='dark'] .chat,
+:root[data-theme='dark'] .wpanel,
+:root[data-theme='dark'] .atile,
+:root[data-theme='dark'] .vcall,
+:root[data-theme='dark'] .msg {
+  --agent-accent: var(--agent-accent-d, var(--agent-fill, var(--color-primary)));
+  --accent: var(--agent-accent);
+}

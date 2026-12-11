@@ -4,7 +4,8 @@ import path from 'node:path';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
-import { getAgent, listAgents, provisionAll, setSecretEnvProvider, setToolSchemaProvider } from './agents.js';
+import { compress } from 'hono/compress';
+import { getAgentCore, listAgentsCore, provisionAll, setSecretEnvProvider, setToolSchemaProvider } from './agents.js';
 import { ownerExists, sameOriginGuard } from './auth.js';
 import { bridge } from './bridge/routes.js';
 import { toolSchemasFor } from './bridge/registry.js';
@@ -28,16 +29,22 @@ import { startLibrarianScheduler, stopLibrarianScheduler } from './librarian/ind
 import { migrateLegacyMemory } from './memory/migrate.js';
 import { flushMemoryQueue, syncCoreMemoryFiles } from './memory/orchestrator.js';
 import { mcpRoute } from './mcp.js';
+import { shutdownBrowser } from './browser.js';
+import { shutdownMcpClients } from './mcp-client.js';
+import { recoverMcpInteractive } from './mcp-interactive.js';
+import { notify } from './notifications.js';
 import { pauseState } from './policy.js';
 import { brainApi } from './routes/brain.js';
+import { contextApi } from './routes/context.js';
 import { authApi, coreApi } from './routes/core.js';
 import { devicesApi } from './routes/devices.js';
 import { connectReturnApi, settingsApi } from './routes/settings.js';
 import { slashApi } from './routes/slash.js';
+import { versatilityApi } from './routes/versatility.js';
 import { workApi } from './routes/work.js';
 import { drainNextQueuedPrompt } from './prompt-queue.js';
 import { emitRoutineEvent, routineHooksRoute } from './event-routines.js';
-import { startRoutineWatcher } from './routines.js';
+import { startRoutineWatcher, stopRoutineWatcher } from './routines.js';
 import { onRunFinished, prepareShutdown, recoverRuns } from './runs.js';
 import { startComposioPoller, stopComposioPoller } from './composio-poller.js';
 import { shutdownSlashRunners } from './slash.js';
@@ -46,6 +53,10 @@ import { migrateSecretsFromKeychain, secretEnvFor } from './vault.js';
 import { ensureVaultInitialized, startVaultWatcher, stopVaultWatcher, syncVaultIndex } from './vault-notes.js';
 import { attachVncRelay } from './vnc.js';
 import { voiceApi } from './voice.js';
+import { startWatcherEngine, stopWatcherEngine } from './watchers.js';
+import { startProactiveEngine, stopProactiveEngine } from './proactive/pulse.js';
+import { startLocalWatchers, stopLocalWatchers } from './proactive/local-watchers.js';
+import { recoverStagedActions } from './proactive/staged.js';
 import { requireOwner } from './auth.js';
 
 if (!desSelfTest()) throw new Error('DES self-test failed');
@@ -59,16 +70,30 @@ try { ensureVaultInitialized(); } catch (e: any) { log.warn('brain', `vault init
 
 // A finished run gives up its hold on the computer, and anything the agent wrote to its own memory files is taken into the ledger.
 onRunFinished.push((run) => releaseRun(run.id));
-onRunFinished.push((run) => { const a = getAgent(run.agent_id); if (a) reconcileAgentFiles(a); });
 onRunFinished.push((run) => {
+  const a = getAgentCore(run.agent_id);
+  if (a) reconcileAgentFiles(a);
   if (run.origin === 'routine') return; // never trigger routines recursively from routine runs
   if (run.status === 'completed' || run.status === 'failed') {
-    const a = getAgent(run.agent_id);
     emitRoutineEvent('run_completed', {
       summary: `${a?.name ?? run.agent_id} run ${run.status}: ${String(run.input ?? '').slice(0, 120)}`,
       fields: { agentId: run.agent_id, status: run.status, origin: run.origin },
       payload: { runId: run.id, agentId: run.agent_id, status: run.status, output: String(run.output ?? '').slice(0, 2000), error: run.error ?? null },
     });
+    // Notify the owner on failed runs or longer completed runs (>= 12s) so background work taps them on the shoulder.
+    const durationMs = run.started_at && run.ended_at ? run.ended_at - run.started_at : 0;
+    if (run.depth === 0 && (run.status === 'failed' || durationMs >= 12_000)) {
+      notify({
+        kind: run.status === 'failed' ? 'failed' : 'done',
+        title: `${a?.name ?? 'Agent'} ${run.status === 'failed' ? 'hit an error' : 'finished'}`,
+        text: run.status === 'failed'
+          ? String(run.error || 'Run failed').slice(0, 240)
+          : String(run.output || run.input || 'Task completed.').replace(/\s+/g, ' ').trim().slice(0, 220),
+        priority: run.status === 'failed' ? 'high' : 'normal',
+        agentId: run.agent_id,
+        chatId: run.chat_id,
+      });
+    }
   }
 });
 onRunFinished.push((run) => {
@@ -78,6 +103,12 @@ onRunFinished.push((run) => {
 });
 
 const app = new Hono();
+const compressMiddleware = compress();
+
+app.use('*', async (c, next) => {
+  if (c.req.path === '/api/events') return next();
+  return compressMiddleware(c, next);
+});
 
 app.use('*', async (c, next) => {
   await next();
@@ -117,6 +148,8 @@ app.route('/api', workApi);
 app.route('/api', brainApi);
 app.route('/api', settingsApi);
 app.route('/api', devicesApi);
+app.route('/api', versatilityApi);
+app.route('/api', contextApi);
 app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
 // The built web app.
@@ -136,10 +169,16 @@ function readIndexHtml(): string | null {
   }
 }
 if (fs.existsSync(indexHtmlPath)) {
+  app.use('/assets/*', async (c, next) => {
+    await next();
+    if (c.res.status === 200) c.header('cache-control', 'public, max-age=31536000, immutable');
+  });
   app.use('/*', serveStatic({ root: path.relative(process.cwd(), webDist) || '.' }));
   app.get('*', (c) => {
     const html = readIndexHtml();
-    return html ? c.html(html) : c.text('The Kano Bot web app has not been built yet. Run: npm run build', 503);
+    if (!html) return c.text('The Kano Bot web app has not been built yet. Run: npm run build', 503);
+    c.header('cache-control', 'no-cache');
+    return c.html(html);
   });
 } else {
   app.get('*', (c) => c.text('The Kano Bot web app has not been built yet. Run: npm run build', 503));
@@ -162,7 +201,7 @@ async function boot() {
     log.error('kano', 'Hermes is not installed. Run scripts/install-hermes.sh, then restart Kano Bot. The app will open, but agents cannot work.');
   }
   // Hermes registers plugin tools at startup. Publish schemas before it snapshots them.
-  for (const a of listAgents()) { ensureMainChat(a.id); writeHonchoConfig(a); }
+  for (const a of listAgentsCore()) { ensureMainChat(a.id); writeHonchoConfig(a); }
   try { await provisionAll(); } catch (e: any) { log.error('kano', `provisioning failed: ${e?.message ?? e}`); }
   await gateway.start();
   const healthy = await gateway.ready(config.externalGateway ? 5_000 : 90_000);
@@ -192,13 +231,18 @@ async function boot() {
   })();
 
   recoverDrafts();
+  recoverStagedActions();
+  recoverMcpInteractive();
   recoverExperiments();
   recoverRuns();
   startRoutineWatcher();
+  startWatcherEngine();
   startComposioPoller();
   startComputerWatcher();
+  startProactiveEngine();
+  startLocalWatchers();
   void syncHoncho();
-  log.info('kano', `ready: ${listAgents().length} agent(s), hermes gateway ${gateway.status().state}`);
+  log.info('kano', `ready: ${listAgentsCore().length} agent(s), hermes gateway ${gateway.status().state}`);
 }
 void boot().catch((e) => log.error('kano', `boot failed: ${e?.stack ?? e}`));
 
@@ -210,10 +254,16 @@ async function shutdown(signal: string) {
   // Runs in progress stay alive inside Hermes only while its gateway lives; they are recorded so the next start resumes or settles them.
   prepareShutdown();
   shutdownSlashRunners();
+  stopLocalWatchers();
+  stopProactiveEngine();
+  stopRoutineWatcher();
+  stopWatcherEngine();
   stopComposioPoller();
   stopLibrarianScheduler();
   stopVaultWatcher();
   stopAllTerminals();
+  shutdownMcpClients();
+  shutdownBrowser();
   await Promise.race([
     new Promise<void>((resolve) => server.close(() => resolve())),
     new Promise<void>((resolve) => setTimeout(resolve, 4_000)),

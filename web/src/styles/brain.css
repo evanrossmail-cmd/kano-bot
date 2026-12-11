@@ -1,10 +1,17 @@
 /* Second Brain room: Memory Map, Obsidian Vault, Remote MCP. Strictly square corners per DESIGN-LANGUAGE.md. */
 
+.brain-nav-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
 .brain-tabs {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 0;
-  margin-bottom: 16px;
   border: 1px solid var(--edge-soft);
 }
 .brain-tab {
@@ -25,6 +32,48 @@
 .brain-tab.is-active {
   background: var(--color-ink);
   color: var(--surface-raised);
+}
+.brain-health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--edge-soft);
+  background: var(--surface-raised);
+  color: var(--color-text-secondary);
+  font: 500 11px/1 var(--font-mono-stack);
+  cursor: pointer;
+  border-radius: 0;
+}
+.brain-health-pill:hover { border-color: var(--edge-strong); color: var(--color-ink); }
+.brain-health-pill__dot { width: 7px; height: 7px; border-radius: 0; background: var(--color-text-tertiary); }
+.brain-health-pill.is-ok .brain-health-pill__dot { background: var(--color-success); }
+.brain-health-pill.is-warn .brain-health-pill__dot { background: var(--color-warn); }
+.brain-health-pill.is-error .brain-health-pill__dot { background: var(--color-danger); }
+.brain-subtabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.brain-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--edge-soft);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: 500 11.5px/1 var(--font-mono-stack);
+  cursor: pointer;
+  border-radius: 0;
+}
+.brain-subtab:hover { color: var(--color-ink); border-color: var(--edge-strong); }
+.brain-subtab.is-active {
+  background: var(--surface-raised);
+  border-color: var(--color-ink);
+  color: var(--color-ink);
+  font-weight: 600;
 }
 
 .brain-bar {

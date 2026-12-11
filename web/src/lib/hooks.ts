@@ -16,18 +16,30 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], watch: string[
   const ticks = useStore((s) => `${s.resyncTick}:${watch.map((w) => s.tick[w] ?? 0).join(',')}`);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const hasDataRef = useRef(false);
   const seq = useRef(0);
   useEffect(() => {
     const mine = ++seq.current;
-    setLoading(true);
+    if (!hasDataRef.current) setLoading(true);
     fnRef.current().then(
-      (d) => { if (mine === seq.current) { setData(d); setError(null); setLoading(false); } },
+      (d) => { if (mine === seq.current) { hasDataRef.current = true; setData(d); setError(null); setLoading(false); } },
       (e) => { if (mine === seq.current) { setError(errorText(e)); setLoading(false); } },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, ticks, n]);
   const reload = useCallback(() => setN((x) => x + 1), []);
-  return { data, error, loading, reload, setData };
+  const setDataWrapped = useCallback((d: T) => { hasDataRef.current = true; setData(d); }, []);
+  return { data, error, loading, reload, setData: setDataWrapped };
+}
+
+/** Debounces a fast-changing value (e.g., search input) by `ms` milliseconds. */
+export function useDebouncedValue<T>(value: T, ms = 200): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
 }
 
 /** True on phone-sized screens, where only one panel is shown at a time. */

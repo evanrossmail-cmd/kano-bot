@@ -32,14 +32,21 @@ struct RichMessage:View {
 /// What every rich message view shares. All of them run in one WebKit content process instead of one
 /// process each (about 90 MB apiece), and the 5 MB diagram renderer is only injected into a view that
 /// actually shows a diagram.
-private enum RichMessageRuntime {
+enum RichMessageRuntime {
     // Required for related views: WebKit refuses (and throws) when two related views use different pools.
     static let processPool = WKProcessPool()
     static let dataStore = WKWebsiteDataStore.nonPersistent()
     static let live = NSHashTable<WKWebView>.weakObjects()
     private static let relate = NSSelectorFromString("_setRelatedWebView:")
     static let mermaidScript:String = Bundle.main.url(forResource:"message-mermaid",withExtension:"js").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? ""
-    private static var heights:[String:CGFloat] = [:]
+    private static var heights:[Int:CGFloat] = [:]
+
+    private static func heightKey(for source:String) -> Int {
+        var h = Hasher()
+        h.combine(source.utf8.count)
+        h.combine(source)
+        return h.finalize()
+    }
 
     static func configuration() -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
@@ -52,10 +59,10 @@ private enum RichMessageRuntime {
         }
         return config
     }
-    static func height(for source:String) -> CGFloat? { heights[source] }
+    static func height(for source:String) -> CGFloat? { heights[heightKey(for:source)] }
     static func remember(_ height:CGFloat, for source:String) {
         if heights.count > 600 { heights.removeAll(keepingCapacity:true) }
-        heights[source] = height
+        heights[heightKey(for:source)] = height
     }
 }
 
@@ -117,6 +124,7 @@ private struct RichMessageSurface:NSViewRepresentable {
     @Binding var height:CGFloat
     static let script = resource("js")
     static let style = resource("css")
+    static let userScript = WKUserScript(source:script,injectionTime:.atDocumentEnd,forMainFrameOnly:true)
     static func resource(_ ext:String)->String {
         Bundle.main.url(forResource:"message",withExtension:ext).flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? ""
     }
@@ -201,7 +209,7 @@ private struct RichMessageSurface:NSViewRepresentable {
         config.userContentController.add(context.coordinator,name:"height")
         config.userContentController.add(context.coordinator,name:"mermaid")
         config.userContentController.add(context.coordinator,name:"copy")
-        config.userContentController.addUserScript(WKUserScript(source:Self.script,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        config.userContentController.addUserScript(Self.userScript)
         let view = WKWebView(frame:.zero,configuration:config)
         view.setValue(false,forKey:"drawsBackground")
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -227,7 +235,7 @@ private struct RichMessageSurface:NSViewRepresentable {
         em,i{font-style:italic}
         del,s{text-decoration:line-through;opacity:0.72}
         h1,h2,h3,h4,h5,h6{font-weight:700;line-height:1.3;margin-top:14px}
-        h1{font-size:1.35em;line-height:1.25;padding-bottom:4px;border-bottom:1px solid var(--edge)}
+        h1{font-size:1.35em;line-height:1.25;padding-bottom:4px;border-bottom:1px solid color-mix(in srgb, var(--accent, var(--edge)) 30%, var(--edge))}
         h2{font-size:1.2em}
         h3{font-size:1.08em}
         h4{font-size:1em}
@@ -246,7 +254,7 @@ private struct RichMessageSurface:NSViewRepresentable {
         ul.contains-task-list{padding-left:0;list-style:none}
         li.task-list-item{list-style:none}
         li.task-list-item input[type='checkbox']{margin:0 7px 0 0;vertical-align:-1px;accent-color:currentColor}
-        blockquote{margin:0;padding:4px 12px;border-left:3px solid var(--edge-strong);background:var(--surface-pre);color:var(--text-muted)}
+        blockquote{margin:0;padding:4px 12px;border-left:3px solid color-mix(in srgb, var(--accent, var(--edge-strong)) 65%, transparent);background:var(--surface-pre);color:var(--text-muted)}
         blockquote>*{margin:0}
         blockquote>*+*{margin-top:6px}
         code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:0.92em;background:var(--surface-code);border:1px solid var(--edge-soft);padding:1px 5px}
@@ -261,14 +269,18 @@ private struct RichMessageSurface:NSViewRepresentable {
         .md a.md-wikilink{display:inline-block;padding:0 5px;border:1px solid var(--edge-strong);background:var(--surface-code);color:CanvasText;text-decoration:none;font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.92em}
         .md a.md-wikilink:hover{background:CanvasText;color:Canvas}
         img{max-width:100%;height:auto}
-        hr{border:0;border-top:1px solid var(--edge-strong);margin:12px 0}
+        hr{border:0;border-top:1px solid color-mix(in srgb, var(--accent, var(--edge-strong)) 26%, var(--edge-strong));margin:12px 0}
         """
     func updateNSView(_ view:WKWebView,context:Context) {
-        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let targetAppearanceName: NSAppearance.Name = dark ? .darkAqua : .aqua
+        if view.appearance?.name != targetAppearanceName {
+            view.appearance = NSAppearance(named: targetAppearanceName)
+        }
         context.coordinator.parent = self
         context.coordinator.render(view)
     }
     static func dismantleNSView(_ view:WKWebView,coordinator:Coordinator) {
+        view.stopLoading()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"height")
         view.configuration.userContentController.removeScriptMessageHandler(forName:"mermaid")
         view.configuration.userContentController.removeScriptMessageHandler(forName:"copy")
@@ -697,8 +709,9 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
     var controller: TranscriptScrollController? = nil
 
     static func notifyContentHeightChanged(from view: NSView) {
-        guard let scroll = Anchor.target(for: view),
-              let anchor = Anchor.anchors.allObjects.first(where: { $0.enclosingScrollView === scroll }) else {
+        guard Anchor.anchors.count > 0,
+              let scroll = Anchor.target(for: view),
+              let anchor = Anchor.anchors.allObjects.first(where: { ($0.cachedScrollView ?? $0.enclosingScrollView) === scroll }) else {
             return
         }
         anchor.controller?.handleContentGrowth()
@@ -706,9 +719,11 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
 
     final class Anchor:NSView {
         weak var controller: TranscriptScrollController?
+        weak var cachedScrollView: NSScrollView?
         static let anchors = NSHashTable<Anchor>.weakObjects()
         static let monitor = NSEvent.addLocalMonitorForEvents(matching:.scrollWheel) { event in
-            guard abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX),
+            guard anchors.count > 0,
+                  abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX),
                   let window = event.window, let root = window.contentView,
                   let hit = root.hitTest(root.superview?.convert(event.locationInWindow,from:nil) ?? event.locationInWindow)
             else { return event }
@@ -726,7 +741,7 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
             let step = event.hasPreciseScrollingDeltas ? CGFloat(1) : max(1,scroll.verticalLineScroll)
             let dy = event.scrollingDeltaY * step * (clip.isFlipped ? -1 : 1)
             let proposed = clip.bounds.offsetBy(dx:0,dy:dy)
-            let anchor = anchors.allObjects.first(where: { $0.enclosingScrollView === scroll })
+            let anchor = anchors.allObjects.first(where: { ($0.cachedScrollView ?? $0.enclosingScrollView) === scroll })
             var targetOrigin = clip.constrainBoundsRect(proposed).origin
             if let controller = anchor?.controller {
                 targetOrigin.y = controller.clampedOriginY(targetOrigin.y, in: scroll)
@@ -737,7 +752,10 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
             anchor?.controller?.didUserWheelScroll(in: scroll, deltaY: dy)
         }
         static func target(for hit:NSView)->NSScrollView? {
-            let owners = anchors.allObjects.compactMap { $0.enclosingScrollView }
+            let all = anchors.allObjects
+            guard !all.isEmpty else { return nil }
+            let owners = all.compactMap { $0.cachedScrollView ?? $0.enclosingScrollView }
+            guard !owners.isEmpty else { return nil }
             var next:NSView? = hit
             while let view = next {
                 if let owner = owners.first(where:{ $0 === view }) { return owner }
@@ -747,10 +765,12 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
         }
         override func viewDidMoveToSuperview() {
             super.viewDidMoveToSuperview()
+            cachedScrollView = enclosingScrollView
             if superview != nil { controller?.attach(anchor: self) }
         }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            cachedScrollView = enclosingScrollView
             if window != nil {
                 Self.anchors.add(self)
                 _ = Self.monitor

@@ -71,13 +71,23 @@ export function patchEnvFile(file: string, patch: Record<string, string | null>)
   }
 }
 
+let cachedApiKey: { mtimeMs: number; key: string } | null = null;
+
 /** The API server refuses to start without a key on the default profile; create one on first run. */
 export function defaultApiKey(): string {
-  const existing = readEnvFile(envFile).API_SERVER_KEY;
-  if (existing && existing.length >= 16) return existing;
+  try {
+    const st = fs.statSync(envFile);
+    if (cachedApiKey && cachedApiKey.mtimeMs === st.mtimeMs) return cachedApiKey.key;
+    const existing = readEnvFile(envFile).API_SERVER_KEY;
+    if (existing && existing.length >= 16) {
+      cachedApiKey = { mtimeMs: st.mtimeMs, key: existing };
+      return existing;
+    }
+  } catch { /* file does not exist yet */ }
   const key = token(32);
   fs.mkdirSync(paths.hermesHome, { recursive: true, mode: 0o700 });
   patchEnvFile(envFile, { API_SERVER_KEY: key, API_SERVER_PORT: String(config.hermesPort), API_SERVER_HOST: '127.0.0.1' });
+  try { cachedApiKey = { mtimeMs: fs.statSync(envFile).mtimeMs, key }; } catch { cachedApiKey = null; }
   return key;
 }
 
