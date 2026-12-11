@@ -86,7 +86,8 @@ try {
   const settings = async (page, name) => {
     if (!SETTINGS[name]) throw new Error(`the tests do not know where "${name}" lives in Settings`);
     const [group, sub] = SETTINGS[name];
-    if (!(await page.locator('.settings-sheet').count())) await page.locator('.account').click();
+    // On a phone, Settings replaces the agent list and loads a moment later, so wait for it.
+    if (!(await page.locator('.settings__body').count())) { await page.locator('.account').click(); await page.locator('.settings__body').waitFor(); }
     await page.locator('.settings__tab').filter({ has: page.locator('.settings__tab-label', { hasText: new RegExp(`^${group}$`) }) }).click();
     if (sub) await page.locator('.settings__subbar').getByRole('tab', { name: sub, exact: true }).click();
   };
@@ -421,9 +422,9 @@ try {
     const apps = await (await desk.request.get(`${k.base}/api/apps`)).json();
     assert(apps.configured === false && apps.catalog.length === 0 && apps.connections.length === 0, 'the server reports connected apps as not configured, with no catalogue');
     await page.getByRole('button', { name: 'Open Platform settings' }).click();
-    const row = page.locator('.rowitem[data-service="composio"]');
+    const row = page.locator('.compact-row[data-service="composio"]');
     await row.waitFor();
-    assert(/Connected apps/.test(await row.locator('.rowitem__main b').innerText()) && /provided by Composio/.test(await row.innerText()), 'the platform key is described by what it switches on');
+    assert(/Connected apps/.test(await row.locator('.compact-row__title b').innerText()) && /Composio/.test(await row.innerText()), 'the platform key is described by what it switches on');
     await row.locator('.badge', { hasText: 'Not added' }).waitFor();
     await shot(page, '19-settings-platform');
     // An agent that tries to use an app is told the same thing, on a card, with the server refusing the action.
@@ -439,7 +440,7 @@ try {
     assert(await page.getByRole('radio', { name: /^Linux computer on this Mac/ }).getAttribute('aria-checked') === 'true', 'the local Linux computer is the selected backend');
     assert(await page.getByRole('radio', { name: /^Orgo cloud computer/ }).getAttribute('aria-checked') === 'false', 'Orgo is offered but not selected');
     await page.locator('.setting', { hasText: 'Status' }).locator('.badge', { hasText: 'Not set up yet' }).waitFor();
-    await page.getByText(/This Mac has \d+ processor cores and \d+ GB of memory/).waitFor();
+    await page.getByText(/Host: \d+ cores, \d+ GB RAM/).waitFor();
     await shot(page, '20-settings-computer');
     await brainMemories(page);
     const fact = page.locator('.brain-mem-card', { hasText: 'I prefer window seats on trains' });
@@ -448,16 +449,18 @@ try {
     await shot(page, '21-brain-memories');
     await settings(page, 'Usage');
     await page.locator('.viz__plot svg').first().waitFor();
-    assert(await page.locator('.tile', { hasText: 'Cost recorded' }).getByText(/No price for any of the/).count() === 1, 'an unknown cost is called unavailable, not zero');
+    const cost = page.locator('.tile', { hasText: 'Cost recorded' });
+    assert(await cost.locator('.tile__value').innerText() === '–' && await cost.getByText(/\d+ unpriced runs/).count() === 1, 'an unknown cost is called unpriced, not zero');
     await page.locator('.viz__plot rect').last().hover();
     await shot(page, '22-settings-usage');
     await settings(page, 'Runtime');
-    await page.getByText(/matches pinned v/).waitFor({ timeout: 30_000 });
+    await page.locator('.settings__body .badge', { hasText: /^v\d+\.\d+\.\d+$/ }).waitFor({ timeout: 30_000 }); // shown only when Hermes matches the pinned release
     const rows = await page.locator('table tbody tr', { hasText: 'kano' }).count();
     assert(rows >= 2, 'the agents are listed with their Hermes profiles');
     await shot(page, '23-settings-runtime');
     await settings(page, 'Permissions & Autonomy');
     await page.locator('.settings__body').getByRole('button', { name: 'Pause all agents' }).click();
+    await page.locator('.settings__body').getByRole('button', { name: 'Confirm pause' }).click();
     await page.locator('.banner.is-pause').waitFor();
     await closeSettings(page);
     await page.locator('.banner.is-pause').getByRole('button', { name: 'Resume' }).click();
@@ -467,10 +470,12 @@ try {
 
   await check('approvals: a standing "always ask" rule produces an approval card bound to the exact action', async () => {
     await settings(page, 'Permissions & Autonomy');
-    await page.getByRole('button', { name: 'Add custom rule' }).click();
-    await page.getByLabel('Action', { exact: true }).fill('save_document');
-    await page.getByRole('button', { name: 'Add rule' }).click();
-    await page.locator('.rowitem', { hasText: 'save_document' }).locator('.badge', { hasText: 'Always ask me' }).waitFor();
+    const body = page.locator('.settings__body');
+    await body.getByRole('tab', { name: /^Rules & approvals/ }).click();
+    await body.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByLabel('Tool or pattern', { exact: true }).fill('save_document');
+    await body.getByRole('button', { name: 'Add rule' }).click();
+    await page.locator('.compact-row', { hasText: 'save_document' }).locator('.badge', { hasText: /^Ask$/ }).waitFor();
     await pick(page, 'Kano');
     await send(page, 'Write a note called Shopping about the weekend');
     const card = centre(page).locator('.card', { hasText: /Shopping/ }).filter({ has: page.getByRole('button', { name: 'Allow once' }) });
@@ -489,7 +494,8 @@ try {
     await centre(page).locator('.card', { hasText: 'Shopping' }).getByRole('button', { name: 'Open' }).waitFor({ timeout: 60_000 });
     await idle(page);
     await settings(page, 'Permissions & Autonomy');
-    const rule = page.locator('.rowitem', { hasText: 'save_document' }).first();
+    await page.locator('.settings__body').getByRole('tab', { name: /^Rules & approvals/ }).click();
+    const rule = page.locator('.compact-row', { hasText: 'save_document' }).first();
     await rule.getByRole('button', { name: 'Remove' }).click();
     await rule.getByRole('button', { name: 'Remove rule' }).click();
     await page.getByText('No custom standing rules').waitFor();
@@ -506,7 +512,7 @@ try {
     const mine = centre(page).locator('.msg.is-user', { hasText: 'quokka trip' });
     await mine.hover();
     await mine.getByRole('button', { name: 'React' }).click();
-    await page.locator('.action-panel').getByRole('button', { name: '👍' }).click();
+    await page.locator('.action-panel').getByRole('button', { name: 'React with Thumbs up' }).click();
     await mine.locator('.reaction', { hasText: '👍' }).waitFor();
     await pick(page, 'Scout');
     await page.keyboard.press('ControlOrMeta+k');
@@ -737,7 +743,6 @@ try {
   });
 
   await check('iPhone: settings and sections fit the screen', async () => {
-    await m.locator('.account').tap();
     await settings(m, 'Connected apps');
     await m.getByText('Connected apps are not switched on yet').waitFor();
     assert(await noSideScroll(m), 'settings fit');
