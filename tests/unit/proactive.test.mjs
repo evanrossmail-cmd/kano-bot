@@ -274,12 +274,13 @@ test('silent overnight goal prep: writes Vault prep note without posting to chat
     { kind: 'owner', id: null, name: 'Owner' },
   );
   tasksMod.suggestStep(goal.id, 'Draft architecture overview section', mainAgent.name, { kind: 'agent', id: mainAgent.id, name: mainAgent.name });
-  // Backdate updated_at by 48h so it qualifies as untouched overnight
-  const oldTs = Date.now() - 48 * 3600_000;
+  // Backdate updated_at to 48h before the simulated night, so it qualifies as untouched
+  // whatever today's real date is.
+  const nightMs = new Date(2026, 11, 10, 2, 0, 0).getTime();
+  const oldTs = nightMs - 48 * 3600_000;
   dbMod.db.prepare('UPDATE goals SET updated_at=? WHERE id=?').run(oldTs, goal.id);
 
   const rowsBefore = chatsMod.listRows(mainChat.id).length;
-  const nightMs = new Date(2026, 11, 10, 2, 0, 0).getTime();
   const res = await pulseMod.runProactivePulse('overnight', {
     nowMs: nightMs,
     probeSystem: false,

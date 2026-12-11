@@ -206,11 +206,13 @@ try {
       await ctx.addCookies([{ name, value: rest.join('='), url: k.base }]);
       const page = await ctx.newPage();
       await page.goto(k.base);
-      await page.locator('.pill').waitFor({ timeout: 30_000 });
+      await page.locator('.chat-topbar__id').waitFor({ timeout: 30_000 });
+      // A new account opens the welcome guide over the app first.
+      if (await page.getByRole('dialog', { name: 'Welcome guide' }).waitFor({ timeout: 10_000 }).then(() => true, () => false)) await page.getByRole('button', { name: 'Skip the guide' }).click();
       await page.locator('.atile__main').first().click();
-      if (!(await page.locator('.wpanel').count())) await page.locator('.pill').click();
+      if (!(await page.locator('.wpanel').count())) await page.locator('.chat-topbar__id').click();
       await page.locator('.tabstrip__add').click();
-      await page.getByRole('menuitem', { name: /^Computer/ }).click();
+      await page.locator('.menu__item').filter({ hasText: /^Computer/ }).click();
       // Give the desktop some room, as you would by dragging the panel's edge.
       await page.locator('.wpanel__resize').dblclick();
       const open = page.getByRole('button', { name: /^Open .* desktop$/ });
@@ -223,7 +225,7 @@ try {
       await page.screenshot({ path: path.join(REPO, 'docs', 'screenshots', '50-computer-live-desktop.png'), animations: 'disabled' });
       await page.getByRole('button', { name: 'Take control' }).click();
       await page.getByRole('button', { name: 'Hand back' }).waitFor();
-      await page.getByText(/You have the mouse and keyboard/).waitFor();
+      await page.getByText(/You are in control/).waitFor();
       await page.screenshot({ path: path.join(REPO, 'docs', 'screenshots', '51-computer-take-control.png'), animations: 'disabled' });
       await page.getByRole('button', { name: 'Hand back' }).click();
       await page.getByRole('button', { name: 'Take control' }).waitFor();

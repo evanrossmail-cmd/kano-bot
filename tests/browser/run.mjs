@@ -67,12 +67,29 @@ try {
   const tabs = (page) => page.locator('.tabstrip .tab:not(.is-new) .tab__label').allTextContents();
   const tab = (page, label) => page.locator('.tabstrip .tab', { has: page.locator('.tab__label', { hasText: new RegExp(`^${label}$`) }) });
   const plus = async (page, item) => { await page.locator('.tabstrip__add').click(); await page.getByRole('dialog').getByRole('button', { name: item }).click(); };
-  const openPanel = async (page) => { if (!(await panel(page).count())) await page.locator('.pill').click(); await panel(page).waitFor(); };
+  const openPanel = async (page) => { if (!(await panel(page).count())) await page.locator('.chat-topbar__id').click(); await panel(page).waitFor(); };
   const closePanel = async (page) => { if (await panel(page).count()) { await panel(page).getByRole('button', { name: /^Close (workspace|details)$/ }).click(); await panel(page).waitFor({ state: 'detached' }); } };
   const agentMenu = async (page, name, item) => { await closeSettings(page); await tile(page, name).click({ button: 'right' }); await page.getByRole('dialog').getByRole('button', { name: item }).click(); };
   // On wide screens Settings is a sheet over the app, and everything behind it is inert until it closes.
   const closeSettings = async (page) => { const sheet = page.locator('.settings-sheet'); if (await sheet.count()) { await sheet.getByRole('button', { name: 'Close', exact: true }).click(); await sheet.waitFor({ state: 'detached' }); } };
-  const settings = async (page, name) => { if (!(await page.locator('.settings-sheet').count())) await page.locator('.account').click(); await page.locator('.settings__tab', { hasText: new RegExp(`^${name}$`) }).click(); };
+  // Settings has groups in the left column and, inside a group with several parts, a sub-tab bar.
+  const SETTINGS = {
+    'General & Account': ['General'],
+    'Permissions & Autonomy': ['Autonomy'],
+    'Provider keys': ['Models & AI', 'Provider keys'],
+    'Connected apps': ['Connections', 'Connected apps'],
+    'Computer': ['Environment', 'Computer & macOS'],
+    'Runtime': ['Environment', 'Runtime'],
+    'Usage': ['Activity', 'Usage & Spend'],
+    'History': ['Activity', 'History & Undo'],
+  };
+  const settings = async (page, name) => {
+    if (!SETTINGS[name]) throw new Error(`the tests do not know where "${name}" lives in Settings`);
+    const [group, sub] = SETTINGS[name];
+    if (!(await page.locator('.settings-sheet').count())) await page.locator('.account').click();
+    await page.locator('.settings__tab').filter({ has: page.locator('.settings__tab-label', { hasText: new RegExp(`^${group}$`) }) }).click();
+    if (sub) await page.locator('.settings__subbar').getByRole('tab', { name: sub, exact: true }).click();
+  };
   const brainMemories = async (page) => { await closeSettings(page); await page.locator('.navlink', { hasText: 'Brain' }).click(); await page.getByRole('tab', { name: 'Memories' }).click(); await page.locator('.brain-mem-list, .brain-card').first().waitFor({ timeout: 20_000 }); };
   const saved = (page) => page.waitForTimeout(900); // the remembered layout is written after a short pause
   const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
@@ -142,7 +159,7 @@ try {
     const dlg = page.getByRole('dialog');
     await dlg.getByLabel('Name', { exact: true }).fill('Scout');
     await dlg.getByLabel('Role', { exact: true }).fill('Researcher');
-    await dlg.getByRole('radio', { name: 'tile', exact: true }).click();
+    await dlg.getByRole('radio', { name: 'Tile', exact: true }).click();
     await dlg.getByRole('radio', { name: 'Sage', exact: true }).click();
     await shot(page, '04-new-agent');
     await dlg.getByRole('button', { name: 'Create agent' }).click();
@@ -155,29 +172,35 @@ try {
     return 'Scout created from the sidebar and replied on its first message';
   });
 
-  await check('layout: the floating pill opens and closes the workspace and stays centred over the conversation', async () => {
-    const offCentre = async () => { const p = await page.locator('.pill').boundingBox(); const c = await centre(page).boundingBox(); return Math.abs(p.x + p.width / 2 - (c.x + c.width / 2)); };
+  await check('layout: the agent button and the Workspace button each open and close the workspace; the name stays at the top left', async () => {
+    const id = page.locator('.chat-topbar__id');
+    const atLeft = async () => { const p = await id.boundingBox(); const c = await centre(page).boundingBox(); return p.x - c.x; };
     const widthBefore = (await centre(page).boundingBox()).width;
     assert(await panel(page).count() === 0, 'the workspace starts closed');
-    assert(await offCentre() < 1.5, 'the pill is centred with the workspace closed');
-    assert(await page.locator('.pill .avatar').count() === 1 && (await page.locator('.pill__name').textContent()) === 'Scout', 'the pill shows the selected agent\'s avatar and name');
-    await page.locator('.pill').click();
+    assert(await atLeft() < 80, 'the agent button sits at the top left of the conversation');
+    assert(await id.locator('.avatar').count() === 1 && (await page.locator('.chat-topbar__name').textContent()) === 'Scout', 'the top bar shows the selected agent\'s avatar and name');
+    await id.click();
     await panel(page).waitFor();
-    assert(await page.locator('.pill').getAttribute('aria-expanded') === 'true', 'the pill reports that the workspace is open');
+    assert(await id.getAttribute('aria-expanded') === 'true', 'the agent button reports that the workspace is open');
     assert((await centre(page).boundingBox()).width < widthBefore - 300, 'the conversation made room for the workspace');
-    assert(await offCentre() < 1.5, 'the pill is still centred over the conversation with the workspace open');
+    assert(await atLeft() < 80, 'the agent button stays at the top left with the workspace open');
     const big = await panel(page).locator('.wpanel__identity .avatar').boundingBox();
-    assert(big.width > (await page.locator('.pill .avatar').boundingBox()).width && (await panel(page).locator('.wpanel__name').textContent()) === 'Scout', 'the workspace shows the larger avatar and the name at the top');
+    assert(big.width > (await id.locator('.avatar').boundingBox()).width && (await panel(page).locator('.wpanel__name').textContent()) === 'Scout', 'the workspace shows the larger avatar and the name at the top');
     assert(await panel(page).getByRole('tablist').count() === 1 && await tab(page, 'Activity').isVisible(), 'workspace shows the Activity tab');
     await shot(page, '05-workspace-open');
     await panel(page).getByRole('button', { name: 'Close workspace' }).click();
     await panel(page).waitFor({ state: 'detached' });
-    assert(await offCentre() < 1.5, 'centred again after closing');
-    await page.locator('.pill').click();
+    await id.click();
     await panel(page).waitFor();
-    await page.locator('.pill').click();
+    await id.click();
     await panel(page).waitFor({ state: 'detached' });
-    return 'pill opened the workspace, the close button and a second click on the pill each closed it; the pill stayed within 1.5px of the conversation\'s centre throughout';
+    const ws = page.locator('.chat-topbar__ws');
+    await ws.click();
+    await panel(page).waitFor();
+    assert(await ws.getAttribute('aria-expanded') === 'true', 'the Workspace button reports that the workspace is open');
+    await ws.click();
+    await panel(page).waitFor({ state: 'detached' });
+    return 'the agent button opened the workspace; the close button, a second click on the agent button, and the Workspace button each closed it; the name stayed at the top left throughout';
   });
 
   await check('workspace tabs: a specialist chat opens beside Main as its own session; tabs open once, reorder and close', async () => {
@@ -300,7 +323,7 @@ try {
     const dialog = page.getByRole('dialog');
     await dialog.locator('.bubble', { hasText: /capital of France/ }).first().waitFor();
     await dialog.getByRole('button', { name: 'Close chat' }).click();
-    assert(await centre(page).locator('.pill').textContent().then(text => text.includes('Kano')), 'closing the exchange returns to the initiating conversation');
+    assert(await centre(page).locator('.chat-topbar__id').textContent().then(text => text.includes('Kano')), 'closing the exchange returns to the initiating conversation');
     return 'answered request opened its own conversation and returned to the initiating chat';
   });
 
@@ -320,7 +343,7 @@ try {
     const dlg = page.getByRole('dialog');
     await dlg.getByLabel('Name', { exact: true }).fill('Quill');
     await dlg.getByLabel('Role', { exact: true }).fill('Writer');
-    await dlg.getByRole('radio', { name: 'gem', exact: true }).click();
+    await dlg.getByRole('radio', { name: 'Gem', exact: true }).click();
     await dlg.getByRole('radio', { name: 'Slate', exact: true }).click();
     await dlg.getByLabel('Pin to the top of the sidebar').check();
     await dlg.getByRole('button', { name: 'Create agent' }).click();
@@ -507,7 +530,7 @@ try {
     await centre(page).locator('.composer__cta').click();
     await centre(page).locator('.msg.is-agent .msg__author', { hasText: 'Scout' }).waitFor({ timeout: 60_000 });
     await idle(page);
-    await page.locator('.pill').click();
+    await page.locator('.chat-topbar__id').click();
     await panel(page).locator('.ov-row', { hasText: 'Scout' }).waitFor();
     assert(await panel(page).getByRole('tablist').count() === 0, 'a shared conversation shows who is in it, not one agent\'s tabs');
     await shot(page, '26-group-chat');
@@ -637,7 +660,7 @@ try {
 
   await check('medium width: the workspace becomes a drawer over the conversation instead of a third column', async () => {
     await page.setViewportSize({ width: 1040, height: 800 });
-    await page.locator('.pill').click();
+    await page.locator('.chat-topbar__id').click();
     await page.locator('.wpanel.is-drawer').waitFor();
     assert(await page.locator('.drawer-scrim').count() === 1, 'the conversation behind is dimmed');
     const c = await centre(page).boundingBox();
@@ -689,7 +712,7 @@ try {
     await idle(m);
     await m.locator('.transcript').evaluate((el) => { el.scrollTop = el.scrollHeight; });
     await shot(m, '41-iphone-chat');
-    await m.locator('.pill').tap();
+    await m.locator('.chat-topbar__id').tap();
     await m.locator('.wpanel.is-full').waitFor();
     assert(!(await m.locator('.convo-pane').isVisible()), 'the workspace takes the whole screen instead of squeezing beside the chat');
     await m.locator('.tabstrip__add').tap();
@@ -715,17 +738,17 @@ try {
 
   await check('iPhone: settings and sections fit the screen', async () => {
     await m.locator('.account').tap();
-    await m.locator('.settings__tab', { hasText: /^Connected apps$/ }).tap();
+    await settings(m, 'Connected apps');
     await m.getByText('Connected apps are not switched on yet').waitFor();
     assert(await noSideScroll(m), 'settings fit');
     await shot(m, '44-iphone-settings');
-    await m.locator('.settings__tab', { hasText: /^Usage$/ }).tap();
+    await settings(m, 'Usage');
     await m.locator('.viz__plot svg').first().waitFor();
     assert(await noSideScroll(m), 'usage fits');
-    await m.locator('.settings__tab', { hasText: /^History$/ }).tap();
+    await settings(m, 'History');
     await m.locator('.change').first().waitFor();
     assert(await noSideScroll(m), 'history fits');
-    await m.locator('.settings__tab', { hasText: /^Computer$/ }).tap();
+    await settings(m, 'Computer');
     await m.getByRole('radio', { name: /^Linux computer on this Mac/ }).waitFor();
     assert(await noSideScroll(m), 'computer settings fit');
     await shot(m, '45-iphone-computer-settings');
