@@ -20,9 +20,10 @@ export function useAgentMood(agent: Agent) {
   return avatarState(agent, live, online, paused, voice, result);
 }
 
-/** Only sidebar avatars animate (when working or hovered); all other avatars stay still. */
+/** Sidebar avatars animate (working or hovered); large showcase portraits turn gently in 3D on hover only; header/small avatars stay still. */
 export function AgentAvatar({ agent, size, main, grounded, location = 'small', animate = false }: { agent: Agent; size: number; main?: boolean; grounded?: boolean; location?: 'small' | 'panel' | 'empty' | 'header'; animate?: boolean }) {
   const mood = useAgentMood(agent);
+  const motion = animate ? 'full' : (location === 'panel' || location === 'empty') ? 'hover' : 'none';
   return <Avatar shape={agent.avatarShape} color={agent.avatarColor} size={size} main={main} grounded={grounded} mood={location === 'header' && !isWorking(mood) ? 'idle' : mood}
-    motion={animate ? 'full' : 'none'} title={`${agent.name}: ${mood === 'offline' ? 'unavailable' : mood === 'waiting' ? 'waiting for approval' : mood}`} />;
+    motion={motion} title={`${agent.name}: ${mood === 'offline' ? 'unavailable' : mood === 'waiting' ? 'waiting for approval' : mood}`} />;
 }

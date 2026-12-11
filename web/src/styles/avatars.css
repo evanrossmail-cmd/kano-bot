@@ -5,30 +5,20 @@
 .avatar__turn { scale: var(--avatar-scale, 1.2); transform-origin: 24px 24px; }
 .avatar__eyes { transform-box: fill-box; transform-origin: center; }
 
-/* One sprite pixel is 4 units. The eyes cross a whole pixel of the face and the shape leans a pixel with them, in visible steps. */
-.avatar__tracking { transform: translate(calc(var(--look-x,0) * 4px), calc(var(--look-y,0) * 4px)); transition: transform 150ms steps(2, end); }
-.avatar__lean { transform: translate(calc(var(--look-x,0) * 4px), calc(var(--look-y,0) * 2px)); transition: transform 200ms steps(2, end); }
+/* Eye tracking driven in lockstep with the 3D turn by useAttention (no competing CSS step transitions).
+   The body itself never slides: it turns as a solid about its own centre. */
+.avatar__tracking { transform: translate(calc(var(--look-x,0) * 3.8px), calc(var(--look-y,0) * 2px)); }
 
 /* Nothing moves at rest. Movement needs work (.can-animate), the pointer, or a reply being written. */
 @media (prefers-reduced-motion: no-preference) {
-  .avatar[data-attention="pointer"] .avatar__character { animation: avatar-bob 900ms infinite; }
+  .avatar[data-attention="pointer"]:not([data-motion="hover"]) .avatar__character { animation: avatar-bob 900ms infinite; }
   .avatar[data-attention="response"] .avatar__character,
   .avatar.can-animate .avatar__character { animation: avatar-bob 640ms var(--beat, 0s) infinite; }
   .avatar.can-animate .avatar__eyes { animation: avatar-blink 5.8s linear var(--beat, 0s) infinite; }
-  /* The bob uses translate and the scan uses transform, so one element can do both at once. */
-  .avatar.can-animate[data-attention="rest"] .avatar__gaze { animation: avatar-scan 3.2s steps(2, end) var(--beat, 0s) infinite; }
-  .avatar.can-animate[data-attention="rest"] .avatar__character { animation: avatar-bob 640ms var(--beat, 0s) infinite, avatar-scan 3.2s steps(2, end) var(--beat, 0s) infinite; }
-  .avatar.is-listening.can-animate[data-attention="rest"] .avatar__gaze { animation: none; transform: translateY(-4px); }
-  .avatar.is-speaking.can-animate[data-attention="rest"] .avatar__gaze { animation: none; }
   .avatar.is-listening.can-animate[data-attention="rest"] .avatar__character { animation: avatar-bob 640ms infinite; }
   .avatar.is-speaking.can-animate[data-attention="rest"] .avatar__character { animation: avatar-bob 400ms infinite; }
 }
 @keyframes avatar-bob { 0%, 49.9% { translate: 0 0; } 50%, 100% { translate: 0 2px; } }
-@keyframes avatar-scan {
-  0%, 8%, 92%, 100% { transform: translate(0); }
-  16%, 42% { transform: translate(-4px, 0); }
-  56%, 84% { transform: translate(4px, 0); }
-}
 @keyframes avatar-blink {
   0%, 66%, 69%, 100% { transform: scaleY(1); }
   67%, 68% { transform: scaleY(.25); }

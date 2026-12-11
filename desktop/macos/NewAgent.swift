@@ -6,17 +6,33 @@ struct CharacterPicker:View {
     @Binding var shape:String
     @Binding var colour:String
     @Environment(\.colorScheme) var scheme
-    func portrait(_ shape:String,_ colour:String,size:CGFloat) -> some View {
-        let base = shape + "-" + colour + (scheme == .dark ? "-dark" : "-light")
-        return ZStack {
-            CharacterPortrait.layer(base).resizable().interpolation(.none)
-            CharacterPortrait.layer(base + "-eyes").resizable().interpolation(.none)
-                .blendMode(scheme == .dark ? .destinationOut : .normal)
-        }.compositingGroup().frame(width:size,height:size)
+    @Environment(\.accessibilityReduceMotion) var reduced
+    @State private var previewLook: CGSize = .zero
+    func portrait(_ shape:String,_ colour:String,size:CGFloat,yaw:Double = 0,pitch:Double = 0) -> some View {
+        Avatar3DView(shape: shape, colorKey: colour, size: size, scheme: scheme, yaw: yaw, pitch: pitch)
+            .frame(width: size, height: size)
     }
     var body:some View {
         HStack(alignment:.center,spacing:20) {
-            portrait(shape,colour,size:72)
+            portrait(
+                shape,
+                colour,
+                size: 72,
+                yaw: reduced ? 0 : Double(previewLook.width) * Avatar3DView.maxYaw,
+                pitch: reduced ? 0 : Double(previewLook.height) * Avatar3DView.maxPitch
+            )
+            .contentShape(Rectangle())
+            .onContinuousHover { event in
+                guard !reduced else { return }
+                let next: CGSize
+                switch event {
+                case .active(let p):
+                    next = CGSize(width: max(-1, min(1, 2 * p.x / 72 - 1)), height: max(-1, min(1, 2 * p.y / 72 - 1)))
+                case .ended:
+                    next = .zero
+                }
+                if next != previewLook { withAnimation(.easeOut(duration: 0.14)) { previewLook = next } }
+            }
             VStack(alignment:.leading,spacing:14) {
                 LazyVGrid(columns:Array(repeating:GridItem(.fixed(48),spacing:10),count:6),alignment:.leading,spacing:10) {
                     ForEach(Self.shapes,id:\.self) { item in

@@ -19,6 +19,8 @@ try {
     const x = selector => new DOMMatrix(getComputedStyle(element.querySelector(selector)).transform).m41;
     return { lean: x('.avatar__lean'), eyes: x('.avatar__tracking') };
   };
+  const outline = element => element.querySelector('.avatar__body .avatar__base').getAttribute('d');
+  const picture = element => [...element.querySelectorAll('.avatar__body path')].map(p => p.getAttribute('d')).join('|');
   const rest = () => page.waitForFunction(()=>document.querySelector('.avatar[data-motion="full"]').dataset.attention==='rest');
   const still = async (element, what) => {
     await page.waitForTimeout(350);
@@ -29,22 +31,27 @@ try {
   for (const shape of ['orb','pebble','drop','bloom','shield','spark','cloud','gem','leaf','tile','moon','peak']) {
     await page.getByRole('button',{name:'Shape ' + shape,exact:true}).click();
     assert.equal(await portrait.getAttribute('data-shape'),shape);
-    assert.equal(await portrait.locator('.avatar__eyes rect').count(),2);
-    assert.ok(await portrait.locator('.avatar__body path').first().getAttribute('d'));
+    assert.equal(await portrait.locator('.avatar__eyes path').count(),2);
+    assert.ok(await portrait.locator('.avatar__body .avatar__base').getAttribute('d'));
     await page.mouse.move(0,0);
     await portrait.scrollIntoViewIfNeeded();
     await rest();
     await still(portrait, `${shape} at rest`);
-    // Hovering wakes it: it bobs, and its eyes and whole body follow the pointer from side to side.
+    // Hovering wakes it: it bobs, and it turns as a solid about its own centre to follow the pointer from side
+    // to side. The body never slides sideways (that made round shapes look as if they pushed out of the screen).
     const at = async (side) => {
       const box = await portrait.boundingBox();
       await page.mouse.move(box.x + box.width * side, box.y + box.height / 2);
       await page.waitForFunction(()=>document.querySelector('.avatar[data-motion="full"]').dataset.attention==='pointer');
       await page.waitForTimeout(320);
-      return portrait.evaluate(pose);
+      return { ...(await portrait.evaluate(pose)), outline: await portrait.evaluate(outline), picture: await portrait.evaluate(picture) };
     };
     const right = await at(0.97), left = await at(0.03);
-    assert.ok(right.lean - left.lean > 6, `${shape} body leans (${left.lean} to ${right.lean})`);
+    assert.equal(right.lean, 0, `${shape} body stays centred while turning right`);
+    assert.equal(left.lean, 0, `${shape} body stays centred while turning left`);
+    assert.notEqual(right.picture, left.picture, `${shape} turns in 3D to follow the pointer`);
+    // A real sphere keeps its outline whichever way it turns; only its surface moves under the light.
+    if (shape === 'orb') assert.equal(right.outline, left.outline, 'the sphere keeps its outline as it turns');
     assert.ok(right.eyes - left.eyes > 6, `${shape} eyes move across the face`);
     assert.deepEqual(await portrait.evaluate(animations), ['avatar-bob'], `${shape} bobs while hovered`);
     await page.mouse.move(0,0);

@@ -1,5 +1,6 @@
-import { CELL, faces, pixelBodies, pixelScale } from './pixels';
-import { useAttention } from './useAttention';
+import { CELL, faces, pixelScale } from './pixels';
+import { DARK_OPACITY, TONES, eyePath, rasterPixel, solidEyes, solidPaths } from './solid';
+import { useAttention, type ScanMode } from './useAttention';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ActivityKind, AvatarShape } from '@shared/types';
 import { palette } from '../lib/colors';
@@ -36,7 +37,7 @@ interface Props {
   grounded?: boolean;
   title?: string;
   className?: string;
-  motion?: 'full' | 'quiet' | 'none' | 'header';
+  motion?: 'full' | 'quiet' | 'hover' | 'none' | 'header';
 
 }
 
@@ -56,39 +57,56 @@ export function Avatar({ shape, color, size, mood = 'idle', main, grounded, titl
     media.addEventListener('change', update); update();
     return () => { observer.disconnect(); document.removeEventListener('visibilitychange', update); media.removeEventListener('change', update); };
   }, [motion]);
-  useAttention(ref, visible && !reduced && motion !== 'none', motion === 'header');
-  const f = faces[shape as AvatarShape] ?? faces.orb;
-  const sprite = pixelBodies[shape as AvatarShape] ?? pixelBodies.orb;
+
+  const avatarShape = (shape in faces ? shape : 'orb') as AvatarShape;
+  const f = faces[avatarShape];
+  // The solid seen straight on; useAttention turns it. Larger avatars are drawn in half-size pixels.
+  const px = rasterPixel(size, pixelScale(size));
+  const rest = solidPaths(avatarShape, 0, 0, px);
+  const restEyes = solidEyes(avatarShape, 0, 0);
   // Working agents move at different moments, so a row of them never moves in unison.
   const beat = -([...`${shape}${color}`].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 90) / 10;
   const eye = 'var(--color-avatar-eye)';
   const busy = isWorking(mood);
+  const hoverOnly = motion === 'hover';
   // Avatars are still unless they are working. Hovering is handled by useAttention and the stylesheet.
-  const animate = busy && visible && !reduced && motion !== 'none';
+  const animate = busy && visible && !reduced && motion !== 'none' && !hoverOnly;
+  const scanMode: ScanMode = !animate ? 'none' : mood === 'listening' ? 'listen' : mood === 'speaking' ? 'speak' : 'work';
+  useAttention(ref, avatarShape, px, visible && !reduced && motion !== 'none', motion === 'header', scanMode, -beat, hoverOnly);
+
   const glyph = !busy && GLYPH[mood];
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   return (
     <span ref={ref} data-shape={shape} data-state={mood} data-motion={motion} className={`avatar is-${mood}${animate ? ' can-animate' : ''}${busy ? ' is-busy' : ''} ${className ?? ''}`} style={{ width: size, height: size, '--avatar-scale': pixelScale(size), '--beat': `${beat}s` } as React.CSSProperties} role="img" aria-label={title ?? `Agent: ${mood}`} title={title}>
       <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden>
         <defs>
-          <mask id={`eyeCutout${uid}`} maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48">
-            <rect width="48" height="48" fill="white" />
+          <mask id={`eyeCutout${uid}`} maskUnits="userSpaceOnUse" x="-8" y="-8" width="64" height="64">
+            <rect x="-8" y="-8" width="64" height="64" fill="white" />
             <use href={`#face${uid}`} filter="brightness(0)" />
           </mask>
+          {/* The eyes are paint on the surface, so they never show beyond the body's outline. */}
+          <clipPath id={`body${uid}`}><path className="avatar__clip" d={rest.base} /></clipPath>
           {grounded && <radialGradient id={`ag${uid}`}><stop offset="0" stopColor="#000" stopOpacity="0.3" /><stop offset="1" stopColor="#000" stopOpacity="0" /></radialGradient>}
         </defs>
         {grounded && <ellipse className="avatar__ground" cx="24" cy="46.400" rx="14" ry="2.300" fill={`url(#ag${uid})`} />}
         <g className="avatar__turn">
         <g className="avatar__lean"><g className="avatar__character">
-        <g className="avatar__paint" style={{ "--eye-cutout": `url(#eyeCutout${uid})` } as React.CSSProperties}>
-        <g className="avatar__body" style={{ color: palette(color).fill }} fill="currentColor"><path shapeRendering="crispEdges" d={sprite.body} /><path shapeRendering="crispEdges" d={sprite.hi} fill="#FFFFFF" fillOpacity="0.32" /><path shapeRendering="crispEdges" d={sprite.light} fill="#FFFFFF" fillOpacity="0.14" /><path shapeRendering="crispEdges" d={sprite.dim} fill="#000000" fillOpacity="0.14" /><path shapeRendering="crispEdges" d={sprite.shade} fill="#000000" fillOpacity="0.30" /><path shapeRendering="crispEdges" d={sprite.dark} fill="#000000" fillOpacity="0.42" /></g>
+        <g className="avatar__paint" style={{ '--eye-cutout': `url(#eyeCutout${uid})` } as React.CSSProperties}>
+        <g className="avatar__body" style={{ color: palette(color).fill }} fill="currentColor" shapeRendering="crispEdges">
+          <path className="avatar__base" d={rest.base} />
+          {TONES.map((val, i) => (
+            <path key={i} className="avatar__shade" data-tone={i} d={rest.tones[i]} fill={val > 0 ? '#FFFFFF' : '#000000'} fillOpacity={Math.abs(val)} />
+          ))}
+          <path className="avatar__dark" d={rest.dark} fill="#000000" fillOpacity={DARK_OPACITY} />
         </g>
-        <g className="avatar__face-paint">
+        </g>
+        <g className="avatar__face-paint" clipPath={`url(#body${uid})`}>
         <g className="avatar__face" id={`face${uid}`} transform={`translate(${f.x * CELL} ${f.y * CELL})`} fill={eye} stroke={eye}>
           <g className="avatar__tracking"><g className="avatar__gaze">
             <g className="avatar__eyes" stroke="none">
-              <rect x={0} y={0} width={f.w * CELL} height={f.h * CELL} />
-              <rect x={(f.w + f.gap) * CELL} y={0} width={f.w * CELL} height={f.h * CELL} />
+              {/* Paths, not rectangles: while turning, each eye takes the shape of the surface it sits on. */}
+              <path className="avatar__eye-l" shapeRendering="crispEdges" d={eyePath(restEyes[0], f.x * CELL, f.y * CELL)} />
+              <path className="avatar__eye-r" shapeRendering="crispEdges" d={eyePath(restEyes[1], f.x * CELL, f.y * CELL)} />
             </g>
           </g>
         </g></g>
