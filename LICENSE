@@ -19,19 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-party code
-
-Parts of this repository come from other projects and stay under their own
-licences. Their licence texts are in licenses/, and docs/UPSTREAM.md lists
-exactly what was taken from each.
-
-- grokbot-clone, by Nick Vasilescu (MIT). The starting application. Adapted
-  files are listed in docs/UPSTREAM.md.
-- LifeOS, by Daniel Miessler (MIT). The TELOS planning structure used by the
-  goals integration.
-
-Hermes Agent (NousResearch, MIT) is installed separately at a pinned version and
-is not included in this repository.
