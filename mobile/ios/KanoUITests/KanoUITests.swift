@@ -1,0 +1,183 @@
+import XCTest
+
+@MainActor
+final class KanoUITests: XCTestCase {
+    private func capture(_ title: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = title
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    func testConnectionForm() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-workspaceAddress", "", "-rememberSession", "NO"]
+        app.launch()
+        let connect = app.buttons["Connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 12))
+        XCTAssertFalse(connect.isEnabled)
+        XCTAssertTrue(app.textFields["workspace-address"].exists)
+        capture("Connect")
+    }
+
+    // Only the disposable workspace created by tests/ios/simulator.mjs receives this test login.
+    func testWorkspace() throws {
+        continueAfterFailure = false
+        guard let port = ProcessInfo.processInfo.environment["KANO_FIXTURE_PORT"].flatMap(UInt16.init) else {
+            throw XCTSkip("Use npm run test:ios:simulator for the isolated workspace test.")
+        }
+        let app = XCUIApplication()
+        app.launch()
+        let address = app.textFields["workspace-address"]
+        XCTAssertTrue(address.waitForExistence(timeout: 12))
+        address.tap()
+        address.typeText("https://127.0.0.1:\(port)\n")
+        let password = app.secureTextFields.firstMatch
+        XCTAssertTrue(password.waitForExistence(timeout: 20))
+        let code = try XCTUnwrap(ProcessInfo.processInfo.environment["KANO_FIXTURE_CODE"])
+        let newPassphrase = "recovered test workspace"
+        app.buttons["Forgot passphrase?"].tap()
+        XCTAssertTrue(app.buttons["Email me a code"].waitForExistence(timeout: 5))
+        app.buttons["I already have a code"].tap()
+        let codeField = app.textFields["8-digit code"]
+        XCTAssertTrue(codeField.waitForExistence(timeout: 5))
+        codeField.tap()
+        codeField.typeText(code)
+        for label in ["New passphrase", "Confirm new passphrase"] {
+            let field = app.secureTextFields[label]
+            field.tap()
+            field.typeText(newPassphrase)
+        }
+        app.buttons["Reset passphrase"].tap()
+        XCTAssertTrue(app.staticTexts["Passphrase changed"].waitForExistence(timeout: 6))
+        app.buttons["Back to sign in"].tap()
+        XCTAssertTrue(app.buttons["Sign in with passphrase"].waitForExistence(timeout: 5))
+        password.tap()
+        password.typeText(newPassphrase)
+        app.buttons["Sign in with passphrase"].tap()
+
+        let sidebar = app.buttons["Agents and conversations"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 12))
+        let composer = app.descendants(matching: .any)["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["What should we cover at the design review?"].waitForExistence(timeout: 5))
+        capture("Conversation")
+        let latest = app.buttons["Latest message"]
+        XCTAssertFalse(latest.exists)
+        app.swipeDown()
+        XCTAssertTrue(latest.waitForExistence(timeout: 4))
+        let goals = app.buttons["Goals"]
+        XCTAssertFalse(goals.exists && goals.isHittable)
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+
+        composer.tap()
+        composer.typeText("Draft for Kano")
+        XCTAssertFalse(latest.exists, "Opening the keyboard must keep the latest reply in view.")
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists { XCTAssertLessThanOrEqual(composer.frame.maxY, keyboard.frame.minY) }
+        capture("Keyboard")
+
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.46))
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.46))
+        edge.press(forDuration: 0.08, thenDragTo: middle)
+        let create = app.buttons["New agent"]
+        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5), "An edge drag should reveal the drawer.")
+        let regular = app.buttons["MOSS"].firstMatch
+        XCTAssertTrue(regular.waitForExistence(timeout: 5))
+        let row = regular.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        row.press(forDuration: 0.08, thenDragTo: row.withOffset(CGVector(dx: -215, dy: 0)))
+        XCTAssertFalse(create.exists && create.isHittable, "A left swipe should close the drawer.")
+        XCTAssertEqual(composer.value as? String, "Draft for Kano", "Closing the drawer must not select the row under the swipe.")
+        XCTAssertTrue(app.buttons["Open Kano workspace"].exists)
+        sidebar.tap()
+        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["Goals"].exists)
+        let pinned = app.buttons["SCOUT"].firstMatch
+        XCTAssertTrue(regular.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(regular.frame.minY, pinned.frame.maxY, "Unpinned rows must start below the pinned grid.")
+        capture("Sidebar")
+        create.tap()
+        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+        capture("New agent")
+        app.buttons["Close new agent"].tap()
+        XCTAssertTrue(app.textFields["Name"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        app.buttons["SCOUT"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["This is your Main chat with Scout"].waitForExistence(timeout: 5))
+        capture("Scout")
+        composer.tap()
+        composer.typeText("Hello from my phone")
+        let send = app.buttons["Send message"]
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertTrue(app.buttons["Add to prompt queue"].exists)
+        XCTAssertTrue(app.buttons["Dictate a message"].exists)
+        send.tap()
+        let reply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Echo:' AND label CONTAINS 'Hello from my phone'")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 45))
+        if keyboard.exists { XCTAssertLessThanOrEqual(reply.frame.maxY, keyboard.frame.minY) }
+        capture("Reply")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(reply.waitForExistence(timeout: 15), "The saved session and last conversation should reopen.")
+
+        let web = app.webViews.firstMatch
+        func openSidebar() {
+            XCTAssertTrue(sidebar.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            sidebar.tap()
+            XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        }
+        for (name, control) in [("Goals", "New goal"), ("Feed", "Personalise"), ("Routines", "New routine"),
+                                ("Experiments", "New experiment"), ("Brain", "Overview")] {
+            openSidebar()
+            app.buttons[name].firstMatch.tap()
+            let action = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", control)).firstMatch
+            guard action.waitForExistence(timeout: 15) else {
+                capture(name + " failure")
+                XCTFail("The \(name) destination didn't display \(control)")
+                return
+            }
+            XCTAssertTrue(sidebar.isHittable, "Rooms must leave the drawer button visible")
+            if name == "Routines" {
+                XCTAssertTrue(action.isHittable)
+                XCTAssertLessThanOrEqual(action.frame.maxX, app.frame.maxX)
+            }
+            if name == "Goals" {
+                action.tap()
+                XCTAssertTrue(web.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+            }
+            capture(name)
+        }
+        for name in ["Settings for Alex", "Connected apps"] {
+            openSidebar()
+            app.buttons[name].tap()
+            let search = app.textFields["Search settings"].firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 12))
+            if name == "Settings for Alex" {
+                app.buttons["General"].firstMatch.tap()
+                XCTAssertTrue(app.staticTexts["Appearance"].firstMatch.waitForExistence(timeout: 6))
+            }
+            capture(name)
+            app.buttons["Close workspace page"].tap()
+            XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        }
+        openSidebar()
+        app.buttons["SCOUT"].firstMatch.tap()
+        XCTAssertTrue(reply.waitForExistence(timeout: 8))
+        app.buttons["Open Scout workspace"].tap()
+        XCTAssertTrue(app.buttons["Close workspace"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.webViews.firstMatch.exists, "Workspace must open natively, not as a web page.")
+        XCTAssertTrue(app.staticTexts["Instructions & memory"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Library"].exists)
+        capture("Agent workspace")
+        app.buttons["Library"].tap()
+        XCTAssertTrue(app.staticTexts["Pages and documents"].waitForExistence(timeout: 5))
+        app.buttons["Main workspace tab"].tap()
+        app.staticTexts["Instructions & memory"].tap()
+        XCTAssertTrue(app.staticTexts["Instructions"].waitForExistence(timeout: 8))
+        capture("Agent workspace context")
+        app.buttons["Close workspace"].tap()
+        XCTAssertTrue(reply.waitForExistence(timeout: 8))
+    }
+}

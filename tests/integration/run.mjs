@@ -430,6 +430,7 @@ try {
 
   // ------------------------------------------------------------------ routines
   await check('routines: a scheduled task lives in Hermes cron, survives a restart and is shown once per run', async () => {
+    S.scout ??= await k.post('/agents', { name: 'Scout', role: 'Researcher' });
     const routine = await k.post('/routines', { agentId: S.scout.id, name: 'Morning check', prompt: 'Say good morning. [[say:Good morning from the routine.]]', schedule: '0 7 * * *' });
     assert(routine.id && routine.nextRunAt, 'created with a next run time');
     eq(routine.timezone, 'Europe/London', 'timezone');
@@ -444,18 +445,82 @@ try {
     const chats = await k.get(`/agents/${S.scout.id}/chats`);
     const rc = await k.waitUntil(async () => {
       const list = await k.get(`/agents/${S.scout.id}/chats`);
-      const c = list.find((x) => x.kind === 'routine');
+      const c = list.find((x) => x.kind === 'main');
       if (!c) return null;
       const rows = await k.rows(c.id);
       return rows.some((r) => r.body.type === 'message' && r.body.from?.kind === 'routine') ? c : null;
-    }, 60_000, 'the run to be shown in the Routines chat');
+    }, 60_000, 'the run to be shown in the Main chat');
     await k.restart();
     await sleep(25_000); // more than one watcher tick after the restart
     const shown = (await k.rows(rc.id)).filter((r) => r.body.type === 'message' && r.body.from?.kind === 'routine');
     eq(shown.length, 1, 'the run is shown exactly once, also after another restart');
     eq((await k.get(`/routines/${routine.id}/runs?agentId=${S.scout.id}`)).length, 1, 'Hermes did not run it again');
+    assert(!(await k.get(`/agents/${S.scout.id}/chats`)).some((c) => c.kind === 'routine'), 'no separate routine chat created');
     S.routine = routine;
     return `Hermes job ${routine.id} (07:00 ${routine.timezone}); unchanged across restart; 1 run, surfaced once (${chats.length} chats before)`;
+  });
+
+  await check('routines: a quiet scheduled run stays in history without posting or incrementing unread', async () => {
+    const agentId = S.main.id;
+    const path = '/agents/' + agentId + '/chats';
+    const chat = (await k.get(path)).find(c => c.kind === 'main');
+    const before = (await k.rows(chat.id)).at(-1)?.seq ?? 0;
+    const quiet = await k.post('/routines', {
+      agentId, name: 'Quiet monitor', prompt: 'No changes. [[say:NO_REPLY]]', schedule: '0 8 * * *',
+    });
+    const url = '/routines/' + quiet.id;
+    const query = '?agentId=' + agentId;
+    try {
+      await k.post(url + '/run' + query, {});
+      const runs = await k.waitUntil(async () => {
+        const list = await k.get(url + '/runs' + query);
+        return list.length ? list : null;
+      }, 120_000, 'the quiet scheduled run to finish');
+      eq(runs[0].status, 'ok', 'quiet run succeeded');
+      eq(runs[0].summary, '', 'no user-facing summary');
+      await sleep(25_000);
+      eq((await k.rows(chat.id)).at(-1)?.seq ?? 0, before, 'no trigger, placeholder, or message in Main');
+      eq((await k.get(path)).find(c => c.id === chat.id).unread, chat.unread, 'no new unread count');
+    } finally { await k.del(url + query); }
+  });
+
+  await check('routines: event outcomes and cards reach Main once without creating a separate routine chat', async () => {
+    const main = S.mainChat.id;
+    const chatsPath = '/agents/' + S.main.id + '/chats';
+    for (const [reply, expected] of [['NO_REPLY', 0], ['Actionable report', 1]]) {
+      const trigger = await k.post('/event-routines', { agentId: S.main.id, name: 'Event check', triggerType: 'webhook', prompt: '[[say:' + reply + ']]' });
+      const before = (await k.rows(main)).at(-1)?.seq ?? 0;
+      const started = await k.post('/event-routines/' + trigger.id + '/test');
+      const [done] = await k.waitRuns([started.runId]);
+      eq(done.status, 'completed', 'trigger completed');
+      const rows = (await k.rows(main)).filter(r => r.seq > before);
+      eq(rows.length, expected, 'new Main chat rows');
+      if (expected) {
+        eq(rows[0].body.text, reply, 'actual result');
+        eq(rows[0].body.from?.id, trigger.id, 'event attribution');
+      }
+      await k.del('/event-routines/' + trigger.id);
+    }
+    const beforeCard = (await k.rows(main)).at(-1)?.seq ?? 0;
+    const unreadBefore = (await k.get(chatsPath)).find(c => c.id === main).unread;
+    const cardTrigger = await k.post('/event-routines', {
+      agentId: S.main.id,
+      name: 'Briefing event',
+      triggerType: 'webhook',
+      prompt: `${tool('show_briefing', { title: 'Routine brief', sections: [{ heading: 'Status', text: 'All clear' }] })} [[say:NO_REPLY]]`,
+    });
+    try {
+      const started = await k.post('/event-routines/' + cardTrigger.id + '/test');
+      const [done] = await k.waitRuns([started.runId]);
+      eq(done.status, 'completed', 'briefing trigger completed');
+      const rows = (await k.rows(main)).filter(r => r.seq > beforeCard);
+      assert(rows.some(r => r.kind === 'card' && r.body.card === 'a2ui'), 'routine briefing card posted directly to Main');
+      assert(!rows.some(r => r.kind === 'tool'), 'routine tool-call rows suppressed from Main');
+      assert((await k.get(chatsPath)).find(c => c.id === main).unread > unreadBefore, 'routine card increments Main unread');
+      assert(!(await k.get(chatsPath)).some(c => c.kind === 'routine'), 'no separate routine chat created');
+    } finally {
+      await k.del('/event-routines/' + cardTrigger.id);
+    }
   });
 
   // ------------------------------------------------------------------ secrets

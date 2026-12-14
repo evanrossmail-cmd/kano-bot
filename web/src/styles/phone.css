@@ -1,0 +1,23 @@
+/* UIKit already insets the content for the safe area and software keyboard. */
+html, body, #root, .app { height: 100%; }
+html { -webkit-text-size-adjust: 100%; }
+.app { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
+input:focus, textarea:focus, select:focus { font-size: max(16px, 1em); }
+.app.is-narrow .page__head { flex-wrap: wrap; row-gap: 8px; height: auto; }
+.app.is-narrow .page__actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.app.is-narrow .page__actions > .row { flex-wrap: wrap; width: 100%; }
+.app.is-narrow .autonomy-seg { flex-wrap: wrap; max-width: 100%; }
+.app.is-narrow .autonomy-seg button { min-height: 36px; flex: 1 0 auto; }
+.app.is-narrow .settings__subbar > * { flex-wrap: wrap; max-width: 100%; }
+.app.is-narrow .settings { min-width: 0; flex-direction: column; }
+.app.is-narrow .settings__nav { position: static; width: 100%; max-width: 100%; }
+.app.is-narrow .settings__body { width: 100%; min-width: 0; }
+.app.is-narrow .settings__group { max-width: 100%; display: flex; overflow-x: auto; gap: 6px; }
+.app.is-narrow .settings__group-title { display: none; }
+.app.is-narrow .settings__tab { scroll-margin-inline: 12px; flex-shrink: 0; width: auto; white-space: nowrap; min-height: 40px; }
+.app.is-narrow .settings__tab-blurb { display: none; }
+.app.is-narrow .settings__search { width: 100%; }
+.app.is-narrow .wpanel__bar { max-width: 100%; }
+.app.is-narrow .wpanel__bar .icon-btn { min-height: 36px; min-width: 36px; }
+.app.is-narrow .btn { min-height: 36px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0s !important; } }

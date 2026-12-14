@@ -225,14 +225,14 @@ export const sprites: Record<AvatarShape, string[]> = {
     '..........####..........',
     '...........##...........',
   ],
-  // pointed leaf with a vein
+  // pointed leaf
   leaf: [
     '................#######.',
-    '.............#########o#',
-    '...........##########o##',
-    '.........###########o###',
-    '........###########o####',
-    '......############o#####',
+    '.............###########',
+    '...........#############',
+    '.........###############',
+    '........################',
+    '......##################',
     '.....###################',
     '.....###################',
     '....###################.',
@@ -245,11 +245,11 @@ export const sprites: Record<AvatarShape, string[]> = {
     '.###################....',
     '###################.....',
     '###################.....',
-    '#####o############......',
-    '####o###########........',
-    '###o###########.........',
-    '##o##########...........',
-    '#o#########.............',
+    '##################......',
+    '################........',
+    '###############.........',
+    '#############...........',
+    '###########.............',
     '.#######................',
   ],
   // square
@@ -335,20 +335,20 @@ export const sprites: Record<AvatarShape, string[]> = {
   ],
 };
 
-/** In micro-cells (2 SVG units each): the left eye's top-left corner, the gap between the eyes, and the size of each eye (9x15 SVG units). */
+/** In micro-cells (2 SVG units each): the left eye's top-left corner, the gap between the eyes, and the size of each eye (7x12 SVG units with 1px pixel-notched corners). */
 export const faces = {
-  orb: { x: 6, y: 6, gap: 3, w: 4.5, h: 7.5 },
-  pebble: { x: 6, y: 7.5, gap: 3, w: 4.5, h: 7.5 },
-  drop: { x: 6, y: 8, gap: 3, w: 4.5, h: 7.5 },
-  bloom: { x: 6, y: 7, gap: 3, w: 4.5, h: 7.5 },
-  shield: { x: 6, y: 6, gap: 3, w: 4.5, h: 7.5 },
-  spark: { x: 6, y: 9, gap: 3, w: 4.5, h: 7.5 },
-  cloud: { x: 3.5, y: 8, gap: 3, w: 4.5, h: 7.5 },
-  gem: { x: 6, y: 8, gap: 3, w: 4.5, h: 7.5 },
-  leaf: { x: 6.5, y: 7.5, gap: 3, w: 4.5, h: 7.5 },
-  tile: { x: 6, y: 6, gap: 3, w: 4.5, h: 7.5 },
-  moon: { x: 4, y: 12, gap: 3, w: 4.5, h: 7.5 },
-  peak: { x: 6, y: 8.5, gap: 3, w: 4.5, h: 7.5 },
+  orb: { x: 7, y: 7, gap: 3, w: 3.5, h: 6 },
+  pebble: { x: 7, y: 8.5, gap: 3, w: 3.5, h: 6 },
+  drop: { x: 7, y: 9, gap: 3, w: 3.5, h: 6 },
+  bloom: { x: 7, y: 8, gap: 3, w: 3.5, h: 6 },
+  shield: { x: 7, y: 7, gap: 3, w: 3.5, h: 6 },
+  spark: { x: 7, y: 9.5, gap: 3, w: 3.5, h: 6 },
+  cloud: { x: 4.5, y: 8.5, gap: 3, w: 3.5, h: 6 },
+  gem: { x: 7, y: 9, gap: 3, w: 3.5, h: 6 },
+  leaf: { x: 7.5, y: 8, gap: 3, w: 3.5, h: 6 },
+  tile: { x: 7, y: 7, gap: 3, w: 3.5, h: 6 },
+  moon: { x: 5, y: 12, gap: 3, w: 3.5, h: 6 },
+  peak: { x: 7, y: 9, gap: 3, w: 3.5, h: 6 },
 } satisfies Record<AvatarShape, { x: number; y: number; gap: number; w: number; h: number }>;
 
 /** Portraits are drawn slightly larger than their box. Each micro-pixel lands on a whole half-point, so variable pixel edges stay crisp. */

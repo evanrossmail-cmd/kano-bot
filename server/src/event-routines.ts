@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { Hono } from 'hono';
 import { getAgent } from './agents.js';
-import { appendRow } from './chats.js';
+import { ensureMainChat } from './chats.js';
 import { db, now } from './db.js';
 import { OWNER, recordChange, type Actor } from './history.js';
 import { hub } from './lib/hub.js';
@@ -9,7 +9,7 @@ import { newId, safeEqual, token } from './lib/ids.js';
 import { keychain } from './lib/keychain.js';
 import { log } from './lib/log.js';
 import { pauseState } from './policy.js';
-import { deleteRoutine, listRoutines, routinesChat, setRoutineEnabled } from './routines.js';
+import { deleteRoutine, listRoutines, setRoutineEnabled } from './routines.js';
 import { startRun } from './runs.js';
 import type { EventRoutine, EventRoutineRun, EventRoutineTrigger, Routine, WebhookProvider, WebhookProviderInfo } from './types.js';
 
@@ -633,14 +633,7 @@ export function fireEventRoutine(
     ? routine.prompt.replace(/\{\{event\}\}/g, payloadText || opts.eventSummary)
     : `${routine.prompt}\n\n[Trigger event (${routine.triggerType}${routine.triggerType === 'webhook' && routine.webhookProvider !== 'generic' ? `/${routine.webhookProvider}` : ''}): ${opts.eventSummary}]${payloadText ? `\n\`\`\`\n${payloadText}\n\`\`\`` : ''}`;
 
-  const chat = routinesChat(agent);
-  appendRow(chat.id, 'event', {
-    type: 'event',
-    event: 'routine',
-    text: `Event routine "${routine.name}" triggered (${routine.triggerType}): ${opts.eventSummary.slice(0, 140)}`,
-    ref: routine.id,
-  });
-
+  const chat = ensureMainChat(agent.id);
   let runId: string | null = null;
   let status = 'triggered';
   try {
@@ -649,7 +642,7 @@ export function fireEventRoutine(
       chatId: chat.id,
       origin: 'routine',
       input: expandedPrompt,
-      display: `[${routine.name}] ${opts.eventSummary}`,
+      showInput: false,
       from: { kind: 'routine', id: routine.id, name: routine.name },
     });
     runId = run.id;

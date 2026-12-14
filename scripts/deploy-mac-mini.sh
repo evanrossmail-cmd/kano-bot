@@ -188,6 +188,8 @@ else
     --exclude 'server/dist/' \
     --exclude 'web/dist/' \
     --exclude '.unslop-anything/' \
+    --exclude 'mobile/ios/build/' \
+    --exclude 'desktop/macos/build/' \
     --exclude '.DS_Store' \
     --exclude '.env' \
     --exclude '.env.*' \

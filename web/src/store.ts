@@ -6,7 +6,7 @@ import { deliverBrowserNotification } from './lib/desktopNotify';
 import { getClientDevice } from './lib/device';
 
 export type View = 'agent' | 'feed' | 'goals' | 'routines' | 'experiments' | 'brain' | 'settings';
-export type SettingsTab = 'permissions' | 'orchestrator' | 'curator' | 'apps' | 'mcp' | 'custom_tools' | 'computer' | 'devices' | 'vault' | 'usage' | 'history' | 'account' | 'platform' | 'runtime' | 'memory' | 'related';
+export type SettingsTab = 'permissions' | 'models' | 'orchestrator' | 'curator' | 'apps' | 'mcp' | 'custom_tools' | 'computer' | 'devices' | 'vault' | 'usage' | 'history' | 'account' | 'platform' | 'runtime' | 'memory' | 'related';
 
 /**
  * Workspace tabs. Every agent has its own strip in the right-hand panel:
@@ -437,7 +437,13 @@ export const useStore = create<State>((set, get) => ({
   setView(view, settingsTab) {
     set({ view, mobileMain: true, ...(settingsTab ? { settingsTab } : {}) });
   },
-  setTheme(theme) { applyTheme(theme); set({ theme }); saveUi({ theme }); },
+  setTheme(theme) {
+    applyTheme(theme);
+    set({ theme });
+    // The native sheet can disappear immediately after a tap.
+    if (window.kanoLaunch) api.put('/ui', { theme }).catch((e) => get().notify(errorText(e), 'error'));
+    else saveUi({ theme });
+  },
   showDocument(agentId, documentId, title) {
     if (get().selectedAgentId !== agentId || get().convoId || get().view !== 'agent') get().selectAgent(agentId);
     get().openTab(agentId, { id: `doc:${documentId}`, kind: 'doc', docId: documentId, ...(title ? { title } : {}) });

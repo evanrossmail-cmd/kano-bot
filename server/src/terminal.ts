@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import type { IncomingMessage, Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { getAgent } from './agents.js';
-import { ownerFromCookieHeader } from './auth.js';
+import { onPassphraseChange, ownerFromCookieHeader } from './auth.js';
 import { SetupRequired, provider, screenFor } from './computer.js';
 import { workspaceDir } from './hermes/profiles.js';
 import { OWNER, recordChange } from './history.js';
@@ -57,6 +57,10 @@ export function stopAllTerminals() {
 
 export function attachTerminal(server: Server) {
   const wss = new WebSocketServer({ noServer: true });
+  const stopWatching = onPassphraseChange(() => {
+    for (const client of wss.clients) client.terminate();
+  });
+  server.once('close', stopWatching);
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     try {
       const m = new URL(req.url ?? '/', 'http://x').pathname.match(/^\/api\/agents\/([^/]+)\/terminal$/);

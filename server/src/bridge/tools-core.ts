@@ -29,7 +29,7 @@ import { deleteVaultNote, listVaultNotes, readVaultNote, searchVaultNotes, write
 import { askAgent } from '../requests.js';
 import { createTask, getTask, listGoals, listTasks, suggestStep, updateTask } from '../tasks.js';
 import { forecast } from '../weather.js';
-import { defineTool } from './registry.js';
+import { defineTool, isRoutineCtx } from './registry.js';
 
 const emails = z.union([z.array(z.string()), z.string()]).describe('Email address or list of addresses');
 
@@ -37,7 +37,7 @@ const emails = z.union([z.array(z.string()), z.string()]).describe('Email addres
 defineTool({
   name:'show_briefing', description:'Present an A2UI briefing in this chat: a title and ordered sections with short headings and plain text. Use optional facts (label/value pairs) for actual times, quantities, totals, or other comparable details, only when known. Use for structured summaries, plans and comparisons.',
   schema:surfaceInput, activity:()=>({kind:'writing',text:'Preparing a briefing'}),
-  handler(a,ctx){ const surface=briefingSurface(a); appendRow(ctx.chat.id,'card',{type:'card',card:'a2ui',messages:[{surfaceUpdate:surface.surfaceUpdate},{beginRendering:surface.beginRendering}]}); return {result:{shown:true,surfaceId:surface.beginRendering.surfaceId}}; }
+  handler(a,ctx){ const surface=briefingSurface(a); appendRow(ctx.chat.id,'card',{type:'card',card:'a2ui',messages:[{surfaceUpdate:surface.surfaceUpdate},{beginRendering:surface.beginRendering}]},isRoutineCtx(ctx)?{unread:true}:undefined); return {result:{shown:true,surfaceId:surface.beginRendering.surfaceId}}; }
 });
 defineTool({
   name: 'show_weather',
@@ -46,7 +46,7 @@ defineTool({
   activity: (a) => ({ kind: 'researching', text: `Checking the weather in ${clip(a.location, 40)}` }),
   async handler(a, ctx) {
     const f = await forecast(a.location);
-    appendRow(ctx.chat.id, 'card', { type: 'card', card: 'weather', ...f });
+    appendRow(ctx.chat.id, 'card', { type: 'card', card: 'weather', ...f }, isRoutineCtx(ctx) ? { unread: true } : undefined);
     return { result: { shown_as_card: true, ...f, updatedAt: new Date(f.updatedAt).toISOString() } };
   },
 });
@@ -79,7 +79,7 @@ defineTool({
     }
     if (!a.title) return { result: { error: 'A new task needs a title.' } };
     const t = createTask({ agentId: ctx.agent.id, chatId: ctx.chat.id, title: a.title, note: a.note, state: a.state ?? 'working', progress: a.progress ?? null, goalId: a.goal_id ?? null, runId: ctx.run?.id ?? null }, ctx.actor);
-    appendRow(ctx.chat.id, 'card', { type: 'card', card: 'task', taskId: t.id });
+    appendRow(ctx.chat.id, 'card', { type: 'card', card: 'task', taskId: t.id }, isRoutineCtx(ctx) ? { unread: true } : undefined);
     return { result: { task_id: t.id, state: t.state } };
   },
 });
@@ -107,7 +107,7 @@ defineTool({
       const meta = a.document_id
         ? updateDocument(a.document_id, { title: a.title, content: a.content, baseVersion: a.base_version ?? null, actor: ctx.actor, runId: ctx.run?.id, chatId: ctx.chat.id, reason: a.reason })
         : createDocument({ title: a.title, content: a.content, kind: 'page', agentId: ctx.agent.id, actor: ctx.actor, runId: ctx.run?.id, chatId: ctx.chat.id, reason: a.reason });
-      appendRow(ctx.chat.id, 'card', { type: 'card', card: 'document', documentId: meta.id, title: meta.title, excerpt: clip(a.content.replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim(), 220), version: meta.version, docKind: meta.kind });
+      appendRow(ctx.chat.id, 'card', { type: 'card', card: 'document', documentId: meta.id, title: meta.title, excerpt: clip(a.content.replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim(), 220), version: meta.version, docKind: meta.kind }, isRoutineCtx(ctx) ? { unread: true } : undefined);
       return { result: { document_id: meta.id, version: meta.version, title: meta.title } };
     } catch (e: any) {
       if (e instanceof VersionConflict) return { result: { error: e.message, current_version: e.current } };

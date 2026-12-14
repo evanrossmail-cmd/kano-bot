@@ -22,6 +22,7 @@ export function Auth() {
   const [error, setError] = useState<string | null>(null);
   const setup = phase === 'setup';
   const [leaving, setLeaving] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   // Coming back from Google without being signed in: /?signin=<reason>
   useEffect(() => {
@@ -45,6 +46,7 @@ export function Auth() {
     finally { setBusy(false); }
   };
 
+  if (!setup && recovering) return <Recovery onBack={() => setRecovering(false)} />;
   return (
     <div className="auth">
       <form className="auth__card" onSubmit={submit}>
@@ -79,8 +81,81 @@ export function Auth() {
         )}
         {error && <Notice tone="error">{error}</Notice>}
         {(!setup || auth?.canSetupHere) && <Button variant="primary" type="submit" busy={busy} className="auth__submit">{setup ? 'Create and continue' : auth?.methods?.google ? 'Sign in with passphrase' : 'Sign in'}</Button>}
+        {!setup && <Button variant="ghost" disabled={busy || leaving} onClick={() => {
+          setPass(''); setError(null); setRecovering(true);
+        }}>Forgot passphrase?</Button>}
         {!setup && <p className="auth__foot">This browser stays signed in for 30 days, renewed while you use it.</p>}
         {auth?.testMode && <p className="auth__foot">Test mode</p>}
+      </form>
+    </div>
+  );
+}
+
+function Recovery({ onBack }: { onBack: () => void }) {
+  const [step, setStep] = useState<'start' | 'enter' | 'sent' | 'done'>('start');
+  const [busy, setBusy] = useState<'send' | 'reset' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [next, setNext] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+
+  async function send() {
+    if (busy) return;
+    setError(null);
+    setBusy('send');
+    try {
+      await api.post('/auth/recovery/request');
+      setCode('');
+      setStep('sent');
+    } catch (err) { setError(errorText(err)); }
+    finally { setBusy(null); }
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (step === 'start') return send();
+    if (busy || step === 'done') return;
+    if (!/^[0-9]{8}$/.test(code.trim())) return setError('Enter the 8-digit code from your email.');
+    if (!next.trim() || next.length < 10 || next.length > 400) return setError('Use 10 to 400 characters.');
+    if (next !== confirmation) return setError('The passphrases don’t match.');
+    setBusy('reset');
+    setError(null);
+    try {
+      await api.post('/auth/recovery/reset', { code: code.trim(), next });
+      setCode(''); setNext(''); setConfirmation('');
+      setStep('done');
+    } catch (err) { setError(errorText(err)); }
+    finally { setBusy(null); }
+  }
+
+  return (
+    <div className="auth">
+      <form className="auth__card" onSubmit={submit}>
+        <div className="auth__brand"><BrandMark size={40} /><span>Kano Bot</span></div>
+        <h1 className="auth__title">{step === 'done' ? 'Passphrase changed' : 'Reset passphrase'}</h1>
+        {step === 'done' ? (
+          <p role="status" className="auth__text">You’ve been signed out on every device. Sign in again with your new passphrase.</p>
+        ) : step === 'start' ? (
+          <p className="auth__text">Kano will send an 8-digit code to the recovery email verified on your workspace Mac.</p>
+        ) : (
+          <>
+            <p role="status" className="auth__text">{step === 'sent' ? 'Check your recovery inbox. Your latest code expires in 10 minutes.' : 'Enter the latest code from your recovery email.'}</p>
+            <Field label="8-digit code"><input className="text-input" autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} required /></Field>
+            <Field label="New passphrase" hint="Use at least 10 characters."><input className="text-input" type="password" autoComplete="new-password" minLength={10} maxLength={400} value={next} onChange={e => setNext(e.target.value)} required /></Field>
+            <Field label="Confirm new passphrase"><input className="text-input" type="password" autoComplete="new-password" maxLength={400} value={confirmation} onChange={e => setConfirmation(e.target.value)} required /></Field>
+            <p className="auth__text">Resetting signs out all devices and keeps your chats and agents.</p>
+          </>
+        )}
+        {error && <Notice tone="error">{error}</Notice>}
+        {step !== 'done' && (
+          <>
+            <Button variant="primary" type="submit" busy={busy === (step === 'start' ? 'send' : 'reset')} disabled={!!busy} className="auth__submit">{step === 'start' ? 'Email me a code' : 'Reset passphrase'}</Button>
+            {step === 'start' ?
+              <Button disabled={!!busy} onClick={() => { setError(null); setStep('enter'); }}>I already have a code</Button> :
+              <Button disabled={!!busy} busy={busy === 'send'} onClick={send}>Send a new code</Button>}
+          </>
+        )}
+        <Button variant={step === 'done' ? 'primary' : 'ghost'} disabled={!!busy} onClick={onBack}>Back to sign in</Button>
       </form>
     </div>
   );

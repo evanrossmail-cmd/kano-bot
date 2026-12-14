@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
+    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+if ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
+    echo "The iOS Simulator SDK is missing. Install Xcode with iOS support or set DEVELOPER_DIR to its Contents/Developer directory." >&2
+    exit 1
+fi
+
+derived="${KANO_IOS_BUILD_DIR:-$PWD/mobile/ios/build}"
+# Xcode's local Simulator signature supplies the application identifier used by Keychain.
+# Disabling code signing produces a launchable app that cannot read or save sessions.
+xcodebuild -project mobile/ios/Kano.xcodeproj -scheme Kano \
+    -configuration Debug -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$derived" build
+app="$derived/Build/Products/Debug-iphonesimulator/Kano.app"
+test -x "$app/Kano"
+codesign --verify "$app"
+test -s "$app/Characters/models.json"
+test -s "$app/Assets.car"
+test -s "$app/KanoViews.js"
+test -s "$app/KanoViews.css"
+echo "Built $app"

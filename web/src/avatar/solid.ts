@@ -23,6 +23,11 @@ import { CELL, GRID, faces, sprites } from './pixels';
 
 export const MAX_YAW = 0.58; // ~33°
 export const MAX_PITCH = 0.40; // ~23°
+/** Extra gaze travel (in frame units) so eyes lead the turning 3D body. */
+export const EYE_LEAD_X = 2.8;
+export const EYE_LEAD_Y = 1.8;
+/** Corner notch size (in frame units) for pixel-rounded eyes. */
+export const EYE_NOTCH = 1;
 
 const LIGHT_LEN = Math.hypot(-0.45, -0.6, 0.66);
 /** The light at rest: from the top left and in front. */
@@ -78,7 +83,9 @@ export interface SolidModel {
   field: Int16Array | null;
   /** Darker lines painted on the front and back (the leaf's vein): [x1, y1, x2, y2, half width] in frame units. */
   veins: number[][];
-  /** Each eye's outline on the surface: 12 points (x, y, z), clockwise from the top-left corner, about the centre. */
+  /** Deterministic 32-bit seed for surface-locked variable-size 3D pixel blocks. */
+  seed: number;
+  /** Each eye's pixel-notched outline on the surface: 20 points (x, y, z), clockwise from the top-left notch, about the centre. */
   eyes: [Float64Array, Float64Array];
 }
 
@@ -180,9 +187,6 @@ export const OUTLINES: Partial<Record<AvatarShape, Outline>> = {
   bloom: blend(3, circle(13, 13, 13), circle(35, 13, 13), circle(13, 35, 13), circle(35, 35, 13), circle(24, 24, 13)),
   leaf: leafOutline(),
 };
-
-/** The leaf's vein, a short line in from each point. */
-const LEAF_VEINS = [[45.5, 2.5, 37, 11, 0.8], [2.5, 45.5, 11, 37, 0.8]];
 
 // ---------- building the solids ----------
 
@@ -329,21 +333,48 @@ function boundOf(m: SolidModel): number {
   return r + 1.5;
 }
 
-/** Each eye rectangle's outline: corners, edge midpoints and quarter points down the sides (12 points). */
-const EYE_RING: [number, number][] = [[0, 0], [0.5, 0], [1, 0], [1, 0.25], [1, 0.5], [1, 0.75], [1, 1], [0.5, 1], [0, 1], [0, 0.75], [0, 0.5], [0, 0.25]];
+/**
+ * Each eye's pixel-rounded outline relative to its top-left corner: a rectangle with crisp 1-unit square corner
+ * notches, plus edge mid/quarter samples so it wraps cleanly over curved 3D solids (20 points clockwise).
+ */
+function eyeRing(w: number, h: number, notch = EYE_NOTCH): [number, number][] {
+  const n = Math.min(notch, w / 3, h / 3);
+  const mx = w / 2;
+  const q1 = n + (h - 2 * n) * 0.25;
+  const q2 = h / 2;
+  const q3 = n + (h - 2 * n) * 0.75;
+  return [
+    [n, 0], [mx, 0], [w - n, 0],
+    [w - n, n], [w, n],
+    [w, q1], [w, q2], [w, q3],
+    [w, h - n], [w - n, h - n],
+    [w - n, h], [mx, h], [n, h],
+    [n, h - n], [0, h - n],
+    [0, q3], [0, q2], [0, q1],
+    [0, n], [n, n],
+  ];
+}
 
 export function restEyeRects(shape: AvatarShape) {
   const f = faces[shape];
   return [f.x, f.x + f.w + f.gap].map((x) => ({ x: x * CELL, y: f.y * CELL, w: f.w * CELL, h: f.h * CELL }));
 }
 
+function shapeSeed(shape: string): number {
+  let h = 7;
+  for (let i = 0; i < shape.length; i++) h = (Math.imul(h, 31) + shape.charCodeAt(i)) | 0;
+  return h;
+}
+
 function placeEyes(m: SolidModel, sdf: Sdf, flat: boolean): [Float64Array, Float64Array] {
   return restEyeRects(m.shape).map((r) => {
-    const pts = new Float64Array(EYE_RING.length * 3);
-    EYE_RING.forEach(([fx, fy], k) => {
-      const x = r.x + fx * r.w - m.cx, y = r.y + fy * r.h - m.cy;
+    const ring = eyeRing(r.w, r.h);
+    const pts = new Float64Array(ring.length * 3);
+    ring.forEach(([dx, dy], k) => {
+      const x = r.x + dx - m.cx, y = r.y + dy - m.cy;
       // Edge points are moved a hair inwards to find the surface, then put back on the outline.
-      const xi = x + (fx === 0 ? 0.3 : fx === 1 ? -0.3 : 0), yi = y + (fy === 0 ? 0.3 : fy === 1 ? -0.3 : 0);
+      const xi = x + (dx <= 0.01 ? 0.3 : dx >= r.w - 0.01 ? -0.3 : 0);
+      const yi = y + (dy <= 0.01 ? 0.3 : dy >= r.h - 0.01 ? -0.3 : 0);
       let z = m.bound;
       for (let s = 0; s < 400; s++) { const d = sdf(xi, yi, z); if (d < 0.005) break; z -= Math.max(d, 0.005); }
       pts[k * 3] = x; pts[k * 3 + 1] = y; pts[k * 3 + 2] = z;
@@ -351,7 +382,7 @@ function placeEyes(m: SolidModel, sdf: Sdf, flat: boolean): [Float64Array, Float
     if (flat) {
       // Least-squares plane z = p + q x + r y through the samples.
       let sx = 0, sy = 0, sz = 0, sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0;
-      const n = EYE_RING.length;
+      const n = ring.length;
       for (let k = 0; k < n; k++) {
         const x = pts[k * 3], y = pts[k * 3 + 1], z = pts[k * 3 + 2];
         sx += x; sy += y; sz += z; sxx += x * x; sxy += x * y; syy += y * y; sxz += x * z; syz += y * z;
@@ -375,7 +406,7 @@ function buildSolid(shape: AvatarShape): SolidModel {
   const { cx, cy } = field ? centreOf(field) : { cx: 24, cy: 24 };
   const m: SolidModel = {
     shape, op: recipe.op, cx: recipe.op === 'revolve' ? 24 : cx, cy, a: recipe.a ?? 0, b: recipe.b ?? 0, bound: 0, field,
-    veins: shape === 'leaf' ? LEAF_VEINS : [], eyes: [new Float64Array(0), new Float64Array(0)],
+    veins: [], seed: shapeSeed(shape), eyes: [new Float64Array(0), new Float64Array(0)],
   };
   m.bound = boundOf(m);
   m.eyes = placeEyes(m, solidSdf(m), !!recipe.flatEyes);
@@ -435,6 +466,39 @@ export interface SolidFrame {
   tone: Int8Array;
 }
 
+function hash3(ix: number, iy: number, iz: number, seed: number): number {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(iz, 2147483647) + Math.imul(seed, 1597334677)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Surface-locked variable-size 3D pixel blocks (8u / 6u / 4u / 2u) projected triplanarly onto the solid's own
+ * coordinates, so blocks rotate rigidly with the 3D object with zero shimmer.
+ */
+function surfaceBlock3D(x: number, y: number, z: number, nx: number, ny: number, nz: number, seed: number) {
+  const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+  let u: number, v: number, faceId: number;
+  if (az >= ax && az >= ay) { u = x; v = y; faceId = nz >= 0 ? 1 : 2; }
+  else if (ax >= ay) { u = z; v = y; faceId = nx >= 0 ? 3 : 4; }
+  else { u = x; v = z; faceId = ny >= 0 ? 5 : 6; }
+
+  const u8 = Math.floor((u + 40) / 8), v8 = Math.floor((v + 40) / 8);
+  if (hash3(u8, v8, faceId, (seed + 11) | 0) < 0.28) {
+    return { key: (faceId << 20) | ((u8 + 32) << 10) | (v8 + 32) | (1 << 24), nudge: (hash3(u8, v8, faceId, (seed + 91) | 0) - 0.5) * 0.24, sz: 8 };
+  }
+  const u6 = Math.floor((u + 40) / 6), v6 = Math.floor((v + 40) / 6);
+  if (hash3(u6, v6, faceId, (seed + 22) | 0) < 0.42) {
+    return { key: (faceId << 20) | ((u6 + 32) << 10) | (v6 + 32) | (2 << 24), nudge: (hash3(u6, v6, faceId, (seed + 92) | 0) - 0.5) * 0.24, sz: 6 };
+  }
+  const u4 = Math.floor((u + 40) / 4), v4 = Math.floor((v + 40) / 4);
+  if (hash3(u4, v4, faceId, (seed + 33) | 0) < 0.62) {
+    return { key: (faceId << 20) | ((u4 + 32) << 10) | (v4 + 32) | (3 << 24), nudge: (hash3(u4, v4, faceId, (seed + 93) | 0) - 0.5) * 0.22, sz: 4 };
+  }
+  const u2 = Math.floor((u + 40) / 2), v2 = Math.floor((v + 40) / 2);
+  return { key: (faceId << 20) | ((u2 + 32) << 10) | (v2 + 32) | (4 << 24), nudge: (hash3(u2, v2, faceId, (seed + 94) | 0) - 0.5) * 0.20, sz: 2 };
+}
+
 /**
  * Draws the solid turned by yaw (positive: towards the right) and pitch (positive: looking down), seen straight on
  * with no perspective, so it turns rigidly about its centre and keeps its size.
@@ -443,11 +507,13 @@ export function renderSolid(shape: AvatarShape, yaw: number, pitch: number, px: 
   const { model: m, sdf } = solidFor(shape);
   const n = RASTER_SPAN / px;
   const tone = new Int8Array(n * n).fill(-1);
+  const blockKeys = new Int32Array(n * n);
+  const blockStats = new Map<number, { sumL: number; sumVz: number; cnt: number; nudge: number; sz: number }>();
   const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   // The view ray (0, 0, -1) in the solid's own coordinates.
   const dx = cp * syw, dy = sp, dz = -cp * cyw;
   const B = m.bound, e = 0.5, fit = m.op === 'sphere' || m.op === 'box' ? 1 : m.op === 'inflate' ? 0.95 : 0.85;
-  const veins = m.veins, cx = m.cx, cy = m.cy, shiny = m.op !== 'box';
+  const veins = m.veins, cx = m.cx, cy = m.cy, shiny = m.op !== 'box', seed = m.seed;
   const [lx, ly, lz] = lightFor(yaw, pitch);
   for (let j = 0; j < n; j++) {
     const v = RASTER_LO + (j + 0.5) * px - m.cy;
@@ -466,31 +532,57 @@ export function renderSolid(shape: AvatarShape, yaw: number, pitch: number, px: 
         t += d * fit;
       }
       if (!hit) continue;
+      const idx = j * n + i;
       const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t;
       const a = sdf(x + e, y - e, z - e), b = sdf(x - e, y - e, z + e), c = sdf(x - e, y + e, z - e), d = sdf(x + e, y + e, z + e);
       let nx = a - b - c + d, ny = -a - b + c + d, nz = -a + b - c + d;
       const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
       nx /= len; ny /= len; nz /= len;
-      if (veins.length && (nz > 0.2 || nz < -0.2) && onVein(veins, x + cx, y + cy)) { tone[j * n + i] = DARK; continue; }
+      if (veins.length && (nz > 0.2 || nz < -0.2) && onVein(veins, x + cx, y + cy)) { tone[idx] = DARK; continue; }
       // The normal in view space.
       const vx = nx * cyw + nz * syw, zz = -nx * syw + nz * cyw;
       const vy = ny * cp + zz * sp, vz = -ny * sp + zz * cp;
-      tone[j * n + i] = toneFor(vx * lx + vy * ly + vz * lz, vz, shiny);
+      const lit = vx * lx + vy * ly + vz * lz;
+      const blk = surfaceBlock3D(x, y, z, nx, ny, nz, seed);
+      blockKeys[idx] = blk.key;
+      let st = blockStats.get(blk.key);
+      if (!st) {
+        st = { sumL: 0, sumVz: 0, cnt: 0, nudge: blk.nudge, sz: blk.sz };
+        blockStats.set(blk.key, st);
+      }
+      st.sumL += lit;
+      st.sumVz += vz;
+      st.cnt++;
     }
+  }
+  const blockTone = new Map<number, number>();
+  for (const [key, st] of blockStats.entries()) {
+    const avgL = st.sumL / st.cnt + st.nudge;
+    const avgVz = st.sumVz / st.cnt;
+    blockTone.set(key, toneFor(avgL, avgVz, shiny && st.sz <= 6));
+  }
+  for (let idx = 0; idx < n * n; idx++) {
+    const k = blockKeys[idx];
+    if (k !== 0) tone[idx] = blockTone.get(k)!;
   }
   return { px, n, tone };
 }
 
-/** Both eyes turned with the solid: 12 points each as [x0, y0, x1, y1, ...] in frame units. */
-export function solidEyes(shape: AvatarShape, yaw: number, pitch: number): [number[], number[]] {
+/**
+ * Both eyes turned with the solid, with optional extra gaze lead (eyeX, eyeY in [-1, 1]) so eyes move slightly
+ * more than the turning body: 20 pixel-notched points each as [x0, y0, x1, y1, ...] in frame units.
+ */
+export function solidEyes(shape: AvatarShape, yaw: number, pitch: number, eyeX = 0, eyeY = 0): [number[], number[]] {
   const { model: m } = solidFor(shape);
   const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const leadX = eyeX * EYE_LEAD_X;
+  const leadY = eyeY * EYE_LEAD_Y;
   return m.eyes.map((p) => {
     const out: number[] = [];
     for (let k = 0; k < p.length; k += 3) {
       const x = p[k], y = p[k + 1], z = p[k + 2];
       const zz = -x * syw + z * cyw;
-      out.push(m.cx + x * cyw + z * syw, m.cy + y * cp + zz * sp);
+      out.push(m.cx + x * cyw + z * syw + leadX, m.cy + y * cp + zz * sp + leadY);
     }
     return out;
   }) as [number[], number[]];
@@ -576,20 +668,21 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-/** Everything the Mac renderer needs, so it draws exactly what the web draws. */
+/** Everything the Mac and iOS renderers need, so they draw exactly what the web draws. */
 export function exportSolidsForNative() {
   const shapes: Record<string, unknown> = {};
   for (const shape of Object.keys(sprites) as AvatarShape[]) {
     const m = solidFor(shape).model;
     shapes[shape] = {
-      op: m.op, cx: m.cx, cy: m.cy, a: m.a, b: m.b, bound: m.bound,
+      op: m.op, cx: m.cx, cy: m.cy, a: m.a, b: m.b, bound: m.bound, seed: m.seed,
       field: m.field ? toBase64(new Uint8Array(m.field.buffer, m.field.byteOffset, m.field.byteLength)) : null,
       veins: m.veins,
       eyes: m.eyes.map((e) => [...e].map((v) => Math.round(v * 1000) / 1000)),
     };
   }
   return {
-    maxYaw: MAX_YAW, maxPitch: MAX_PITCH, light: [...LIGHT], follow: FOLLOW, tones: [...TONES], steps: [...STEPS],
+    maxYaw: MAX_YAW, maxPitch: MAX_PITCH, eyeLeadX: EYE_LEAD_X, eyeLeadY: EYE_LEAD_Y,
+    light: [...LIGHT], follow: FOLLOW, tones: [...TONES], steps: [...STEPS],
     rim: RIM, shine: [...SHINE], darkOpacity: DARK_OPACITY, rasterLo: RASTER_LO, rasterSpan: RASTER_SPAN,
     grid: { n: N, step: STEP, pad: PAD, quant: QUANT }, cell: CELL, sprite: GRID,
     shapes,

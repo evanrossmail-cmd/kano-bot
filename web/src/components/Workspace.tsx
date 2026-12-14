@@ -133,7 +133,7 @@ export function WorkspacePanel({ agent, mode }: { agent: Agent; mode: PanelMode 
         {active.kind === 'chat' && chat && (
           <div className="wchat">
             <div className="wchat__head">
-              <div className="wchat__titles"><span className="wchat__title">{chat.title}</span><span className="wchat__sub">{chat.kind === 'routine' ? 'Where this routine reports' : chat.kind === 'experiment' ? 'Where this experiment ran' : `Its own conversation with ${agent.name}`}, separate from Main</span></div>
+              <div className="wchat__titles"><span className="wchat__title">{chat.title}</span><span className="wchat__sub">{chat.kind === 'routine' ? 'Earlier routine runs' : chat.kind === 'experiment' ? 'Where this experiment ran' : `Its own conversation with ${agent.name}`}, separate from Main</span></div>
               <IconButton plain label="Chat options" onClick={(e) => setChatMenuAnchor(anchorFromEvent(e))}><MoreHorizontal size={17} /></IconButton>
             </div>
             <ChatPane key={chat.id} agent={agent} chat={chat} compact />

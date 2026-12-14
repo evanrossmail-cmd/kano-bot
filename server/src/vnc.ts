@@ -2,7 +2,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { getAgent } from './agents.js';
 import { config } from './config.js';
-import { ownerFromCookieHeader } from './auth.js';
+import { onPassphraseChange, ownerFromCookieHeader } from './auth.js';
 import { ownerControls, provider, screenFor, viewerClosed, viewerOpened } from './computer.js';
 import type { VncTransport } from './computers/provider.js';
 import { vncAuthResponse } from './lib/des.js';
@@ -151,6 +151,10 @@ export function sameOrigin(req: IncomingMessage): boolean {
 export function attachVncRelay(server: Server) {
   const wss = new WebSocketServer({ noServer: true, handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false) });
 
+  const stopWatching = onPassphraseChange(() => {
+    for (const client of wss.clients) client.terminate();
+  });
+  server.once('close', stopWatching);
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     try {
       const url = new URL(req.url ?? '/', 'http://x');

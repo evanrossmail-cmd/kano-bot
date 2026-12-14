@@ -8,6 +8,7 @@ import { GoogleSignIn } from '../../components/GoogleSignIn';
 import { Badge, Button, Field, Notice, Section, Segmented, Toggle } from '../../components/ui';
 
 export function AccountSettings() {
+  const phone = !!window.kanoLaunch;
   const ownerName = useStore((s) => s.ownerName);
   const theme = useStore((s) => s.theme);
   const setTheme = useStore((s) => s.setTheme);
@@ -39,7 +40,7 @@ export function AccountSettings() {
 
   const testNotif = () => {
     void act.run(async () => {
-      await api.post('/notifications/test', { title: 'Kano Bot', text: 'Desktop notifications are live.' });
+      await api.post('/notifications/test', { title: 'Kano Bot', text: 'Kano notifications are live.' });
       setNote({ tone: 'ok', text: 'Sent a test notification.' });
     }, (msg) => setNote({ tone: 'error', text: msg }));
   };
@@ -49,6 +50,7 @@ export function AccountSettings() {
     if (next !== again) return setNote({ tone: 'error', text: 'The two new passphrases are not the same.' });
     void act.run(async () => {
       await api.post('/auth/passphrase', { current: cur, next });
+      window.dispatchEvent(new Event('kano:session-changed'));
       setCur('');
       setNext('');
       setAgain('');
@@ -86,17 +88,17 @@ export function AccountSettings() {
           <div style={{ display: 'grid', gap: 10 }}>
             <div className="setting">
               <div>
-                <b>Desktop &amp; browser alerts</b>
-                <p>Push live notifications when Kano needs your attention or finishes longer work.</p>
+                <b>{phone ? 'Live workspace alerts' : 'Desktop & browser alerts'}</b>
+                <p>{phone ? 'Show alerts while Kano is open. These preferences also apply to the Mac and browser.' : 'Push live notifications when Kano needs your attention or finishes longer work.'}</p>
               </div>
-              <Toggle label="Enable desktop notifications" checked={prefs.desktopEnabled} onChange={(v) => updateNotif({ desktopEnabled: v })} />
+              <Toggle label={phone ? "Enable live alerts" : "Enable desktop notifications"} checked={prefs.desktopEnabled} onChange={(v) => updateNotif({ desktopEnabled: v })} />
             </div>
 
             <div className="form__row">
-              <Badge tone={browserPerm === 'granted' ? 'ok' : 'neutral'}>
+              {!phone && <Badge tone={browserPerm === 'granted' ? 'ok' : 'neutral'}>
                 Browser permission: {browserPerm}
-              </Badge>
-              {browserPerm !== 'granted' && browserPerm !== 'unsupported' && (
+              </Badge>}
+              {!phone && browserPerm !== 'granted' && browserPerm !== 'unsupported' && (
                 <Button size="sm" onClick={enableBrowserNotifs}>Allow browser alerts</Button>
               )}
               <Button size="sm" variant="secondary" busy={act.busy} onClick={testNotif}>Send test notification</Button>

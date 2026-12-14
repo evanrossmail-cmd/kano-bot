@@ -5,14 +5,13 @@ import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { getAgent, listAgents } from './agents.js';
 import { browserStatus, fetchRenderedText, isValidBrowserUrl } from './browser.js';
-import { appendRow } from './chats.js';
+import { deliverRoutine, routineOutcome } from './routine-output.js';
 import { db, now } from './db.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
-import { notify } from './notifications.js';
+import { ensureMainChat } from './chats.js';
 import { startPlaybookRun } from './playbooks.js';
-import { routinesChat } from './routines.js';
 import { startRun } from './runs.js';
 import type { WatcherConditionType, WatcherEventRecord, WatcherKind, WatcherRecord } from './types.js';
 
@@ -363,22 +362,11 @@ function fireWatcherTrigger(watcher: WatcherRecord, summary: string, diffText: s
     .run(ts, 'triggered', ts, watcher.id);
 
   const agent = getAgent(watcher.agentId);
-  const chat = agent ? routinesChat(agent) : null;
-
-  notify({
-    kind: 'agent',
-    title: `Watcher: ${watcher.name}`,
-    text: summary.slice(0, 240),
-    priority: 'high',
-    agentId: watcher.agentId,
-    chatId: chat?.id ?? null,
-  });
-
-  if (chat) {
-    appendRow(chat.id, 'notice', {
-      type: 'notice',
-      text: `Watcher "${watcher.name}" triggered: ${summary}${diffText ? `\n\n${diffText.slice(0, 1200)}` : ''}`,
-    }, { unread: true });
+  // A watcher with an action waits for that action's result. With no action,
+  // the actual detected change is itself the report.
+  if (agent && !watcher.prompt && !watcher.playbookId) {
+    const change = [routineOutcome(summary), routineOutcome(diffText.slice(0, 1200))].filter(Boolean).join('\n\n');
+    deliverRoutine(agent.id, watcher.id, watcher.name, evId, change);
   }
 
   const contextBlock = [
@@ -391,17 +379,18 @@ function fireWatcherTrigger(watcher: WatcherRecord, summary: string, diffText: s
 
   if (watcher.playbookId) {
     try {
-      startPlaybookRun(watcher.playbookId, { input: contextBlock, chatId: chat?.id ?? null });
+      startPlaybookRun(watcher.playbookId, { input: contextBlock });
     } catch (e: any) {
       log.warn('watchers', `failed starting playbook ${watcher.playbookId}: ${e?.message ?? e}`);
     }
-  } else if (watcher.prompt && agent && chat) {
+  } else if (watcher.prompt && agent) {
     try {
       startRun({
-        chatId: chat.id,
+        chatId: ensureMainChat(agent.id).id,
         agentId: agent.id,
         input: `${watcher.prompt}\n\n${contextBlock}`,
         origin: 'routine',
+        from: { kind: 'routine', id: watcher.id, name: watcher.name },
         showInput: false,
       });
     } catch (e: any) {

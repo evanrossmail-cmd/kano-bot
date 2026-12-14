@@ -6,6 +6,7 @@ import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { notify } from './notifications.js';
+import { routineOutcome } from './routine-output.js';
 import { startRun, whenDone } from './runs.js';
 import type { Playbook, PlaybookRun, PlaybookStep, PlaybookStepKind, PlaybookStepResult } from './types.js';
 import { writeVaultNote } from './vault-notes.js';
@@ -313,7 +314,7 @@ async function defaultAgentRunner(opts: { agentId: string; chatId: string; promp
     chatId: opts.chatId,
     origin: 'routine',
     input: opts.prompt,
-    display: `[Playbook step: ${opts.step.title}]`,
+    from: { kind: 'routine', id: opts.step.id, name: opts.step.title },
     showInput: false,
   });
   const done = await whenDone(run.id, 20 * 60_000);
@@ -371,11 +372,6 @@ export function startPlaybookRun(
 
   if (opts.agentRunner) customRunners.set(runId, opts.agentRunner);
 
-  appendRow(chatId, 'event', {
-    type: 'event',
-    event: 'run',
-    text: `Started playbook "${pb.name}" (${pb.steps.length} step${pb.steps.length === 1 ? '' : 's'})${opts.input ? ` — ${opts.input.slice(0, 100)}` : ''}`,
-  });
   changed();
 
   if (!opts.sync) {
@@ -428,9 +424,11 @@ export async function drivePlaybookRun(runId: string): Promise<PlaybookRun | nul
 
       if (step.kind === 'agent') {
         const prompt = interpolatePlaybookTemplate(step.prompt || '{{input}}', tplCtx);
-        const stepAgentId = step.agentId && getAgent(step.agentId) ? step.agentId : pb.agentId;
-        const chatId = run.chatId ?? ensureMainChat(stepAgentId).id;
-        const out = await runner({ agentId: stepAgentId, chatId, prompt, step });
+        const agent = (step.agentId && getAgent(step.agentId)) || getAgent(pb.agentId);
+        if (!agent) throw new Error('The playbook agent is no longer available.');
+        // Deliver results directly to the step's agent Main chat (routine runs isolate their Hermes session and suppress tool-call clutter).
+        const chatId = ensureMainChat(agent.id).id;
+        const out = routineOutcome(await runner({ agentId: agent.id, chatId, prompt, step }));
         sr.output = out;
         sr.status = 'completed';
         sr.endedAt = now();
@@ -479,8 +477,8 @@ export async function drivePlaybookRun(runId: string): Promise<PlaybookRun | nul
         });
         return run;
       } else if (step.kind === 'notify') {
-        const msg = interpolatePlaybookTemplate(step.message || `Playbook "${pb.name}" reached "${step.title}"`, tplCtx);
-        notify({
+        const msg = routineOutcome(interpolatePlaybookTemplate(step.message || `Playbook "${pb.name}" reached "${step.title}"`, tplCtx));
+        if (msg) notify({
           kind: 'playbook',
           title: `${pb.name}: ${step.title}`,
           text: msg.slice(0, 400),
@@ -513,17 +511,8 @@ export async function drivePlaybookRun(runId: string): Promise<PlaybookRun | nul
     finalizePlaybookStats(pb.id, 'completed');
     customRunners.delete(runId);
 
-    if (run.chatId) {
-      appendRow(run.chatId, 'event', { type: 'event', event: 'run', text: `Playbook "${pb.name}" completed (${pb.steps.length} steps).` });
-    }
-    notify({
-      kind: 'playbook',
-      title: `Playbook finished: ${pb.name}`,
-      text: prev ? prev.slice(0, 240) : `Completed ${pb.steps.length} step(s).`,
-      priority: 'normal',
-      agentId: pb.agentId,
-      chatId: run.chatId,
-    });
+    // Individual steps deliver their own results or explicit notifications.
+    // Completion itself is recorded in run history.
     return run;
   } catch (e: any) {
     const err = String(e?.message ?? e).slice(0, 500);

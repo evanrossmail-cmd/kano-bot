@@ -6,6 +6,9 @@ additional way to prove you are that owner; it never grants access to Gmail or
 any other app. Composio supplies app authentication and tools behind Kano Bot's
 Connected apps screen, not Kano Bot's identity.
 
+For a forgotten passphrase, follow the [Gmail recovery guide](PASSPHRASE-RECOVERY.md).
+The workspace Mac can verify an inbox independently of Google sign-in and connected apps.
+
 ## Complete this installation
 
 As checked on 16 November 2026, neither the Google sign-in client nor the Composio

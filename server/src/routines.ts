@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clip } from './activity.js';
 import { getAgentCore, listAgentsCore } from './agents.js';
-import { appendRow, createChat, getChat } from './chats.js';
+import { ensureMainChat } from './chats.js';
 import { config } from './config.js';
 import { db, now } from './db.js';
 import { HermesError, hermesClient, profileDir } from './hermes/client.js';
@@ -10,7 +10,7 @@ import { hermes, hermesInstalled } from './hermes/cli.js';
 import { OWNER, recordChange, type Actor } from './history.js';
 import { hub } from './lib/hub.js';
 import { log } from './lib/log.js';
-import { notify } from './notifications.js';
+import { archivedOutcome, deliverRoutine } from './routine-output.js';
 import type { Agent, Chat, Routine, RoutineRun } from './types.js';
 
 const JOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -49,7 +49,7 @@ export function applyContinuityRefs(contextFrom: unknown, jobId: string | undefi
  * agent's profile, so they survive restarts of both Kano and Hermes.
  *
  * Kano lists and controls them through Hermes's jobs API and shows each
- * finished run once in the agent's "Routines" chat.
+ * meaningful result once in the agent's Main chat.
  */
 const toRoutine = (agent: Agent, j: any): Routine => ({
   id: String(j.id), agentId: agent.id, name: String(j.name ?? 'Routine'), prompt: String(j.prompt ?? ''),
@@ -90,7 +90,7 @@ function surfaceLiveRoutines(agent:Agent, routines:Routine[]) {
   const signature=JSON.stringify([r?.execution?.id,state,r?.execution?.progressAt]);
   if(previous===signature)return;
   if(r)cronLive.set(agent.id,signature);else cronLive.delete(agent.id);
-  hub.emit({type:'live',state:{agentId:agent.id,chatId:routinesChat(agent).id,runId:r?.execution?.id??null,state,activity:state?{kind:state==='running'?'working':'queued',text:`Routine: ${r!.name}`,since:r?.execution?.startedAt??now()}:null,queued:0,startedAt:r?.execution?.startedAt??null}});
+  hub.emit({type:'live',state:{agentId:agent.id,chatId:'cron:'+agent.id,runId:r?.execution?.id??null,state,activity:state?{kind:state==='running'?'working':'queued',text:`Routine: ${r!.name}`,since:r?.execution?.startedAt??now()}:null,queued:0,startedAt:r?.execution?.startedAt??null}});
 }
 
 const changed = (agentId: string) => hub.emit({ type: 'changed', what: 'routines', agentId });
@@ -187,7 +187,7 @@ function parseRoutineRunFile(dir: string, jobId: string, f: string): RoutineRun 
   const stat = fs.statSync(full);
   const parsedStart = m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`) : NaN;
   const failed = /^#+\s*.*(failed|error)/im.test(text.slice(0, 400));
-  return { id: f.replace(/\.md$/, ''), routineId: jobId, startedAt: Number.isFinite(parsedStart) ? parsedStart : stat.mtimeMs, finishedAt: stat.mtimeMs, status: failed ? 'failed' : 'ok', summary: clip(extractResponse(text), 1200) };
+  return { id: f.replace(/\.md$/, ''), routineId: jobId, startedAt: Number.isFinite(parsedStart) ? parsedStart : stat.mtimeMs, finishedAt: stat.mtimeMs, status: failed ? 'failed' : 'ok', summary: clip(archivedOutcome(text) ?? '', 1200) };
 }
 
 /** Run history, read from the output files Hermes writes for each run. */
@@ -198,15 +198,9 @@ export function routineRuns(agent: Agent, jobId: string, limit = 20): RoutineRun
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().reverse().slice(0, limit); } catch { return []; }
   return files.map((f) => parseRoutineRunFile(dir, jobId, f));
 }
-/** Hermes writes a small report (prompt, then the response); show the response part. */
-function extractResponse(text: string): string {
-  const m = text.match(/##\s*Response\s*\n([\s\S]*)$/i);
-  return (m ? m[1] : text).trim();
-}
-
+// Routines deliver directly into the agent's Main chat rather than a separate chat.
 export function routinesChat(agent: Agent): Chat {
-  const existing = db.prepare("SELECT id FROM chats WHERE agent_id=? AND kind='routine' LIMIT 1").get(agent.id) as { id: string } | undefined;
-  return (existing && getChat(existing.id)) || createChat(agent.id, 'routine', 'Routines');
+  return ensureMainChat(agent.id);
 }
 
 let pollingRoutines = false;
@@ -231,14 +225,10 @@ export async function surfaceRoutineRuns() {
         try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().reverse().slice(0, 5).reverse(); } catch { continue; }
         for (const f of files) {
           const runKey = f.replace(/\.md$/, '');
-          const seen = db.prepare('INSERT OR IGNORE INTO routine_runs_seen(agent_id,job_id,run_key,seen_at) VALUES (?,?,?,?)').run(agent.id, jobId, runKey, now());
-          if (seen.changes !== 1) continue;
-          const run = parseRoutineRunFile(dir, jobId, f);
-          const chat = routinesChat(agent);
-          appendRow(chat.id, 'event', { type: 'event', event: 'routine', text: `Routine "${j.name}" ran`, ref: jobId });
-          appendRow(chat.id, 'message', { type: 'message', role: 'assistant', text: run.summary || '(no output)', from: { kind: 'routine', id: jobId, name: String(j.name) } }, { unread: true });
-          if (run.status === 'failed') notify({ kind: 'failed', text: `Routine "${j.name}" (${agent.name}) reported a failure.`, agentId: agent.id, chatId: chat.id });
-          changed(agent.id);
+          if (db.prepare('SELECT 1 FROM routine_runs_seen WHERE agent_id=? AND job_id=? AND run_key=?').get(agent.id, jobId, runKey)) continue;
+          const response = archivedOutcome(fs.readFileSync(path.join(dir, f), 'utf8'));
+          if (response !== null && deliverRoutine(agent.id, jobId, String(j.name ?? 'Routine'), runKey,
+            j.silent === true || j.deliver === 'silent' ? '' : response)) changed(agent.id);
         }
       }
     }

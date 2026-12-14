@@ -2,18 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { applyTheme } from './store';
-import './styles/tokens.css';
-import './styles/base.css';
-import './styles/layout.css';
-import './styles/shell.css';
-import './styles/chat.css';
-import './styles/work.css';
-import './styles/voice.css';
-import './styles/avatars.css';
-import './styles/signin.css';
-import './styles/rooms.css';
-import './styles/brain.css';
-import './styles/terminal.css';
+import './styles/all';
 
 applyTheme('system'); // the saved choice is applied once settings load
 

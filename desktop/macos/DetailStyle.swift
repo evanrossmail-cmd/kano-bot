@@ -1,29 +1,5 @@
 import SwiftUI
 
-private struct InterfaceMotion<Value: Equatable>: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let value: Value
-    let duration: Double
-
-    func body(content: Content) -> some View {
-        content.animation(reduceMotion ? nil : .easeOut(duration: duration), value: value)
-    }
-}
-
-extension View {
-    func interfaceMotion<Value: Equatable>(_ value: Value, duration: Double = 0.14) -> some View {
-        modifier(InterfaceMotion(value: value, duration: duration))
-    }
-}
-
-// Shared by the settings column and the agent inspector, not the chat canvas.
-struct DetailField: TextFieldStyle {
-    func _body(configuration: TextField<Self._Label>) -> some View {
-        configuration.textFieldStyle(.plain).font(.system(size:14)).padding(.horizontal,11).padding(.vertical,8)
-            .background(Color.floating)
-            .overlay { RoundedRectangle(cornerRadius:0).strokeBorder(.primary.opacity(0.2)).allowsHitTesting(false) }
-    }
-}
 struct DetailNavButton:View {
     let title:String, selected:Bool, choose:()->Void
     @State private var over = false

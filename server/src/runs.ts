@@ -1,11 +1,23 @@
+import { deliverRoutine, routineOutcome } from './routine-output.js';
 import { clip, describeTool } from './activity.js';
 import { getAgent, listAgents } from './agents.js';
+import {
+  ANTIGRAVITY_SLUG,
+  getAntigravityConversationId,
+  getAntigravityMcpNoted,
+  normalizeAgyToolName,
+  runAntigravityTurn,
+  setAntigravityConversationId,
+  setAntigravityMcpNoted,
+  syncAntigravityMcpConfig,
+} from './antigravity.js';
 import { appendRow, emitChat, getChat, getLive, getRow, sessionIdFor, setLive, updateRow } from './chats.js';
 import { config } from './config.js';
 import { db, getSetting, now } from './db.js';
 import { devicesPromptParts, devicesPromptSummary } from './devices.js';
 import { HermesError, hermesClient, isTerminalEvent, type HermesRuntime, type HermesSession, type HermesUsage, type RunEvent } from './hermes/client.js';
 import { profileSettled } from './hermes/gateway.js';
+import { readSoul, workspaceDir } from './hermes/profiles.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
@@ -76,6 +88,10 @@ export const activeRuns = (): RunRecord[] => (db.prepare(`SELECT * FROM runs WHE
 export function activeRunForSession(sessionId: string): any | null {
   return (db.prepare(`SELECT r.* FROM runs r WHERE r.session_id=? AND r.status IN ('running','waiting') ORDER BY r.started_at DESC LIMIT 1`).get(sessionId) as any) ?? null;
 }
+/** The run currently executing for an agent, if any (used by Antigravity MCP tool calls). */
+export function activeRunForAgent(agentId: string): any | null {
+  return (db.prepare(`SELECT r.* FROM runs r WHERE r.agent_id=? AND r.status IN ('running','waiting') ORDER BY r.started_at DESC LIMIT 1`).get(agentId) as any) ?? null;
+}
 export const hermesRunIdOf = (runId: string): string | null => getRunRow(runId)?.hermes_run_id ?? null;
 
 /** In-process handles for runs this server instance is streaming. */
@@ -108,13 +124,19 @@ export function whenDone(runId: string, timeoutMs: number): Promise<any> {
   });
 }
 
+const isRoutineRun = (origin: string) => origin === 'routine' || origin === 'feed';
+const liveChatIdFor = (run: { origin: string; chat_id: string; agent_id: string }) =>
+  (isRoutineRun(run.origin) ? `cron:${run.agent_id}` : run.chat_id);
+
 export function startRun(s: StartRun): RunRecord {
   const agent = getAgent(s.agentId);
   const chat = getChat(s.chatId);
   if (!agent || !chat) throw new Error('agent or chat not found');
   const parent = s.parentRunId ? getRunRow(s.parentRunId) : null;
   const id = newId('run');
-  const sessionId = sessionIdFor(chat, agent.id);
+  const routineOrigin = isRoutineRun(s.origin);
+  const sessionId = routineOrigin ? `kano-routine-${id}` : sessionIdFor(chat, agent.id);
+  const liveChatId = routineOrigin ? `cron:${agent.id}` : chat.id;
   db.prepare(
     `INSERT INTO runs(id,agent_id,chat_id,session_id,origin,status,input,input_parts,instructions,from_json,parent_run_id,root_run_id,depth,task_id,queued_at,origin_device)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -122,7 +144,7 @@ export function startRun(s: StartRun): RunRecord {
   if (s.showInput !== false) {
     appendRow(chat.id, 'message', { type: 'message', role: 'user', text: s.display ?? s.input, runId: id, ...(s.from ? { from: s.from } : {}), ...(s.attachments?.length ? { attachments: s.attachments } : {}) });
   }
-  refreshQueueState(chat.id, agent.id, sessionId);
+  refreshQueueState(liveChatId, agent.id, sessionId);
   queueMicrotask(pump);
   return getRun(id)!;
 }
@@ -142,18 +164,18 @@ export function pump() {
   if (shuttingDown) return;
   const queued = db.prepare("SELECT * FROM runs WHERE status='queued' ORDER BY queued_at ASC").all() as any[];
   if (!queued.length) return;
-  if (pauseState().paused) { for (const r of queued) refreshQueueState(r.chat_id, r.agent_id, r.session_id); return; }
+  if (pauseState().paused) { for (const r of queued) refreshQueueState(liveChatIdFor(r), r.agent_id, r.session_id); return; }
   const max = limits().maxConcurrentRuns;
   const busy = new Set((db.prepare("SELECT session_id FROM runs WHERE status IN ('running','waiting')").all() as any[]).map((r) => r.session_id));
   let active = activeCount();
   for (const r of queued) {
     if (busy.has(r.session_id)) continue;
     // Requests between agents are never starved by the cap, or a full team could deadlock waiting on itself.
-    if (active >= max && r.depth === 0) { refreshQueueState(r.chat_id, r.agent_id, r.session_id); continue; }
+    if (active >= max && r.depth === 0) { refreshQueueState(liveChatIdFor(r), r.agent_id, r.session_id); continue; }
     busy.add(r.session_id);
     active++;
     db.prepare("UPDATE runs SET status='running', started_at=? WHERE id=? AND status='queued'").run(now(), r.id);
-    refreshQueueState(r.chat_id, r.agent_id, r.session_id); // this run no longer counts as waiting
+    refreshQueueState(liveChatIdFor(r), r.agent_id, r.session_id); // this run no longer counts as waiting
     void execute(r.id);
   }
 }
@@ -203,7 +225,7 @@ function instructionsFor(agent: Agent, chat: Chat, run: any, memoryBlock = '', s
   const perRun = split ? turn : lines;
   if (run.origin === 'voice') perRun.push('This request came from a live voice call. Do the work, then answer in one to three short sentences that sound natural when spoken, with no markdown.');
   if (run.origin === 'agent') perRun.push(`This is a request from another agent (depth ${run.depth}). Answer them directly and completely; they will relay what matters to ${owner}.`);
-  if (run.origin === 'routine') perRun.push('This is a scheduled routine run. Nobody is watching live: finish the job and leave a clear, short result.');
+  if (run.origin === 'routine') perRun.push('This is a scheduled routine run. Nobody is watching live: leave a concise result. If there is nothing to report, reply with exactly [SILENT].');
   if (run.instructions) perRun.push(run.instructions);
   if (memoryBlock) perRun.push(memoryBlock);
   return { instructions: lines.join('\n'), turn: turn.join('\n') };
@@ -226,10 +248,12 @@ async function execute(runId: string) {
   const agent = getAgent(run.agent_id);
   const chat = getChat(run.chat_id);
   if (!agent || !chat) { finish(runId, 'failed', { error: 'The agent or chat was deleted.' }); return; }
+  const routine = isRoutineRun(run.origin);
+  const liveChatId = liveChatIdFor(run);
   const client = hermesClient(agent.profile);
   const ctrl = new AbortController();
   controllers.set(runId, ctrl);
-  setLive(chat.id, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'thinking', text: 'Thinking', since: now() } });
+  setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'thinking', text: 'Thinking', since: now() } });
   timers.set(runId, setTimeout(() => {
     appendRow(chat.id, 'notice', { type: 'notice', tone: 'warn', text: `Stopped after ${limits().maxRunMinutes} minutes (run time limit).` });
     void stopRun(runId, 'time limit');
@@ -240,6 +264,13 @@ async function execute(runId: string) {
     if (agent.status === 'error') throw new Error(agent.statusDetail ?? 'This agent could not be set up in Hermes.');
     const stop = budgetStop(agent.id);
     if (stop) throw new Error(stop);
+
+    const effectiveProvider = chat.modelOverride?.provider || agent.provider;
+    if (effectiveProvider === ANTIGRAVITY_SLUG) {
+      await executeAntigravity(run, agent, chat, ctrl.signal);
+      return;
+    }
+
     // If this agent's Hermes profile was just changed, wait until the gateway is serving the new settings.
     await profileSettled(agent.profile);
     // The usage snapshot is fetched alongside the preparation below; it is awaited before the run starts.
@@ -248,7 +279,8 @@ async function execute(runId: string) {
     if (!run.hermes_run_id) {
       const o = chat.modelOverride;
       // Things that happened since the agent's last turn here (a draft was sent, the owner used its screen, ...).
-      const notes = takeChatNotes(chat.id, agent.id);
+      // Background routines run in isolated sessions and must not consume Main chat's pending notes.
+      const notes = routine ? [] : takeChatNotes(chat.id, agent.id);
       if (notes.length) {
         const prefix = `[Since your last turn in this chat: ${notes.join(' ')}]\n\n`;
         const parts = run.input_parts ? (JSON.parse(run.input_parts) as any[]) : null;
@@ -269,13 +301,13 @@ async function execute(runId: string) {
       const orch = resolveRunOrchestrator(agent, chat, run.origin);
       let orchInstructions = '';
       if (orch.active && !String(run.instructions ?? '').includes('[ORCHESTRATOR_NO_RECURSE]')) {
-        setLive(chat.id, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'thinking', text: `Orchestrator planning (${orch.planner.model})`, since: now() } });
+        setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'thinking', text: `Orchestrator planning (${orch.planner.model})`, since: now() } });
         const plan = await runPlannerPass({ agent, chatId: chat.id, runId, userInput: String(run.input ?? ''), planner: orch.planner });
         if (plan) {
           orchInstructions = `\n<orchestrator_plan planner="${orch.planner.model}">\n${plan}\n</orchestrator_plan>\nFollow this plan concisely with your tools. Verify the result before concluding.`;
-          appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Orchestrator: Planner (${orch.planner.model}) → Executor (${orch.executor.model})` });
+          if (!routine) appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Orchestrator: Planner (${orch.planner.model}) → Executor (${orch.executor.model})` });
         }
-        setLive(chat.id, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'working', text: `Executing (${orch.executor.model})`, since: now() } });
+        setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'working', text: `Executing (${orch.executor.model})`, since: now() } });
       }
       const memoryBlock = await memoryP;
       const proactiveBlock = (run.origin === 'chat' || run.origin === 'voice')
@@ -301,7 +333,7 @@ async function execute(runId: string) {
           input: run.input_parts ? JSON.parse(run.input_parts) : run.input, session_id: run.session_id, instructions,
           ...(effModel ? { model: effModel } : {}), ...(effProvider ? { provider: effProvider } : {}), ...(effEffort ? { model_options: { reasoning_effort: effEffort } } : {}),
         },
-        { idempotencyKey: runId, sessionKey: `kano:${agent.profile}:${chat.id}` },
+        { idempotencyKey: runId, sessionKey: routine ? `kano:${agent.profile}:routine:${runId}` : `kano:${agent.profile}:${chat.id}` },
       );
       db.prepare('UPDATE runs SET hermes_run_id=? WHERE id=?').run(started.run_id, runId);
       run = getRunRow(runId);
@@ -347,6 +379,181 @@ class SetupNeeded extends Error {
   constructor(public need: 'model' | 'orgo' | 'composio' | 'xai' | 'honcho', public title: string, public detail: string) { super(title); }
 }
 
+/**
+ * Executes a Kano run through the official Google Antigravity CLI (`agy --output-format stream-json`),
+ * preserving per-chat conversation continuity, streaming text/tools to the timeline, and recording usage.
+ */
+async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: AbortSignal) {
+  const routine = isRoutineRun(run.origin);
+  const liveChatId = liveChatIdFor(run);
+  const from: MessageBody['from'] | undefined = chat.kind === 'team' || chat.kind === 'group' ? { kind: 'agent', id: agent.id, name: agent.name } : undefined;
+  const o = chat.modelOverride;
+  const effModel = o?.model || agent.model || 'gemini-4-neon-high';
+  const effEffort = o?.effort || agent.effort;
+
+  const notes = routine ? [] : takeChatNotes(chat.id, agent.id);
+  let userText = String(run.input ?? '');
+  if (notes.length) {
+    userText = `[Since your last turn in this chat: ${notes.join(' ')}]\n\n${userText}`;
+    db.prepare('UPDATE runs SET input=? WHERE id=?').run(userText, run.id);
+  }
+
+  let recallTimer: NodeJS.Timeout | undefined;
+  const memoryBlock = await Promise.race([
+    buildPreTurnMemoryContext({ agentId: agent.id, chatId: chat.id, runId: run.id, userText }).then((pre) => pre.block),
+    new Promise<string>((resolve) => { recallTimer = setTimeout(() => resolve(''), 2_500); }),
+  ]).catch((e: any) => { log.warn('memory', `pre-turn recall skipped: ${e?.message ?? e}`); return ''; })
+    .finally(() => clearTimeout(recallTimer));
+
+  const proactiveBlock = (run.origin === 'chat' || run.origin === 'voice')
+    ? buildPreTurnProactiveContext(agent.id, chat.id)
+    : '';
+
+  const cwd = workspaceDir(agent.profile);
+  const mcpServerName = syncAntigravityMcpConfig(agent.profile, { cwd });
+  const existingConvId = routine ? null : getAntigravityConversationId(chat.id, agent.id);
+  const mcpAlreadyNoted = routine ? true : getAntigravityMcpNoted(chat.id, agent.id);
+  const team = listAgents().filter((a) => a.id !== agent.id).map((a) => `${a.name}${a.role ? ` (${a.role})` : ''}`);
+  const mcpGuidance = mcpServerName
+    ? [
+        `Kano Bot workspace tools are connected via the "${mcpServerName}" MCP server.`,
+        team.length
+          ? `Other Kano bots on the team: ${team.join(', ')}. To message or ask another Kano bot, ALWAYS use the Kano MCP tool ask_agent (or list_agents to inspect all bots) — do NOT use your local subagent send_message tool, which only reaches local subagents inside this session.`
+          : 'Use the Kano MCP tools (list_agents, ask_agent) to coordinate with other Kano bots — do NOT use local subagent send_message for Kano bots.',
+        'Also use the Kano MCP tools for shared memory (remember_fact, memory_update, forget_fact, recall_facts, brain_recall), the Obsidian vault (vault_list, vault_read, vault_write, vault_search), rich cards/UI (show_briefing, show_cards, show_artifact, show_weather, draft_email, save_document, send_notification, clarify, react_with_emoji), and Mac/browser/device tools when asked.',
+      ].join('\n')
+    : '';
+
+  const promptParts: string[] = [];
+  if (!existingConvId) {
+    const soul = readSoul(agent.profile).trim();
+    const { instructions: kanoInstructions } = instructionsFor(agent, chat, run, '', false);
+    const contextHeader = [
+      kanoInstructions,
+      mcpGuidance,
+      soul ? `\nPersona:\n${soul}` : '',
+    ].filter(Boolean).join('\n\n');
+    promptParts.push(`<kano_context>\n${contextHeader}\n</kano_context>`);
+  } else if (mcpServerName && !mcpAlreadyNoted) {
+    promptParts.push(`<kano_tools_update>\n${mcpGuidance}\n</kano_tools_update>`);
+  }
+  if (run.instructions) promptParts.push(`<kano_instructions>\n${run.instructions}\n</kano_instructions>`);
+  if (memoryBlock) promptParts.push(memoryBlock);
+  if (proactiveBlock) promptParts.push(proactiveBlock);
+  promptParts.push(userText);
+  const fullPrompt = promptParts.join('\n\n');
+
+  const s: Stream = { textSeq: null, text: '', lastFlush: 0, flushTimer: null, toolRows: new Map(), anonTools: [] };
+  const flush = (final = false) => {
+    if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
+    if (routine) return;
+    if (s.textSeq === null) {
+      if (!s.text.trim()) return;
+      s.textSeq = appendRow(chat.id, 'message', { type: 'message', role: 'assistant', text: s.text, streaming: !final, runId: run.id, ...(from ? { from } : {}) }).seq;
+    } else {
+      updateRow(chat.id, s.textSeq, { type: 'message', role: 'assistant', text: s.text, streaming: !final, runId: run.id, ...(from ? { from } : {}) }, !final);
+    }
+    s.lastFlush = Date.now();
+  };
+  const setActivity = (kind: any, text: string) => setLive(liveChatId, agent.id, { state: 'running', activity: { kind, text, since: now() } });
+
+  log.info('runs', `run ${run.id} -> antigravity model=${effModel} conv=${existingConvId ?? 'new'} mcp=${mcpServerName ?? 'none'} origin=${run.origin}`);
+  try {
+    const res = await runAntigravityTurn({
+      model: effModel,
+      effort: effEffort,
+      prompt: fullPrompt,
+      cwd,
+      conversationId: existingConvId,
+      mcpServerName,
+      execTarget: agent.execTarget,
+      signal,
+      onEvent: (ev) => {
+        if (ev.type === 'init') {
+          if (!routine && ev.conversationId) setAntigravityConversationId(chat.id, agent.id, ev.conversationId);
+        } else if (ev.type === 'thinking') {
+          setActivity('thinking', 'Thinking');
+        } else if (ev.type === 'text_delta') {
+          s.text += ev.delta;
+          if (!routine) {
+            if (Date.now() - s.lastFlush > 90) flush();
+            else s.flushTimer ??= setTimeout(() => flush(), 100);
+            if (getLive(liveChatId, agent.id).activity?.kind !== 'writing') setActivity('writing', 'Writing a reply');
+          }
+        } else if (ev.type === 'tool_started') {
+          flush();
+          const toolName = normalizeAgyToolName(ev.name, mcpServerName);
+          const act = describeTool(toolName);
+          if (!routine) {
+            const callId = `agy-${ev.stepIndex}`;
+            const body: ToolBody = { type: 'tool', callId, name: toolName, label: act.text, status: 'running', preview: ev.preview ? clip(ev.preview, 300) : undefined, runId: run.id };
+            const row = appendRow(chat.id, 'tool', body);
+            s.toolRows.set(callId, row.seq);
+          }
+          db.prepare('UPDATE runs SET tool_calls = tool_calls + 1 WHERE id=?').run(run.id);
+          setActivity(act.kind, act.text);
+        } else if (ev.type === 'tool_completed') {
+          const callId = `agy-${ev.stepIndex}`;
+          const seq = s.toolRows.get(callId);
+          if (seq != null) {
+            const row = getRow(chat.id, seq);
+            if (row?.body.type === 'tool') {
+              updateRow(chat.id, seq, {
+                ...row.body,
+                status: ev.error ? 'error' : 'done',
+                summary: ev.preview ? clip(ev.preview, 500) : undefined,
+                durationMs: Math.round((ev.durationSec ?? 0) * 1000),
+              });
+            }
+            s.toolRows.delete(callId);
+          }
+          setActivity('thinking', 'Thinking');
+        }
+      },
+    });
+
+    if (!routine && res.conversationId) {
+      setAntigravityConversationId(chat.id, agent.id, res.conversationId);
+      if (mcpServerName && !mcpAlreadyNoted) setAntigravityMcpNoted(chat.id, agent.id, true);
+    }
+    const usage: HermesUsage | undefined = res.usage ? {
+      input_tokens: res.usage.input_tokens,
+      output_tokens: res.usage.output_tokens,
+      cache_read_tokens: res.usage.cache_read_tokens,
+      total_tokens: res.usage.total_tokens,
+    } : undefined;
+    const runtime: HermesRuntime = { provider: ANTIGRAVITY_SLUG, model: res.model };
+
+    if (res.cancelled) {
+      flush(true);
+      if (!routine) appendRow(chat.id, 'event', { type: 'event', event: 'run', text: 'Stopped.' });
+      await settle(run, agent, chat, null, 'cancelled', { output: res.output, usage, runtime });
+      return;
+    }
+
+    s.text = res.output || s.text;
+    if (routine) {
+      s.text = routineOutcome(s.text);
+      const source = run.from_json ? JSON.parse(run.from_json) : null;
+      deliverRoutine(agent.id, source?.id ?? run.id, source?.name ?? 'Routine', run.id, s.text);
+    } else if (s.text.trim()) {
+      flush(true);
+      const seq = s.textSeq!;
+      db.prepare('UPDATE runs SET message_seq=? WHERE id=?').run(seq, run.id);
+      bindRunAttributionsToRow(run.id, seq);
+      schedulePostTurnRetention({ agentId: agent.id, chatId: chat.id, runId: run.id, userText, assistantText: s.text });
+      if (run.origin === 'chat' || run.origin === 'voice') {
+        observeCompletedTurn({ agentId: agent.id, chatId: chat.id, runId: run.id, userText, assistantText: s.text });
+      }
+    } else {
+      appendRow(chat.id, 'notice', { type: 'notice', text: 'Finished without a written reply.' });
+    }
+    await settle(run, agent, chat, null, 'completed', { output: s.text, usage, runtime });
+  } finally {
+    if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
+  }
+}
+
 function rebuildStream(run: any): Stream {
   const s: Stream = { textSeq: null, text: '', lastFlush: 0, flushTimer: null, toolRows: new Map(), anonTools: [] };
   if (run.last_event_seq === -1) return s;
@@ -362,12 +569,15 @@ function rebuildStream(run: any): Stream {
 async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, before: HermesSession | null) {
   const client = hermesClient(agent.profile);
   const s = rebuildStream(run);
+  const routine = isRoutineRun(run.origin);
+  const liveChatId = liveChatIdFor(run);
   let afterSeq: number = run.last_event_seq;
   let failures = 0;
   const from: MessageBody['from'] | undefined = chat.kind === 'team' || chat.kind === 'group' ? { kind: 'agent', id: agent.id, name: agent.name } : undefined;
 
   const flush = (final = false) => {
     if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
+    if (routine) return;
     if (s.textSeq === null) {
       if (!s.text.trim()) return;
       s.textSeq = appendRow(chat.id, 'message', { type: 'message', role: 'assistant', text: s.text, streaming: !final, runId: run.id, ...(from ? { from } : {}) }).seq;
@@ -380,17 +590,18 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
     s.textSeq = null;
     s.text = '';
   };
-  const setActivity = (kind: any, text: string) => setLive(chat.id, agent.id, { state: 'running', activity: { kind, text, since: now() } });
+  const setActivity = (kind: any, text: string) => setLive(liveChatId, agent.id, { state: 'running', activity: { kind, text, since: now() } });
 
   const handle = async (ev: RunEvent): Promise<'done' | void> => {
     switch (ev.event) {
       case 'message.delta':
         s.text += ev.delta;
+        if (routine) return;
         if (Date.now() - s.lastFlush > 90) flush(); else s.flushTimer ??= setTimeout(() => flush(), 100);
-        if (getLive(chat.id, agent.id).activity?.kind !== 'writing') setActivity('writing', 'Writing a reply');
+        if (getLive(liveChatId, agent.id).activity?.kind !== 'writing') setActivity('writing', 'Writing a reply');
         return;
       case 'message.interim':
-        if (!ev.already_streamed && ev.text?.trim()) appendRow(chat.id, 'message', { type: 'message', role: 'assistant', text: ev.text.trim(), interim: true, runId: run.id, ...(from ? { from } : {}) });
+        if (!routine && !ev.already_streamed && ev.text?.trim()) appendRow(chat.id, 'message', { type: 'message', role: 'assistant', text: ev.text.trim(), interim: true, runId: run.id, ...(from ? { from } : {}) });
         return;
       case 'reasoning.available':
         setActivity('thinking', 'Thinking');
@@ -400,11 +611,13 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         sealInterim();
         const act = pendingActivity.get(`${run.session_id}:${ev.tool}`) ?? describeTool(ev.tool);
         pendingActivity.delete(`${run.session_id}:${ev.tool}`);
-        const callId = ev.tool_call_id || newId('call');
-        const body: ToolBody = { type: 'tool', callId, name: ev.tool, label: act.text, status: 'running', preview: ev.preview ? clip(ev.preview, 300) : undefined, runId: run.id };
-        const row = appendRow(chat.id, 'tool', body);
-        s.toolRows.set(callId, row.seq);
-        if (!ev.tool_call_id) s.anonTools.push(row.seq);
+        if (!routine) {
+          const callId = ev.tool_call_id || newId('call');
+          const body: ToolBody = { type: 'tool', callId, name: ev.tool, label: act.text, status: 'running', preview: ev.preview ? clip(ev.preview, 300) : undefined, runId: run.id };
+          const row = appendRow(chat.id, 'tool', body);
+          s.toolRows.set(callId, row.seq);
+          if (!ev.tool_call_id) s.anonTools.push(row.seq);
+        }
         db.prepare('UPDATE runs SET tool_calls = tool_calls + 1 WHERE id=?').run(run.id);
         setActivity(act.kind, act.text);
         return;
@@ -432,7 +645,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
             recordAutoApproval({ run, chat, agent }, ev, auto.action === 'allow' ? 'allowed' : 'denied', auto.reason);
             if (auto.action === 'deny') {
               appendRow(chat.id, 'notice', { type: 'notice', tone: 'warn', text: `Blocked terminal command (${auto.reason}): ${clip(ev.command ?? '', 120)}` });
-            } else {
+            } else if (!routine) {
               appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Auto-allowed command (${auto.reason}): ${clip(ev.command ?? ev.description ?? 'terminal', 100)}` });
             }
             setActivity('terminal', auto.action === 'allow' ? 'Running command' : 'Command blocked');
@@ -447,7 +660,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
           const row = getRow(chat.id, seq);
           if (row?.body.type === 'tool' && row.body.status === 'running') updateRow(chat.id, seq, { ...row.body, status: 'awaiting-approval' });
         }
-        setLive(chat.id, agent.id, { state: 'waiting', activity: { kind: 'waiting', text: `Waiting for your approval: ${clip(apr.title, 80)}`, since: now() } });
+        setLive(liveChatId, agent.id, { state: 'waiting', activity: { kind: 'waiting', text: `Waiting for your approval: ${clip(apr.title, 80)}`, since: now() } });
         return;
       }
       case 'approval.responded':
@@ -462,7 +675,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         flush();
         db.prepare("UPDATE runs SET status='waiting' WHERE id=? AND status='running'").run(run.id);
         openQuestion({ run, chat, agent }, ev);
-        setLive(chat.id, agent.id, { state: 'waiting', activity: { kind: 'waiting', text: `Waiting for your answer: ${clip(ev.question || 'a question', 80)}`, since: now() } });
+        setLive(liveChatId, agent.id, { state: 'waiting', activity: { kind: 'waiting', text: `Waiting for your answer: ${clip(ev.question || 'a question', 80)}`, since: now() } });
         return;
       }
       case 'clarify.settled':
@@ -482,7 +695,11 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         return;
       case 'run.completed':
         s.text = ev.output ?? s.text;
-        if (s.text.trim()) {
+        if (routine) {
+          s.text = routineOutcome(s.text);
+          const source = run.from_json ? JSON.parse(run.from_json) : null;
+          deliverRoutine(agent.id, source?.id ?? run.id, source?.name ?? 'Routine', run.id, s.text);
+        } else if (s.text.trim()) {
           flush(true);
           const seq = s.textSeq!;
           db.prepare('UPDATE runs SET message_seq=? WHERE id=?').run(seq, run.id);
@@ -506,7 +723,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         } else {
           appendRow(chat.id, 'notice', { type: 'notice', text: 'Finished without a written reply.' });
         }
-        await settle(run, agent, chat, before, 'completed', { output: ev.output ?? '', usage: ev.usage, runtime: ev.runtime });
+        await settle(run, agent, chat, before, 'completed', { output: routine ? s.text : ev.output ?? '', usage: ev.usage, runtime: ev.runtime });
         return 'done';
       case 'run.failed': {
         flush(true);
@@ -526,7 +743,9 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
       case 'run.interrupted':
         if (ev.output) s.text = ev.output;
         flush(true);
-        appendRow(chat.id, 'event', { type: 'event', event: 'run', text: ev.event === 'run.cancelled' ? 'Stopped.' : 'Interrupted: the Hermes gateway restarted while this was running.' });
+        if (!routine || ev.event === 'run.interrupted') {
+          appendRow(chat.id, 'event', { type: 'event', event: 'run', text: ev.event === 'run.cancelled' ? 'Stopped.' : 'Interrupted: the Hermes gateway restarted while this was running.' });
+        }
         await settle(run, agent, chat, before, ev.event === 'run.cancelled' ? 'cancelled' : 'interrupted', { output: ev.output ?? s.text, error: (ev as any).error, usage: ev.usage, runtime: ev.runtime });
         return 'done';
     }
@@ -559,7 +778,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
           return;
         }
         if (failures > 40) throw new Error('Lost contact with Hermes while this was running.');
-        setLive(chat.id, agent.id, { activity: { kind: 'waiting', text: 'Reconnecting to Hermes', since: now() } });
+        setLive(liveChatId, agent.id, { activity: { kind: 'waiting', text: 'Reconnecting to Hermes', since: now() } });
         await new Promise((r) => setTimeout(r, Math.min(1000 * failures, 8000)));
         continue;
       }
@@ -605,12 +824,14 @@ async function settle(run: any, agent: Agent, chat: Chat, before: HermesSession 
   db.prepare('UPDATE runs SET provider=?, model=?, input_tokens=?, output_tokens=?, cache_read_tokens=?, cache_write_tokens=? WHERE id=?')
     .run(used.provider, used.model, used.inputTokens, used.outputTokens, used.cacheReadTokens, used.cacheWriteTokens, run.id);
   finish(run.id, status, { output: r.output, error: r.error });
+  // Background delivery already accounts for unread messages in the Main chat.
+  if (status === 'completed' && (run.origin === 'routine' || run.origin === 'feed')) return;
   if (status === 'completed' && run.origin !== 'agent' && run.origin !== 'experiment') {
     db.prepare('UPDATE chats SET unread = unread + 1 WHERE id=?').run(chat.id);
     emitChat(chat.id);
     const durationMs = run.started_at ? now() - Number(run.started_at) : 0;
     const summary = `${agent.name} finished: ${clip((r.output ?? '').replace(/\s+/g, ' '), 120)}`;
-    if (!hub.online || run.origin === 'routine' || durationMs >= 25_000) {
+    if (!hub.online || durationMs >= 25_000) {
       notify({ kind: 'done', text: summary, agentId: agent.id, chatId: chat.id });
     }
   }
@@ -630,7 +851,7 @@ function finish(runId: string, status: string, r: { output?: string; error?: str
     updateRow(run.chat_id, row.seq, { ...JSON.parse(row.body), status: status === 'completed' ? 'done' : 'error' });
   }
   const queued = (db.prepare("SELECT COUNT(*) n FROM runs WHERE session_id=? AND status='queued'").get(run.session_id) as any).n as number;
-  setLive(run.chat_id, run.agent_id, { runId: null, state: queued ? 'queued' : (status as any), activity: null, queued, startedAt: null });
+  setLive(liveChatIdFor(run), run.agent_id, { runId: null, state: queued ? 'queued' : (status as any), activity: null, queued, startedAt: null });
   hub.emit({ type: 'changed', what: 'usage' });
   const finalRun = getRunRow(runId);
   onRunFinished.forEach((fn) => { try { fn(finalRun); } catch (e) { log.warn('runs', `finish hook failed: ${e}`); } });
@@ -658,7 +879,11 @@ export async function stopRun(runId: string, why = 'stopped by you'): Promise<bo
   }
   if (!ACTIVE.includes(run.status)) return false;
   const agent = getAgent(run.agent_id);
-  if (!agent || !run.hermes_run_id) { finish(runId, 'cancelled', { error: why }); return true; }
+  if (!agent || !run.hermes_run_id) {
+    controllers.get(runId)?.abort();
+    finish(runId, 'cancelled', { error: why });
+    return true;
+  }
   try { await hermesClient(agent.profile).stopRun(run.hermes_run_id); return true; }
   catch (e: any) {
     log.warn('runs', `stop ${runId}: ${e?.message ?? e}`);

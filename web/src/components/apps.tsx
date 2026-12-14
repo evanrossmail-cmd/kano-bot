@@ -95,12 +95,15 @@ export function useConnect(onSettled?: (r: Settled) => void) {
     setError(null);
     setPending(toolkit);
     // Opened straight away, while this is still the click, so the browser allows it; the address is filled in when it arrives.
-    const popup = openPopup('about:blank');
+    const phone = window.webkit?.messageHandlers?.kano;
+    const popup = phone ? null : openPopup('about:blank');
     popupRef.current = popup;
     try {
       const r = await api.post<{ redirectUrl: string; attemptId: string }>('/apps/connect', { toolkit, ...(card ?? {}) });
       attempt.current = r.attemptId;
-      if (popup) popup.location.href = r.redirectUrl; else window.location.assign(r.redirectUrl);
+      if (phone) phone.postMessage({ type: 'connect', url: r.redirectUrl });
+      else if (popup) popup.location.href = r.redirectUrl;
+      else window.location.assign(r.redirectUrl);
     } catch (e) {
       popup?.close();
       popupRef.current = null;

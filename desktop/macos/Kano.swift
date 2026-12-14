@@ -1,13 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct Agent: Decodable, Identifiable {
-    static let actionColours = ["coral":0xA4553D,"amber":0x8C681F,"moss":0x56744B,"teal":0x3F756E,"sky":0x4A6F90,"indigo":0x5C5F97,"plum":0x775A85,"rose":0x9C5C67,"clay":0x84603F,"slate":0x57626F]
-    static let portraitColours = ["coral":0xC8745A,"amber":0xC79A45,"moss":0x8AA37B,"teal":0x6FA39C,"sky":0x7D9DBB,"indigo":0x8B8DBE,"plum":0xA688B0,"rose":0xC9919A,"clay":0xB08A6C,"slate":0x8791A0]
-    var hasCustomAccent: Bool { Self.actionColours[avatarColor] != nil }
-    var adaptiveAccent: Color {
-        Color.surface(Self.actionColours[avatarColor] ?? 0x33302B, Self.portraitColours[avatarColor] ?? 0xD9D4C8)
-    }
+struct Agent: Decodable, Identifiable, KanoAgentAppearance {
     let id, name, avatarShape, avatarColor, role, execTarget, description, provider, model, effort, voice, voiceLanguage: String
     let profile:String; let voiceSpeed:Double
     let status:String
@@ -414,7 +408,7 @@ struct ChatView: View {
     }
     var agent: Agent? { model.workspace?.agents.first { $0.id == chat.agentId } }
     var userBubble:Color {
-        Agent.actionColours[agent?.avatarColor ?? ""].map(Color.init(hex24:)) ?? .surface(0x33302B,0x4A463F)
+        agent?.actionColor ?? .surface(0x33302B,0x4A463F)
     }
     private func setLines(_ next: [Line]) {
         lines = next
@@ -578,20 +572,8 @@ struct ChatView: View {
             } catch { model.report(error) }
         }
     }
-    func emptyDescription(_ agent:Agent) -> String {
-        switch chat.kind {
-        case "main": return "It is always here. Start other chats from \(agent.name)’s workspace for separate pieces of work; they share \(agent.name)’s memory but keep their own conversation."
-        case "group": return "Mention an agent with @ to choose who answers."
-        case "team": return "When these two agents ask each other for help, the whole exchange appears here."
-        default: return "A separate conversation with the same \(agent.name)."
-        }
-    }
-    @ViewBuilder var starters:some View {
-        ForEach(["What can you help me with?","What do you remember about me?","Start my LifeOS review.", "Check the weather for today."],id:\.self) { text in
-            Button { draft = text; composing = true } label: {
-                Text(text).padding(7).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-        }
+    private var starters: some View {
+        ChatStarters { draft = $0; composing = true }
     }
     private var activeLiveEntry: Activity? {
         let here = model.live.filter { $0.chatId == chat.id }
@@ -626,18 +608,9 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Button { profile.toggle() } label: {
-                        HStack(spacing: 8) {
+                        ChatHeading(title: ["group", "team"].contains(chat.kind) ? chat.title : agent.name, accent: accent) {
                             ChatPortrait(chat: chat, agent: agent, size: 24, still: true, interactiveHover: true)
-                            HStack(spacing: 0) {
-                                Text("~/").foregroundStyle(accent.opacity(0.88)).accessibilityHidden(true)
-                                Text((["group", "team"].contains(chat.kind) ? chat.title : agent.name).uppercased())
-                                    .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                            }
                         }
-                        .padding(.horizontal, 6).padding(.vertical, 4)
-                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Open " + agent.name + " workspace")
@@ -680,23 +653,7 @@ struct ChatView: View {
                     Spacer(minLength: 8)
 
                     Button { profile.toggle() } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "sidebar.right")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(profile ? accent : Color.primary)
-                            Text(["group", "team"].contains(chat.kind) ? "Details" : "Workspace")
-                                .font(.system(size: 12, design: .monospaced))
-                        }
-                        .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background {
-                            ZStack {
-                                Color.floating
-                                if profile { accent.opacity(0.12) }
-                            }
-                        }
-                        .foregroundStyle(Color.primary)
-                        .border(profile ? accent.opacity(0.58) : Color.primary.opacity(0.25))
-                        .contentShape(Rectangle())
+                        WorkspaceLabel(group: ["group", "team"].contains(chat.kind), active: profile, accent: accent)
                     }
                     .buttonStyle(.plain)
                     .help(profile ? "Close workspace" : "Open workspace")
@@ -745,7 +702,7 @@ struct ChatView: View {
                         VStack(spacing:12) {
                             CharacterPortrait(agent:agent,size:compact ? 52 : 80,still:true,interactiveHover:true)
                             Text(chat.kind == "main" ? "This is your Main chat with " + agent.name : chat.title).font(.headline)
-                            Text(emptyDescription(agent)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:400)
+                            Text(ConversationIntro.description(kind: chat.kind, name: agent.name)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:400)
                             if ["main","chat"].contains(chat.kind), agent.status == "ready" {
                                 ViewThatFits(in:.horizontal) { HStack { starters }; VStack { starters } }
                             }
@@ -771,11 +728,9 @@ struct ChatView: View {
                         }.buttonStyle(.plain).disabled(loading).frame(maxWidth:.infinity,alignment:.center)
                     }
                     ForEach(entries) { item in
-                        VStack(alignment:.leading,spacing:8) {
-                            if item.divider { Text(Date(timeIntervalSince1970:item.first.createdAt/1000).formatted(date:.abbreviated,time:.shortened)).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary).frame(maxWidth:.infinity) }
-                            if item.steps.isEmpty { TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat) }
-                            else { TranscriptSteps(rows:item.steps,focused:focusedSequence) }
-                        }.frame(maxWidth:.infinity,alignment:.leading).id(item.id)
+                        TranscriptBlock(item: item, focus: focusedSequence) {
+                            TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat)
+                        }
                     }
                     Color.clear.frame(height:12)
                         .background(TranscriptBottomAnchor(controller: scrollController))
@@ -963,20 +918,7 @@ struct ChatView: View {
                     Button { calling = true } label: { Image(systemName:"waveform").frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.help("Call " + agent.name).disabled(dictation.recording || recordingAction)
                 } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Send").help("Send (↩)").disabled(busy || dictation.recording || recordingAction || !canSend) }
             }
-        }.fixedSize(horizontal:false,vertical:true).layoutPriority(1).buttonStyle(.plain).textFieldStyle(.plain).padding(.horizontal,8).padding(.vertical,7).background(Color.floating)
-             .overlay {
-                 let borderColor = droppingFiles
-                     ? agentAccent.opacity(0.95)
-                     : (composing ? agentAccent.opacity(0.65) : Color.primary.opacity(0.3))
-                 Rectangle().strokeBorder(borderColor, lineWidth: droppingFiles ? 1.5 : 1).allowsHitTesting(false)
-             }
-             .overlay(alignment: .leading) {
-                 if composing && !droppingFiles {
-                     Rectangle().fill(agentAccent).frame(width: 2).allowsHitTesting(false)
-                 }
-             }
-             .frame(maxWidth: Self.columnMaxWidth).padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 6)
-             .frame(maxWidth: .infinity, alignment: .center)
+        }.kanoComposer(accent: agentAccent, composing: composing, droppingFiles: droppingFiles, maxWidth: Self.columnMaxWidth)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -1460,6 +1402,7 @@ struct Root: View {
     @State private var pass = ""
     @State private var name = ""
     @State private var signing = false
+    @State private var recovering = false
     @State private var agentName = "Kano"
     @State private var confirmation = ""
     let sections = ["Feed","Goals","Routines","Experiments","Brain"]
@@ -1500,47 +1443,11 @@ struct Root: View {
         let tileAccent = agent.adaptiveAccent
         return Button { show(chat,asAgent:isAgent) } label: {
             HoverTrackBox { hoverLook in
-                let layout = pinned ? AnyLayout(VStackLayout(spacing:10)) : AnyLayout(HStackLayout(spacing:10))
-                layout {
-                    ChatPortrait(chat:chat,agent:agent,size:pinned ? 54 : 34,showMain:isAgent,externalHoverLook:hoverLook).overlay(alignment: .bottomTrailing) {
-                        if !isAgent { Image(systemName: chat.pinPosition == nil ? "bubble.left.fill" : "pin.fill").font(.system(size:pinned ? 9 : 7)).frame(width:pinned ? 16 : 12,height:pinned ? 16 : 12).background(Color.floating).border(Color.primary.opacity(0.22)).offset(x:5,y:5) }
-                    }.overlay(alignment:.topTrailing) {
-                        let unread = isAgent ? agent.unread : chat.unread
-                        if unread > 0 && (!selected || activeState == .inactive) && !needsAttention { Rectangle().fill(Color.red).frame(width:9,height:9).accessibilityLabel("Unread messages") }
-                    }
-                    VStack(alignment:pinned ? .center : .leading,spacing:3) {
-                        Text(isAgent ? title.uppercased() : title).font(.system(size:13,weight:.regular)).lineLimit(1).minimumScaleFactor(pinned ? 0.75 : 1).padding(.horizontal,pinned ? 4 : 0)
-                        if !pinned, let preview = chat.lastPreview, !preview.isEmpty { Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                    }
-                    if !pinned { Spacer(minLength:0) }
-                }.padding(.horizontal,pinned ? 0 : 8).frame(maxWidth: .infinity, minHeight:pinned ? 106 : 56)
-                  .background {
-                      if selected {
-                          ZStack {
-                              Color.floating
-                              if agent.hasCustomAccent { tileAccent.opacity(0.08) }
-                          }
-                      }
-                  }
-                  .overlay {
-                      if selected {
-                          Rectangle()
-                              .strokeBorder(agent.hasCustomAccent ? tileAccent.opacity(0.58) : Color.primary.opacity(0.85))
-                              .allowsHitTesting(false)
-                      }
-                  }
-                  .overlay(alignment: .top) {
-                      if selected && pinned {
-                          Rectangle().fill(tileAccent).frame(height: 2).allowsHitTesting(false)
-                      }
-                  }
-                  .overlay(alignment:.leading) {
-                      if selected && !pinned {
-                          Rectangle().fill(tileAccent).frame(width: 3).allowsHitTesting(false)
-                      }
-                  }
-                  .contentShape(Rectangle())
-                  .interfaceMotion(selected)
+                SidebarTile(title: title, pinned: pinned, isAgent: isAgent, selected: selected,
+                            unread: (isAgent ? agent.unread : chat.unread) > 0 && (!selected || activeState == .inactive) && !needsAttention,
+                            preview: chat.lastPreview, tileAccent: tileAccent, hasCustomAccent: agent.hasCustomAccent) {
+                    ChatPortrait(chat:chat,agent:agent,size:pinned ? 54 : 34,showMain:isAgent,externalHoverLook:hoverLook)
+                }
             }
         }.buttonStyle(.plain).help(title)
          .overlay(alignment:pinned ? .topLeading : .topTrailing) {
@@ -1664,13 +1571,7 @@ struct Root: View {
                         HStack {
                             ForEach(Array(zip(sections, ["newspaper","target","clock.arrow.circlepath","flask","brain.head.profile"])), id: \.0) { section, icon in
                                 Button { selection = section; sidebarOpen = false } label: {
-                                    Image(systemName: icon)
-                                        .font(.system(size:18))
-                                        .frame(maxWidth:.infinity,minHeight:44)
-                                        .foregroundStyle(selection == section ? Color.sidebar : Color.primary)
-                                        .background(selection == section ? Color.primary : Color.floating)
-                                        .border(Color.primary.opacity(0.22))
-                                        .contentShape(Rectangle())
+                                    SidebarRoomIcon(icon: icon, selected: selection == section)
                                 }
                                 .buttonStyle(.plain)
                                 .contentShape(Rectangle())
@@ -1823,7 +1724,22 @@ struct Root: View {
                             Text(model.setup ? "Create and continue" : "Sign in with passphrase").fontWeight(.semibold)
                                 .frame(maxWidth:.infinity).padding(9).foregroundStyle(Color.canvas).background(Color.primary, in: RoundedRectangle(cornerRadius:0)).contentShape(Rectangle())
                         }.buttonStyle(.plain).keyboardShortcut(.defaultAction).disabled(submitDisabled).opacity(submitDisabled ? 0.45 : 1)
+                        if !model.setup {
+                            Button("Forgot passphrase?") {
+                                pass = ""
+                                model.error = ""
+                                recovering = true
+                            }.buttonStyle(.plain).disabled(signing)
+                        }
                     }.textFieldStyle(DetailField()).padding(32).frame(width:410).background(Color.floating).border(Color.primary.opacity(0.22))
+                }
+                .sheet(isPresented: $recovering) {
+                    PassphraseRecovery { action, fields in
+                        do { let _: Receipt = try await model.request("auth/recovery/" + action, fields) }
+                        catch is AuthExpiredError {
+                            throw NSError(domain: "Kano", code: 401, userInfo: [NSLocalizedDescriptionKey: "Update Kano on the workspace Mac to use email recovery."])
+                        }
+                    }
                 }
             } else { ProgressView("Opening Kano Bot…") }
         }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { settingsSheet = nil; if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.onChange(of:model.workspace == nil) { _,isNil in if isNil { settingsSheet = nil; group = false; creating = false; attentionAgent = nil; editingAgent = nil; pendingAgentEdit = nil } }.frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }

@@ -26,6 +26,17 @@ import { keychain } from '../lib/keychain.js';
 import { log } from '../lib/log.js';
 import { addFact, forgetFact, getFact, honchoHealth, listFacts, memoryStatus, reconcileAgentFiles, renderAllFiles, setHonchoEnabled, syncHoncho, updateFact, writeHonchoConfig } from '../memory.js';
 import { containsSecret } from '../memory/scrub.js';
+import {
+  assignProviderModel,
+  cancelProviderOAuth,
+  disconnectProviderOAuth,
+  getProviderOAuthStatus,
+  listModelProviders,
+  removeProviderKey,
+  saveProviderKey,
+  startProviderOAuth,
+  submitProviderOAuthCode,
+} from '../model-providers.js';
 import { addChatNote } from '../notes.js';
 import { orchestratorState, setAgentOrchestrator, setDefaultOrchestrator } from '../orchestrator.js';
 import {
@@ -315,6 +326,56 @@ settingsApi.put('/vault/env', async (c) => {
 settingsApi.delete('/vault/env', async (c) => {
   await deleteEnvKey(c.req.query('name') ?? '', c.req.query('scope') || 'shared');
   return c.json(await listEnvKeys());
+});
+
+// ---------- model providers ----------
+settingsApi.get('/model-providers', async (c) => {
+  return c.json(await listModelProviders(c.req.query('refresh') === '1'));
+});
+settingsApi.put('/model-providers/:slug/key', async (c) => {
+  const slug = c.req.param('slug').replace(/[^a-z0-9_-]/gi, '').slice(0, 60);
+  const b = await body(c);
+  try {
+    return c.json(await saveProviderKey(slug, str(b.key, 4000), str(b.scope, 80) || 'shared', typeof b.envName === 'string' ? str(b.envName, 64) : undefined));
+  } catch (e) { return fail(c, e, 400); }
+});
+settingsApi.delete('/model-providers/:slug/key', async (c) => {
+  const slug = c.req.param('slug').replace(/[^a-z0-9_-]/gi, '').slice(0, 60);
+  try {
+    return c.json(await removeProviderKey(slug, c.req.query('scope') || 'shared', c.req.query('envName') || undefined));
+  } catch (e) { return fail(c, e, 400); }
+});
+settingsApi.post('/model-providers/:slug/oauth/start', async (c) => {
+  const slug = c.req.param('slug').replace(/[^a-z0-9_-]/gi, '').slice(0, 60);
+  const b = await body(c);
+  try {
+    return c.json(await startProviderOAuth(slug, typeof b.profile === 'string' && b.profile ? str(b.profile, 60) : undefined));
+  } catch (e) { return fail(c, e, 400); }
+});
+settingsApi.get('/model-providers/:slug/oauth/status', (c) => {
+  const slug = c.req.param('slug').replace(/[^a-z0-9_-]/gi, '').slice(0, 60);
+  return c.json({ flow: getProviderOAuthStatus(slug) });
+});
+settingsApi.post('/model-providers/:slug/oauth/code', async (c) => {
+  const slug = c.req.param('slug').replace(/[^a-z0-9_-]/gi, '').slice(0, 60);
+  const b = await body(c);
+  try {
+    return c.json(await submitProviderOAuthCode(slug, str(b.code, 4000)));
+  } catch (e) { return fail(c, e, 400); }
+});
+settingsApi.post('/model-providers/:slug/oauth/cancel', (c) => {
+  const slug = c.req.param('slug').replace(/[^a-z0-9_-]/gi, '').slice(0, 60);
+  return c.json(cancelProviderOAuth(slug));
+});
+settingsApi.post('/model-providers/:slug/oauth/disconnect', async (c) => {
+  const slug = c.req.param('slug').replace(/[^a-z0-9_-]/gi, '').slice(0, 60);
+  try { return c.json(await disconnectProviderOAuth(slug)); } catch (e) { return fail(c, e, 400); }
+});
+settingsApi.post('/model-providers/assign', async (c) => {
+  const b = await body(c);
+  try {
+    return c.json(await assignProviderModel(str(b.agentId, 60), str(b.provider, 60), str(b.model, 120)));
+  } catch (e) { return fail(c, e, 400); }
 });
 
 // ---------- computer ----------

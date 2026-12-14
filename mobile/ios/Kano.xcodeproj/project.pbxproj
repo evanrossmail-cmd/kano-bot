@@ -1,0 +1,395 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		000000000000000000000018 /* Kano/Cards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000001 /* Kano/Cards.swift */; };
+		000000000000000000000019 /* Kano/ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000002 /* Kano/ConversationView.swift */; };
+		00000000000000000000001A /* Kano/Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000003 /* Kano/Design.swift */; };
+		00000000000000000000001B /* Kano/KanoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000004 /* Kano/KanoApp.swift */; };
+		00000000000000000000001C /* Kano/Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000005 /* Kano/Models.swift */; };
+		00000000000000000000001D /* Kano/SessionVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000006 /* Kano/SessionVault.swift */; };
+		00000000000000000000001E /* Kano/WorkspaceAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000007 /* Kano/WorkspaceAPI.swift */; };
+		00000000000000000000001F /* Kano/WorkspaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000008 /* Kano/WorkspaceStore.swift */; };
+		000000000000000000000020 /* Kano/WorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000009 /* Kano/WorkspaceView.swift */; };
+		000000000000000000000021 /* ../../desktop/macos/Avatar3D.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000A /* ../../desktop/macos/Avatar3D.swift */; };
+		000000000000000000000022 /* ../../desktop/macos/KanoPixelMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000B /* ../../desktop/macos/KanoPixelMark.swift */; };
+		000000000000000000000023 /* ../../desktop/macos/Value.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000C /* ../../desktop/macos/Value.swift */; };
+		000000000000000000000025 /* Kano/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000D /* Kano/Assets.xcassets */; };
+		000000000000000000000026 /* Kano/Characters in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000E /* Kano/Characters */; };
+		00000000000000000000002C /* ../../desktop/macos/KanoInterface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002B /* ../../desktop/macos/KanoInterface.swift */; };
+		00000000000000000000002E /* ../../desktop/macos/AgentForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002D /* ../../desktop/macos/AgentForm.swift */; };
+		00000000000000000000003C /* ../../desktop/macos/PassphraseRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000003B /* ../../desktop/macos/PassphraseRecovery.swift */; };
+		00000000000000000000003E /* Kano/WorkspacePages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000003D /* Kano/WorkspacePages.swift */; };
+		000000000000000000000041 /* ../../desktop/macos/DetailStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000040 /* ../../desktop/macos/DetailStyle.swift */; };
+		000000000000000000000043 /* Kano/AgentWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000042 /* Kano/AgentWorkspaceView.swift */; };
+		000000000000000000000045 /* Kano/AgentWorkspaceTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000044 /* Kano/AgentWorkspaceTabs.swift */; };
+		000000000000000000000031 /* KanoUITests/KanoUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000030 /* KanoUITests/KanoUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		000000000000000000000035 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 00000000000000000000002A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000029;
+			remoteInfo = Kano;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		000000000000000000000001 /* Kano/Cards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/Cards.swift; sourceTree = "<group>"; };
+		000000000000000000000002 /* Kano/ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/ConversationView.swift; sourceTree = "<group>"; };
+		000000000000000000000003 /* Kano/Design.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/Design.swift; sourceTree = "<group>"; };
+		000000000000000000000004 /* Kano/KanoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/KanoApp.swift; sourceTree = "<group>"; };
+		000000000000000000000005 /* Kano/Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/Models.swift; sourceTree = "<group>"; };
+		000000000000000000000006 /* Kano/SessionVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/SessionVault.swift; sourceTree = "<group>"; };
+		000000000000000000000007 /* Kano/WorkspaceAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/WorkspaceAPI.swift; sourceTree = "<group>"; };
+		000000000000000000000008 /* Kano/WorkspaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/WorkspaceStore.swift; sourceTree = "<group>"; };
+		000000000000000000000009 /* Kano/WorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/WorkspaceView.swift; sourceTree = "<group>"; };
+		00000000000000000000000A /* ../../desktop/macos/Avatar3D.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Avatar3D.swift; sourceTree = "<group>"; };
+		00000000000000000000000B /* ../../desktop/macos/KanoPixelMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/KanoPixelMark.swift; sourceTree = "<group>"; };
+		00000000000000000000000C /* ../../desktop/macos/Value.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Value.swift; sourceTree = "<group>"; };
+		00000000000000000000000D /* Kano/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Kano/Assets.xcassets; sourceTree = "<group>"; };
+		00000000000000000000000E /* Kano/Characters */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Kano/Characters; sourceTree = "<group>"; };
+		00000000000000000000000F /* Kano.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kano.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		00000000000000000000002B /* ../../desktop/macos/KanoInterface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/KanoInterface.swift; sourceTree = "<group>"; };
+		00000000000000000000002D /* ../../desktop/macos/AgentForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/AgentForm.swift; sourceTree = "<group>"; };
+		00000000000000000000003B /* ../../desktop/macos/PassphraseRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/PassphraseRecovery.swift; sourceTree = "<group>"; };
+		00000000000000000000003D /* Kano/WorkspacePages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/WorkspacePages.swift; sourceTree = "<group>"; };
+		000000000000000000000040 /* ../../desktop/macos/DetailStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/DetailStyle.swift; sourceTree = "<group>"; };
+		000000000000000000000042 /* Kano/AgentWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/AgentWorkspaceView.swift; sourceTree = "<group>"; };
+		000000000000000000000044 /* Kano/AgentWorkspaceTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/AgentWorkspaceTabs.swift; sourceTree = "<group>"; };
+		000000000000000000000030 /* KanoUITests/KanoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanoUITests/KanoUITests.swift; sourceTree = "<group>"; };
+		000000000000000000000032 /* KanoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KanoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		000000000000000000000028 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000034 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		000000000000000000000010 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000000F /* Kano.app */,
+				000000000000000000000032 /* KanoUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		000000000000000000000011 = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000002D /* ../../desktop/macos/AgentForm.swift */,
+				00000000000000000000003B /* ../../desktop/macos/PassphraseRecovery.swift */,
+				00000000000000000000003D /* Kano/WorkspacePages.swift */,
+				000000000000000000000040 /* ../../desktop/macos/DetailStyle.swift */,
+				000000000000000000000042 /* Kano/AgentWorkspaceView.swift */,
+				000000000000000000000044 /* Kano/AgentWorkspaceTabs.swift */,
+				00000000000000000000002B /* ../../desktop/macos/KanoInterface.swift */,
+				000000000000000000000001 /* Kano/Cards.swift */,
+				000000000000000000000002 /* Kano/ConversationView.swift */,
+				000000000000000000000003 /* Kano/Design.swift */,
+				000000000000000000000004 /* Kano/KanoApp.swift */,
+				000000000000000000000005 /* Kano/Models.swift */,
+				000000000000000000000006 /* Kano/SessionVault.swift */,
+				000000000000000000000007 /* Kano/WorkspaceAPI.swift */,
+				000000000000000000000008 /* Kano/WorkspaceStore.swift */,
+				000000000000000000000009 /* Kano/WorkspaceView.swift */,
+				00000000000000000000000A /* ../../desktop/macos/Avatar3D.swift */,
+				00000000000000000000000B /* ../../desktop/macos/KanoPixelMark.swift */,
+				00000000000000000000000C /* ../../desktop/macos/Value.swift */,
+				00000000000000000000000D /* Kano/Assets.xcassets */,
+				00000000000000000000000E /* Kano/Characters */,
+				000000000000000000000030 /* KanoUITests/KanoUITests.swift */,
+				000000000000000000000010 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		000000000000000000000029 /* Kano */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000017 /* Build configuration list for PBXNativeTarget "Kano" */;
+			buildPhases = (
+				00000000000000000000003F /* Build workspace views */,
+				000000000000000000000024 /* Sources */,
+				000000000000000000000028 /* Frameworks */,
+				000000000000000000000027 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Kano;
+			productName = Kano;
+			productReference = 00000000000000000000000F /* Kano.app */;
+			productType = "com.apple.product-type.application";
+		};
+		00000000000000000000003A /* KanoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000039 /* Build configuration list for PBXNativeTarget "KanoUITests" */;
+			buildPhases = (
+				000000000000000000000033 /* Sources */,
+				000000000000000000000034 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				000000000000000000000036 /* PBXTargetDependency */,
+			);
+			name = KanoUITests;
+			productName = KanoUITests;
+			productReference = 000000000000000000000032 /* KanoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		00000000000000000000002A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 000000000000000000000014 /* Build configuration list for PBXProject "Kano" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 000000000000000000000011;
+			productRefGroup = 000000000000000000000010 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				000000000000000000000029 /* Kano */,
+				00000000000000000000003A /* KanoUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		000000000000000000000027 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000025 /* Kano/Assets.xcassets in Resources */,
+				000000000000000000000026 /* Kano/Characters in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		00000000000000000000003F /* Build workspace views */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Build workspace views";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/KanoViews.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/KanoViews.css",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nexport PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nnode \"$SRCROOT/../../scripts/build-ios-views.mjs\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		000000000000000000000024 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				00000000000000000000002E /* ../../desktop/macos/AgentForm.swift in Sources */,
+				00000000000000000000003C /* ../../desktop/macos/PassphraseRecovery.swift in Sources */,
+				00000000000000000000003E /* Kano/WorkspacePages.swift in Sources */,
+				000000000000000000000041 /* ../../desktop/macos/DetailStyle.swift in Sources */,
+				000000000000000000000043 /* Kano/AgentWorkspaceView.swift in Sources */,
+				000000000000000000000045 /* Kano/AgentWorkspaceTabs.swift in Sources */,
+				00000000000000000000002C /* ../../desktop/macos/KanoInterface.swift in Sources */,
+				000000000000000000000018 /* Kano/Cards.swift in Sources */,
+				000000000000000000000019 /* Kano/ConversationView.swift in Sources */,
+				00000000000000000000001A /* Kano/Design.swift in Sources */,
+				00000000000000000000001B /* Kano/KanoApp.swift in Sources */,
+				00000000000000000000001C /* Kano/Models.swift in Sources */,
+				00000000000000000000001D /* Kano/SessionVault.swift in Sources */,
+				00000000000000000000001E /* Kano/WorkspaceAPI.swift in Sources */,
+				00000000000000000000001F /* Kano/WorkspaceStore.swift in Sources */,
+				000000000000000000000020 /* Kano/WorkspaceView.swift in Sources */,
+				000000000000000000000021 /* ../../desktop/macos/Avatar3D.swift in Sources */,
+				000000000000000000000022 /* ../../desktop/macos/KanoPixelMark.swift in Sources */,
+				000000000000000000000023 /* ../../desktop/macos/Value.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000033 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000031 /* KanoUITests/KanoUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		000000000000000000000036 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000029 /* Kano */;
+			targetProxy = 000000000000000000000035 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		000000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		000000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		000000000000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = H4V8QDQ82H;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Kano Bot";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Use the microphone for voice messages and calls with your agents.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo to attach to a Kano conversation.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your Kano workspace on your Mac.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kanobot.iphone;
+				PRODUCT_NAME = Kano;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		000000000000000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = H4V8QDQ82H;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Kano Bot";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Use the microphone for voice messages and calls with your agents.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo to attach to a Kano conversation.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your Kano workspace on your Mac.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kanobot.iphone;
+				PRODUCT_NAME = Kano;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		000000000000000000000037 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kanobot.iphone.uitests;
+				PRODUCT_NAME = KanoUITests;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Kano;
+			};
+			name = Debug;
+		};
+		000000000000000000000038 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kanobot.iphone.uitests;
+				PRODUCT_NAME = KanoUITests;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Kano;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		000000000000000000000014 /* Build configuration list for PBXProject "Kano" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000012 /* Debug */,
+				000000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000017 /* Build configuration list for PBXNativeTarget "Kano" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000015 /* Debug */,
+				000000000000000000000016 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000039 /* Build configuration list for PBXNativeTarget "KanoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000037 /* Debug */,
+				000000000000000000000038 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 00000000000000000000002A /* Project object */;
+}

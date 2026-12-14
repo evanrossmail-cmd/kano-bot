@@ -78,8 +78,9 @@ export const SIGNIN_PROBLEM: Record<string, string> = {
   failed: 'Google sign-in did not complete. Nothing was changed. Use your passphrase, or try again.',
 };
 
-function Shell() {
-  const narrow = useNarrow();
+export function Shell({ phone = false }: { phone?: boolean }) {
+  const small = useNarrow();
+  const narrow = phone || small;
   // Between a phone and a wide window there is no room for three columns: the workspace slides over the conversation instead.
   const mainRef = useRef<HTMLDivElement>(null);
   const [isDrawer, setIsDrawer] = useState(true);
@@ -116,9 +117,9 @@ function Shell() {
     const t = setTimeout(() => setPresentKey(null), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180);
     return () => { clearTimeout(t); if (panelEl) panelEl.inert = false; };
   }, [panelOpen, panelKey]);
-  const back = narrow ? () => useStore.setState({ mobileMain: false }) : undefined;
-  const showSidebar = !narrow || !mobileMain;
-  const showMain = !narrow || mobileMain;
+  const back = narrow && !phone ? () => useStore.setState({ mobileMain: false }) : undefined;
+  const showSidebar = !phone && (!narrow || !mobileMain);
+  const showMain = phone || !narrow || mobileMain;
   useEffect(() => {
     const el = mainRef.current;
     if (!el) return;
@@ -205,7 +206,7 @@ function Shell() {
       )}
       {sheet && <Modal title="Settings" className="settings-sheet" onClose={() => useStore.getState().setView(previousView.current)}><Suspense fallback={<div className="loading"><Spinner /> Loading…</div>}><Settings narrow={false} /></Suspense></Modal>}
       <ModalHost />
-      {onboarding && <Suspense fallback={null}><Welcome kind={onboarding} /></Suspense>}
+      {!phone && onboarding && <Suspense fallback={null}><Welcome kind={onboarding} /></Suspense>}
       {toast && <div className={`toast is-${toast.tone}`} role="status">{toast.text}</div>}
     </div>
   );

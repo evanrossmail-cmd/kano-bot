@@ -159,8 +159,9 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
   // Hermes would otherwise pick up logins from other tools on this Mac (Claude Code, Codex and similar CLIs)
   // and use them for agents. An agent may only use a provider the owner signed in for this purpose.
   setPath(doc, ['auth', 'adopt_external_logins'], false);
-  setPath(doc, ['model', 'provider'], spec.provider || 'auto');
-  setPath(doc, ['model', 'default'], spec.model || undefined);
+  const isExternalRuntime = spec.provider === 'antigravity';
+  setPath(doc, ['model', 'provider'], isExternalRuntime ? 'auto' : (spec.provider || 'auto'));
+  setPath(doc, ['model', 'default'], isExternalRuntime ? undefined : (spec.model || undefined));
   if (spec.provider === 'custom') {
     setPath(doc, ['model', 'base_url'], spec.baseUrl ?? config.scriptedModelUrl);
     setPath(doc, ['model', 'api_key'], 'not-a-secret-local-endpoint');

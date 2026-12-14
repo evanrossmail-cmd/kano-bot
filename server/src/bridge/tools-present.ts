@@ -9,7 +9,7 @@ import { notify } from '../notifications.js';
 import type { MessageBody, RichItem } from '../types.js';
 import { writeVaultNote } from '../vault-notes.js';
 import { synthesizeSpeech } from '../voice.js';
-import { defineTool } from './registry.js';
+import { defineTool, isRoutineCtx } from './registry.js';
 
 /**
  * How an agent presents things beyond text: rich cards (products, flights, hotels, calendar events),
@@ -56,7 +56,7 @@ defineTool({
   activity: (a) => ({ kind: 'writing', text: `Showing ${a.items.length} ${a.kind}${a.items.length === 1 ? '' : 's'}` }),
   handler(a, ctx) {
     const items = a.items.map((it) => Object.fromEntries(Object.entries(it).filter(([, v]) => v !== undefined && v !== '')) as unknown as RichItem);
-    appendRow(ctx.chat.id, 'card', { type: 'card', card: 'items', kind: a.kind, ...(a.title ? { title: a.title } : {}), items });
+    appendRow(ctx.chat.id, 'card', { type: 'card', card: 'items', kind: a.kind, ...(a.title ? { title: a.title } : {}), items }, isRoutineCtx(ctx) ? { unread: true } : undefined);
     return { result: { shown_as_cards: items.length, kind: a.kind, note: 'The owner can see these cards; refer to them briefly instead of repeating every detail.' } };
   },
 });
@@ -114,7 +114,7 @@ defineTool({
       ...(a.table ? { table: a.table } : {}),
       ...(a.chart ? { chart: a.chart } : {}),
       ...(revises ? { revises } : {}),
-    });
+    }, isRoutineCtx(ctx) ? { unread: true } : undefined);
     const app = recordArtifact(ctx.chat.id, row.seq, artifactId, revises);
     return { result: { shown: true, artifactId, kind: a.kind, title: a.title, ...(app ? { updatedPinnedApp: { appId: app.id, version: app.version } } : {}), note: app ? `The pinned app "${app.title}" now shows this version (${app.version}). Summarize the change briefly.` : 'The interactive artifact is now displayed in chat. Summarize it briefly without repeating raw HTML or tables.' } };
   },
@@ -218,7 +218,7 @@ defineTool({
     appendRow(ctx.chat.id, 'message', {
       type: 'message', role: 'assistant', text: a.text, voice: true, attachments: [att],
       ...(ctx.run ? { runId: ctx.run.id } : {}), ...(shared ? { from: { kind: 'agent', id: ctx.agent.id, name: ctx.agent.name } } : {}),
-    });
+    }, isRoutineCtx(ctx) ? { unread: true } : undefined);
     return { result: { sent: true, transcript: clip(a.text, 200) } };
   },
 });

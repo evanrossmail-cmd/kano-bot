@@ -45,9 +45,33 @@ export function createOwner(name: string, passphrase: string) {
 export function changePassphrase(current: string, next: string) {
   const o = db.prepare('SELECT pass_hash FROM owner WHERE id=1').get() as any;
   if (!o || !verifyPassphrase(current, o.pass_hash)) throw new Error('The current passphrase is wrong.');
-  if (next.length < 10) throw new Error('Use a passphrase of at least 10 characters.');
-  db.prepare('UPDATE owner SET pass_hash=? WHERE id=1').run(hashPassphrase(next));
-  db.prepare('DELETE FROM auth_sessions').run();
+  if (!replacePassphrase(o.pass_hash, next)) throw new Error('Please try again.');
+}
+
+const sessionClosers = new Set<() => void>();
+/** Long-lived streams and sockets can outlive their original HTTP request. */
+export function onPassphraseChange(close: () => void) {
+  sessionClosers.add(close);
+  return () => { sessionClosers.delete(close); };
+}
+
+/** Both ordinary changes and verified resets must still refer to the same credential. */
+export function replacePassphrase(expectedHash: string, next: string): boolean {
+  if (next.length < 10 || next.length > 400) throw new Error('Use 10 to 400 characters.');
+  const hash = hashPassphrase(next);
+  const changed = db.transaction(() => {
+    const result = db.prepare('UPDATE owner SET pass_hash=? WHERE id=1 AND pass_hash=?').run(hash, expectedHash);
+    if (!result.changes) return false;
+    db.prepare('DELETE FROM auth_sessions').run();
+    return true;
+  })();
+  if (changed) {
+    attempts.count = attempts.lockedUntil = 0;
+    for (const close of [...sessionClosers]) {
+      try { close(); } catch { /* a disconnected client cannot undo the change */ }
+    }
+  }
+  return changed;
 }
 
 const attempts = { count: 0, lockedUntil: 0 };

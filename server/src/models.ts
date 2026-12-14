@@ -1,3 +1,4 @@
+import { ANTIGRAVITY_NAME, ANTIGRAVITY_SLUG, antigravityModels, antigravityStatus, forgetAntigravityCache } from './antigravity.js';
 import { config } from './config.js';
 import { hermesClient } from './hermes/client.js';
 import { keychain } from './lib/keychain.js';
@@ -29,9 +30,14 @@ function access(authType: string): Pick<ProviderOption, 'authType' | 'access'> {
 export async function providerOptions(agent: Agent, refresh = false): Promise<ProviderOption[]> {
   const hit = cache.get(agent.profile);
   if (!refresh && hit && Date.now() - hit.at < 5 * 60_000) return hit.options;
-  const raw = await hermesClient(agent.profile).modelOptions(refresh);
+  const [rawRes, agyStatus, agyModels] = await Promise.all([
+    hermesClient(agent.profile).modelOptions(refresh).catch((err) => ({ __err: err, providers: [] as any[] })),
+    antigravityStatus(refresh),
+    antigravityModels(refresh),
+  ]);
   const options: ProviderOption[] = [];
-  for (const p of raw.providers ?? []) {
+  if ('__err' in rawRes && !agyStatus.installed) throw rawRes.__err;
+  for (const p of rawRes.providers ?? []) {
     if (p.slug === 'custom' || p.is_user_defined) continue;
     const a = access(String(p.auth_type ?? ''));
     const stored = p.key_env ? (await keychain.has(`env/shared/${p.key_env}`)) || (await keychain.has(`env/${agent.profile}/${p.key_env}`)) : false;
@@ -46,18 +52,44 @@ export async function providerOptions(agent: Agent, refresh = false): Promise<Pr
       totalModels: p.total_models ?? (p.models ?? []).length, isCurrent: agent.provider === p.slug,
     });
   }
+  options.push({
+    slug: ANTIGRAVITY_SLUG,
+    name: ANTIGRAVITY_NAME,
+    authenticated: agyStatus.authenticated,
+    authType: 'oauth',
+    access: 'subscription-login',
+    keyEnv: null,
+    setupHint: agyStatus.authenticated
+      ? (agyStatus.account ? `Signed in as ${agyStatus.account}` : null)
+      : agyStatus.installed
+        ? 'Sign in with Google Antigravity directly in Settings → Models & AI → Model Providers (or right here).'
+        : 'Install the Antigravity CLI (agy) on the host Mac to sign in with Google Antigravity.',
+    models: agyModels.map((m) => m.id),
+    totalModels: agyModels.length,
+    isCurrent: agent.provider === ANTIGRAVITY_SLUG,
+  });
   options.sort((x, y) => Number(y.authenticated) - Number(x.authenticated) || x.name.localeCompare(y.name));
   options.push({ slug: 'custom', name: 'Local or self-hosted endpoint (OpenAI-compatible)', authenticated: true, authType: 'none', access: 'local', keyEnv: null, setupHint: 'Enter the base URL of an OpenAI-compatible server (LM Studio, Ollama, vLLM) and the model id it serves.', models: [], totalModels: 0, isCurrent: agent.provider === 'custom' && agent.model !== 'kano-scripted-test' });
   if (config.testMode) options.push({ slug: 'custom', name: 'Scripted test model (TEST MODE, not an AI model)', authenticated: true, authType: 'none', access: 'test', keyEnv: null, setupHint: 'Deterministic script used by the automated tests. It runs real Hermes tools but does no reasoning.', models: ['kano-scripted-test'], totalModels: 1, isCurrent: agent.model === 'kano-scripted-test' });
   cache.set(agent.profile, { at: Date.now(), options });
   return options;
 }
-export const forgetModelCache = () => cache.clear();
+export const forgetModelCache = () => { cache.clear(); forgetAntigravityCache(); };
 
-/** Check a provider/model choice against what Hermes can see right now. */
+/** Check a provider/model choice against what Hermes or Antigravity can see right now. */
 export async function validateModel(agent: Agent, provider: string, model: string): Promise<{ ok: boolean; warning?: string; error?: string }> {
   if (!provider || !model) return { ok: false, error: 'Choose both a provider and a model.' };
   if (provider === 'custom') return { ok: true, warning: model === 'kano-scripted-test' ? 'This is the scripted test model, not an AI model.' : 'A local endpoint cannot be checked until the first message is sent.' };
+  if (provider === ANTIGRAVITY_SLUG) {
+    const st = await antigravityStatus(true);
+    if (!st.installed) return { ok: true, warning: 'Antigravity CLI (agy) is not installed on the host Mac yet.' };
+    if (!st.authenticated) return { ok: true, warning: 'Google Antigravity is not signed in yet. Sign in under Settings → Models & AI → Model Providers.' };
+    const list = await antigravityModels(true);
+    if (list.length && !list.some((m) => m.id === model)) {
+      return { ok: true, warning: `"${model}" is not in the ${list.length} models Antigravity currently lists.` };
+    }
+    return { ok: true };
+  }
   let options: ProviderOption[];
   try { options = await providerOptions(agent, true); } catch (e: any) { return { ok: true, warning: `Hermes could not be asked to verify this (${String(e?.message ?? e).slice(0, 120)}).` }; }
   const p = options.find((o) => o.slug === provider);

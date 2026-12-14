@@ -1,8 +1,9 @@
 import { getAgent } from './agents.js';
+import { ensureMainChat } from './chats.js';
 import { db, now } from './db.js';
 import { hub } from './lib/hub.js';
 import { newId, sha256 } from './lib/ids.js';
-import { createRoutine, deleteRoutine, routinesChat, setRoutineEnabled } from './routines.js';
+import { createRoutine, deleteRoutine, setRoutineEnabled } from './routines.js';
 import { startRun } from './runs.js';
 import type { FeedItem, FeedTopic } from './types.js';
 
@@ -21,7 +22,7 @@ export const listFeed = (f: { topicId?: string; unread?: boolean; saved?: boolea
 
 const SCHEDULES: Record<string, string | null> = { hourly: 'every 1h', daily: '0 8 * * *', weekly: '0 8 * * 1', manual: null };
 const promptFor = (topic: string) =>
-  `Feed update for the topic "${topic}". Search for what is genuinely new or changed in the last few days. For each item worth the owner's attention (at most five), call feed_post with a specific title, a two-sentence summary, the source link, the publication name, the publication date if you can find it, and topic "${topic}". Skip anything you cannot source, and skip items already posted. If there is nothing new, post nothing and say so in one line.`;
+  `Feed update for the topic "${topic}". Search for what is genuinely new or changed in the last few days. For each item worth the owner's attention (at most five), call feed_post with a specific title, a two-sentence summary, the source link, the publication name, the publication date if you can find it, and topic "${topic}". Skip anything you cannot source, and skip items already posted. If there is nothing new, post nothing and return [SILENT].`;
 
 export async function createTopic(t: { topic: string; agentId: string; frequency: FeedTopic['frequency'] }): Promise<FeedTopic> {
   const agent = getAgent(t.agentId);
@@ -70,7 +71,7 @@ export function refreshTopic(id: string) {
   const agent = r ? getAgent(r.agent_id) : null;
   if (!r || !agent) return null;
   db.prepare('UPDATE feed_topics SET last_run_at=? WHERE id=?').run(now(), id);
-  return startRun({ agentId: agent.id, chatId: routinesChat(agent).id, origin: 'feed', input: promptFor(r.topic), display: `Check for updates on "${r.topic}"`, from: { kind: 'system', id: 'feed', name: 'Feed' } });
+  return startRun({ agentId: agent.id, chatId: ensureMainChat(agent.id).id, origin: 'feed', input: promptFor(r.topic), showInput: false, from: { kind: 'routine', id, name: `Feed: ${r.topic}` } });
 }
 
 function safeHttpUrl(raw: string | null): { url: string | null; host: string | null } {

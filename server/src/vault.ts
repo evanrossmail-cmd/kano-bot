@@ -7,6 +7,7 @@ import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { keychain } from './lib/keychain.js';
 import { containsSecret } from './memory/scrub.js';
+import { forgetModelCache } from './models.js';
 import type { Agent, OwnerProfile, SecretRef } from './types.js';
 
 /**
@@ -346,12 +347,14 @@ export async function setEnvKey(name: string, scope: string, value: string) {
   setSetting('vault.envKeys', list);
   recordChange({ actor: OWNER, targetType: 'rule', targetId: `${scope}/${name}`, targetLabel: `Provider key ${name}${scope === 'shared' ? '' : ` (${scope} only)`}`, action: 'create', reason: 'Stored in the Keychain', restorable: false, restoreNote: 'Remove the key in Settings → Models to revoke it.' });
   await reloadProfiles(scope);
+  forgetModelCache();
   changed();
 }
 export async function deleteEnvKey(name: string, scope: string) {
   await keychain.delete(envAccount(name, scope));
   setSetting('vault.envKeys', envList().filter((k) => !(k.name === name && k.scope === scope)));
   await reloadProfiles(scope);
+  forgetModelCache();
   changed();
 }
 

@@ -295,3 +295,23 @@ test('multi-step Playbooks support template interpolation, conditions, approval 
   assert.equal(shortCircuited.stepResults[2].status, 'skipped');
   assert.equal(shortCircuited.stepResults[3].status, 'skipped');
 });
+
+test('a silent playbook step finishes in history without owner messages or notifications', async () => {
+  const pb = playbooksMod.createPlaybook({
+    name: 'Quiet check', agentId: mainAgent.id, description: 'No alerts when there is no result',
+    steps: [
+      { id: 'check', title: 'Monitor', kind: 'agent', prompt: 'Check for changes' },
+      { id: 'notify', title: 'Notify', kind: 'notify', message: '{{prev}}' },
+    ],
+  });
+  const before = chatsMod.listRows(mainChat.id);
+  const notices = notifications.listNotifications();
+  const run = playbooksMod.startPlaybookRun(pb.id, {
+    sync: true, chatId: mainChat.id, agentRunner: async () => '[SILENT]',
+  });
+  const result = await playbooksMod.drivePlaybookRun(run.id);
+  assert.equal(result.status, 'completed');
+  assert.equal(result.stepResults[0].output, '');
+  assert.deepEqual(chatsMod.listRows(mainChat.id), before);
+  assert.deepEqual(notifications.listNotifications(), notices);
+});

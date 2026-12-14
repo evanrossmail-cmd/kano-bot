@@ -6,7 +6,8 @@ import {
   agentSoul, createAgent, defaultModel, deleteAgent, getAgent, listAgents, listAgentsAndChats, mainAgent, provisionAgent, setMainAgent, updateAgent, agentToolsets, BASE_TOOLSETS, LOCAL_TOOLSETS, OPTIONAL_TOOLSETS,
 } from '../agents.js';
 import { getAttachment, saveAttachment } from '../attachments.js';
-import { changePassphrase, checkPassphrase, createOwner, createSession, currentSessionHash, destroySession, isLoopback, ownerExists, ownerFromCookieHeader, ownerName, requireOwner } from '../auth.js';
+import { recoveryApi } from '../recovery.js';
+import { onPassphraseChange, changePassphrase, checkPassphrase, createOwner, createSession, currentSessionHash, destroySession, isLoopback, ownerExists, ownerFromCookieHeader, ownerName, requireOwner } from '../auth.js';
 import { changeChatPin, allLive, clearLiveForChat, createChat, ensureMainChat, getChat, getRow, listChats, listRows, markRead, patchRow, searchRows, sessionIdFor, updateChat } from '../chats.js';
 import { config } from '../config.js';
 import { db, deleteSettingsByPrefix, getSetting, now, setSetting, upgradedAccount } from '../db.js';
@@ -38,6 +39,7 @@ const bootId = token(6);
 
 /** Routes that work before signing in. */
 export const authApi = new Hono();
+authApi.route('/recovery', recoveryApi());
 
 authApi.get('/state', async (c) => {
   const authenticated = ownerFromCookieHeader(c.req.header('cookie'));
@@ -66,6 +68,11 @@ const desktopCodes = new Map<string, { challenge: string; expires: number }>();
 // The system browser only hands back a short-lived receipt for the provider callback.
 const desktopLinks = new Map<string, { session: string; expires: number }>();
 const linkReceipts = new Map<string, { session: string; query: URLSearchParams; expires: number }>();
+onPassphraseChange(() => {
+  desktopCodes.clear();
+  desktopLinks.clear();
+  linkReceipts.clear();
+});
 const expireDesktopCodes = () => {
   for (const map of [desktopLinks, linkReceipts]) for (const [key, item] of map) if (item.expires <= now()) map.delete(key);
   for (const [code, record] of desktopCodes) if (record.expires <= now()) desktopCodes.delete(code);
@@ -277,7 +284,9 @@ coreApi.get('/events', (c) => {
     const unsub = hub.subscribe(enqueue);
     const ping = setInterval(() => { touchConnectedClient(clientId); enqueue({ type: 'ping' }); }, 20_000);
     ping.unref?.();
-    stream.onAbort(() => { open = false; wake?.(); });
+    const close = () => { open = false; wake?.(); };
+    const stopWatching = onPassphraseChange(close);
+    stream.onAbort(close);
     try {
       while (open) {
         while (open && head < queue.length) {
@@ -292,7 +301,7 @@ coreApi.get('/events', (c) => {
         await new Promise<void>((r) => { wake = r; });
         wake = null;
       }
-    } finally { unsub(); unregisterClient(); clearInterval(ping); }
+    } finally { stopWatching(); unsub(); unregisterClient(); clearInterval(ping); }
   });
 });
 

@@ -1,7 +1,7 @@
 import { Choices } from '../Choices';
 import { useEffect, useState } from 'react';
-import { Play, Star, Trash2 } from 'lucide-react';
-import type { Agent, Effort, ProviderOption, SkillInfo } from '@shared/types';
+import { Check, Copy, ExternalLink, LogIn, Play, Star, Trash2 } from 'lucide-react';
+import type { Agent, Effort, ModelProviderOAuthFlow, ProviderOption, SkillInfo } from '@shared/types';
 import { api, ApiError, errorText } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { useStore } from '../../store';
@@ -129,12 +129,34 @@ function ModelTab({ agent }: { agent: Agent }) {
   );
 }
 
-/** Getting a provider signed in. Keys go to the Keychain; subscription sign-ins are done with the provider's own official flow. */
+const OAUTH_SLUGS = new Set(['antigravity', 'openai-codex', 'nous', 'xai-oauth', 'minimax-oauth', 'qwen-oauth']);
+
+/** Getting a provider signed in. Keys go to the Keychain; OAuth providers sign in directly with a one-time code. */
 function ProviderSetup({ agent, provider, onDone }: { agent: Agent; provider: ProviderOption; onDone: () => void }) {
   const [key, setKey] = useState('');
   const [scope, setScope] = useState<'shared' | 'agent'>('shared');
   const [error, setError] = useState<string | null>(null);
+  const [flow, setFlow] = useState<ModelProviderOAuthFlow | null>(null);
+  const [oauthCode, setOAuthCode] = useState('');
+  const [copied, setCopied] = useState(false);
   const act = useAction();
+
+  useEffect(() => {
+    if (!flow || (flow.status !== 'starting' && flow.status !== 'waiting')) return;
+    let alive = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await api.get<{ flow: ModelProviderOAuthFlow | null }>(`/model-providers/${encodeURIComponent(provider.slug)}/oauth/status`);
+        if (!alive) return;
+        if (res.flow) {
+          setFlow(res.flow);
+          if (res.flow.status === 'succeeded') onDone();
+        }
+      } catch { /* retry */ }
+    }, 2000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [flow?.id, flow?.status, provider.slug, onDone]);
+
   if (provider.access === 'unsupported') return <Notice tone="warn">{provider.name} is listed by Hermes but cannot be used here. {provider.setupHint ?? ''}</Notice>;
   if (provider.authType === 'api_key' && provider.keyEnv) {
     const save = () => act.run(async () => { setError(null); await api.put('/vault/env', { name: provider.keyEnv, scope: scope === 'shared' ? 'shared' : agent.profile, value: key.trim() }); setKey(''); onDone(); }, (msg) => setError(msg));
@@ -149,12 +171,67 @@ function ProviderSetup({ agent, provider, onDone }: { agent: Agent; provider: Pr
       </div>
     );
   }
+  const canInAppOAuth = OAUTH_SLUGS.has(provider.slug);
+  const startOAuth = () => act.run(async () => {
+    setError(null);
+    setOAuthCode('');
+    const next = await api.post<ModelProviderOAuthFlow>(`/model-providers/${encodeURIComponent(provider.slug)}/oauth/start`, { profile: agent.profile });
+    setFlow(next);
+    if (next.status === 'succeeded') onDone();
+  }, (msg) => setError(msg));
+  const submitOAuthCode = () => act.run(async () => {
+    setError(null);
+    const next = await api.post<ModelProviderOAuthFlow>(`/model-providers/${encodeURIComponent(provider.slug)}/oauth/code`, { code: oauthCode.trim() });
+    setFlow(next);
+    setOAuthCode('');
+    if (next.status === 'succeeded') onDone();
+  }, (msg) => setError(msg));
+  const cancelOAuth = () => act.run(async () => {
+    setOAuthCode('');
+    await api.post(`/model-providers/${encodeURIComponent(provider.slug)}/oauth/cancel`, {});
+    setFlow(null);
+  });
+  const copyCode = async (code: string) => {
+    try { await navigator.clipboard.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
+  };
+
   return (
     <div className="setup-box">
       <b>{provider.name} needs you to sign in</b>
-      <p>{provider.access === 'subscription-login' ? `${provider.name} is used through its own official sign-in, which runs in Terminal on the Mac. Kano Bot does not handle that password, and a chat subscription does not by itself include API access: only what ${provider.name}'s sign-in grants is used.` : 'This provider is signed in from Terminal on the Mac.'}</p>
-      {provider.setupHint && <pre className="code">{provider.setupHint}</pre>}
-      <Button size="sm" onClick={onDone}>I have signed in, check again</Button>
+      <p>{canInAppOAuth ? `Sign in directly with ${provider.name} using a one-time code, or manage all providers in Settings → Models & AI.` : 'This provider is signed in from Terminal on the Mac.'}</p>
+      {canInAppOAuth && (!flow || flow.status === 'failed' || flow.status === 'cancelled') && (
+        <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+          <Button size="sm" variant="primary" busy={act.busy} onClick={startOAuth}>
+            <LogIn size={12} /> {flow?.status === 'failed' ? 'Try sign-in again' : `Sign in to ${provider.name}`}
+          </Button>
+          <Button size="sm" onClick={onDone}>Check again</Button>
+        </div>
+      )}
+      {flow && (flow.status === 'starting' || flow.status === 'waiting') && (
+        <div className="stack" style={{ gap: 8, marginBottom: 8 }}>
+          {flow.message && <p style={{ margin: 0 }}>{flow.message}</p>}
+          {flow.userCode && (
+            <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <code style={{ fontSize: 15, fontWeight: 700, letterSpacing: '0.08em', padding: '5px 9px', border: '1px solid var(--border)' }}>{flow.userCode}</code>
+              <Button size="sm" onClick={() => copyCode(flow.userCode!)}>{copied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy code</>}</Button>
+            </div>
+          )}
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {flow.verificationUrl && <a className="btn btn--primary btn--sm" href={flow.verificationUrl} target="_blank" rel="noreferrer noopener"><ExternalLink size={12} /> Open sign-in page</a>}
+            <Button size="sm" variant="ghost" busy={act.busy} onClick={cancelOAuth}>Cancel</Button>
+          </div>
+          {flow.requiresCodeInput && flow.status === 'waiting' && (
+            <div className="inline-form" style={{ flexWrap: 'wrap' }}>
+              <input className="text-input" value={oauthCode} onChange={(e) => setOAuthCode(e.target.value)} placeholder="Paste authorization code or callback URL…" autoComplete="off" spellCheck={false} />
+              <Button size="sm" variant="primary" busy={act.busy} disabled={!oauthCode.trim()} onClick={submitOAuthCode}>Complete sign-in</Button>
+            </div>
+          )}
+        </div>
+      )}
+      {flow?.status === 'failed' && flow.message && <Notice tone="error">{flow.message}</Notice>}
+      {error && <Notice tone="error">{error}</Notice>}
+      {!canInAppOAuth && provider.setupHint && <pre className="code">{provider.setupHint}</pre>}
+      {!canInAppOAuth && <Button size="sm" onClick={onDone}>I have signed in, check again</Button>}
     </div>
   );
 }

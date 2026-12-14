@@ -12,13 +12,16 @@ import type { Agent, Chat } from '../types.js';
  */
 export interface ToolCtx {
   agent: Agent;
-  /** The chat this call belongs to (the agent's Routines chat for scheduled work). */
+  /** The chat this call belongs to (the agent's Main chat for scheduled work). */
   chat: Chat;
   /** The Kano run, when the call comes from one (null for Hermes cron jobs). */
   run: any | null;
   sessionId: string;
   actor: Actor;
+  /** True when the tool call originates from a background routine, cron job, or feed refresh. */
+  isRoutine?: boolean;
 }
+export const isRoutineCtx = (ctx: ToolCtx) => Boolean(ctx.isRoutine);
 export interface ToolOutput { result: unknown; image?: { data_url: string }; text?: string }
 
 export interface ToolDef<S extends z.ZodType = z.ZodType> {

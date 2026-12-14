@@ -73,7 +73,9 @@ onRunFinished.push((run) => releaseRun(run.id));
 onRunFinished.push((run) => {
   const a = getAgentCore(run.agent_id);
   if (a) reconcileAgentFiles(a);
-  if (run.origin === 'routine') return; // never trigger routines recursively from routine runs
+  // Background checks deliver their own result. A long quiet check must
+  // neither echo the original prompt as a notification nor trigger more work.
+  if (run.origin === 'routine' || run.origin === 'feed') return;
   if (run.status === 'completed' || run.status === 'failed') {
     emitRoutineEvent('run_completed', {
       summary: `${a?.name ?? run.agent_id} run ${run.status}: ${String(run.input ?? '').slice(0, 120)}`,

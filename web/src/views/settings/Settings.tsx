@@ -11,6 +11,7 @@ import { CuratorSettings } from './Curator';
 import { CustomToolsSection } from './CustomToolsPanel';
 import { DevicesSettings } from './Devices';
 import { McpHubSettings } from './McpHub';
+import { ModelProvidersSettings } from './ModelProviders';
 import { OrchestratorSettings } from './Orchestrator';
 import { PermissionsSettings } from './Permissions';
 import { PlatformSettings } from './Platform';
@@ -62,13 +63,19 @@ const PILLARS: Pillar[] = [
   {
     id: 'models',
     label: 'Models & AI',
-    blurb: 'Provider API keys, two-model routing, and background skill maintenance',
+    blurb: 'Link model providers, platform keys, two-model routing, and skill maintenance',
     tabs: [
       {
+        id: 'models',
+        label: 'Model Providers',
+        blurb: 'Link OpenAI, Anthropic, Gemini, OpenRouter, Codex and other AI providers',
+        keywords: 'models providers link connect openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in',
+      },
+      {
         id: 'platform',
-        label: 'Provider keys',
-        blurb: 'API keys for model providers and external services',
-        keywords: 'platform keys openai anthropic gemini xai openrouter api key provider model',
+        label: 'Platform keys',
+        blurb: 'Keys for connected apps, voice, memory, cloud computer and email',
+        keywords: 'platform keys composio xai voice honcho orgo agentmail developer key',
       },
       {
         id: 'orchestrator',
@@ -199,7 +206,13 @@ export function Settings({ onBack, narrow }: { onBack?: () => void; narrow: bool
     );
   }, [q]);
 
-  useEffect(() => { bodyRef.current?.scrollTo(0, 0); }, [tab]);
+  useEffect(() => {
+    bodyRef.current?.scrollTo(0, 0);
+    if (window.kanoLaunch) {
+      const nav = bodyRef.current?.parentElement?.querySelector('.settings__nav');
+      nav?.querySelector('.settings__tab.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [tab]);
 
   const subtitle = narrow
     ? undefined
@@ -291,6 +304,7 @@ export function Settings({ onBack, narrow }: { onBack?: () => void; narrow: bool
 
           {activeSub?.id === 'account' && <AccountSettings />}
           {activeSub?.id === 'permissions' && <PermissionsSettings />}
+          {activeSub?.id === 'models' && <ModelProvidersSettings />}
           {activeSub?.id === 'platform' && <PlatformSettings />}
           {activeSub?.id === 'orchestrator' && <OrchestratorSettings />}
           {activeSub?.id === 'curator' && <CuratorSettings />}

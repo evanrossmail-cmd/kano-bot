@@ -54,33 +54,44 @@ export function useAttention(
     let targetY = 0;
     let curX = 0;
     let curY = 0;
+    let eyeX = 0;
+    let eyeY = 0;
     let source: 'rest' | 'pointer' | 'response' = 'rest';
     let lastTs = 0;
     let renderedFlat = true;
+    let lastBodyKey = '';
 
-    const applyPose = (x: number, y: number) => {
-      const flat = Math.abs(x) < 1e-3 && Math.abs(y) < 1e-3;
-      const sx = flat ? 0 : x;
-      const sy = flat ? 0 : y;
+    const applyPose = (bx: number, by: number, ex: number, ey: number) => {
+      const bodyFlat = Math.abs(bx) < 1e-3 && Math.abs(by) < 1e-3;
+      const eyeFlat = Math.abs(ex) < 1e-3 && Math.abs(ey) < 1e-3;
+      const flat = bodyFlat && eyeFlat;
+      const sbx = bodyFlat ? 0 : bx;
+      const sby = bodyFlat ? 0 : by;
+      const sex = eyeFlat ? 0 : ex;
+      const sey = eyeFlat ? 0 : ey;
 
-      el.style.setProperty('--look-x', String(sx));
-      el.style.setProperty('--look-y', String(sy));
+      el.style.setProperty('--look-x', String(sex));
+      el.style.setProperty('--look-y', String(sey));
 
       if (flat && renderedFlat) return;
       renderedFlat = flat;
 
-      const yaw = sx * MAX_YAW;
-      const pitch = sy * MAX_PITCH;
-      const body = solidPaths(shape, yaw, pitch, pixel);
-      baseEl?.setAttribute('d', body.base);
-      clipEl?.setAttribute('d', body.base);
-      darkEl?.setAttribute('d', body.dark);
-      toneEls.forEach((t, i) => t?.setAttribute('d', body.tones[i]));
+      const yaw = sbx * MAX_YAW;
+      const pitch = sby * MAX_PITCH;
+      const bodyKey = `${Math.round(sbx * 40)}:${Math.round(sby * 40)}`;
+      if (bodyKey !== lastBodyKey) {
+        lastBodyKey = bodyKey;
+        const body = solidPaths(shape, yaw, pitch, pixel);
+        baseEl?.setAttribute('d', body.base);
+        clipEl?.setAttribute('d', body.base);
+        darkEl?.setAttribute('d', body.dark);
+        toneEls.forEach((t, i) => t?.setAttribute('d', body.tones[i]));
+      }
       if (eyeLeftEl && eyeRightEl) {
-        // Subtract the CSS .avatar__tracking transform so eyes land exactly on the turned surface.
-        const offX = faceOriginX + sx * TRACK_X;
-        const offY = faceOriginY + sy * TRACK_Y;
-        const [eL, eR] = solidEyes(shape, yaw, pitch);
+        // Subtract the CSS .avatar__tracking transform so eyes land exactly at solidEyes(yaw, pitch, eyeX, eyeY).
+        const offX = faceOriginX + sex * TRACK_X;
+        const offY = faceOriginY + sey * TRACK_Y;
+        const [eL, eR] = solidEyes(shape, yaw, pitch, sex, sey);
         const rendering = flat ? 'crispEdges' : 'geometricPrecision';
         eyeLeftEl.setAttribute('d', eyePath(eL, offX, offY));
         eyeRightEl.setAttribute('d', eyePath(eR, offX, offY));
@@ -98,7 +109,7 @@ export function useAttention(
       if (scanMode === 'speak') {
         return [Math.sin(t * 2.1) * 0.24, Math.sin(t * 3.2) * 0.12];
       }
-      // Calm 3.6s scan cycle: smoothly turn left, pause briefly, smoothly turn right, pause.
+      // Calm 3.6s scan cycle: eyes dart first, then the 3D solid smoothly turns left, pauses, turns right, pauses.
       const cycle = ((t % 3.6) + 3.6) % 3.6;
       let tx = 0;
       if (cycle < 0.35) tx = 0;
@@ -122,19 +133,27 @@ export function useAttention(
         [goalX, goalY] = scanTarget(ts);
       }
 
-      // Fast smooth settle so pointer response feels immediate and returns to exact 0 within ~300ms.
-      const speed = scanning ? 7.5 : 18;
-      const alpha = 1 - Math.exp(-speed * dt);
-      curX += (goalX - curX) * alpha;
-      curY += (goalY - curY) * alpha;
+      // Eyes ease faster than the 3D body so they dart toward the target first and the solid follows.
+      const bodySpeed = scanning ? 6.0 : 18;
+      const eyeSpeed = scanning ? 16.0 : 36;
+      const bodyAlpha = 1 - Math.exp(-bodySpeed * dt);
+      const eyeAlpha = 1 - Math.exp(-eyeSpeed * dt);
+      curX += (goalX - curX) * bodyAlpha;
+      curY += (goalY - curY) * bodyAlpha;
+      eyeX += (goalX - eyeX) * eyeAlpha;
+      eyeY += (goalY - eyeY) * eyeAlpha;
 
-      const settled = !scanning && Math.abs(goalX - curX) < 0.0035 && Math.abs(goalY - curY) < 0.0035;
+      const settled = !scanning
+        && Math.abs(goalX - curX) < 0.0035 && Math.abs(goalY - curY) < 0.0035
+        && Math.abs(goalX - eyeX) < 0.0035 && Math.abs(goalY - eyeY) < 0.0035;
       if (settled) {
         curX = goalX;
         curY = goalY;
+        eyeX = goalX;
+        eyeY = goalY;
       }
 
-      applyPose(curX, curY);
+      applyPose(curX, curY, eyeX, eyeY);
 
       if (scanning || !settled) {
         animFrame = requestAnimationFrame(step);
@@ -253,7 +272,8 @@ export function useAttention(
       transcript?.removeEventListener('scroll', schedule);
       el.dataset.attention = 'rest';
       renderedFlat = false;
-      applyPose(0, 0);
+      lastBodyKey = '';
+      applyPose(0, 0, 0, 0);
     };
   }, [ref, shape, pixel, enabled, watchResponse, scanMode, phaseSec, hoverOnly]);
 }

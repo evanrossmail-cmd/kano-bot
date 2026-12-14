@@ -2,10 +2,6 @@ import SwiftUI
 
 struct TranscriptBubble: View {
     private static let detailSurface = Color.surface(0xFBFBFA, 0x1A1A1A)
-    private static let ownerBorderSurface = Color.surface(0xC5C7CA, 0x44464A)
-    private static let assistantBorderSurface = Color.surface(0xC8C9CB, 0x353638)
-    private static let ownerFillSurface = Color.surface(0xE2E3E4, 0x303133)
-    private static let assistantFillSurface = Color.surface(0xFBFBFA, 0x202020)
     private static let imageOnlyRegex = try! NSRegularExpression(
         pattern: #"^\s*(?:!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"\n]*")?\)\s*)+$"#
     )
@@ -301,30 +297,8 @@ struct TranscriptBubble: View {
                          .foregroundStyle(Color.primary)
                          .background {
                              if line.body.card != "a2ui" {
-                                 let tintAccent = !ownerMessage && senderAgent?.hasCustomAccent == true
-                                 if line.kind == "message" {
-                                     ZStack {
-                                         PixelBubbleShape(squareBottomRight: ownerMessage, inset: 0)
-                                             .fill(ownerMessage ? Self.ownerBorderSurface : Self.assistantBorderSurface)
-                                         if tintAccent {
-                                             PixelBubbleShape(squareBottomRight: false, inset: 0)
-                                                 .fill(accentColor.opacity(0.24))
-                                         }
-                                         PixelBubbleShape(squareBottomRight: ownerMessage, inset: 1)
-                                             .fill(ownerMessage ? Self.ownerFillSurface : Self.assistantFillSurface)
-                                         if tintAccent {
-                                             PixelBubbleShape(squareBottomRight: false, inset: 1)
-                                                 .fill(accentColor.opacity(0.045))
-                                         }
-                                     }
-                                 } else {
-                                     ZStack {
-                                         Rectangle().fill(Self.assistantFillSurface)
-                                         if tintAccent {
-                                             Rectangle().fill(accentColor.opacity(0.03))
-                                         }
-                                     }
-                                 }
+                                 TranscriptSurface(ownerMessage: ownerMessage, message: line.kind == "message",
+                                                   accentColor: senderAgent?.hasCustomAccent == true ? accentColor : nil)
                              }
                          }
                          .modifier(MessageActions(enabled:line.kind == "message") {
@@ -340,54 +314,6 @@ struct TranscriptBubble: View {
                         ForEach(audios) { VoiceMemoView(file:$0,transcript:line.body.voice == true ? line.body.text : nil) }
                         }.frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
         }
-    }
-}
-
-/// 3px pixel-grid quarter-circle arc corners (12pt depth), keeping only the bottom anchor corner square.
-private struct PixelBubbleShape: Shape {
-    let squareBottomRight: Bool
-    var step: CGFloat = 3
-    var inset: CGFloat = 0
-
-    func path(in rect: CGRect) -> Path {
-        let b = inset
-        let s = min(step, floor(max(0, min(rect.width, rect.height) - b * 2) / 8))
-        let u1 = s
-        let u2 = s * 2
-        let u4 = s * 4
-        let arc: [(CGFloat, CGFloat)] = s > 0
-            ? [(0, u4), (u1, u4), (u1, u2), (u2, u2), (u2, u1), (u4, u1), (u4, 0)]
-            : [(0, 0)]
-
-        var pts: [CGPoint] = []
-        for (dx, dy) in arc {
-            pts.append(CGPoint(x: rect.minX + dx + b, y: rect.minY + dy + b))
-        }
-        for (dx, dy) in arc.reversed() {
-            pts.append(CGPoint(x: rect.maxX - dx - b, y: rect.minY + dy + b))
-        }
-        if squareBottomRight {
-            pts.append(CGPoint(x: rect.maxX - b, y: rect.maxY - b))
-        } else {
-            for (dx, dy) in arc {
-                pts.append(CGPoint(x: rect.maxX - dx - b, y: rect.maxY - dy - b))
-            }
-        }
-        if !squareBottomRight {
-            pts.append(CGPoint(x: rect.minX + b, y: rect.maxY - b))
-        } else {
-            for (dx, dy) in arc.reversed() {
-                pts.append(CGPoint(x: rect.minX + dx + b, y: rect.maxY - dy - b))
-            }
-        }
-
-        var path = Path()
-        if let first = pts.first {
-            path.move(to: first)
-            for p in pts.dropFirst() { path.addLine(to: p) }
-            path.closeSubpath()
-        }
-        return path
     }
 }
 
@@ -437,95 +363,6 @@ struct DocumentCardLink:View {
     }
 }
 
-struct TranscriptEntry:Identifiable {
-    var first:Line
-    var steps:[Line] = []
-    let divider:Bool
-    var id:Int { first.seq }
-    static func entries(_ rows:[Line]) -> [Self] {
-        var entries:[Self] = [], previous:Double?
-        entries.reserveCapacity(rows.count)
-        for row in rows {
-            append(row, previousCreatedAt: previous, into: &entries)
-            previous = row.createdAt
-        }
-        return entries
-    }
-    static func append(_ row: Line, previousCreatedAt: Double?, into entries: inout [Self]) {
-        let divider = previousCreatedAt.map { row.createdAt - $0 > 45*60*1000 } ?? true
-        let step = row.kind == "tool" || row.body.interim == true
-        if step, !divider, entries.last?.steps.isEmpty == false {
-            entries[entries.count - 1].steps.append(row)
-        } else {
-            entries.append(Self(first: row, steps: step ? [row] : [], divider: divider))
-        }
-    }
-    /// Returns true if updated in O(1), false if the row changed kind/step classification and needs a full rebuild.
-    static func updateTail(_ row: Line, in entries: inout [Self]) -> Bool {
-        guard !entries.isEmpty else { return false }
-        let idx = entries.count - 1
-        let isStep = row.kind == "tool" || row.body.interim == true
-        if entries[idx].steps.isEmpty {
-            guard !isStep, entries[idx].first.seq == row.seq else { return false }
-            entries[idx].first = row
-            return true
-        } else {
-            guard isStep, let lastStepIdx = entries[idx].steps.indices.last, entries[idx].steps[lastStepIdx].seq == row.seq else {
-                return false
-            }
-            entries[idx].steps[lastStepIdx] = row
-            if lastStepIdx == 0 { entries[idx].first = row }
-            return true
-        }
-    }
-}
-struct TranscriptSteps:View {
-    private static let detailSurface = Color.surface(0xFBFBFA, 0x1A1A1A)
-    let rows:[Line]
-    let focused:Int?
-    @State private var expanded = false
-    private var title:String {
-        let active = rows.first { ["running","awaiting-approval"].contains($0.body.status ?? "") }
-        return active?.body.label ?? (String(rows.count) + (rows.count == 1 ? " step" : " steps") + (rows.first?.body.label.map { " · " + $0 } ?? ""))
-    }
-    var body:some View {
-        VStack(alignment:.center,spacing:6) {
-            Button { expanded.toggle() } label: {
-                HStack(spacing:5) {
-                    Image(systemName:expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size:9,weight:.medium))
-                    Text(title)
-                        .font(.system(size:12,design:.monospaced))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal,8)
-                .padding(.vertical,3)
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if expanded {
-                VStack(alignment:.leading,spacing:8) {
-                    ForEach(rows) { row in
-                        VStack(alignment:.leading,spacing:3) {
-                            Text(row.body.label ?? row.body.text ?? "").font(.system(size:12,weight:.medium,design:.monospaced))
-                            if let status = row.body.status { Text(status.replacingOccurrences(of:"-",with:" ").capitalized).font(.caption) }
-                            if let preview = row.body.preview { Text(preview).font(.caption.monospaced()) }
-                            if let summary = row.body.summary { Text(summary).font(.caption) }
-                        }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
-                    }
-                }
-                .foregroundStyle(.secondary)
-                .padding(10)
-                .frame(maxWidth:560,alignment:.leading)
-                .background(Self.detailSurface)
-                .border(Color.primary.opacity(0.12))
-            }
-        }
-        .frame(maxWidth:.infinity,alignment:.center)
-        .onChange(of:focused,initial:true) { _,seq in if rows.contains(where:{$0.seq == seq}) { expanded = true } }
-    }
-}
 struct TranscriptBottom:PreferenceKey {
     static let defaultValue = CGFloat.zero
     static func reduce(value:inout CGFloat,nextValue:()->CGFloat) { value = nextValue() }

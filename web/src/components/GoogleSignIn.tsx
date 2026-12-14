@@ -52,7 +52,14 @@ function Inner({ g, compact, onChange }: { g: GoogleStatus; compact?: boolean; o
     if (ask === 'save') done(await api.put('/signin/google', { passphrase: pass, clientId: clientId.trim(), ...(secret.trim() ? { clientSecret: secret.trim() } : {}) }));
     else if (ask === 'unlink') { done(await api.post('/signin/google/unlink', { passphrase: pass })); useStore.getState().notify('Google sign-in is switched off. Your passphrase still works.'); }
     else if (ask === 'remove') done(await api.post('/signin/google/remove', { passphrase: pass }));
-    else if (ask === 'link') { const r = await api.post<{ url: string }>('/signin/google/link', { passphrase: pass }); window.location.assign(r.url); }
+    else if (ask === 'link') {
+      const native = window.webkit?.messageHandlers?.kanoLink;
+      const r = await api.post<{ url: string }>('/signin/google/link', { passphrase: pass, desktop: !!native });
+      if (!native) return window.location.assign(r.url);
+      setPass('');
+      await native.postMessage(r.url);
+      done(await api.get<{ google: GoogleStatus }>('/signin'));
+    }
   }, fail);
   const allowOrigin = () => act.run(async () => onChange((await api.post<{ google: GoogleStatus }>('/signin/origins', { origin: g.unlistedOrigin })).google), fail);
 

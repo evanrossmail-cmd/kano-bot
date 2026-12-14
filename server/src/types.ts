@@ -354,6 +354,45 @@ export interface ProviderOption {
   keyEnv: string | null; setupHint: string | null; models: string[]; totalModels: number; isCurrent: boolean;
 }
 
+export interface ModelProviderOAuthFlow {
+  id: string;
+  slug: string;
+  status: 'starting' | 'waiting' | 'succeeded' | 'failed' | 'cancelled';
+  verificationUrl: string | null;
+  userCode: string | null;
+  /** True when the provider's OAuth flow asks the user to paste back an authorization code or callback URL. */
+  requiresCodeInput?: boolean;
+  message: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+export interface ModelProviderEntry {
+  slug: string;
+  name: string;
+  authenticated: boolean;
+  authType: ProviderOption['authType'];
+  access: ProviderOption['access'];
+  keyEnv: string | null;
+  keyStored: boolean;
+  keyScopes: string[];
+  modelsCount: number;
+  models: string[];
+  setupHint: string | null;
+  docsUrl: string | null;
+  oauthSupported: boolean;
+  agentsUsing: { id: string; name: string; model: string }[];
+  oauthFlow: ModelProviderOAuthFlow | null;
+}
+
+export interface ModelProvidersOverview {
+  hermesReachable: boolean;
+  hermesError: string | null;
+  providers: ModelProviderEntry[];
+  agents: { id: string; name: string; profile: string; provider: string; model: string; status: Agent['status'] }[];
+  envKeys: { name: string; scope: string; present: boolean }[];
+}
+
 // ---------- computer ----------
 export interface ComputerState {
   /** Which backend runs the agents' computer: a Linux VM on this Mac, or Orgo's cloud computer. */

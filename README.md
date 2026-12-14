@@ -5,7 +5,7 @@
 A self-hosted personal AI agent platform for macOS. You keep a small team of
 persistent agents, each with its own pixel-art character, personality, model,
 tools, memory and schedule, and talk to them like texting. You can use them from
-the native Mac app, or from a browser on your Mac or iPhone.
+the native Mac app, the [iPhone client](mobile/ios/README.md), or a browser.
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) is the runtime for
 every agent. Kano Bot is everything around it: chat, cards, approvals, memory,
@@ -43,9 +43,9 @@ the agents' computer, connected apps, schedules and usage.
   hosts, without ever seeing its value.
 - **Voice.** Live voice calls and voice memos.
 - **Usage.** Token and cost tracking per agent and per task.
-- **Two clients.** A native SwiftUI/AppKit Mac app, and a web app you can use
-  from an iPhone over Tailscale. Work started on one device can carry on from
-  another.
+- **Cross-device chat.** Use the native Mac app, the web app or the SwiftUI
+  iPhone client in development. The phone connects to the Mac over private HTTPS
+  and shares conversations and approvals.
 
 ## Grok in Kano
 
@@ -68,7 +68,7 @@ service and has no multi-user accounts.
 ## How it works
 
 ```
-Mac app / browser (Mac or iPhone)    desktop/macos, web/
+Mac app / iPhone app / browser      desktop/macos, mobile/ios, web/
    │  HTTPS or loopback · session cookie · SSE for live updates
    ▼
 Kano server (Node, Hono, SQLite)     server/      policy, vault, cards, usage
@@ -110,6 +110,15 @@ open "$HOME/Applications/Kano Bot.app"
 
 Sign in with the owner account. See [docs/MAC-APP.md](docs/MAC-APP.md).
 
+Forgot the owner passphrase? [Set up Gmail recovery on the workspace Mac](docs/PASSPHRASE-RECOVERY.md).
+You can verify an inbox even if you have forgotten the current passphrase.
+
+### Native iPhone app
+
+Open [the Kano project](mobile/ios/Kano.xcodeproj) in Xcode with iOS support or
+run `npm run build:ios` for a simulator build. See the [iPhone guide](mobile/ios/README.md)
+for connection, signing and test instructions.
+
 ## Documents
 
 | | |
@@ -125,9 +134,11 @@ Sign in with the owner account. See [docs/MAC-APP.md](docs/MAC-APP.md).
 ```sh
 npm run typecheck
 npm test                    # unit tests
+npm run test:recovery       # after build, with Chrome and a disposable Gmail stand-in
 npm run test:integration    # against the real pinned Hermes, with a scripted model
 npm run test:browser        # Chrome
 npm run test:native         # the Mac app, in a temporary installation
+npm run test:ios            # Swift phone client against a temporary HTTPS workspace
 ```
 
 These suites run a throwaway Kano Bot in a temporary folder with a scripted model.

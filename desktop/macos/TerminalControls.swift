@@ -22,21 +22,6 @@ struct SquareSegments<Value:Hashable>:View {
     }
 }
 
-/// A switch drawn as a terminal checkbox. The drawn control is the accessible one, so its label and press always match.
-struct TerminalToggle:ToggleStyle {
-    var trailing = false
-    func makeBody(configuration:Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label:{
-            HStack(spacing:8) {
-                if trailing { configuration.label; Spacer(minLength:0) }
-                Text(configuration.isOn ? "[x]" : "[ ]").font(.system(size:13,weight:configuration.isOn ? .bold : .regular,design:.monospaced))
-                    .foregroundStyle(configuration.isOn ? Color.primary : Color.secondary).accessibilityHidden(true)
-                if !trailing { configuration.label }
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(.isToggle).accessibilityValue(configuration.isOn ? "On" : "Off")
-    }
-}
-
 /// Lays its views out in rows, wrapping like text.
 struct FlowLayout:Layout {
     var spacing:CGFloat = 4
