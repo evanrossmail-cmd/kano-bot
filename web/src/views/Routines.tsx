@@ -7,8 +7,9 @@ import { ago, dateTime, until } from '../lib/format';
 import { useAction, useLoad } from '../lib/hooks';
 import { useStore } from '../store';
 import { AgentAvatar } from '../avatar/AgentAvatar';
-import { Async, Badge, Button, ConfirmButton, Empty, Field, Notice, Page, Toggle } from '../components/ui';
+import { Async, Badge, Button, ConfirmButton, EmbeddedPage, Empty, Field, Notice, Page, Toggle } from '../components/ui';
 import { RoomIntro, Discuss } from '../components/Rooms';
+import { Goals } from './Goals';
 import { PlaybooksPanel } from './PlaybooksPanel';
 import { WatchersPanel } from './WatchersPanel';
 
@@ -96,8 +97,12 @@ export function Routines({ onBack }: { onBack?: () => void }) {
   const agents = useStore((s) => s.agents), approvals = useStore((s) => s.approvals), tz = useStore((s) => s.config?.timezone ?? 'Europe/London');
   const list = useLoad(() => api.get<RoutineList>('/routines'), [], ['routines']);
   const events = useLoad(() => api.get<EventRoutineList>('/event-routines'), [], ['routines']);
-  const [mode, setMode] = useState<'scheduled' | 'events' | 'watchers' | 'playbooks'>('scheduled');
+  const [mode, setMode] = useState<'scheduled' | 'events' | 'watchers' | 'goals' | 'playbooks'>('scheduled');
   const [adding, setAdding] = useState(false);
+  const [quickPrompt, setQuickPrompt] = useState('');
+  const [quickAgent, setQuickAgent] = useState('');
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickMsg, setQuickMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [pollingApps, setPollingApps] = useState(false);
   const [pollMsg, setPollMsg] = useState<string | null>(null);
   const loadingRef = useRef(list.loading);
@@ -142,23 +147,48 @@ export function Routines({ onBack }: { onBack?: () => void }) {
     setAdding(false);
   };
 
+  const createQuickAutomation = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!quickPrompt.trim() || quickBusy) return;
+    setQuickBusy(true);
+    setQuickMsg(null);
+    try {
+      const res = await api.post<{ kind: 'scheduled' | 'watcher' | 'goal'; summary: string }>('/automations/from-prompt', {
+        description: quickPrompt.trim(),
+        agentId: quickAgent || agents.find((a) => a.isMain)?.id || agents[0]?.id,
+      });
+      setQuickPrompt('');
+      setQuickMsg({ tone: 'ok', text: res.summary });
+      list.reload();
+      events.reload();
+      if (res.kind === 'watcher') setMode('watchers');
+      else if (res.kind === 'goal') setMode('goals');
+      else setMode('scheduled');
+    } catch (err) {
+      setQuickMsg({ tone: 'error', text: errorText(err) });
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
   return (
     <Page
-      title="Routines"
-      subtitle="Scheduled work, event triggers, watchers, and multi-step playbooks"
+      title="Automations"
+      subtitle="Describe what you want automated — schedules, triggers, web watchers, ongoing goals, and playbooks in one place"
       onBack={onBack}
       actions={
         <div className="row">
-          <div className="autonomy-seg" role="group" aria-label="Routine type">
+          <div className="autonomy-seg" role="group" aria-label="Automation type">
             <button type="button" className={mode === 'scheduled' ? 'is-on' : ''} onClick={() => { setMode('scheduled'); setAdding(false); }}>Scheduled</button>
             <button type="button" className={mode === 'events' ? 'is-on' : ''} onClick={() => { setMode('events'); setAdding(false); }}>Events{eventCount ? ` (${eventCount})` : ''}</button>
             <button type="button" className={mode === 'watchers' ? 'is-on' : ''} onClick={() => { setMode('watchers'); setAdding(false); }}>Watchers</button>
+            <button type="button" className={mode === 'goals' ? 'is-on' : ''} onClick={() => { setMode('goals'); setAdding(false); }}>Goals</button>
             <button type="button" className={mode === 'playbooks' ? 'is-on' : ''} onClick={() => { setMode('playbooks'); setAdding(false); }}>Playbooks</button>
           </div>
           {mode === 'events' && hasComposioTrigger && (
             <Button size="sm" busy={pollingApps} onClick={() => void pollNow()}>Check apps</Button>
           )}
-          {mode !== 'playbooks' && mode !== 'watchers' && (
+          {mode !== 'playbooks' && mode !== 'watchers' && mode !== 'goals' && (
             <Button size="sm" variant="primary" icon={adding ? undefined : <Plus size={14} />} onClick={() => setAdding(!adding)}>
               {adding ? 'Close' : mode === 'scheduled' ? 'New routine' : 'New trigger'}
             </Button>
@@ -167,8 +197,40 @@ export function Routines({ onBack }: { onBack?: () => void }) {
       }
     >
       <div className="room room-routines">
+        <form
+          onSubmit={(e) => void createQuickAutomation(e)}
+          className="clean-composer"
+          style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
+        >
+          <div className="clean-kicker"># Describe an automation in plain English</div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              className="text-input"
+              value={quickPrompt}
+              onChange={(e) => setQuickPrompt(e.target.value)}
+              placeholder='e.g. "Every weekday at 8am check my inbox and calendar" or "Watch https://… for price drops"'
+              style={{ flex: '1 1 320px' }}
+            />
+            {agents.length > 1 && (
+              <Choices
+                value={quickAgent || agents.find((a) => a.isMain)?.id || agents[0]?.id || ''}
+                onChange={(e) => setQuickAgent(e.target.value)}
+              >
+                {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </Choices>
+            )}
+            <Button type="submit" variant="primary" size="sm" busy={quickBusy} disabled={!quickPrompt.trim()}>
+              <Zap size={13} /> Automate
+            </Button>
+          </div>
+          {quickMsg && <Notice tone={quickMsg.tone}>{quickMsg.text}</Notice>}
+        </form>
+
         {mode === 'watchers' ? (
           <WatchersPanel />
+        ) : mode === 'goals' ? (
+          <EmbeddedPage.Provider value><Goals /></EmbeddedPage.Provider>
         ) : mode === 'playbooks' ? (
           <PlaybooksPanel />
         ) : mode === 'scheduled' ? (

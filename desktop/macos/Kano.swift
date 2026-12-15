@@ -918,6 +918,9 @@ struct ChatView: View {
                     Button { calling = true } label: { Image(systemName:"waveform").frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.help("Call " + agent.name).disabled(dictation.recording || recordingAction)
                 } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Send").help("Send (↩)").disabled(busy || dictation.recording || recordingAction || !canSend) }
             }
+            if let agent, !compact, ["main", "chat"].contains(chat.kind) {
+                ComposerQuickPillsView(agent: agent, chat: chat)
+            }
         }.kanoComposer(accent: agentAccent, composing: composing, droppingFiles: droppingFiles, maxWidth: Self.columnMaxWidth)
     }
     var body:some View {
@@ -1296,6 +1299,13 @@ struct WorkList: View {
                     }.buttonStyle(RoomControlStyle(primary:true))
                 }
             } content: {
+                if routines {
+                    QuickAutomationBarView { kind in
+                        if kind == "watcher" { routineMode = "watchers" }
+                        else if kind == "goal" { model.destination = "Goals" }
+                        else { routineMode = "scheduled"; Task { _ = await load() } }
+                    }
+                }
                 if routines && routineMode == "events" {
                     EventRoutinesPanel(showCreateForm: $addingEventTrigger)
                 } else if routines && routineMode == "watchers" {

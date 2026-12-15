@@ -11,6 +11,7 @@ import { cancelExperiment, deleteExperiment, getExperiment, listExperiments, mer
 import { createTopic, deleteFeedItem, deleteTopic, listFeed, listTopics, markAllFeedRead, refreshTopic, updateFeedItem, updateTopic } from '../feed.js';
 import { OWNER, getChange, listChanges, previewUndo, undoChanges } from '../history.js';
 import { addLink, allEntities, createDecision, deleteDecision, deleteLink, deleteProject, listDecisions, listLinks, listProjects, resolveEntity, saveProject, updateLink } from '../links.js';
+import { createAutomationFromDescription, listAutomations } from '../automations.js';
 import { createRoutine, deleteRoutine, listRoutines, routineRuns, runRoutineNow, setRoutineEnabled, updateRoutine } from '../routines.js';
 import {
   EVENT_ROUTINE_TRIGGERS,
@@ -63,6 +64,24 @@ workApi.patch('/tasks/:id', async (c) => {
   return t ? c.json(t) : notFound(c);
 });
 workApi.delete('/tasks/:id', (c) => { deleteTask(c.req.param('id'), OWNER); return c.json({ ok: true }); });
+
+// ---------- unified automations (goals + scheduled routines + event triggers + watchers + playbooks) ----------
+workApi.get('/automations', async (c) => c.json(await listAutomations(c.req.query('agentId') || undefined)));
+workApi.post('/automations/from-prompt', async (c) => {
+  const b = await body(c);
+  try {
+    const kindHint = ['auto', 'scheduled', 'watcher', 'goal'].includes(b.kindHint) ? b.kindHint : 'auto';
+    const created = await createAutomationFromDescription({
+      description: str(b.description || b.prompt, 4000),
+      agentId: typeof b.agentId === 'string' && b.agentId ? str(b.agentId, 40) : undefined,
+      name: typeof b.name === 'string' && b.name ? str(b.name, 80) : undefined,
+      kindHint,
+      schedule: typeof b.schedule === 'string' && b.schedule ? str(b.schedule, 120) : undefined,
+      url: typeof b.url === 'string' && b.url ? str(b.url, 1000) : undefined,
+    }, OWNER);
+    return c.json(created, 201);
+  } catch (e) { return fail(c, e, 400); }
+});
 
 // ---------- routines (Hermes cron jobs) ----------
 workApi.get('/routines', async (c) => c.json(await listRoutines(c.req.query('agentId') || undefined)));

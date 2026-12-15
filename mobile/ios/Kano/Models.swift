@@ -43,7 +43,8 @@ struct Workspace: Decodable {
 
     struct Notice: Decodable, Identifiable {
         let id, text: String
-        let title, chatId, agentId: String?
+        let title, chatId, agentId, kind, priority: String?
+        let metadata: Value?
         let createdAt: Double
         var read: Bool
     }

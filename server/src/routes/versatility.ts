@@ -1,6 +1,15 @@
 import { Hono } from 'hono';
 import { requireOwner } from '../auth.js';
-import { browserStatus, shutdownBrowser } from '../browser.js';
+import {
+  browserStatus,
+  clearBrowserSiteCookies,
+  listBrowserSavedSites,
+  liveBrowserClose,
+  liveBrowserFrame,
+  liveBrowserInput,
+  liveBrowserOpen,
+  shutdownBrowser,
+} from '../browser.js';
 import { setSetting } from '../db.js';
 import { getMacosNativeSettings, setMacosNativeSettings } from '../macos-native.js';
 import {
@@ -20,7 +29,17 @@ import {
   syncMcpServer,
   updateMcpServer,
 } from '../mcp-client.js';
-import { getNotificationPreferences, notify, setNotificationPreferences } from '../notifications.js';
+import {
+  clearApnsConfig,
+  getApnsStatus,
+  getNotificationPreferences,
+  listNotificationsSince,
+  notify,
+  registerPushDevice,
+  saveApnsConfig,
+  setNotificationPreferences,
+  unregisterPushDevice,
+} from '../notifications.js';
 import { handleNotificationAction } from '../proactive/actions.js';
 import { cancelFollowup, listFollowups, runFollowupNow } from '../proactive/followups.js';
 import { getPulseState, getReadySummary, onOwnerPresence } from '../proactive/pulse.js';
@@ -366,6 +385,59 @@ versatilityApi.put('/browser/config', async (c) => {
   return c.json(browserStatus());
 });
 
+// ---------- Persistent "Sign in once" Live Browser Sessions ----------
+versatilityApi.post('/browser/live/open', async (c) => {
+  const b = await body(c);
+  try {
+    const frame = await liveBrowserOpen(typeof b.url === 'string' ? str(b.url, 1000) : undefined);
+    return c.json(frame);
+  } catch (e) { return fail(c, e, 400); }
+});
+
+versatilityApi.get('/browser/live/frame', async (c) => {
+  try { return c.json(await liveBrowserFrame()); }
+  catch (e) { return fail(c, e, 500); }
+});
+
+versatilityApi.post('/browser/live/input', async (c) => {
+  const b = await body(c);
+  try {
+    const type = str(b.type, 20);
+    if (type === 'click') {
+      return c.json(await liveBrowserInput({ type: 'click', x: Number(b.x) || 0, y: Number(b.y) || 0, button: b.button === 'right' ? 'right' : 'left' }));
+    }
+    if (type === 'wheel') {
+      return c.json(await liveBrowserInput({ type: 'wheel', x: Number(b.x) || 0, y: Number(b.y) || 0, deltaX: Number(b.deltaX) || 0, deltaY: Number(b.deltaY) || 0 }));
+    }
+    if (type === 'text') {
+      return c.json(await liveBrowserInput({ type: 'text', text: typeof b.text === 'string' ? b.text.slice(0, 1000) : '' }));
+    }
+    if (type === 'key') {
+      return c.json(await liveBrowserInput({ type: 'key', key: str(b.key, 32) || 'Enter' }));
+    }
+    if (type === 'back' || type === 'forward' || type === 'reload') {
+      return c.json(await liveBrowserInput({ type }));
+    }
+    return c.json({ error: 'Unknown browser input type.' }, 400);
+  } catch (e) { return fail(c, e, 400); }
+});
+
+versatilityApi.post('/browser/live/close', async (c) => {
+  try { return c.json(await liveBrowserClose()); }
+  catch (e) { return fail(c, e, 500); }
+});
+
+versatilityApi.get('/browser/live/sites', async (c) => {
+  try { return c.json({ sites: await listBrowserSavedSites() }); }
+  catch (e) { return fail(c, e, 500); }
+});
+
+versatilityApi.post('/browser/live/clear-site', async (c) => {
+  const b = await body(c);
+  try { return c.json(await clearBrowserSiteCookies(str(b.domain, 200))); }
+  catch (e) { return fail(c, e, 400); }
+});
+
 // ---------- Notification Preferences & Test Push ----------
 versatilityApi.get('/notifications/preferences', (c) => c.json(getNotificationPreferences()));
 
@@ -396,6 +468,49 @@ versatilityApi.post('/notifications/test', async (c) => {
   });
   return c.json({ ok: true, notification: n });
 });
+
+versatilityApi.get('/notifications/since', (c) => {
+  const after = Number(c.req.query('after') ?? '0');
+  return c.json(listNotificationsSince(Number.isFinite(after) ? after : 0));
+});
+
+versatilityApi.post('/notifications/push-token', async (c) => {
+  const b = await body(c);
+  try {
+    const rec = registerPushDevice({
+      token: str(b.token, 300),
+      platform: b.platform === 'macos' ? 'macos' : 'ios',
+      bundleId: typeof b.bundleId === 'string' ? str(b.bundleId, 120) : undefined,
+      sandbox: typeof b.sandbox === 'boolean' ? b.sandbox : undefined,
+      label: typeof b.label === 'string' ? str(b.label, 80) : undefined,
+    });
+    return c.json({ ok: true, device: rec });
+  } catch (e) { return fail(c, e, 400); }
+});
+
+versatilityApi.delete('/notifications/push-token', async (c) => {
+  const b = await body(c);
+  const tok = str(b.token || c.req.query('token') || '', 300);
+  if (tok) unregisterPushDevice(tok);
+  return c.json({ ok: true });
+});
+
+versatilityApi.get('/notifications/apns', async (c) => c.json(await getApnsStatus()));
+
+versatilityApi.put('/notifications/apns', async (c) => {
+  const b = await body(c);
+  try {
+    return c.json(await saveApnsConfig({
+      teamId: str(b.teamId, 32),
+      keyId: str(b.keyId, 32),
+      bundleId: typeof b.bundleId === 'string' ? str(b.bundleId, 120) : undefined,
+      p8Key: typeof b.p8Key === 'string' ? str(b.p8Key, 8000) : undefined,
+      sandbox: typeof b.sandbox === 'boolean' ? b.sandbox : true,
+    }));
+  } catch (e) { return fail(c, e, 400); }
+});
+
+versatilityApi.delete('/notifications/apns', async (c) => c.json(await clearApnsConfig()));
 
 // ---------- Proactive Infrastructure API (Ready indicator, OS Presence, Actionable Banners, Staged Actions, Follow-Ups) ----------
 versatilityApi.get('/proactive/ready', (c) => c.json(getReadySummary()));

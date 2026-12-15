@@ -2,6 +2,10 @@ import SwiftUI
 
 @main
 struct KanoApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(KanoAppDelegate.self) private var appDelegate
+    #endif
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -47,6 +51,13 @@ struct RootView: View {
         .task(id: phase == .active && store.workspace != nil) {
             if phase == .active && store.workspace != nil { await store.watch() }
         }
+        #if os(iOS)
+        .onChange(of: phase) { _, next in
+            if next == .background && store.workspace != nil {
+                KanoNotificationManager.shared.scheduleBackgroundRefresh()
+            }
+        }
+        #endif
         .alert("Kano", isPresented: Binding(get: { !store.message.isEmpty }, set: { if !$0 { store.message = "" } })) {
             Button("OK") { store.message = "" }
         } message: { Text(store.message) }

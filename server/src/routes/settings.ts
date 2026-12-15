@@ -30,10 +30,12 @@ import {
   assignProviderModel,
   cancelProviderOAuth,
   disconnectProviderOAuth,
+  getFallbackModel,
   getProviderOAuthStatus,
   listModelProviders,
   removeProviderKey,
   saveProviderKey,
+  setFallbackModel,
   startProviderOAuth,
   submitProviderOAuthCode,
 } from '../model-providers.js';
@@ -376,6 +378,16 @@ settingsApi.post('/model-providers/assign', async (c) => {
   try {
     return c.json(await assignProviderModel(str(b.agentId, 60), str(b.provider, 60), str(b.model, 120)));
   } catch (e) { return fail(c, e, 400); }
+});
+settingsApi.get('/fallback-model', (c) => c.json(getFallbackModel()));
+settingsApi.put('/fallback-model', async (c) => {
+  const b = await body(c);
+  return c.json(setFallbackModel({
+    enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined,
+    provider: typeof b.provider === 'string' ? str(b.provider, 60) : undefined,
+    model: typeof b.model === 'string' ? str(b.model, 120) : undefined,
+    effort: typeof b.effort === 'string' ? str(b.effort, 20) : undefined,
+  }));
 });
 
 // ---------- computer ----------

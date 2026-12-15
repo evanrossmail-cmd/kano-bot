@@ -11,7 +11,7 @@ import { hermesClient } from '../hermes/client.js';
 import { workspaceDir } from '../hermes/profiles.js';
 import { recordChange, registerConflictCheck, registerRestorer, type Actor } from '../history.js';
 import { log } from '../lib/log.js';
-import { authorize, consumeApproval, decide, type ToolPolicy } from '../policy.js';
+import { authorize, consumeApproval, decide, evaluatePolicy, pauseState, requestInteractiveApproval, type ToolPolicy } from '../policy.js';
 import { activeRunForAgent, activeRunForSession, noteToolActivity } from '../runs.js';
 import { collectTurnContext } from '../turn-context.js';
 import type { Agent } from '../types.js';
@@ -322,7 +322,17 @@ async function handleMcpRequest(agent: Agent, sessionHeader: string, req: JsonRp
       const pol = await policyOf(def, parsed.data, ctx);
       const ok = authorize(agent, def.name, pol);
       if (!ok.ok) {
-        return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: ok.message }], isError: true } };
+        if (pauseState().paused || evaluatePolicy(agent.id, def.name, pol.risk, pol.facets ?? {}).action === 'deny') {
+          return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: ok.message }], isError: true } };
+        }
+        // Prompt the owner with a live interactive Approve/Deny card in chat and wait for their decision.
+        const decision = await requestInteractiveApproval(ctx, def.name, pol);
+        if (decision !== 'once' && decision !== 'always' && decision !== 'session') {
+          const reason = decision === 'expired'
+            ? 'Approval request timed out before the owner responded.'
+            : 'The owner denied this action. Do not retry it without asking.';
+          return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: reason }], isError: true } };
+        }
       }
       if (ctx.sessionId) noteToolActivity(ctx.sessionId, def.name, def.activity(parsed.data), liveChatId, agent.id);
       const out = await def.handler(parsed.data, ctx);

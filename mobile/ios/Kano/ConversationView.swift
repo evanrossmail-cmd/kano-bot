@@ -409,6 +409,9 @@ struct Composer: View {
                     }.accessibilityLabel("Send message").disabled(draft.isEmpty || store.offline)
                 }
             }
+            if !group {
+                IOSComposerQuickPills(agent: agent)
+            }
         }
         .onDisappear { cancelDictation() }
         .onChange(of: covered) { _, hidden in if hidden { cancelDictation() } }
@@ -479,6 +482,105 @@ struct Composer: View {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
                 #endif
                 store.report(error)
+            }
+        }
+    }
+}
+
+private struct IOSComposerQuickPills: View {
+    @Environment(WorkspaceStore.self) private var store
+    let agent: Workspace.Agent
+    @State private var autonomyMode = "ask"
+    @State private var busy = false
+
+    private struct AutonomySnapshot: Decodable {
+        struct Profile: Decodable { let mode: String? }
+        let effective: [String: Profile]?
+    }
+
+    private var modelLabel: String {
+        let m = (agent.model ?? "").isEmpty ? "Model" : (agent.model ?? "Model")
+        let e = (agent.effort ?? "").isEmpty ? "" : " · \(agent.effort!)"
+        return m + e
+    }
+
+    private var autonomyLabel: String {
+        switch autonomyMode {
+        case "full_auto": return "Full Auto"
+        case "workspace_auto": return "Auto"
+        default: return "Ask"
+        }
+    }
+
+    private func cycleAutonomy() async {
+        guard !busy, let api = store.api else { return }
+        let order = ["ask", "workspace_auto", "full_auto"]
+        let idx = order.firstIndex(of: autonomyMode) ?? 0
+        let next = order[(idx + 1) % order.count]
+        let prev = autonomyMode
+        autonomyMode = next
+        busy = true
+        defer { busy = false }
+        do {
+            try await api.post(["autonomy", "agents", agent.id], ["mode": .string(next)], method: "PUT")
+        } catch {
+            autonomyMode = prev
+            store.report(error)
+        }
+    }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                Button {
+                    store.workspaceOpen = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "cpu").font(.system(size: 10))
+                        Text(modelLabel).lineLimit(1)
+                    }
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                Button { Task { await cycleAutonomy() } } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "shield").font(.system(size: 10))
+                        Text(autonomyLabel)
+                    }
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(busy || store.offline)
+
+                Button {
+                    store.page = PhonePage("settings", tab: "browser")
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe").font(.system(size: 10))
+                        Text("Browser Sign-In")
+                    }
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(store.offline)
+            }
+            .padding(.top, 2)
+        }
+        .scrollIndicators(.hidden)
+        .task(id: agent.id) {
+            guard let api = store.api else { return }
+            if let snap: AutonomySnapshot = try? await api.get("autonomy") {
+                autonomyMode = snap.effective?[agent.id]?.mode ?? "ask"
             }
         }
     }

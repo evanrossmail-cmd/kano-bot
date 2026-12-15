@@ -109,6 +109,7 @@ final class WorkspaceStore {
         googleAvailable = state.methods?.google == true
         if state.authenticated {
             try await refresh(client)
+            KanoNotificationManager.shared.attach(store: self)
         } else if rememberedUntil != nil {
             try vault.clear()
             rememberedUntil = nil
@@ -180,6 +181,8 @@ final class WorkspaceStore {
         try Task.checkCancellation()
         guard api === client, version == refreshVersion else { return }
         workspace = next
+        KanoNotificationManager.shared.attach(store: self)
+        KanoNotificationManager.shared.updateBadge(from: next)
         if remember, let entry = client.savedSession, rememberedUntil != entry.expires {
             do {
                 try vault.save(entry)
@@ -199,7 +202,7 @@ final class WorkspaceStore {
         } catch { if api === self.api { report(error) } }
     }
 
-    private func scheduleRefresh() {
+    func scheduleRefresh() {
         guard refreshTask == nil, let api else { return }
         refreshTask = Task {
             do {
@@ -294,6 +297,7 @@ final class WorkspaceStore {
                         if !notice.read && (notice.chatId == nil || notice.chatId != self.chatID) {
                             self.banner = notice
                         }
+                        KanoNotificationManager.shared.deliver(notice)
                         self.scheduleRefresh()
                     case .queue(let id, let items):
                         if id == self.chatID { self.queue = items }

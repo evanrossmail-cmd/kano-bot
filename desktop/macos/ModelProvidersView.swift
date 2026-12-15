@@ -241,11 +241,107 @@ struct ModelProvidersView: View {
                     if filtered.isEmpty {
                         Text("No providers match \"\(query)\".").font(.caption).foregroundStyle(.secondary).padding(14).detailSurface()
                     }
+                    FallbackModelCard(providers: overview?.providers ?? [])
                 }
             }
             .padding(2).padding(.bottom, 28)
         }
         .task { await load(refresh: false) }
+    }
+}
+
+struct FallbackModelDTO: Decodable {
+    let enabled: Bool
+    let provider: String
+    let model: String
+    let effort: String?
+}
+
+private struct FallbackModelCard: View {
+    @EnvironmentObject private var model: Model
+    let providers: [ModelProviderEntryDTO]
+    @State private var enabled = true
+    @State private var providerSlug = "auto"
+    @State private var fallbackModel = ""
+    @State private var statusMsg = ""
+    @State private var busy = false
+
+    private var connected: [ModelProviderEntryDTO] { providers.filter(\.authenticated) }
+    private var selectedProvider: ModelProviderEntryDTO? { connected.first { $0.slug == providerSlug } }
+
+    private func save() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let res: FallbackModelDTO = try await model.request("fallback-model", [
+                "enabled": enabled,
+                "provider": providerSlug,
+                "model": providerSlug == "auto" ? "" : fallbackModel,
+            ], method: "PUT")
+            enabled = res.enabled
+            providerSlug = res.provider
+            fallbackModel = res.model
+            statusMsg = "Saved."
+        } catch {
+            statusMsg = error.localizedDescription
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Automatic quota fallback").font(.headline)
+                    Text("When a model hits a 429 rate limit or quota cap, Kano automatically retries once on another connected provider.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { enabled },
+                    set: { val in enabled = val; Task { await save() } }
+                )).labelsHidden()
+            }
+            if enabled {
+                HStack(spacing: 10) {
+                    SquareChoices(
+                        label: "Provider",
+                        selection: Binding(
+                            get: { providerSlug },
+                            set: { slug in
+                                providerSlug = slug
+                                fallbackModel = slug == "auto" ? "" : (connected.first { $0.slug == slug }?.models.first ?? "")
+                                Task { await save() }
+                            }
+                        ),
+                        options: [("auto", "Auto (next connected provider)")] + connected.map { ($0.slug, $0.name) }
+                    )
+                    .frame(maxWidth: 260)
+                    if providerSlug != "auto", let p = selectedProvider, !p.models.isEmpty {
+                        SquareChoices(
+                            label: "Model",
+                            selection: Binding(
+                                get: { fallbackModel.isEmpty ? (p.models.first ?? "") : fallbackModel },
+                                set: { m in fallbackModel = m; Task { await save() } }
+                            ),
+                            options: p.models.map { ($0, $0) }
+                        )
+                        .frame(maxWidth: 240)
+                    }
+                    if !statusMsg.isEmpty {
+                        Text(statusMsg).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .detailSurface()
+        .task {
+            if let res: FallbackModelDTO = try? await model.request("fallback-model") {
+                enabled = res.enabled
+                providerSlug = res.provider
+                fallbackModel = res.model
+            }
+        }
     }
 }
 

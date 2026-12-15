@@ -250,11 +250,19 @@ final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
 
             switch actionId {
             case ActionID.approve:
-                await postAction("approve")
+                if let approvalId = payload["approvalId"], !approvalId.isEmpty, let model = self.model {
+                    let _: Receipt? = try? await model.request("approvals/" + approvalId, ["choice": "once"])
+                } else {
+                    await postAction("approve")
+                }
             case ActionID.snooze2h:
                 await postAction("snooze", extra: ["snoozeMinutes": 120])
             case ActionID.dismiss, UNNotificationDismissActionIdentifier:
-                await postAction("dismiss")
+                if actionId == ActionID.dismiss, let approvalId = payload["approvalId"], !approvalId.isEmpty, let model = self.model {
+                    let _: Receipt? = try? await model.request("approvals/" + approvalId, ["choice": "deny"])
+                } else {
+                    await postAction("dismiss")
+                }
             case ActionID.saveNote:
                 let note = replyText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 if !note.isEmpty {

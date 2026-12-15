@@ -354,6 +354,65 @@ export function openApproval(ctx: { run: { id: string }; chat: Chat; agent: Agen
   return toApproval(db.prepare('SELECT * FROM approvals WHERE id=?').get(id));
 }
 
+/** In-process waiters for interactive approvals triggered outside Hermes (e.g. Antigravity MCP tools). */
+const localApprovalWaiters = new Map<string, (choice: ApprovalChoice | 'expired') => void>();
+
+/**
+ * Opens an interactive approval card in chat for a non-Hermes runtime (e.g. Antigravity MCP)
+ * and waits until the owner clicks Allow once / Always allow / Deny, the run ends, or timeout elapses.
+ */
+export function requestInteractiveApproval(
+  ctx: { run: { id: string } | null; chat: Chat; agent: Agent },
+  tool: string,
+  policy: ToolPolicy,
+  timeoutMs = 5 * 60_000,
+): Promise<ApprovalChoice | 'expired'> {
+  const id = newId('apr');
+  const ts = now();
+  const hash = payloadHash({ tool, payload: policy.payload });
+  const choices: ApprovalChoice[] = ['once', 'always', 'deny'];
+  const runId = ctx.run?.id ?? `local:${id}`;
+  const card: CardBody = {
+    type: 'card',
+    card: 'approval',
+    approvalId: id,
+    title: policy.title,
+    detail: policy.detail,
+    tool,
+    payload: policy.payload,
+    payloadHash: hash,
+    choices,
+    status: 'pending',
+    runId,
+  };
+  const row = appendRow(ctx.chat.id, 'card', card, { unread: true });
+  db.prepare('INSERT INTO approvals(id,run_id,chat_id,agent_id,row_seq,tool,title,detail,payload,payload_hash,facets,status,hermes_prompt_id,hermes_generation,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(id, runId, ctx.chat.id, ctx.agent.id, row.seq, tool, policy.title, policy.detail, JSON.stringify(policy.payload), hash, policy.facets ? JSON.stringify(policy.facets) : null, 'pending', `local:${id}`, 0, ts);
+  notify({
+    kind: 'approval',
+    title: `${ctx.agent.name} needs approval`,
+    text: policy.title,
+    agentId: ctx.agent.id,
+    chatId: ctx.chat.id,
+    category: 'kano.approval',
+    metadata: { approvalId: id, tool, choices },
+  });
+  return new Promise((resolve) => {
+    const finish = (choice: ApprovalChoice | 'expired') => {
+      clearTimeout(timer);
+      localApprovalWaiters.delete(id);
+      resolve(choice);
+    };
+    const timer = setTimeout(() => {
+      setApprovalStatus(id, 'expired');
+      hub.emit({ type: 'changed', what: 'notifications' });
+      finish('expired');
+    }, timeoutMs);
+    timer.unref?.();
+    localApprovalWaiters.set(id, finish);
+  });
+}
+
 function setApprovalStatus(id: string, status: Approval['status']) {
   const r = db.prepare('SELECT * FROM approvals WHERE id=?').get(id) as any;
   if (!r) return;
@@ -366,6 +425,27 @@ export async function resolveApproval(id: string, choice: ApprovalChoice, profil
   if (!r) return { ok: false, error: 'not found' };
   if (r.status !== 'pending') return { ok: false, error: `already ${r.status}` };
   const kano = !!r.payload_hash;
+  const isLocal = String(r.hermes_prompt_id ?? '').startsWith('local:');
+  const status: Approval['status'] = choice === 'deny' ? 'denied' : choice === 'always' ? 'always' : 'allowed';
+
+  if (isLocal) {
+    const waiter = localApprovalWaiters.get(id);
+    if (!waiter) {
+      setApprovalStatus(id, 'expired');
+      return { ok: false, error: 'This approval request is no longer waiting.' };
+    }
+    const claimed = db.prepare("UPDATE approvals SET status=?, consumed=1 WHERE id=? AND status='pending'").run(status, id);
+    if (claimed.changes !== 1) return { ok: false, error: 'already resolved' };
+    setApprovalStatus(id, status);
+    if (choice === 'always' && kano) {
+      const facets = r.facets ? (JSON.parse(r.facets) as Record<string, string>) : null;
+      addRule({ agentId: r.agent_id, tool: r.tool, match: facets, effect: 'allow', note: `From approval: ${r.title}`.slice(0, 160), source: 'approval' });
+    }
+    waiter(choice);
+    hub.emit({ type: 'changed', what: 'notifications' });
+    return { ok: true };
+  }
+
   const profile = profileOf(r.agent_id);
   const hermesRun = hermesRunOf(r.run_id);
   if (!profile || !hermesRun) { setApprovalStatus(id, 'expired'); return { ok: false, error: 'The run this approval belonged to is no longer active.' }; }
@@ -373,7 +453,6 @@ export async function resolveApproval(id: string, choice: ApprovalChoice, profil
   // and the executor re-checks the payload hash, so "always" can never cover a different payload.
   const hermesChoice = choice === 'deny' ? 'deny' : kano ? 'once' : choice;
   // Atomically claim the pending approval before releasing it to Hermes so double-clicks cannot race.
-  const status: Approval['status'] = choice === 'deny' ? 'denied' : choice === 'always' ? 'always' : 'allowed';
   const claimed = db.prepare("UPDATE approvals SET status=? WHERE id=? AND status='pending'").run(status, id);
   if (claimed.changes !== 1) return { ok: false, error: 'already resolved' };
   try {
@@ -394,5 +473,8 @@ export async function resolveApproval(id: string, choice: ApprovalChoice, profil
 
 /** A run ended or was cancelled: anything it was still waiting on can no longer be answered. */
 export function expireApprovalsForRun(runId: string) {
-  for (const r of db.prepare("SELECT id FROM approvals WHERE run_id=? AND status='pending'").all(runId) as any[]) setApprovalStatus(r.id, 'expired');
+  for (const r of db.prepare("SELECT id FROM approvals WHERE run_id=? AND status='pending'").all(runId) as any[]) {
+    setApprovalStatus(r.id, 'expired');
+    localApprovalWaiters.get(r.id)?.('expired');
+  }
 }

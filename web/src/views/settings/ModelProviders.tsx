@@ -4,7 +4,7 @@ import type { ModelProviderEntry, ModelProviderOAuthFlow, ModelProvidersOverview
 import { api } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Choices } from '../../components/Choices';
-import { Async, Badge, Button, ConfirmButton, Field, Notice, Section } from '../../components/ui';
+import { Async, Badge, Button, ConfirmButton, Field, Notice, Section, Toggle } from '../../components/ui';
 
 const ACCESS_LABEL: Record<ModelProviderEntry['access'], string> = {
   'api-key-billing': 'API key',
@@ -198,7 +198,110 @@ export function ModelProvidersSettings() {
           </div>
         )}</Async>
       </Section>
+
+      <FallbackModelSection providers={providers} />
     </div>
+  );
+}
+
+interface FallbackConfig {
+  enabled: boolean;
+  provider: string;
+  model: string;
+  effort?: string;
+}
+
+function FallbackModelSection({ providers }: { providers: ModelProviderEntry[] }) {
+  const connected = useMemo(() => providers.filter((p) => p.authenticated), [providers]);
+  const [cfg, setCfg] = useState<FallbackConfig>({ enabled: true, provider: 'auto', model: '', effort: 'medium' });
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const act = useAction();
+
+  useEffect(() => {
+    void api.get<FallbackConfig>('/fallback-model').then(setCfg).catch(() => {});
+  }, []);
+
+  const selectedProvider = connected.find((p) => p.slug === cfg.provider);
+
+  const save = (next: FallbackConfig) => {
+    setCfg(next);
+    setError(null);
+    act.run(async () => {
+      const res = await api.put<FallbackConfig>('/fallback-model', next);
+      setCfg(res);
+      setSaved('Fallback setting saved.');
+      window.setTimeout(() => setSaved(null), 2500);
+    }, (msg) => setError(msg));
+  };
+
+  return (
+    <Section
+      title="Automatic quota fallback"
+      hint="When a model hits a 429 rate limit or quota cap, Kano automatically retries once on another connected provider instead of stopping with an error."
+    >
+      <div className="stack" style={{ gap: 10 }}>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <b>Auto-fallback on quota or rate limit</b>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {cfg.enabled
+                ? cfg.provider === 'auto'
+                  ? 'Automatically switches to your next connected provider.'
+                  : `Falls back to ${cfg.provider} / ${cfg.model || 'default'}.`
+                : 'Disabled — quota errors stop the turn immediately.'}
+            </div>
+          </div>
+          <Toggle
+            checked={cfg.enabled}
+            onChange={(checked) => save({ ...cfg, enabled: checked })}
+            label="Enable automatic quota fallback"
+          />
+        </div>
+
+        {cfg.enabled && (
+          <div className="grid3" style={{ alignItems: 'end' }}>
+            <Field label="Fallback provider">
+              <Choices
+                value={cfg.provider}
+                onChange={(e) => {
+                  const slug = e.target.value;
+                  const p = connected.find((x) => x.slug === slug);
+                  save({ ...cfg, provider: slug, model: slug === 'auto' ? '' : (p?.models[0] ?? '') });
+                }}
+              >
+                <option value="auto">Auto (next connected provider)</option>
+                {connected.map((p) => (
+                  <option key={p.slug} value={p.slug}>{p.name}</option>
+                ))}
+              </Choices>
+            </Field>
+            {cfg.provider !== 'auto' && (
+              <Field label="Fallback model">
+                {selectedProvider?.models.length ? (
+                  <Choices value={cfg.model} onChange={(e) => save({ ...cfg, model: e.target.value })}>
+                    {selectedProvider.models.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </Choices>
+                ) : (
+                  <input
+                    className="text-input"
+                    value={cfg.model}
+                    onChange={(e) => setCfg({ ...cfg, model: e.target.value })}
+                    onBlur={() => save(cfg)}
+                    placeholder="model id"
+                  />
+                )}
+              </Field>
+            )}
+          </div>
+        )}
+
+        {saved && <Notice tone="ok">{saved}</Notice>}
+        {error && <Notice tone="error">{error}</Notice>}
+      </div>
+    </Section>
   );
 }
 

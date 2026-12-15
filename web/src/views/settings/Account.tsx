@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { NotificationPreferences } from '@shared/types';
 import { api } from '../../lib/api';
 import { browserNotificationPermission, requestBrowserNotificationPermission } from '../../lib/desktopNotify';
@@ -164,6 +164,8 @@ export function AccountSettings() {
         )}
       </Section>
 
+      <ApnsPushSection />
+
       <details className="autonomy-more">
         <summary>Using Kano Bot from your iPhone</summary>
         <p className="muted" style={{ marginTop: 8 }}>
@@ -188,6 +190,110 @@ export function AccountSettings() {
         </Button>
       </div>
     </>
+  );
+}
+
+interface ApnsStatus {
+  configured: boolean;
+  teamId: string;
+  keyId: string;
+  bundleId: string;
+  sandbox: boolean;
+  registeredDevices: number;
+}
+
+function ApnsPushSection() {
+  const [st, setSt] = useState<ApnsStatus | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [teamId, setTeamId] = useState('');
+  const [keyId, setKeyId] = useState('');
+  const [bundleId, setBundleId] = useState('dev.kanobot.iphone');
+  const [p8Key, setP8Key] = useState('');
+  const [sandbox, setSandbox] = useState(true);
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const act = useAction();
+
+  useEffect(() => {
+    void api.get<ApnsStatus>('/notifications/apns').then((s) => {
+      setSt(s);
+      setTeamId(s.teamId || '');
+      setKeyId(s.keyId || '');
+      setBundleId(s.bundleId || 'dev.kanobot.iphone');
+      setSandbox(s.sandbox ?? true);
+    }).catch(() => {});
+  }, []);
+
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    void act.run(async () => {
+      const next = await api.put<ApnsStatus>('/notifications/apns', { teamId, keyId, bundleId, p8Key: p8Key || undefined, sandbox });
+      setSt(next);
+      setP8Key('');
+      setEditing(false);
+      setMsg({ tone: 'ok', text: 'Apple Push Notification key saved securely in Keychain.' });
+    }, (err) => setMsg({ tone: 'error', text: err }));
+  };
+
+  return (
+    <Section
+      title="iPhone & native push alerts"
+      hint="Kano delivers native notifications with one-tap Allow / Deny approval buttons on iPhone and Mac. iPhone works automatically while open or via Background Refresh; add an optional Apple APNs key for instant lock-screen push even when the app is closed."
+      action={
+        <div className="row" style={{ gap: 6 }}>
+          <Button
+            size="sm"
+            onClick={() => void act.run(async () => {
+              await api.post('/notifications/test', { title: 'Kano Bot', text: 'Native notifications are active.' });
+              setMsg({ tone: 'ok', text: 'Test alert sent.' });
+            }, (err) => setMsg({ tone: 'error', text: err }))}
+          >
+            Send test alert
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditing((v) => !v)}>
+            {editing ? 'Close' : st?.configured ? 'Edit APNs key' : 'Configure APNs'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <Badge tone={st?.configured ? 'ok' : 'neutral'}>{st?.configured ? 'APNs active' : 'Local + Background Refresh'}</Badge>
+        <Badge>{st?.registeredDevices ?? 0} iOS push device{(st?.registeredDevices ?? 0) === 1 ? '' : 's'}</Badge>
+      </div>
+      {msg && <div style={{ marginTop: 8 }}><Notice tone={msg.tone}>{msg.text}</Notice></div>}
+      {editing && (
+        <form onSubmit={save} className="stack" style={{ marginTop: 10, gap: 8 }}>
+          <div className="grid3">
+            <Field label="Apple Team ID">
+              <input className="text-input" value={teamId} onChange={(e) => setTeamId(e.target.value)} placeholder="ABCDE12345" required />
+            </Field>
+            <Field label="APNs Key ID">
+              <input className="text-input" value={keyId} onChange={(e) => setKeyId(e.target.value)} placeholder="12345ABCDE" required />
+            </Field>
+            <Field label="iOS Bundle ID">
+              <input className="text-input" value={bundleId} onChange={(e) => setBundleId(e.target.value)} placeholder="dev.kanobot.iphone" required />
+            </Field>
+          </div>
+          <Field label="AuthKey .p8 contents (stored in Keychain)">
+            <textarea className="text-input" rows={4} value={p8Key} onChange={(e) => setP8Key(e.target.value)} placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" />
+          </Field>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <Toggle checked={sandbox} onChange={setSandbox} label="Development / Xcode sandbox APNs" />
+            <div className="row" style={{ gap: 6 }}>
+              {st?.configured && (
+                <Button size="sm" variant="ghost" onClick={() => void act.run(async () => {
+                  const next = await api.del<ApnsStatus>('/notifications/apns');
+                  setSt(next);
+                  setEditing(false);
+                }, (err) => setMsg({ tone: 'error', text: err }))}>
+                  Remove key
+                </Button>
+              )}
+              <Button size="sm" variant="primary" type="submit" busy={act.busy}>Save APNs key</Button>
+            </div>
+          </div>
+        </form>
+      )}
+    </Section>
   );
 }
 

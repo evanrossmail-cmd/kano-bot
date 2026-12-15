@@ -18,8 +18,8 @@ import { IconButton } from './ui';
 
 const NAV: { view: View; label: string; icon: typeof Newspaper }[] = [
   { view: 'feed', label: 'Feed', icon: Newspaper },
+  { view: 'routines', label: 'Automations', icon: History },
   { view: 'goals', label: 'Goals', icon: Target },
-  { view: 'routines', label: 'Routines', icon: History },
   { view: 'experiments', label: 'Experiments', icon: FlaskConical },
   { view: 'brain', label: 'Brain', icon: Brain },
 ];

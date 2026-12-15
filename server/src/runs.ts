@@ -21,6 +21,7 @@ import { readSoul, workspaceDir } from './hermes/profiles.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { isQuotaOrRateLimitError, pickFallbackFor } from './model-providers.js';
 import { mcpSkillsIndexFor } from './mcp-client.js';
 import { takeChatNotes } from './notes.js';
 import { notify } from './notifications.js';
@@ -243,7 +244,13 @@ interface Stream {
   anonTools: number[];
 }
 
-async function execute(runId: string) {
+interface FallbackOverride { provider: string; model: string; effort?: string }
+
+class QuotaFallbackError extends Error {
+  constructor(message: string) { super(message); }
+}
+
+async function execute(runId: string, fallbackOverride?: FallbackOverride) {
   let run = getRunRow(runId);
   const agent = getAgent(run.agent_id);
   const chat = getChat(run.chat_id);
@@ -259,15 +266,17 @@ async function execute(runId: string) {
     void stopRun(runId, 'time limit');
   }, limits().maxRunMinutes * 60_000));
   let requeued = false;
+  let handingOffFallback = false;
+  const effectiveProvider = fallbackOverride?.provider || chat.modelOverride?.provider || agent.provider;
+  const effectiveModel = fallbackOverride?.model || chat.modelOverride?.model || agent.model;
   try {
-    if (agent.status === 'needs_model' || !agent.model) throw new SetupNeeded('model', `${agent.name} has no model yet`, 'Choose a provider and model for this agent in its settings. Nothing was sent anywhere.');
-    if (agent.status === 'error') throw new Error(agent.statusDetail ?? 'This agent could not be set up in Hermes.');
+    if (agent.status === 'needs_model' || (!agent.model && !fallbackOverride)) throw new SetupNeeded('model', `${agent.name} has no model yet`, 'Choose a provider and model for this agent in its settings. Nothing was sent anywhere.');
+    if (agent.status === 'error' && effectiveProvider !== ANTIGRAVITY_SLUG) throw new Error(agent.statusDetail ?? 'This agent could not be set up in Hermes.');
     const stop = budgetStop(agent.id);
     if (stop) throw new Error(stop);
 
-    const effectiveProvider = chat.modelOverride?.provider || agent.provider;
     if (effectiveProvider === ANTIGRAVITY_SLUG) {
-      await executeAntigravity(run, agent, chat, ctrl.signal);
+      await executeAntigravity(run, agent, chat, ctrl.signal, fallbackOverride);
       return;
     }
 
@@ -300,7 +309,7 @@ async function execute(runId: string) {
       // Two-Model Orchestrator Mode: frontier Planner creates plan -> fast Executor executes
       const orch = resolveRunOrchestrator(agent, chat, run.origin);
       let orchInstructions = '';
-      if (orch.active && !String(run.instructions ?? '').includes('[ORCHESTRATOR_NO_RECURSE]')) {
+      if (orch.active && !fallbackOverride && !String(run.instructions ?? '').includes('[ORCHESTRATOR_NO_RECURSE]')) {
         setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'thinking', text: `Orchestrator planning (${orch.planner.model})`, since: now() } });
         const plan = await runPlannerPass({ agent, chatId: chat.id, runId, userInput: String(run.input ?? ''), planner: orch.planner });
         if (plan) {
@@ -314,9 +323,9 @@ async function execute(runId: string) {
         ? buildPreTurnProactiveContext(agent.id, chat.id)
         : '';
       const combinedPerTurn = [memoryBlock, proactiveBlock].filter(Boolean).join('\n');
-      const effProvider = orch.active ? orch.executor.provider : o?.provider;
-      const effModel = orch.active ? orch.executor.model : o?.model;
-      const effEffort = orch.active ? orch.executor.effort : o?.effort;
+      const effProvider = fallbackOverride?.provider ?? (orch.active ? orch.executor.provider : o?.provider);
+      const effModel = fallbackOverride?.model ?? (orch.active ? orch.executor.model : o?.model);
+      const effEffort = fallbackOverride?.effort ?? (orch.active ? orch.executor.effort : o?.effort);
       const splitTurn = turnContextReady(agent.profile);
       let { instructions, turn } = instructionsFor(agent, chat, run, combinedPerTurn, splitTurn);
       let turnBlock = '';
@@ -333,16 +342,33 @@ async function execute(runId: string) {
           input: run.input_parts ? JSON.parse(run.input_parts) : run.input, session_id: run.session_id, instructions,
           ...(effModel ? { model: effModel } : {}), ...(effProvider ? { provider: effProvider } : {}), ...(effEffort ? { model_options: { reasoning_effort: effEffort } } : {}),
         },
-        { idempotencyKey: runId, sessionKey: routine ? `kano:${agent.profile}:routine:${runId}` : `kano:${agent.profile}:${chat.id}` },
+        { idempotencyKey: fallbackOverride ? `${runId}:fb` : runId, sessionKey: routine ? `kano:${agent.profile}:routine:${runId}` : `kano:${agent.profile}:${chat.id}` },
       );
       db.prepare('UPDATE runs SET hermes_run_id=? WHERE id=?').run(started.run_id, runId);
       run = getRunRow(runId);
-      log.info('runs', `run ${runId} -> hermes ${started.run_id} profile=${agent.profile} session=${run.session_id} origin=${run.origin}${orch.active ? ` orchestrator=${orch.planner.model}->${orch.executor.model}` : ''}`);
+      log.info('runs', `run ${runId} -> hermes ${started.run_id} profile=${agent.profile} session=${run.session_id} origin=${run.origin}${fallbackOverride ? ` fallback=${fallbackOverride.provider}/${fallbackOverride.model}` : ''}${orch.active && !fallbackOverride ? ` orchestrator=${orch.planner.model}->${orch.executor.model}` : ''}`);
     }
     if (!before) before = await beforeP;
-    await consume(run, agent, chat, ctrl.signal, before);
+    await consume(run, agent, chat, ctrl.signal, before, !fallbackOverride);
   } catch (e: any) {
     if (ctrl.signal.aborted && shuttingDown) return; // left running in Hermes; resumed on next start
+    const errMsg = String(e?.message ?? e);
+    if (!fallbackOverride && (e instanceof QuotaFallbackError || isQuotaOrRateLimitError(errMsg))) {
+      const fb = await pickFallbackFor(effectiveProvider, effectiveModel).catch(() => null);
+      if (fb) {
+        log.warn('runs', `run ${runId} hit quota/rate-limit on ${effectiveProvider}/${effectiveModel}; falling back to ${fb.provider}/${fb.model}`);
+        if (!routine) {
+          appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Quota limit on ${effectiveModel || effectiveProvider} — switched to fallback ${fb.provider} / ${fb.model}.` });
+        }
+        db.prepare('UPDATE runs SET hermes_run_id=NULL, last_event_seq=-1 WHERE id=?').run(runId);
+        handingOffFallback = true;
+        controllers.delete(runId);
+        const t = timers.get(runId);
+        if (t) { clearTimeout(t); timers.delete(runId); }
+        await execute(runId, fb);
+        return;
+      }
+    }
     if (e instanceof SetupNeeded) {
       appendRow(chat.id, 'card', { type: 'card', card: 'setup', need: e.need, title: e.title, detail: e.detail }, { unread: true });
       finish(runId, 'failed', { error: e.title });
@@ -363,15 +389,17 @@ async function execute(runId: string) {
         finish(runId, 'failed', { error: msg });
       }
     } else {
-      const msg = e instanceof HermesError && e.code === 'unreachable' ? 'Hermes is not running, so this could not start. It will be retried when you send it again.' : String(e?.message ?? e);
+      const msg = e instanceof HermesError && e.code === 'unreachable' ? 'Hermes is not running, so this could not start. It will be retried when you send it again.' : errMsg;
       appendRow(chat.id, 'notice', { type: 'notice', tone: 'error', text: msg }, { unread: true });
       finish(runId, 'failed', { error: msg });
     }
   } finally {
-    controllers.delete(runId);
-    const t = timers.get(runId);
-    if (t) { clearTimeout(t); timers.delete(runId); }
-    if (!shuttingDown && !requeued) pump();
+    if (!handingOffFallback) {
+      controllers.delete(runId);
+      const t = timers.get(runId);
+      if (t) { clearTimeout(t); timers.delete(runId); }
+      if (!shuttingDown && !requeued) pump();
+    }
   }
 }
 
@@ -383,13 +411,13 @@ class SetupNeeded extends Error {
  * Executes a Kano run through the official Google Antigravity CLI (`agy --output-format stream-json`),
  * preserving per-chat conversation continuity, streaming text/tools to the timeline, and recording usage.
  */
-async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: AbortSignal) {
+async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: AbortSignal, fallbackOverride?: FallbackOverride) {
   const routine = isRoutineRun(run.origin);
   const liveChatId = liveChatIdFor(run);
   const from: MessageBody['from'] | undefined = chat.kind === 'team' || chat.kind === 'group' ? { kind: 'agent', id: agent.id, name: agent.name } : undefined;
   const o = chat.modelOverride;
-  const effModel = o?.model || agent.model || 'gemini-4-neon-high';
-  const effEffort = o?.effort || agent.effort;
+  const effModel = fallbackOverride?.model || o?.model || agent.model || 'gemini-4-neon-high';
+  const effEffort = fallbackOverride?.effort || o?.effort || agent.effort;
 
   const notes = routine ? [] : takeChatNotes(chat.id, agent.id);
   let userText = String(run.input ?? '');
@@ -566,7 +594,7 @@ function rebuildStream(run: any): Stream {
   return s;
 }
 
-async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, before: HermesSession | null) {
+async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, before: HermesSession | null, allowQuotaFallback = false) {
   const client = hermesClient(agent.profile);
   const s = rebuildStream(run);
   const routine = isRoutineRun(run.origin);
@@ -726,8 +754,11 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         await settle(run, agent, chat, before, 'completed', { output: routine ? s.text : ev.output ?? '', usage: ev.usage, runtime: ev.runtime });
         return 'done';
       case 'run.failed': {
-        flush(true);
         const failErr = ev.error ?? ev.message ?? 'The run failed.';
+        if (allowQuotaFallback && !s.text.trim() && isQuotaOrRateLimitError(failErr)) {
+          throw new QuotaFallbackError(failErr);
+        }
+        flush(true);
         appendRow(chat.id, 'notice', { type: 'notice', tone: 'error', text: explainFailure(failErr, agent) }, { unread: true });
         const orch = resolveRunOrchestrator(agent, chat, run.origin);
         if (orch.active && orch.escalateOnError && !String(run.instructions ?? '').includes('[ORCHESTRATOR_NO_RECURSE]')) {

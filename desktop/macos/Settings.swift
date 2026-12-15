@@ -130,60 +130,54 @@ private struct SettingsPillar: Identifiable {
 private let nativeSettingsPillars: [SettingsPillar] = [
     SettingsPillar(
         id: "general",
-        label: "General",
-        subtitle: "Sign-in, notifications, and appearance",
+        label: "Account & Alerts",
+        subtitle: "Sign-in, iPhone & Mac notifications, and appearance",
         items: [
-            SettingsSubItem(tab: "Account", label: "General", subtitle: "Sign-in, notifications, and appearance", keywords: "account theme appearance dark light notifications passphrase password sign out logout"),
-        ]
-    ),
-    SettingsPillar(
-        id: "autonomy",
-        label: "Autonomy",
-        subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules",
-        items: [
-            SettingsSubItem(tab: "Permissions", label: "Permissions & Autonomy", subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules", keywords: "permissions autonomy presets yolo supervised standing rules approvals terminal shell"),
+            SettingsSubItem(tab: "Account", label: "Account & Alerts", subtitle: "Sign-in, notifications, and appearance", keywords: "account theme appearance dark light notifications apns push iphone passphrase password sign out logout"),
         ]
     ),
     SettingsPillar(
         id: "ai",
         label: "Models & AI",
-        subtitle: "Link AI model providers, platform keys, Orchestrator, and Skill Curator",
+        subtitle: "Link AI model providers, automatic quota fallback, and platform keys",
         items: [
-            SettingsSubItem(tab: "Model Providers", label: "Model Providers", subtitle: "Link OpenAI, Anthropic, Gemini, OpenRouter, Codex and other AI providers", keywords: "models providers link connect openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
+            SettingsSubItem(tab: "Model Providers", label: "Model Providers & Fallback", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter and quota fallback", keywords: "models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
             SettingsSubItem(tab: "Platform", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai voice honcho orgo agentmail"),
-            SettingsSubItem(tab: "Orchestrator", label: "Orchestrator", subtitle: "Two-model Planner + Executor pairing", keywords: "orchestrator two-model planner executor routing"),
-            SettingsSubItem(tab: "Curator", label: "Skill Curator", subtitle: "Background skill maintenance, pruning, consolidation and rollback", keywords: "curator skills maintenance prune consolidate rollback hermes"),
         ]
     ),
     SettingsPillar(
         id: "connections",
-        label: "Connections",
-        subtitle: "Connected apps, MCP servers, custom tools, and encrypted secrets",
+        label: "Connections & Browser",
+        subtitle: "Sign in once to websites, connected apps, MCP servers, and secrets",
         items: [
+            SettingsSubItem(tab: "Browser Sign-In", label: "Browser Sign-In", subtitle: "Sign into websites once so agents reuse persistent browser sessions", keywords: "browser sign in login cookies 2fa persistent session chrome live interactive sites"),
             SettingsSubItem(tab: "Connected apps", label: "Connected Apps", subtitle: "Apps your agents can use on your behalf", keywords: "connected apps oauth google gmail calendar github slack linear integrations"),
             SettingsSubItem(tab: "MCP Hub", label: "MCP Servers", subtitle: "Connect external stdio and HTTP MCP servers with Vault secret injection", keywords: "mcp servers stdio http presets model context protocol tools"),
-            SettingsSubItem(tab: "Custom Tools", label: "Custom Tools", subtitle: "Build reusable Node/Python/Bash tools agents can invoke directly", keywords: "custom tools forge scripts node python bash"),
             SettingsSubItem(tab: "Secrets", label: "Secrets Vault", subtitle: "Passwords, API keys and Keychain credentials", keywords: "secrets vault passwords keychain tokens credentials"),
         ]
     ),
     SettingsPillar(
-        id: "environment",
-        label: "Environment",
-        subtitle: "Computer automation, cross-device mesh, and Hermes runtime",
+        id: "autonomy",
+        label: "Autonomy & Usage",
+        subtitle: "Permissions, always-allow presets, spending caps, and undo history",
         items: [
-            SettingsSubItem(tab: "Computer", label: "Computer", subtitle: "Where agents browse, automate the web, and integrate with macOS apps", keywords: "computer browser linux sandbox macos desktop accessibility"),
-            SettingsSubItem(tab: "Devices", label: "Devices", subtitle: "Cross-device clients, Tailscale mesh and paired SSH machines", keywords: "devices tailscale mesh ssh peers remote handoff"),
-            SettingsSubItem(tab: "Runtime", label: "Runtime", subtitle: "Hermes and diagnostics", keywords: "runtime hermes diagnostics logs version health"),
-        ]
-    ),
-    SettingsPillar(
-        id: "activity",
-        label: "Activity",
-        subtitle: "Token spend, audit history, and linked items",
-        items: [
+            SettingsSubItem(tab: "Permissions", label: "Permissions & Autonomy", subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules", keywords: "permissions autonomy presets yolo supervised standing rules approvals terminal shell"),
             SettingsSubItem(tab: "Usage", label: "Usage", subtitle: "Tokens, time and cost", keywords: "usage tokens spend cost billing analytics"),
             SettingsSubItem(tab: "History", label: "History", subtitle: "Every change and who made it", keywords: "history audit log events changes"),
             SettingsSubItem(tab: "Related", label: "Related", subtitle: "How your projects, decisions, chats and documents connect", keywords: "related links graph connections projects decisions"),
+        ]
+    ),
+    SettingsPillar(
+        id: "advanced",
+        label: "Advanced",
+        subtitle: "Computer & macOS, paired devices, Orchestrator, Curator, Custom Tools, Runtime",
+        items: [
+            SettingsSubItem(tab: "Computer", label: "Computer & macOS", subtitle: "Where agents browse, automate the web, and integrate with macOS apps", keywords: "computer browser linux sandbox macos desktop accessibility"),
+            SettingsSubItem(tab: "Devices", label: "Devices & SSH", subtitle: "Cross-device clients, Tailscale mesh and paired SSH machines", keywords: "devices tailscale mesh ssh peers remote handoff"),
+            SettingsSubItem(tab: "Orchestrator", label: "Orchestrator", subtitle: "Two-model Planner + Executor pairing", keywords: "orchestrator two-model planner executor routing"),
+            SettingsSubItem(tab: "Curator", label: "Skill Curator", subtitle: "Background skill maintenance, pruning, consolidation and rollback", keywords: "curator skills maintenance prune consolidate rollback hermes"),
+            SettingsSubItem(tab: "Custom Tools", label: "Custom Tools", subtitle: "Build reusable Node/Python/Bash tools agents can invoke directly", keywords: "custom tools forge scripts node python bash"),
+            SettingsSubItem(tab: "Runtime", label: "Runtime", subtitle: "Hermes and diagnostics", keywords: "runtime hermes diagnostics logs version health"),
         ]
     ),
 ]
@@ -312,6 +306,7 @@ struct NativeSettings: View {
         case "Model Providers": ModelProvidersView()
         case "Orchestrator": OrchestratorSettingsView()
         case "Curator": CuratorSettingsView()
+        case "Browser Sign-In": BrowserSignInView()
         case "Connected apps": ConnectedAppsView()
         case "MCP Hub": McpHubView()
         case "Custom Tools": ScrollView { CustomToolsPanelView().padding(2).padding(.bottom, 28) }

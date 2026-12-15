@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createAutomationFromDescription, listAutomations } from '../automations.js';
 import { config } from '../config.js';
 import {
   WEBHOOK_PROVIDERS,
@@ -29,6 +30,49 @@ function fullWebhookUrl(webhookPath: string | null): string | null {
   if (config.publicUrl) return `${config.publicUrl.replace(/\/$/, '')}${webhookPath}`;
   return webhookPath;
 }
+
+defineTool({
+  name: 'create_automation',
+  description:
+    'Create a scheduled routine, web watcher, or ongoing goal from a plain-English description. Automatically picks the right trigger (e.g. cron schedule for "every weekday at 8am...", web watcher for monitoring a URL, or ongoing goal otherwise). Routine updates go to your Main chat and stay silent when nothing needs attention.',
+  schema: z.object({
+    description: z.string().min(4).max(4000).describe('Plain-English description of what to automate, including any schedule or URL'),
+    name: z.string().max(80).optional().describe('Optional short title'),
+    kind: z.enum(['auto', 'scheduled', 'watcher', 'goal']).default('auto').describe('Leave as auto to infer from the description'),
+    schedule: z.string().max(120).optional().describe('Optional explicit schedule (e.g. "0 8 * * 1-5" or "every 2h")'),
+    url: z.string().max(1000).optional().describe('Optional URL to monitor for changes'),
+  }),
+  activity: (a) => ({ kind: 'working', text: `Creating automation${a.name ? ` "${a.name.slice(0, 32)}"` : ''}` }),
+  policy: (a): ToolPolicy => ({
+    risk: 'internal',
+    title: `Create automation: ${(a.name || a.description).slice(0, 60)}`,
+    detail: a.description.slice(0, 300),
+    payload: { name: a.name ?? null, kind: a.kind, schedule: a.schedule ?? null, url: a.url ?? null },
+  }),
+  handler: async (a, ctx) => {
+    const out = await createAutomationFromDescription({
+      description: a.description,
+      agentId: ctx.agent.id,
+      name: a.name,
+      kindHint: a.kind,
+      schedule: a.schedule,
+      url: a.url,
+    }, ctx.actor);
+    return { result: out };
+  },
+});
+
+defineTool({
+  name: 'list_automations',
+  description: 'List all active automations (scheduled routines, event triggers, web watchers, ongoing goals, and playbooks).',
+  schema: z.object({
+    include_other_agents: z.boolean().default(false),
+  }),
+  activity: () => ({ kind: 'working', text: 'Checking automations' }),
+  handler: async (a, ctx) => ({
+    result: await listAutomations(a.include_other_agents ? undefined : ctx.agent.id),
+  }),
+});
 
 defineTool({
   name: 'list_routines',

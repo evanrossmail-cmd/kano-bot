@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, FileText, Flag, ListPlus, Lock, Mic, Pencil, Phone, PhoneOff, Play, Plus, SmilePlus, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, Cpu, FileText, Flag, Globe, ListPlus, Lock, Mic, Pencil, Phone, PhoneOff, Play, Plus, Shield, SmilePlus, Square, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { Agent, Attachment, Chat, MessageBody, QueuedPrompt, Row, Task, ToolBody } from '@shared/types';
 import { AgentAvatar } from '../avatar/AgentAvatar';
@@ -916,6 +916,38 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
   const showStop = runningCount > 0 && !canSend;
   const inCall = useVoice((v) => isCallActive(v) && v.agentId === agent.id);
   const canCall = !shared && (chat.kind === 'main' || chat.kind === 'chat');
+  const [autonomyMode, setAutonomyMode] = useState<'ask' | 'workspace_auto' | 'full_auto' | null>(null);
+  const [autonomyBusy, setAutonomyBusy] = useState(false);
+
+  useEffect(() => {
+    if (shared || compact) return;
+    let alive = true;
+    void api.get<{ effective?: Record<string, { mode?: 'ask' | 'workspace_auto' | 'full_auto' }> }>('/autonomy')
+      .then((res) => { if (alive) setAutonomyMode(res.effective?.[agent.id]?.mode ?? 'ask'); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [agent.id, shared, compact]);
+
+  const cycleAutonomy = async () => {
+    if (autonomyBusy) return;
+    const order: Array<'ask' | 'workspace_auto' | 'full_auto'> = ['ask', 'workspace_auto', 'full_auto'];
+    const cur = autonomyMode ?? 'ask';
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    setAutonomyBusy(true);
+    setAutonomyMode(next);
+    try {
+      await api.put(`/autonomy/agents/${encodeURIComponent(agent.id)}`, { mode: next });
+    } catch (e) {
+      setAutonomyMode(cur);
+      setError(errorText(e));
+    } finally {
+      setAutonomyBusy(false);
+    }
+  };
+
+  const activeModel = chat.modelOverride?.model || agent.model || 'Select model';
+  const activeEffort = chat.modelOverride?.effort || agent.effort || 'medium';
+  const autonomyLabel = autonomyMode === 'full_auto' ? 'Full Auto' : autonomyMode === 'workspace_auto' ? 'Auto' : 'Ask';
 
   return (
     <div className="composer-area">
@@ -995,6 +1027,39 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
                   : <button type="button" className="composer__cta" onClick={() => void send()} disabled={!canSend || sending} aria-label="Send" title={runningCount ? 'Send (runs after current work)' : 'Send (Enter)'}>{sending ? <Spinner size={14} /> : <ArrowUp size={16} />}</button>}
           </div>
         </div>
+        {!shared && !compact && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '4px 10px 6px', borderTop: '1px solid var(--border-subtle, rgba(128,128,128,0.14))', fontSize: 11.5 }}>
+            <button
+              type="button"
+              onClick={() => useStore.getState().openModal({ kind: 'agent-settings', agentId: agent.id })}
+              title="Change model or reasoning effort"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px', border: '1px solid var(--border)', background: 'transparent', color: 'inherit', opacity: 0.85, cursor: 'pointer', fontSize: 11.5 }}
+            >
+              <Cpu size={11} />
+              <span>{activeModel}</span>
+              <span style={{ opacity: 0.6 }}>· {activeEffort}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void cycleAutonomy()}
+              disabled={autonomyBusy}
+              title="Click to switch autonomy preset (Ask → Auto → Full Auto)"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px', border: '1px solid var(--border)', background: 'transparent', color: 'inherit', opacity: 0.85, cursor: 'pointer', fontSize: 11.5 }}
+            >
+              <Shield size={11} />
+              <span>{autonomyLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => useStore.getState().setView('settings', 'browser')}
+              title="Sign in once to websites in Kano's persistent browser"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px', border: '1px solid var(--border)', background: 'transparent', color: 'inherit', opacity: 0.72, cursor: 'pointer', fontSize: 11.5 }}
+            >
+              <Globe size={11} />
+              <span>Browser Sign-In</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

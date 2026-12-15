@@ -5,6 +5,7 @@ import { useStore, type SettingsTab } from '../../store';
 import { HistoryView } from '../History';
 import { Knowledge } from '../Knowledge';
 import { AccountSettings } from './Account';
+import { BrowserSignInSettings } from './BrowserSignIn';
 import { ComputerSettings } from './Computer';
 import { ConnectedAppsSettings } from './ConnectedApps';
 import { CuratorSettings } from './Curator';
@@ -27,7 +28,7 @@ interface SubSection {
 }
 
 interface Pillar {
-  id: 'general' | 'autonomy' | 'models' | 'connections' | 'environment' | 'activity';
+  id: 'general' | 'models' | 'connections' | 'autonomy' | 'advanced';
   label: string;
   blurb: string;
   tabs: SubSection[];
@@ -36,40 +37,27 @@ interface Pillar {
 const PILLARS: Pillar[] = [
   {
     id: 'general',
-    label: 'General',
-    blurb: 'Sign-in, notifications, quiet hours, theme and appearance',
+    label: 'Account & Alerts',
+    blurb: 'Sign-in, iPhone & desktop notifications, quiet hours, and theme',
     tabs: [
       {
         id: 'account',
-        label: 'General & Account',
-        blurb: 'Sign-in, notifications, theme and appearance',
-        keywords: 'account sign in google passphrase notifications quiet hours theme dark light appearance timezone',
-      },
-    ],
-  },
-  {
-    id: 'autonomy',
-    label: 'Autonomy',
-    blurb: 'Always-allow presets, tool category toggles, standing rules and pause',
-    tabs: [
-      {
-        id: 'permissions',
-        label: 'Permissions & Autonomy',
-        blurb: 'Always-allow presets, tool toggles, pause and limits',
-        keywords: 'permissions autonomy approval ask workspace full auto pause stop standing rules deny allow categories',
+        label: 'Account & Notifications',
+        blurb: 'Sign-in, push notifications, quiet hours, theme and appearance',
+        keywords: 'account sign in google passphrase notifications apns push iphone quiet hours theme dark light appearance timezone',
       },
     ],
   },
   {
     id: 'models',
     label: 'Models & AI',
-    blurb: 'Link model providers, platform keys, two-model routing, and skill maintenance',
+    blurb: 'Link AI providers, automatic quota fallback, and platform keys',
     tabs: [
       {
         id: 'models',
-        label: 'Model Providers',
-        blurb: 'Link OpenAI, Anthropic, Gemini, OpenRouter, Codex and other AI providers',
-        keywords: 'models providers link connect openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in',
+        label: 'Model Providers & Fallback',
+        blurb: 'Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter and automatic quota fallback',
+        keywords: 'models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in',
       },
       {
         id: 'platform',
@@ -77,25 +65,19 @@ const PILLARS: Pillar[] = [
         blurb: 'Keys for connected apps, voice, memory, cloud computer and email',
         keywords: 'platform keys composio xai voice honcho orgo agentmail developer key',
       },
-      {
-        id: 'orchestrator',
-        label: 'Orchestrator',
-        blurb: 'Two-model Planner + Executor routing and cost savings',
-        keywords: 'orchestrator planner executor two model routing savings cheap fast',
-      },
-      {
-        id: 'curator',
-        label: 'Skill Curator',
-        blurb: 'Background skill maintenance, pruning, consolidation and rollback',
-        keywords: 'curator skills prune consolidate rollback maintenance hermes',
-      },
     ],
   },
   {
     id: 'connections',
-    label: 'Connections',
-    blurb: 'Apps, MCP servers, forged custom tools, and Keychain secrets',
+    label: 'Connections & Browser',
+    blurb: 'Sign in once to websites, connected apps, MCP servers, and Vault secrets',
     tabs: [
+      {
+        id: 'browser',
+        label: 'Browser Sign-In',
+        blurb: 'Sign into websites once so agents reuse your persistent browser sessions',
+        keywords: 'browser sign in login cookies 2fa persistent session chrome live interactive sites',
+      },
       {
         id: 'apps',
         label: 'Connected apps',
@@ -109,12 +91,6 @@ const PILLARS: Pillar[] = [
         keywords: 'mcp hub model context protocol stdio http server tools',
       },
       {
-        id: 'custom_tools',
-        label: 'Custom Tools',
-        blurb: 'Self-forged Python & Node tools with automatic secret scrubbing',
-        keywords: 'custom tools forge python node script sandbox tool builder',
-      },
-      {
         id: 'vault',
         label: 'Vault Secrets',
         blurb: 'Passwords, API keys, allowed hosts and Keychain credentials',
@@ -123,35 +99,16 @@ const PILLARS: Pillar[] = [
     ],
   },
   {
-    id: 'environment',
-    label: 'Environment',
-    blurb: 'Browser, macOS native apps, paired devices, SSH and Hermes runtime',
+    id: 'autonomy',
+    label: 'Autonomy & Usage',
+    blurb: 'Permissions, pause switch, spending caps, and undo history',
     tabs: [
       {
-        id: 'computer',
-        label: 'Computer & macOS',
-        blurb: 'Browser automation, Finder, Spotlight, Mail, Notes, Calendar & Reminders',
-        keywords: 'computer browser chrome macos native finder spotlight mail notes calendar reminders clipboard',
+        id: 'permissions',
+        label: 'Permissions & Autonomy',
+        blurb: 'Always-allow presets, tool toggles, pause and limits',
+        keywords: 'permissions autonomy approval ask workspace full auto pause stop standing rules deny allow categories',
       },
-      {
-        id: 'devices',
-        label: 'Devices & SSH',
-        blurb: 'Cross-device clients, Tailscale mesh and paired SSH machines',
-        keywords: 'devices tailscale mesh ssh remote machine phone mac linux',
-      },
-      {
-        id: 'runtime',
-        label: 'Runtime',
-        blurb: 'Hermes gateway, updates and diagnostics',
-        keywords: 'runtime hermes gateway updates logs diagnostics version restart',
-      },
-    ],
-  },
-  {
-    id: 'activity',
-    label: 'Activity',
-    blurb: 'Token usage, spending caps, and full undoable change history',
-    tabs: [
       {
         id: 'usage',
         label: 'Usage & Spend',
@@ -163,6 +120,49 @@ const PILLARS: Pillar[] = [
         label: 'History & Undo',
         blurb: 'Every change, who made it, and what can be undone',
         keywords: 'history audit log undo rollback changes activity',
+      },
+    ],
+  },
+  {
+    id: 'advanced',
+    label: 'Advanced',
+    blurb: 'Computer & macOS, paired devices, Orchestrator, Skill Curator, Custom Tools, Runtime',
+    tabs: [
+      {
+        id: 'computer',
+        label: 'Computer & macOS',
+        blurb: 'VM desktop, Finder, Spotlight, Mail, Notes, Calendar & Reminders',
+        keywords: 'computer vm macos native finder spotlight mail notes calendar reminders clipboard',
+      },
+      {
+        id: 'devices',
+        label: 'Devices & SSH',
+        blurb: 'Cross-device clients, Tailscale mesh and paired SSH machines',
+        keywords: 'devices tailscale mesh ssh remote machine phone mac linux',
+      },
+      {
+        id: 'orchestrator',
+        label: 'Orchestrator',
+        blurb: 'Two-model Planner + Executor routing and cost savings',
+        keywords: 'orchestrator planner executor two model routing savings cheap fast',
+      },
+      {
+        id: 'curator',
+        label: 'Skill Curator',
+        blurb: 'Background skill maintenance, pruning, consolidation and rollback',
+        keywords: 'curator skills prune consolidate rollback maintenance hermes',
+      },
+      {
+        id: 'custom_tools',
+        label: 'Custom Tools',
+        blurb: 'Self-forged Python & Node tools with automatic secret scrubbing',
+        keywords: 'custom tools forge python node script sandbox tool builder',
+      },
+      {
+        id: 'runtime',
+        label: 'Runtime',
+        blurb: 'Hermes gateway, updates and diagnostics',
+        keywords: 'runtime hermes gateway updates logs diagnostics version restart',
       },
     ],
   },
@@ -305,6 +305,7 @@ export function Settings({ onBack, narrow }: { onBack?: () => void; narrow: bool
           {activeSub?.id === 'account' && <AccountSettings />}
           {activeSub?.id === 'permissions' && <PermissionsSettings />}
           {activeSub?.id === 'models' && <ModelProvidersSettings />}
+          {activeSub?.id === 'browser' && <BrowserSignInSettings />}
           {activeSub?.id === 'platform' && <PlatformSettings />}
           {activeSub?.id === 'orchestrator' && <OrchestratorSettings />}
           {activeSub?.id === 'curator' && <CuratorSettings />}

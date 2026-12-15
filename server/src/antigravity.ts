@@ -365,6 +365,8 @@ export async function logoutAntigravity(): Promise<void> {
 const EAGER_KANO_TOOLS = [
   'list_agents',
   'ask_agent',
+  'create_automation',
+  'list_automations',
   'remember_fact',
   'recall_facts',
   'brain_recall',

@@ -571,6 +571,164 @@ export function browserStatus(): BrowserStatus {
   };
 }
 
+// ---------- Persistent "Sign in once" Interactive Live Browser ----------
+
+const OWNER_LIVE_ID = '__owner_live__';
+const LIVE_W = 1280;
+const LIVE_H = 800;
+
+export interface LiveBrowserFrame {
+  active: boolean;
+  url: string;
+  title: string;
+  width: number;
+  height: number;
+  dataUrl: string | null;
+}
+
+export interface SavedBrowserSite {
+  domain: string;
+  cookies: number;
+}
+
+async function captureLiveFrame(cdp: CdpClient, sessionId: string): Promise<LiveBrowserFrame> {
+  const meta = await evalJson<{ url: string; title: string }>(cdp, sessionId, '({ url: location.href, title: document.title || "" })').catch(() => ({ url: '', title: '' }));
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 72 }, sessionId);
+  return {
+    active: true,
+    url: meta.url,
+    title: meta.title,
+    width: LIVE_W,
+    height: LIVE_H,
+    dataUrl: `data:image/jpeg;base64,${shot.data}`,
+  };
+}
+
+export async function liveBrowserOpen(rawUrl?: string): Promise<LiveBrowserFrame> {
+  const { cdp, page } = await ensureAgentPage(OWNER_LIVE_ID);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: LIVE_W, height: LIVE_H, deviceScaleFactor: 1, mobile: false }, page.sessionId).catch(() => {});
+  if (rawUrl && rawUrl.trim()) {
+    const checked = isValidBrowserUrl(rawUrl);
+    if (!checked.ok) throw new Error(checked.error);
+    await cdp.send('Page.navigate', { url: checked.url }, page.sessionId);
+    await waitForLoad(cdp, page.sessionId, 12_000);
+  }
+  return captureLiveFrame(cdp, page.sessionId);
+}
+
+export async function liveBrowserFrame(): Promise<LiveBrowserFrame> {
+  if (!agentPages.has(OWNER_LIVE_ID) || !browserCdp?.isOpen) {
+    return { active: false, url: '', title: '', width: LIVE_W, height: LIVE_H, dataUrl: null };
+  }
+  const { cdp, page } = await ensureAgentPage(OWNER_LIVE_ID);
+  return captureLiveFrame(cdp, page.sessionId);
+}
+
+export type LiveBrowserInputEvent =
+  | { type: 'click'; x: number; y: number; button?: 'left' | 'right' }
+  | { type: 'wheel'; x: number; y: number; deltaX?: number; deltaY?: number }
+  | { type: 'text'; text: string }
+  | { type: 'key'; key: string }
+  | { type: 'back' | 'forward' | 'reload' };
+
+const SPECIAL_KEYS: Record<string, { code: string; keyCode: number }> = {
+  Enter: { code: 'Enter', keyCode: 13 },
+  Backspace: { code: 'Backspace', keyCode: 8 },
+  Tab: { code: 'Tab', keyCode: 9 },
+  Escape: { code: 'Escape', keyCode: 27 },
+  ArrowUp: { code: 'ArrowUp', keyCode: 38 },
+  ArrowDown: { code: 'ArrowDown', keyCode: 40 },
+  ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
+  ArrowRight: { code: 'ArrowRight', keyCode: 39 },
+  Space: { code: 'Space', keyCode: 32 },
+};
+
+export async function liveBrowserInput(ev: LiveBrowserInputEvent): Promise<LiveBrowserFrame> {
+  const { cdp, page } = await ensureAgentPage(OWNER_LIVE_ID);
+  if (ev.type === 'click') {
+    const x = Math.max(0, Math.min(LIVE_W, Math.round(ev.x)));
+    const y = Math.max(0, Math.min(LIVE_H, Math.round(ev.y)));
+    const button = ev.button === 'right' ? 'right' : 'left';
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' }, page.sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: 1 }, page.sessionId);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 }, page.sessionId);
+    await new Promise((r) => setTimeout(r, 220));
+  } else if (ev.type === 'wheel') {
+    const x = Math.max(0, Math.min(LIVE_W, Math.round(ev.x)));
+    const y = Math.max(0, Math.min(LIVE_H, Math.round(ev.y)));
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: Math.round(ev.deltaX ?? 0), deltaY: Math.round(ev.deltaY ?? 0) }, page.sessionId);
+    await new Promise((r) => setTimeout(r, 140));
+  } else if (ev.type === 'text') {
+    const txt = String(ev.text ?? '').slice(0, 1000);
+    if (txt) await cdp.send('Input.insertText', { text: txt }, page.sessionId);
+    await new Promise((r) => setTimeout(r, 120));
+  } else if (ev.type === 'key') {
+    const k = String(ev.key ?? 'Enter');
+    const info = SPECIAL_KEYS[k];
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: k === 'Space' ? ' ' : k,
+      code: info?.code ?? k,
+      windowsVirtualKeyCode: info?.keyCode ?? 0,
+      nativeVirtualKeyCode: info?.keyCode ?? 0,
+    }, page.sessionId);
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: k === 'Space' ? ' ' : k,
+      code: info?.code ?? k,
+      windowsVirtualKeyCode: info?.keyCode ?? 0,
+      nativeVirtualKeyCode: info?.keyCode ?? 0,
+    }, page.sessionId);
+    await new Promise((r) => setTimeout(r, 260));
+  } else if (ev.type === 'back') {
+    await evalJson(cdp, page.sessionId, 'history.back()').catch(() => {});
+    await new Promise((r) => setTimeout(r, 400));
+  } else if (ev.type === 'forward') {
+    await evalJson(cdp, page.sessionId, 'history.forward()').catch(() => {});
+    await new Promise((r) => setTimeout(r, 400));
+  } else if (ev.type === 'reload') {
+    await cdp.send('Page.reload', {}, page.sessionId);
+    await waitForLoad(cdp, page.sessionId, 10_000);
+  }
+  return captureLiveFrame(cdp, page.sessionId);
+}
+
+export async function liveBrowserClose(): Promise<{ closed: boolean }> {
+  return browserClose(OWNER_LIVE_ID);
+}
+
+export async function listBrowserSavedSites(): Promise<SavedBrowserSite[]> {
+  if (!findBrowserExecutable() && !configuredCdpUrl()) return [];
+  const { cdp, page } = await ensureAgentPage(OWNER_LIVE_ID);
+  const res = await cdp.send('Network.getAllCookies', {}, page.sessionId).catch(() => ({ cookies: [] }));
+  const counts = new Map<string, number>();
+  for (const ck of (res?.cookies ?? []) as Array<{ domain?: string }>) {
+    const dom = String(ck.domain ?? '').replace(/^\./, '').toLowerCase();
+    if (!dom || dom === 'localhost' || dom === '127.0.0.1') continue;
+    counts.set(dom, (counts.get(dom) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([domain, cookies]) => ({ domain, cookies }))
+    .sort((a, b) => b.cookies - a.cookies || a.domain.localeCompare(b.domain))
+    .slice(0, 60);
+}
+
+export async function clearBrowserSiteCookies(domain: string): Promise<{ cleared: number }> {
+  const target = domain.trim().replace(/^\./, '').toLowerCase();
+  if (!target) return { cleared: 0 };
+  const { cdp, page } = await ensureAgentPage(OWNER_LIVE_ID);
+  const res = await cdp.send('Network.getAllCookies', {}, page.sessionId).catch(() => ({ cookies: [] }));
+  let cleared = 0;
+  for (const ck of (res?.cookies ?? []) as Array<{ name?: string; domain?: string; path?: string }>) {
+    const dom = String(ck.domain ?? '').replace(/^\./, '').toLowerCase();
+    if (dom === target || dom.endsWith(`.${target}`)) {
+      await cdp.send('Network.deleteCookies', { name: ck.name, domain: ck.domain, path: ck.path }, page.sessionId).catch(() => {});
+      cleared++;
+    }
+  }
+  return { cleared };
+}
+
 export function shutdownBrowser() {
   if (idleReaper) { clearInterval(idleReaper); idleReaper = null; }
   agentPages.clear();
