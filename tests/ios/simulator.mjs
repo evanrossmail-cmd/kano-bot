@@ -7,6 +7,7 @@ import { Kano } from '../integration/harness.mjs';
 import { serveHTTPS } from './https.mjs';
 
 const developer = '/Applications/Xcode.app/Contents/Developer';
+const workspaceOnly = process.argv.includes('--workspace-only');
 if (!process.env.DEVELOPER_DIR && existsSync(developer)) process.env.DEVELOPER_DIR = developer;
 const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', maxBuffer: 4194304 }).trim();
 const { runtimes } = JSON.parse(sim('list', 'runtimes', '-j'));
@@ -71,6 +72,8 @@ try {
   const result = join(mkdtempSync(join(build, 'ui-')), 'Kano.xcresult');
   const code = await new Promise((done, fail) => {
     const child = spawn('xcodebuild', ['test', '-project', 'mobile/ios/Kano.xcodeproj', '-scheme', 'Kano',
+      '-jobs', '1',
+      ...(workspaceOnly ? ['-only-testing:KanoUITests/KanoUITests/testWorkspace'] : []),
       '-destination', 'platform=iOS Simulator,id=' + id, '-derivedDataPath', build,
       '-parallel-testing-enabled', 'NO', '-resultBundlePath', result], {
       stdio: 'inherit', timeout: 300000,
@@ -82,7 +85,7 @@ try {
   });
   if (code !== 0) throw Error('Kano UI tests failed. See ' + result);
   const summary = JSON.parse(execFileSync('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', result]));
-  if (summary.skippedTests || summary.passedTests < 2) throw Error('The full workspace test did not run. See ' + result);
+  if (summary.skippedTests || summary.passedTests < (workspaceOnly ? 1 : 2)) throw Error('The full workspace test did not run. See ' + result);
 } finally {
   proxy?.closeAllConnections();
   proxy?.close();

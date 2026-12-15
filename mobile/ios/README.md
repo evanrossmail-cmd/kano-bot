@@ -23,6 +23,8 @@ On macOS with the Swift toolchain, npm dependencies and the pinned Hermes instal
 
 With Xcode and an iOS Simulator runtime installed, run `npm run test:ios:simulator`. XCUITest launches Kano, enters the test address and passphrase, scrolls a long conversation, checks keyboard clearance, swipes the drawer open and closed, checks tile placement, opens the agent form, switches agents, sends a message, verifies that Keychain sign-in and the last chat survive a relaunch, and exercises the five rooms, settings, connected apps and agent workspace. Only a disposable simulator trusts the temporary certificate. The script deletes that simulator on exit. Xcode saves test screenshots in the result bundle under `mobile/ios/build/ui-*/Kano.xcresult`. Choose a model with `KANO_SIMULATOR_MODEL="iPhone 17"`. Running the tests directly in Xcode checks the connection form and skips the test that needs the temporary server.
 
+To run just the workspace test, including the sidebar gestures and reopening the drawer after Settings, use `npm run test:ios:simulator -- --workspace-only`. The runner uses one Xcode build job. Starting a disposable simulator can still briefly use multiple CPU cores.
+
 On a physical phone, check keyboard and picker behaviour, access to your workspace, and animation pacing. Drag the drawer partway and reverse direction, scroll up during a long reply, then tap the down arrow to return to the latest message. With Reduce Motion enabled, the drawer should fade and the working portrait should stay still.
 
 To regenerate character data after changing the web models, run `node_modules/.bin/tsx --tsconfig web/tsconfig.json desktop/macos/artwork.tsx mobile/ios/Kano/Characters`.

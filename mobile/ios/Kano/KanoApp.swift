@@ -126,6 +126,8 @@ struct PhoneWorkspace: View {
             if store.destination != id { store.destination = id }
         }
         .overlay(alignment: .top) { if store.page == nil { notice } }
+        // Keep sheet visibility from overriding the drawer's own accessibility state.
+        .accessibilityElement(children: .contain)
         .accessibilityHidden(store.page != nil)
         .onChange(of: store.page?.id) { _, page in if page != nil { sidebarOpen = false } }
         .onChange(of: store.workspaceOpen) { _, open in if open { sidebarOpen = false } }
@@ -222,6 +224,7 @@ private struct ConversationDrawer<Panel: View, Content: View>: View {
             ZStack(alignment: .leading) {
                 content
                     .allowsHitTesting(!isOpen && tracking != true)
+                    .accessibilityElement(children: .contain)
                     .accessibilityHidden(isOpen)
                 Color.black.opacity(0.18 * progress).ignoresSafeArea()
                     .allowsHitTesting(isOpen)
@@ -235,8 +238,9 @@ private struct ConversationDrawer<Panel: View, Content: View>: View {
                     .opacity(reducedMotion ? progress : 1)
                     .allowsHitTesting(isOpen && ready)
                     .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("conversation-drawer")
                     .accessibilityAction(.escape) { isOpen = false }
-                    .accessibilityHidden(!isOpen)
+                    .accessibilityHidden(!isOpen || !ready)
             }
             .contentShape(Rectangle())
             .simultaneousGesture(pan(width: width))
