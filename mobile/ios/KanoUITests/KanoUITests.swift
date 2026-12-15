@@ -82,27 +82,39 @@ final class KanoUITests: XCTestCase {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.46))
         edge.press(forDuration: 0.08, thenDragTo: middle)
         let create = app.buttons["New agent"]
-        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5), "An edge drag should reveal the drawer.")
+        // SwiftUI still exposes the chat behind the open drawer to accessibility hit tests, and the
+        // chat header's Workspace button lies under New agent. Treat the drawer as open when either
+        // of its top controls is hittable, and tap New agent by coordinate.
+        let search = app.buttons["Search conversations"]
+        func drawerOpen(timeout: TimeInterval = 5) -> Bool {
+            let deadline = Date().addingTimeInterval(timeout)
+            repeat {
+                if create.isHittable || search.isHittable { return true }
+                usleep(200_000)
+            } while Date() < deadline
+            return false
+        }
+        XCTAssertTrue(drawerOpen(), "An edge drag should reveal the drawer.")
         let regular = app.buttons["MOSS"].firstMatch
         XCTAssertTrue(regular.waitForExistence(timeout: 5))
         let row = regular.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         row.press(forDuration: 0.08, thenDragTo: row.withOffset(CGVector(dx: -215, dy: 0)))
-        XCTAssertFalse(create.exists && create.isHittable, "A left swipe should close the drawer.")
+        XCTAssertFalse(create.isHittable || search.isHittable, "A left swipe should close the drawer.")
         XCTAssertEqual(composer.value as? String, "Draft for Kano", "Closing the drawer must not select the row under the swipe.")
         XCTAssertTrue(app.buttons["Open Kano workspace"].exists)
         sidebar.tap()
-        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(drawerOpen())
         XCTAssertTrue(app.buttons["Goals"].exists)
         let pinned = app.buttons["SCOUT"].firstMatch
         XCTAssertTrue(regular.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(regular.frame.minY, pinned.frame.maxY, "Unpinned rows must start below the pinned grid.")
         capture("Sidebar")
-        create.tap()
+        create.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
         capture("New agent")
         app.buttons["Close new agent"].tap()
         XCTAssertTrue(app.textFields["Name"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(drawerOpen())
         app.buttons["SCOUT"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["This is your Main chat with Scout"].waitForExistence(timeout: 5))
         capture("Scout")
@@ -126,7 +138,7 @@ final class KanoUITests: XCTestCase {
         func openSidebar() {
             XCTAssertTrue(sidebar.wait(for: \.isHittable, toEqual: true, timeout: 5))
             sidebar.tap()
-            XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertTrue(drawerOpen())
         }
         for (name, control) in [("Goals", "New goal"), ("Feed", "Personalise"), ("Routines", "New routine"),
                                 ("Experiments", "New experiment"), ("Brain", "Overview")] {

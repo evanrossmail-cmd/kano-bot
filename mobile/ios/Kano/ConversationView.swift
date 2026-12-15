@@ -7,6 +7,8 @@ struct ConversationView: View {
     @Environment(WorkspaceStore.self) var store
     let id: String
     var covered = false
+    /// Shows the sidebar button at the start of the header on compact layouts, where the sidebar is a drawer.
+    var sidebarButton = false
     @State private var confirmingStop = false
     private var inspecting: Bool { store.workspaceOpen || store.page != nil }
     @State private var creating = false
@@ -53,6 +55,9 @@ struct ConversationView: View {
 
     @ViewBuilder private func header(_ chat: Workspace.Chat, _ agent: Workspace.Agent, _ live: Activity?) -> some View {
         HStack(spacing: 4) {
+            if sidebarButton {
+                SidebarButton { store.sidebarRequests += 1 }
+            }
             Button { store.workspaceOpen.toggle() } label: {
                 ChatHeading(title: chat.isGroup ? chat.title : agent.name, accent: agent.adaptiveAccent) {
                     ChatPortrait(chat: chat, agent: agent, size: 24, working: live?.state == "running" && !covered && !inspecting && !creating)
@@ -86,7 +91,7 @@ struct ConversationView: View {
             .frame(width: 44, height: 44).contentShape(Rectangle())
             .accessibilityLabel("Chat options")
         }
-        .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 1)
+        .padding(.leading, sidebarButton ? 2 : 14).padding(.trailing, 7).padding(.vertical, 1)
         if let live {
             HStack(spacing: 6) {
                 Rectangle().fill(live.state == "waiting" ? Color.orange : Color.green).frame(width: 6, height: 6)
@@ -100,6 +105,17 @@ struct ConversationView: View {
         Rectangle().fill(agent.hasCustomAccent ? agent.adaptiveAccent.opacity(0.28) : Color.primary.opacity(0.14)).frame(height: 1)
     }
 
+}
+
+struct SidebarButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label("Agents and conversations", systemImage: "sidebar.left")
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+    }
 }
 
 private struct EndPosition: PreferenceKey {

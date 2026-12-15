@@ -24,6 +24,8 @@ final class WorkspaceStore {
     var room: WorkspaceRoom?
     var page: PhonePage?
     var workspaceOpen = false
+    /// Bumped by the chat header's sidebar button; the compact layout opens its drawer in response.
+    var sidebarRequests = 0
     var appsTick = 0
     var contextTick = 0
 

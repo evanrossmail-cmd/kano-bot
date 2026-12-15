@@ -129,6 +129,7 @@ struct PhoneWorkspace: View {
         .accessibilityHidden(store.page != nil)
         .onChange(of: store.page?.id) { _, page in if page != nil { sidebarOpen = false } }
         .onChange(of: store.workspaceOpen) { _, open in if open { sidebarOpen = false } }
+        .onChange(of: store.sidebarRequests) { _, _ in sidebarOpen = true }
         .sheet(item: $store.page, onDismiss: { Task { await store.sync() } }) { page in
             VStack(spacing: 0) {
                 HStack {
@@ -184,17 +185,17 @@ struct PhoneWorkspace: View {
 
     private func detail(fixed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !fixed {
-                Button { sidebarOpen = true } label: {
-                    Label("Agents and conversations", systemImage: "sidebar.left")
-                        .padding(9).frame(minHeight: 44).contentShape(Rectangle())
-                }
-            }
             if let room = store.room {
+                if !fixed { SidebarButton { sidebarOpen = true } }
                 WorkspacePage(page: PhonePage(room.id)).id(room.id)
             } else if let selection {
-                ConversationView(id: selection, covered: !fixed && (sidebarReady || store.workspaceOpen)).id(selection)
+                ConversationView(
+                    id: selection,
+                    covered: !fixed && (sidebarReady || store.workspaceOpen),
+                    sidebarButton: !fixed
+                ).id(selection)
             } else {
+                if !fixed { SidebarButton { sidebarOpen = true } }
                 Text("Select an agent or conversation.").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
