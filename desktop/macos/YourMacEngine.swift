@@ -52,7 +52,16 @@ enum YourMacPermissions {
     }
     static func requestMicrophone() {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .notDetermined: AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        case .notDetermined:
+            // macOS can refuse without asking (for example, a stale grant from an older signature of this app);
+            // then the only place left to allow it is System Settings, so never leave the button doing nothing.
+            AVCaptureDevice.requestAccess(for: .audio) { granted in
+                Task { @MainActor in
+                    if !granted { YourMacPermissions.open("Privacy_Microphone") }
+                    YourMac.shared.refreshPermissions()
+                }
+            }
+        case .authorized: break
         default: open("Privacy_Microphone")
         }
     }
