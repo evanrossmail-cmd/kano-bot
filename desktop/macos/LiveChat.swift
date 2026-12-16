@@ -43,6 +43,7 @@ private enum SSEEvent: Decodable {
     case rows(chatId: String, rows: [Line])
     case queue(chatId: String, items: [QueuedPromptItem])
     case deviceAction(DeviceActionPayload)
+    case yourMac(deviceId: String, request: YourMacRequestDTO)
     case ui([String: Value]?)
     case live(Activity)
     case pause(Bool)
@@ -52,7 +53,7 @@ private enum SSEEvent: Decodable {
     case ignored
 
     private enum CodingKeys: String, CodingKey {
-        case type, chatId, rows, items, action, ui, state, paused, notification, what
+        case type, chatId, rows, items, action, ui, state, paused, notification, what, deviceId, request
     }
 
     init(from decoder: Decoder) throws {
@@ -73,6 +74,8 @@ private enum SSEEvent: Decodable {
         case "device_action":
             let action = try c.decode(DeviceActionPayload.self, forKey: .action)
             self = .deviceAction(action)
+        case "your_mac":
+            self = .yourMac(deviceId: try c.decode(String.self, forKey: .deviceId), request: try c.decode(YourMacRequestDTO.self, forKey: .request))
         case "ui":
             let ui = try c.decodeIfPresent([String: Value].self, forKey: .ui)
             self = .ui(ui)
@@ -208,6 +211,8 @@ extension Model {
                                 NSSound.beep()
                             }
                         }
+                    case .yourMac(let deviceId, let request):
+                        if deviceId == ClientDeviceIdentity.id { YourMac.shared.handle(request) }
                     case .ui(let ui):
                         if let theme = ui?["theme"]?.display.lowercased(),
                            ["system", "light", "dark"].contains(theme) {

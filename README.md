@@ -41,6 +41,10 @@ the agents' computer, connected apps, schedules and usage.
 - **Secrets that agents never see.** Keys live in the macOS Keychain. Agents can
   call an HTTPS API with a secret attached, limited to that secret's allowed
   hosts, without ever seeing its value.
+- **Your Mac.** Agents can see and work on any of your Macs that run the Kano app,
+  once you turn it on there. Their character flies to each spot before it clicks,
+  risky steps wait for your approval, and Esc twice stops them. Hold ⌃⌥Space to
+  talk. Inspired by [Freefall](https://github.com/walidboulanouar/freefall).
 - **Voice.** Live voice calls and voice memos.
 - **Usage.** Token and cost tracking per agent and per task.
 - **Cross-device chat.** Use the native Mac app, the web app or the SwiftUI
@@ -155,5 +159,7 @@ Kano Bot's own code is MIT-licensed ([LICENSE](LICENSE)).
   (MIT) runs every agent, installed unmodified.
 - The goals feature adapts the TELOS structure from
   [LifeOS](https://github.com/danielmiessler/LifeOS) by Daniel Miessler (MIT).
+- Your Mac rebuilds the design of [Freefall](https://github.com/walidboulanouar/freefall)
+  (MIT) inside Kano.
 
 Details and licence texts are in [docs/UPSTREAM.md](docs/UPSTREAM.md) and `licenses/`.

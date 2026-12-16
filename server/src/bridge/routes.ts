@@ -25,6 +25,7 @@ import './tools-present.js';
 import './tools-mcp.js';
 import './tools-browser.js';
 import './tools-macos.js';
+import './tools-your-mac.js';
 import './tools-playbooks.js';
 import './tools-files.js';
 import './tools-watchers.js';

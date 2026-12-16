@@ -79,13 +79,14 @@ struct Workspace: Decodable {
     }
 
     // Desktop lists agent tiles first in each section, then conversation tiles.
-    func sidebar(pinned: Bool, query: String = "", agentID: String? = nil) -> [Chat] {
+    /// Side chats (kind "chat") live in each agent's workspace panel; unpinned ones are listed here only with `sideChats` on or while searching.
+    func sidebar(pinned: Bool, query: String = "", agentID: String? = nil, sideChats: Bool = true) -> [Chat] {
         let all = conversations(agentID: agentID)
         let main = Dictionary(all.filter { $0.kind == "main" }.map { ($0.agentId, $0) }, uniquingKeysWith: { first, _ in first })
         let roster = pinned ? agents : agents.sorted { ($0.lastActivityAt ?? 0) > ($1.lastActivityAt ?? 0) }
         let tiles = roster.filter { $0.isPinned == pinned }.compactMap { main[$0.id] }
-        let others = all.filter { $0.kind != "main" && ($0.pinPosition != nil) == pinned }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let others = all.filter { $0.kind != "main" && ($0.pinPosition != nil) == pinned && (pinned || $0.kind != "chat" || sideChats || !term.isEmpty) }
         return (tiles + others).filter { chat in
             term.isEmpty || [chat.title, agent(chat.agentId)?.name, chat.lastPreview].compactMap { $0 }
                 .contains { $0.localizedCaseInsensitiveContains(term) }

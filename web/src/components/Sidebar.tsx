@@ -3,7 +3,7 @@ import { changePin, pinMenuItem } from '../lib/chatPins';
 // agents as avatar tiles, pinned ones first; shared conversations below; the four
 // sections in a compact block at the bottom; you and the global controls last.
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
-import { MessageCircle, ArrowLeft, ArrowRight, Blocks, Brain, Newspaper, Target, History, FlaskConical, MoreHorizontal, PanelRight, Pause, Pin, PinOff, Play, Plus, Search, Settings as Cog, Star } from 'lucide-react';
+import { MessageCircle, MessagesSquare, ArrowLeft, ArrowRight, Blocks, Brain, Newspaper, Target, History, FlaskConical, MoreHorizontal, PanelRight, Pause, Pin, PinOff, Play, Plus, Search, Settings as Cog, Star } from 'lucide-react';
 import type { Agent, Chat } from '@shared/types';
 import { GroupAvatar } from '../avatar/Avatar';
 import { api, errorText } from '../lib/api';
@@ -101,7 +101,11 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
   const pins = useMemo(() => Array.from(new Map(Object.values(chats).flat()
     .filter(c => !c.archived && c.pinPosition != null && agents.some(a => a.id === c.agentId))
     .map(c => [c.id, c])).values()).sort((a,b) => a.pinPosition! - b.pinPosition!), [chats, agents]);
-  const convos = useMemo(() => [...sharedChats(chats).filter(c => c.kind === 'group'), ...Object.values(chats).flat().filter(c => c.kind === 'chat' && !c.archived)].filter(c => c.pinPosition == null).sort((a,b) => b.lastActivityAt - a.lastActivityAt), [chats]);
+  // Side chats live in each agent's right panel. The sidebar lists them only when you ask it to (pinned ones always show).
+  const [showSideChats, setShowSideChats] = useState(() => localStorage.getItem('kano.sidebar.sideChats') === '1');
+  const toggleSideChats = () => setShowSideChats((on) => { localStorage.setItem('kano.sidebar.sideChats', on ? '0' : '1'); return !on; });
+  const sideChats = useMemo(() => Object.values(chats).flat().filter(c => c.kind === 'chat' && !c.archived && c.pinPosition == null), [chats]);
+  const convos = useMemo(() => [...sharedChats(chats).filter(c => c.kind === 'group' && c.pinPosition == null), ...(showSideChats ? sideChats : [])].sort((a,b) => b.lastActivityAt - a.lastActivityAt), [chats, sideChats, showSideChats]);
   const showChatMenu = (c:Chat, e:MouseEvent<HTMLElement>) => {
     e.preventDefault(); e.stopPropagation();
     setChatMenu({ chat: c, anchor: anchorFromEvent(e) });
@@ -253,6 +257,7 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
         </div>
         <div className="sidebar__label">
           <span>Agents and conversations</span>
+          {sideChats.length > 0 && <button type="button" className={`sidebar__label-btn${showSideChats ? ' is-on' : ''}`} aria-pressed={showSideChats} aria-label={showSideChats ? 'Hide side chats' : 'Show side chats'} title={showSideChats ? 'Hide side chats' : 'Show side chats'} onClick={toggleSideChats}><MessagesSquare size={14} /></button>}
           <button type="button" className="sidebar__label-btn" aria-label="New group chat" title="New group chat" onClick={() => { const a = agents.find(x => x.id === selected) ?? agents.find(x => x.isMain) ?? agents[0]; if (a) openModal({ kind: 'new-group', agentId: a.id }); }}><Plus size={14} /></button>
         </div>
         <div className="atiles atiles--rows" role="list" aria-label="Other agents and conversations">

@@ -12,6 +12,7 @@ struct WorkspaceView: View {
     @State private var agentID: String?
     @State private var newChatAgentID: String?
     @State private var query = ""
+    @AppStorage("kano.sidebar.sideChats") private var showSideChats = false
     @FocusState private var searchFocused: Bool
     @State private var hits: [MessageHit] = []
     @State private var searchError = false
@@ -69,7 +70,7 @@ struct WorkspaceView: View {
             }
             ScrollView {
                 let pins = workspace.sidebar(pinned: true, query: query, agentID: agentID)
-                let rest = workspace.sidebar(pinned: false, query: query, agentID: agentID)
+                let rest = workspace.sidebar(pinned: false, query: query, agentID: agentID, sideChats: showSideChats)
                 VStack(alignment: .leading, spacing: 0) {
                     section(pins, pinned: true)
                     section(rest, pinned: false)
@@ -145,6 +146,11 @@ struct WorkspaceView: View {
             HStack(spacing: 0) {
                 SectionLabel(pinned ? "Pinned" : "Agents and conversations")
                 Spacer(minLength: 0)
+                if !pinned && workspace.conversations(agentID: agentID).contains(where: { $0.kind == "chat" && $0.pinPosition == nil }) {
+                    Button { showSideChats.toggle() } label: {
+                        Image(systemName: showSideChats ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right").frame(width: 34, height: 30).contentShape(Rectangle())
+                    }.accessibilityLabel(showSideChats ? "Hide side chats" : "Show side chats")
+                }
                 if !pinned {
                     Button { panel = .group } label: {
                         Image(systemName: "plus").frame(width: 34, height: 30).contentShape(Rectangle())

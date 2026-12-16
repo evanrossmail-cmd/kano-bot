@@ -85,6 +85,10 @@ struct Smoke {
         guard store.workspace?.sidebar(pinned: false).contains(where: { $0.id == id }) == true else {
             throw Failure(reason: "Unpin failed")
         }
+        guard store.workspace?.sidebar(pinned: false, sideChats: false).contains(where: { $0.id == id }) == false,
+              store.workspace?.sidebar(pinned: false, query: "phone client", sideChats: false).first?.id == id else {
+            throw Failure(reason: "An unpinned side chat must stay out of the sidebar unless shown or searched for")
+        }
         let scout = try await store.createAgent(fields: ["name": "Scout", "role": "Research"], pinned: false)
         guard let otherMain = store.workspace?.chats[scout.id]?.first(where: { $0.kind == "main" }) else {
             throw Failure(reason: "Missing secondary agent")

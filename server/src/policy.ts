@@ -122,7 +122,7 @@ export function autonomyState(agentIds: string[]): AutonomyState {
 export function toolCategory(tool: string): ToolCategory {
   const t = tool.toLowerCase();
   if (t === 'terminal' || t === 'bash' || t === 'shell' || t === 'code_execution' || t.startsWith('execute_') || t === 'device_exec' || t.startsWith('sandbox_') || t.startsWith('forge_')) return 'terminal';
-  if (t.startsWith('computer_') || t === 'computer_use' || t.startsWith('browser') || t === 'device_handoff' || t === 'devices_list' || t.startsWith('mac_clipboard_') || t === 'mac_active_context') return 'computer';
+  if (t.startsWith('computer_') || t.startsWith('your_mac_') || t === 'computer_use' || t.startsWith('browser') || t === 'device_handoff' || t === 'devices_list' || t.startsWith('mac_clipboard_') || t === 'mac_active_context') return 'computer';
   if (t.startsWith('vault_') || t.startsWith('memory_') || t.startsWith('brain_') || t.includes('remember') || t.includes('forget') || t.includes('recall') || t === 'find_vault_login' || t === 'get_owner_profile' || t === 'list_secrets') return 'vault';
   if (t.includes('file') || t === 'patch' || t.startsWith('edit_') || t.startsWith('write_') || t.startsWith('read_') || t === 'inspect_attachment' || t === 'export_file' || t.startsWith('mac_finder_') || t.startsWith('mac_spotlight_') || t === 'local_watch_manage') return 'files';
   if (t.startsWith('mcp_') || t.startsWith('mac_') || t.includes('playbook') || t === 'generate_image') return 'apps';

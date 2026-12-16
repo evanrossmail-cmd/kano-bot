@@ -58,11 +58,14 @@ import { startProactiveEngine, stopProactiveEngine } from './proactive/pulse.js'
 import { startLocalWatchers, stopLocalWatchers } from './proactive/local-watchers.js';
 import { recoverStagedActions } from './proactive/staged.js';
 import { requireOwner } from './auth.js';
+import { setYourMacFirstEnableHook } from './your-mac.js';
 
 if (!desSelfTest()) throw new Error('DES self-test failed');
 if (!getSetting<string | null>('installId', null)) setSetting('installId', token(6));
 
 setToolSchemaProvider(toolSchemasFor);
+// The first Mac switched on gives every agent the your_mac_* tools.
+setYourMacFirstEnableHook(() => { void provisionAll().catch((e: any) => log.warn('your-mac', `reprovision: ${e?.message ?? e}`)); });
 setSecretEnvProvider(secretEnvFor);
 registerHealthCheck('honcho', async () => { const h = await honchoHealth(); if (!h.ok) throw new Error(h.detail); return h.detail; });
 initGroups();

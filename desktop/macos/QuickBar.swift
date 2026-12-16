@@ -207,7 +207,13 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
 
     private func registerGlobalHotKey() {
         var eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let handler: EventHandlerUPP = { _, _, _ in
+        let handler: EventHandlerUPP = { _, event, _ in
+            // Other Kano hotkeys (push to talk) share this event target; only answer our own.
+            var id = EventHotKeyID()
+            if let event {
+                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+                if id.signature != 0x4B414E4F { return OSStatus(eventNotHandledErr) }
+            }
             Task { @MainActor in
                 KanoQuickBar.shared.toggle()
             }

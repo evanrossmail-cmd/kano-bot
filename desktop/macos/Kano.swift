@@ -49,6 +49,7 @@ struct Line: Decodable, Identifiable {
         let elicitationId,serverId,server,tool,message,mode,url,appId,revises,statusMessage,resultPreview,agentId,baseHash:String?
         let fields:[Value]?; let startedAt,updatedAt:Double?
         let lines:[Value]?; let elevates:Bool?; let tab:String?
+        let runId:String?
     }
     let createdAt:Double
     let updatedSeq: Int
@@ -1105,6 +1106,7 @@ struct WorkList: View {
     @State private var addingPlaybook = false
     @State private var convertingRoutine: Item?
     @State private var routineMenuId: String?
+    @State private var deletingRoutine: Item?
 
     private func isPollingRoutine(_ item: Item) -> Bool {
         if let hint = item.pollingHint {
@@ -1194,6 +1196,8 @@ struct WorkList: View {
                         runRequest("routines/\(item.id)?agentId=\(agent)", ["continuity": item.continuity != true], method: "PATCH")
                     }
                     PanelAction("Switch to event trigger") { convertingRoutine = item }
+                    PanelAction.divider
+                    PanelAction("Delete routine", role: .destructive) { deletingRoutine = item }
                 }
                 .disabled(operating)
             }
@@ -1383,6 +1387,14 @@ struct WorkList: View {
             }.padding(20).frame(width:460)
         }
         .sheet(item:$adoptTarget) { target in AdoptReview(experiment:target.experiment,variant:target.variant,saved:{ _ = await load() }) }
+        .alert("Delete \(deletingRoutine?.name ?? "this routine")?", isPresented: Binding(get: { deletingRoutine != nil }, set: { if !$0 { deletingRoutine = nil } }), presenting: deletingRoutine) { item in
+            Button("Cancel", role: .cancel) { deletingRoutine = nil }
+            Button("Delete", role: .destructive) {
+                deletingRoutine = nil
+                if focusedItem?.id == item.id { focusedItem = nil }
+                if let agent = item.agentId { runRequest("routines/\(item.id)?agentId=\(agent)", method: "DELETE") }
+            }
+        } message: { _ in Text("Its schedule stops and it won't run again. Past results stay in the agent's Main chat.") }
         .sheet(item:$convertingRoutine) { item in
             if let agentId = item.agentId {
                 ConvertRoutineSheet(item: item, agentId: agentId) {
@@ -1422,6 +1434,8 @@ struct Root: View {
     @State private var search = ""
     @State private var settingsSheet: SettingsSheetTarget?
     @AppStorage("kano.sidebar.width") private var sidebarWidth = 296.0
+    /// Side chats live in each agent's right panel; the sidebar lists them only when this is on (pinned ones always show).
+    @AppStorage("kano.sidebar.sideChats") private var showSideChats = false
     @State private var draggingWidth:Double?
     @State private var hoveringDivider = false
     @State private var searchExpanded = false
@@ -1568,13 +1582,18 @@ struct Root: View {
                             ForEach([true,false], id: \.self) { pinned in
                                 VStack(alignment: .leading) {
                                     HStack { Text(pinned ? "# Pinned" : "# Agents and conversations").accessibilityLabel(pinned ? "Pinned" : "Agents and conversations").font(.system(size:12,weight:.medium)).foregroundStyle(.secondary); Spacer()
+                                        if !pinned && chats.contains(where: { $0.kind == "chat" && $0.pinPosition == nil }) {
+                                            Button { showSideChats.toggle() } label: {
+                                                Image(systemName: showSideChats ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right").frame(width:24,height:24).contentShape(Rectangle())
+                                            }.help(showSideChats ? "Hide side chats" : "Show side chats").accessibilityLabel(showSideChats ? "Hide side chats" : "Show side chats").buttonStyle(.plain).contentShape(Rectangle())
+                                        }
                                         if !pinned { Button { group = true } label: { Image(systemName:"plus").frame(width:24,height:24).contentShape(Rectangle()) }.help("New group chat").buttonStyle(.plain).contentShape(Rectangle()) }
                                     }
                                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: pinned ? (width < 230 ? 2 : 3) : 1)) {
                                         ForEach((pinned ? space.agents : space.agents.sorted { ($0.lastActivityAt ?? 0) > ($1.lastActivityAt ?? 0) }).filter { ($0.pinned || $0.isMain) == pinned && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { agent in
                                             if let chat = chats.first(where: { $0.agentId == agent.id && $0.kind == "main" }) { tile(chat,agent,true) }
                                         }
-                                        ForEach((pinned ? pins : chats.filter { ["group","chat"].contains($0.kind) && $0.pinPosition == nil }.sorted { ($0.lastActivityAt ?? 0) > ($1.lastActivityAt ?? 0) }).filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { chat in
+                                        ForEach((pinned ? pins : chats.filter { ($0.kind == "group" || ($0.kind == "chat" && (showSideChats || !search.isEmpty))) && $0.pinPosition == nil }.sorted { ($0.lastActivityAt ?? 0) > ($1.lastActivityAt ?? 0) }).filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { chat in
                                             if let agent = space.agents.first(where: { $0.id == chat.agentId }) { tile(chat,agent,false) }
                                         }
                                     }
@@ -1791,6 +1810,7 @@ struct Root: View {
             #if !NATIVE_TEST
             KanoNotificationCenter.shared.configure(model: model)
             KanoQuickBar.shared.configure(model: model)
+            YourMac.shared.configure(model: model)
             #endif
         }
         .onOpenURL { url in

@@ -228,6 +228,7 @@ Bot, each agent's model provider (held by Hermes), and each connected app accoun
 |---|---|---|
 | The agents' computer (default) | One machine shared by your agents; each active agent has its own desktop, folder and browser profile on it | Set up only by you, never silently; a limit on desktops queues work instead of starting another machine |
 | A folder on this Mac | Hermes's terminal and file tools, working directory set to the agent's workspace | Off by default; needs an explicit confirmation per agent |
+| Your Mac | The screen and apps of any Mac running the Kano app, through `your_mac_*` tools | Off until you turn it on in Kano on that Mac; see below |
 | Nowhere | Chat, web and connected apps only | |
 
 ### Two backends, one interface
@@ -278,13 +279,47 @@ security boundary.
 
 Local execution (the second row of the table above) runs as your macOS user; file
 tools are kept to the workspace folder and outside paths are refused, but a shell
-command is not a sandbox. Agents are never given control of this Mac's own desktop.
+command is not a sandbox. Agents are never given control of the Kano host's own desktop, except
+through Your Mac when you turn it on there.
 
 **Take control.** Input ownership of a desktop is exclusive and decided on the
 server: the screen relay drops keyboard, pointer and clipboard messages unless you
 hold control, and an agent's computer actions wait until you hand back. Two runs
 of the same agent cannot drive its desktop at once either; the second waits. The
 browser never receives the VNC password.
+
+### Your Mac
+
+Agents can look at, and work on, the owner's own Macs: any Mac running the Kano app. It is off until
+it is turned on in Kano on that Mac (Settings → Your Mac). The switch, the mode and the macOS
+permissions stay on that Mac; the server only hears what the Mac reports (`POST /api/your-mac/status`
+every minute), so neither the server nor an agent can turn it on. Agents are not offered the tools
+until some Mac has been switched on.
+
+- **Path.** A `your_mac_*` tool call reaches the server like any Kano tool. `server/src/your-mac.ts`
+  picks the Mac (the one named, else the one the message came from, else the only one ready) and sends
+  the request over the live event stream that Mac's app already holds. The app does it and posts the
+  answer to `POST /api/your-mac/result`. A Mac that is closed, asleep or switched off is reported as
+  such instead of waited on.
+- **On the Mac** (`desktop/macos/YourMac*.swift`). Screenshots of the main display with
+  ScreenCaptureKit, scaled to at most 1440 pixels wide; controls from the Accessibility tree with
+  short-lived ids; input through Accessibility first and posted events second. Look only refuses every
+  action. Background presses and types through Accessibility and sends events to the target app only, so
+  the pointer stays put. Drive uses the real mouse and keyboard and refuses to act for a moment after
+  the owner touches either.
+- **Approvals.** Before a click, typed text or key, the server asks the Mac what is there (the
+  control's name, its app, whether it is a password field) and rates the step: sending, deleting,
+  paying and anything to do with passwords are risky, everything else is ordinary computer work. Kano's
+  usual permission engine then decides, so standing rules and autonomy presets apply (facets: `mac`,
+  `app`, `action`). The approval is bound to the exact step.
+- **What the Mac refuses.** Typing into a password field or a password manager, under any approval.
+- **Stopping.** Esc twice on the Mac answers everything waiting, refuses new requests for 15 seconds
+  and stops the runs that worked on that Mac (`POST /api/your-mac/stop`).
+- **Companion.** The agent's own character flies to the spot before each action, in a click-through
+  window that is left out of every screenshot.
+- **Talk.** Holding ⌃⌥Space records; letting go transcribes with Kano's speech-to-text and sends the
+  words to the chosen agent (`POST /api/your-mac/talk`) with the instruction to do it on that Mac. The
+  answer appears next to the character.
 
 ## Secrets
 

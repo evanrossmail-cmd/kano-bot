@@ -41,7 +41,13 @@ pid_mermaid=$!
 pid_icons=$!
 cp desktop/macos/Info.plist "$app/Contents/"
 wait "$pid_swift" "$pid_art" "$pid_msg" "$pid_mermaid" "$pid_icons"
-codesign --force --sign - "$app"
+# A stable local identity keeps macOS permissions (Screen Recording, Accessibility for Your Mac) across
+# reinstalls; an ad-hoc signature changes every build and macOS quietly drops them. KANO_ADHOC_SIGN=1 skips it.
+signed=""
+if [[ "${KANO_ADHOC_SIGN:-}" != "1" ]] && identity=$(scripts/kano-signing-identity.sh); then
+  if codesign --force --sign "$identity" --keychain "$HOME/Library/Keychains/kano-signing.keychain-db" "$app" 2>/dev/null; then signed="$identity"; fi
+fi
+if [[ -z "$signed" ]]; then codesign --force --sign - "$app"; fi
 codesign --verify --strict "$app"
 if [[ -e "$destination" ]]; then mv "$destination" "$stage/previous.app"; fi
 mv "$app" "$destination"

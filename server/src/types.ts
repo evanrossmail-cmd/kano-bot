@@ -587,6 +587,30 @@ export interface NotificationPreferences {
 
 export interface SearchHit { chatId: string; agentId: string; seq: number; text: string; createdAt: number; chatTitle: string; role: string }
 
+// ---------- Your Mac: agents working on the owner's own Macs through the Kano app ----------
+export type YourMacMode = 'look' | 'background' | 'drive';
+export interface YourMacStatus {
+  deviceId: string;
+  name: string;
+  /** Switched on in the Kano app on that Mac. Only that Mac can change it. */
+  enabled: boolean;
+  mode: YourMacMode;
+  permissions: { screen: boolean; accessibility: boolean; microphone: boolean };
+  display: { width: number; height: number } | null;
+  frontApp: string | null;
+  talkAgentId: string | null;
+  appVersion: string | null;
+  lastSeenAt: number;
+}
+export interface YourMacRequest {
+  id: string;
+  op: 'look' | 'find' | 'act' | 'point' | 'describe';
+  args: Record<string, unknown>;
+  agent: { id: string; name: string; avatarShape: string; avatarColor: string } | null;
+  chatId: string | null;
+  label: string | null;
+}
+
 /** Server-sent events on GET /api/events */
 export type ServerEvent =
   | { type: 'hello'; serverTime: number; bootId: string }
@@ -594,6 +618,7 @@ export type ServerEvent =
   | { type: 'live'; state: LiveState }
   | { type: 'queue'; chatId: string; items: QueuedPrompt[] }
   | { type: 'device_action'; action: DeviceActionEvent }
+  | { type: 'your_mac'; deviceId: string; request: YourMacRequest }
   | { type: 'notification'; notification: Notification }
   | { type: 'ui'; ui: Record<string, unknown> }
   | { type: 'roster' }

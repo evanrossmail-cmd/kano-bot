@@ -1,6 +1,6 @@
 # Upstream sources and licences
 
-Kano Bot is built on three upstream projects. Their licence texts and notices are
+Kano Bot is built on four upstream projects. Their licence texts and notices are
 kept in `licenses/`. Reference clones used during development live in `.upstream/`
 (not committed).
 
@@ -9,6 +9,7 @@ kept in `licenses/`. Reference clones used during development live in `.upstream
 | [nickvasilescu/grokbot-clone](https://github.com/nickvasilescu/grokbot-clone) | `7ee6a7ed8464311dbb467bb9ee7c76d9286e56be` (9 Nov 2026) | MIT for the code | The starting application |
 | [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) | `3b421578588243f920886e6fe79a6faa87ea026e`, tag `v0.23.1` (9 Nov 2026) | MIT | The runtime for every agent, installed unmodified |
 | [danielmiessler/LifeOS](https://github.com/danielmiessler/LifeOS) | `94bd8f25a2d4375f7e98be17b3a87acee3691be5` | MIT | The TELOS planning structure behind the LifeOS review |
+| [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) | `4367cb87f6538fa871664f6d35cdc65d4464c33f` (16 Dec 2026) | MIT | The design behind Your Mac: agents working on the owner's own Macs |
 
 ## grokbot-clone (MIT)
 
@@ -45,6 +46,27 @@ is downloaded only if you press **Install plugin** in Settings → Memory.
 (`LifeOS/install/USER/TELOS/TELOS.md`) for the `lifeos_review` tool. Nothing else
 is taken: the Pulse dashboard, installer and skill catalogue are not used. See
 [LIFEOS.md](LIFEOS.md).
+
+## Freefall (MIT)
+
+Freefall is a voice and screen agent for macOS. Kano did not vendor it: it has no Python brain, MCP
+server or separate menu-bar app here. Your Mac rebuilds its ideas inside Kano, with Kano's agents
+(through Hermes) doing the planning:
+
+- Look first, then act one step at a time, with a fresh screenshot after each step.
+- Find controls in the Accessibility tree before falling back to raw coordinates, and press them
+  through Accessibility in Background mode so the owner's pointer never moves
+  (`desktop/macos/YourMacEngine.swift`, after `app/Sources/FreefallClient/AX.swift` and `Executor.swift`).
+- Look only, Background and Drive modes; touching the mouse or keyboard takes over in Drive.
+- A companion that flies to where it is about to act. Kano draws the agent's own character instead.
+- Ask before sending, deleting, paying or anything to do with passwords (`classifyMacAction` in
+  `server/src/your-mac.ts`, mapped onto Kano's existing approval engine), never read or type into
+  password fields, and Esc twice stops everything.
+- Push to talk while holding a hotkey.
+- A stable local signing identity so macOS permissions survive reinstalls
+  (`scripts/kano-signing-identity.sh`, adapted from `app/scripts/local-identity.sh`).
+
+The licence text is in `licenses/freefall/LICENSE`.
 
 ## Formerly: bops
 

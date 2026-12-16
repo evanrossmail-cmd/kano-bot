@@ -146,6 +146,14 @@ private let nativeSettingsPillars: [SettingsPillar] = [
         ]
     ),
     SettingsPillar(
+        id: "yourmac",
+        label: "Your Mac",
+        subtitle: "Let agents see this Mac's screen and work in its apps",
+        items: [
+            SettingsSubItem(tab: "Your Mac", label: "Your Mac", subtitle: "Agents see this Mac's screen and work in its apps, with push to talk", keywords: "your mac this mac screen control click type accessibility screen recording push to talk voice freefall drive background companion"),
+        ]
+    ),
+    SettingsPillar(
         id: "connections",
         label: "Connections & Browser",
         subtitle: "Sign in once to websites, connected apps, MCP servers, and secrets",
@@ -317,6 +325,7 @@ struct NativeSettings: View {
             }.padding(2).padding(.bottom, 28)
         }
         case "Devices": DevicesSettingsView()
+        case "Your Mac": YourMacSettingsView()
         case "Account": AccountPanel()
         default: Administration(section:tab).id(tab)
         }

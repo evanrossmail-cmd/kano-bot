@@ -6,6 +6,16 @@ Open **Kano Bot** in your home Applications folder (`~/Applications/Kano Bot.app
 
 Run `scripts/install-mac-app.sh` from the project, then reopen Kano Bot. The script builds and verifies the replacement bundle before swapping it into `~/Applications`. It does not delete the service database, Keychain items, Hermes workspaces, computer disks or app preferences. An existing signed-in owner can use the same account. Installing the client does not install updates to the service; see [Operations](OPERATIONS.md) when the service itself changes.
 
+## Your Mac
+
+Settings → Your Mac lets agents see this Mac's screen and work in its apps. Turn it on, pick a mode and
+allow Screen Recording and Accessibility (and the microphone for push to talk). macOS applies Screen
+Recording only after Kano is reopened. The install script signs the app with a local identity
+(`scripts/kano-signing-identity.sh`, created on first install in its own keychain) so these permissions
+survive reinstalls; with `KANO_ADHOC_SIGN=1` it signs ad hoc as before, and macOS then drops the
+permissions at every install. Hold ⌃⌥Space to talk; press Esc twice to stop. Each Mac is turned on
+separately, in Kano on that Mac.
+
 ## Reproducing the checks
 
 On the configured Mac, run `npm run test:native`. It launches a separate test app with a separate bundle ID, starts a temporary local Kano instance, and uses the installed Hermes harness with a scripted model. Its account, messages and documents are test data. A small RFB server supplies known pixel values and records input to check native desktop control and read-only mode. It never uses an owner's desktop or sends mail from their accounts.

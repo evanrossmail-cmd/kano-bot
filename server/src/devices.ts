@@ -12,6 +12,7 @@ import { workspaceDir } from './hermes/profiles.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { notify } from './notifications.js';
+import { YOUR_MAC_GUIDANCE, yourMacEverEnabled, yourMacPromptLine } from './your-mac.js';
 import type {
   Agent,
   ConnectedClient,
@@ -783,6 +784,9 @@ export function devicesPromptSummary(originDevice?: string | null): string {
     lines.push('Paired remote machines (SSH / Tailscale):');
     for (const d of remoteDevices) lines.push(pairedLine(d, true));
   } else lines.push(NO_PAIRED);
+  const macs = yourMacPromptLine();
+  if (macs) lines.push(macs);
+  if (yourMacEverEnabled()) lines.push(YOUR_MAC_GUIDANCE);
   lines.push(...DEVICE_TOOLS_GUIDANCE, '</devices>');
   return lines.join('\n');
 }
@@ -799,10 +803,13 @@ export function devicesPromptParts(originDevice?: string | null): { stable: stri
     stable.push('Paired remote machines (SSH / Tailscale):');
     for (const d of remoteDevices) stable.push(pairedLine(d, false));
   } else stable.push(NO_PAIRED);
+  if (yourMacEverEnabled()) stable.push(YOUR_MAC_GUIDANCE);
   stable.push(...DEVICE_TOOLS_GUIDANCE, '</devices>');
   const live: string[] = [];
   if (originDevice) live.push(`Current message came from: ${originDevice}`);
   live.push(onlineLine(listConnectedClients()));
   if (remoteDevices.length) live.push(`Paired machine status: ${remoteDevices.map((d) => `${d.name} ${d.lastStatus}`).join(', ')}`);
+  const macs = yourMacPromptLine();
+  if (macs) live.push(macs);
   return { stable: stable.join('\n'), live: live.join('\n') };
 }
