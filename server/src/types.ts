@@ -198,6 +198,16 @@ export type CardBody =
       type: 'card'; card: 'instructions_draft'; draftId: string; agentId: string;
       summary: string; text: string; baseHash: string; status: 'pending' | 'applied' | 'discarded';
     }
+  | {
+      /** A change to Kano's settings that an agent proposed; nothing changes until the owner applies it. */
+      type: 'card'; card: 'settings_change'; proposalId: string; agentId: string;
+      title: string; summary: string; change: SettingsChange; lines: SettingsChangeLine[];
+      /** True when applying it lets an agent do more without asking, or reach more. */
+      elevates: boolean; tab: SettingsChangeTab;
+      /** Which setting it changes; a newer proposal for the same key replaces a pending one. */
+      key: string;
+      status: 'pending' | 'applied' | 'discarded'; settledAt?: number;
+    }
   | { type: 'card'; card: 'setup'; need: 'model' | 'computer' | 'orgo' | 'composio' | 'xai' | 'honcho'; title: string; detail: string }
   | {
       type: 'card'; card: 'staged_action'; actionId: string;
@@ -428,12 +438,25 @@ export interface DocumentMeta {
   id: string; agentId: string | null; title: string; kind: DocumentKind; mime: string; version: number; size: number;
   createdAt: number; updatedAt: number; updatedBy: string;
 }
+// ---------- settings changes an agent proposes ----------
+export type SettingsChangeTab = 'permissions' | 'models' | 'apps' | 'mcp' | 'usage' | 'account';
+export interface SettingsChangeLine { label: string; before: string; after: string }
+/** Every reference to an agent is resolved to its id before the card is written. */
+export type SettingsChange =
+  | { kind: 'autonomy'; target: 'global' | string; mode?: AutonomyMode; categories?: Partial<Record<ToolCategory, CategoryPermission>>; reset?: boolean }
+  | { kind: 'agent_model'; agentIds: string[]; provider: string; model: string; effort?: Effort }
+  | { kind: 'fallback_model'; enabled?: boolean; provider?: string; model?: string; effort?: string }
+  | { kind: 'app_access'; toolkit: string; agentIds: string[]; access: 'grant' | 'revoke' }
+  | { kind: 'mcp_access'; serverId: string; agentIds: string[]; access: 'grant' | 'revoke' }
+  | { kind: 'budget'; scope: 'all' | 'agent'; agentId: string | null; period: 'day' | 'month'; limitUsd: number; warnAt: number; action: 'warn' | 'stop' }
+  | { kind: 'notifications'; prefs: Partial<NotificationPreferences> };
+
 export interface DocumentVersion { version: number; actor: string; reason: string; runId: string | null; createdAt: number; size: number }
 
 export interface Change {
   id: string; at: number;
   actor: { kind: 'owner' | 'agent' | 'system'; id: string | null; name: string };
-  targetType: 'document' | 'task' | 'goal' | 'agent' | 'fact' | 'memory' | 'entity' | 'rule' | 'file' | 'external' | 'routine' | 'link';
+  targetType: 'document' | 'task' | 'goal' | 'agent' | 'fact' | 'memory' | 'entity' | 'rule' | 'file' | 'external' | 'routine' | 'link' | 'setting';
   targetId: string; targetLabel: string; action: 'create' | 'update' | 'delete' | 'send' | 'run';
   reason: string; runId: string | null; chatId: string | null;
   /** Whether this change can be restored, and if not, why. */

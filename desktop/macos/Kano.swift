@@ -48,6 +48,7 @@ struct Line: Decodable, Identifiable {
         let checkAt,expiresAt:Double?; let details:[Value]?
         let elicitationId,serverId,server,tool,message,mode,url,appId,revises,statusMessage,resultPreview,agentId,baseHash:String?
         let fields:[Value]?; let startedAt,updatedAt:Double?
+        let lines:[Value]?; let elevates:Bool?; let tab:String?
     }
     let createdAt:Double
     let updatedSeq: Int
@@ -112,6 +113,8 @@ final class Model: ObservableObject {
     @Published var searchSequence:Int?
     @Published var requestedItem:String?
     @Published var destination:String?
+    /// A Settings section to open as a sheet (e.g. from a card an agent posted).
+    @Published var settingsSection:String?
     @Published var workspace: Workspace?
     @Published var login = false
     @Published var setup = false
@@ -1757,7 +1760,7 @@ struct Root: View {
         .onChange(of: appearance == "Dark" ? true : appearance == "Light" ? false : (systemColorScheme == .dark), initial: true) { _, dark in
             KanoDockIcon.apply(dark: dark)
         }
-        .onChange(of:model.workspace?.onboarding,initial:true) { _,pending in if pending != nil { settingsSheet = nil }; guide = pending != nil }.sheet(isPresented:$guide) { WelcomeGuide { guide = false }.environmentObject(model) }
+        .onChange(of:model.settingsSection) { _,section in if let section { settingsSheet = SettingsSheetTarget(section:section); model.settingsSection = nil } }.onChange(of:model.workspace?.onboarding,initial:true) { _,pending in if pending != nil { settingsSheet = nil }; guide = pending != nil }.sheet(isPresented:$guide) { WelcomeGuide { guide = false }.environmentObject(model) }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 if !model.error.isEmpty {

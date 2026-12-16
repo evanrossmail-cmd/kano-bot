@@ -241,3 +241,63 @@ struct InstructionsDraftCardView: View {
         }
     }
 }
+
+/// A change to Kano's settings that an agent proposed. Nothing changes until the owner applies it.
+struct SettingsChangeCardView: View {
+    let chatId: String
+    let seq: Int
+    let card: Line.Body
+    @EnvironmentObject private var model: Model
+    @State private var busy = false
+    @State private var localError = ""
+
+    private var status: String { card.status ?? "pending" }
+    /// The web app's tab ids, mapped to the native Settings sections.
+    private var section: String {
+        ["permissions": "Permissions", "models": "Model Providers", "apps": "Connected apps", "mcp": "MCP Hub", "usage": "Usage", "account": "Account"][card.tab ?? ""] ?? "Permissions"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(card.title ?? "Settings change").font(.system(size: 13.5, weight: .semibold, design: .monospaced)).lineLimit(2)
+                Spacer(minLength: 8)
+                CardBadge(text: status == "pending" ? "For you to review" : status == "applied" ? "Applied" : "Discarded", color: status == "pending" ? amber : status == "applied" ? green : .secondary)
+            }
+            if let summary = card.summary, !summary.isEmpty { Text(summary).textSelection(.enabled) }
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(Array((card.lines ?? []).enumerated()), id: \.offset) { _, line in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(line.string("label")).foregroundStyle(.secondary).frame(minWidth: 110, alignment: .leading)
+                        Text(line.string("before")).strikethrough().foregroundStyle(.secondary)
+                        Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
+                        Text(line.string("after")).fontWeight(.semibold)
+                    }.font(.system(size: 12.5)).textSelection(.enabled)
+                }
+            }
+            .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04)).overlay { Rectangle().strokeBorder(Color.primary.opacity(0.14)) }
+            if status == "pending", card.elevates == true {
+                let name = model.workspace?.agents.first(where: { $0.id == card.agentId })?.name ?? "an agent"
+                Label("This lets \(name) do more without asking you first. Nothing changes until you apply it.", systemImage: "exclamationmark.shield")
+                    .font(.caption).foregroundStyle(amber)
+            }
+            if status == "pending" {
+                HStack(spacing: 8) {
+                    Button("Apply") { act("apply") }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                    Button("Open in Settings") { model.settingsSection = section }.buttonStyle(RoomControlStyle()).disabled(busy)
+                    Button("Discard") { act("discard") }.buttonStyle(RoomControlStyle()).disabled(busy)
+                }
+            }
+            if !localError.isEmpty { Text(localError).font(.caption).foregroundStyle(.red) }
+        }.frame(maxWidth: 520, alignment: .leading)
+    }
+
+    private func act(_ action: String) {
+        busy = true; localError = ""
+        Task {
+            defer { busy = false }
+            do { let _: Receipt = try await model.request("chats/\(chatId)/rows/\(seq)/settings-change", ["action": action]) } catch { localError = error.localizedDescription }
+        }
+    }
+}
+

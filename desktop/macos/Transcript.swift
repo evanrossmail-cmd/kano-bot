@@ -186,7 +186,7 @@ struct TranscriptBubble: View {
                         if needsBubble {
                         VStack(alignment: .leading, spacing: 7) {
                             if let sender = line.body.from { Text(sender.string("name")).font(.caption.bold()).foregroundStyle(sender.string("kind") == "agent" ? accentColor : .primary) }
-                            if line.kind != "message" && !["a2ui","artifact","staged_action","followup","elicitation","mcp_task","instructions_draft"].contains(line.body.card ?? "") {
+                            if line.kind != "message" && !["a2ui","artifact","staged_action","followup","elicitation","mcp_task","instructions_draft","settings_change"].contains(line.body.card ?? "") {
                                 let richLabel = ["product":"Products","flight":"Flights","hotel":"Hotels","event":"Calendar"][line.body.kind ?? ""] ?? "Cards"
                                 Text(line.body.card == "items" ? (line.body.title ?? richLabel) : (line.body.card ?? line.kind).capitalized).font(.caption.bold()).foregroundStyle(.secondary)
                             }
@@ -212,6 +212,8 @@ struct TranscriptBubble: View {
                                 McpTaskCardView(chatId: chat.id, seq: line.seq, card: line.body)
                             } else if line.body.card == "instructions_draft" {
                                 InstructionsDraftCardView(chatId: chat.id, seq: line.seq, card: line.body)
+                            } else if line.body.card == "settings_change" {
+                                SettingsChangeCardView(chatId: chat.id, seq: line.seq, card: line.body)
                             } else if line.body.card == "staged_action" {
                                 StagedActionCardView(card: line.body)
                             } else if line.body.card == "followup" {
@@ -235,7 +237,7 @@ struct TranscriptBubble: View {
                                     Text(sections[index]).font(.system(size:15,weight:.light)).lineSpacing(4).textSelection(.enabled)
                                 }
                             } else { Text(line.body.text ?? line.body.title ?? line.body.label ?? line.body.detail ?? line.kind.capitalized).font(.system(size:15,weight:.light)).lineSpacing(4).textSelection(.enabled) }
-                            if let detail = line.body.detail, line.body.title != nil, !["artifact","staged_action","followup","elicitation","mcp_task","instructions_draft"].contains(line.body.card ?? "") { Text(detail).textSelection(.enabled) }
+                            if let detail = line.body.detail, line.body.title != nil, !["artifact","staged_action","followup","elicitation","mcp_task","instructions_draft","settings_change"].contains(line.body.card ?? "") { Text(detail).textSelection(.enabled) }
                             if let draft = line.body.draft, let id = line.body.draftId, let version = line.body.version, let hash = line.body.payloadHash {
                                 NativeEmail(id:id,hash:hash,version:version,status:line.body.status ?? "",draft:draft).id(hash + (line.body.status ?? ""))
                             }
@@ -257,7 +259,7 @@ struct TranscriptBubble: View {
                             }
                             if line.body.card == "question" { QuestionCardView(chatId:chat.id,seq:line.seq,card:line.body) }
                             if line.body.card == "items", let items = line.body.items { RichCardsView(kind:line.body.kind ?? "",items:items) }
-                            if !["question","artifact","staged_action","followup","elicitation","mcp_task","instructions_draft"].contains(line.body.card ?? ""), let subtitle = line.body.excerpt ?? line.body.answer ?? line.body.summary { Text(subtitle).textSelection(.enabled) }
+                            if !["question","artifact","staged_action","followup","elicitation","mcp_task","instructions_draft","settings_change"].contains(line.body.card ?? ""), let subtitle = line.body.excerpt ?? line.body.answer ?? line.body.summary { Text(subtitle).textSelection(.enabled) }
                             if let preview = line.body.preview { DisclosureGroup("Arguments") { Text(preview).textSelection(.enabled) } }
                             if let reactions = line.body.reactions, !reactions.isEmpty { Text(reactions.map(\.emoji).joined(separator:" ")) }
                             if !otherFiles.isEmpty { ForEach(otherFiles) { AttachmentButton(file:$0) } }

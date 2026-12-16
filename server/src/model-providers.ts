@@ -567,7 +567,17 @@ export function setFallbackModel(patch: Partial<FallbackModelConfig>): FallbackM
 }
 
 export function isQuotaOrRateLimitError(msg: string): boolean {
-  return /\b429\b|RESOURCE_EXHAUSTED|quota\s+(?:reached|exceeded|limit)|individual\s+quota|rate\s*limit|too\s+many\s+requests|overloaded|capacity\s+exhausted|usage\s+limit/i.test(msg);
+  return /\b429\b|RESOURCE_EXHAUSTED|quota\s+(?:reached|exceeded|limit)|individual\s+quota|rate[\s-]*limit|too\s+many\s+requests|overloaded|capacity\s+exhausted|usage\s+limit/i.test(msg);
+}
+
+/** The provider is down or not answering (server errors, timeouts, empty replies) after Hermes's own retries. */
+export function isProviderOutageError(msg: string): boolean {
+  return /\b50[0234]\b|server\s+error|service\s+unavailable|bad\s+gateway|gateway\s+time-?out|didn't\s+respond\s+in\s+time|didn't\s+answer\s+after|timed?\s*out|empty\s+(?:or\s+broken\s+)?repl(?:y|ies)/i.test(msg);
+}
+
+/** A failure another provider could get past: worth retrying once on the fallback model. */
+export function shouldTryFallbackModel(msg: string): boolean {
+  return isQuotaOrRateLimitError(msg) || isProviderOutageError(msg);
 }
 
 /**

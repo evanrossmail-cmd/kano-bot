@@ -138,14 +138,14 @@ defineTool({
 // ---------- other agents ----------
 defineTool({
   name: 'list_agents',
-  description: "List the other agents on the owner's team, with their roles.",
+  description: "List the other Kano agents on the owner's team, with their roles and whether each is ready. Use ask_agent to message one.",
   schema: z.object({}),
   activity: () => ({ kind: 'messaging', text: 'Checking who is on the team' }),
   handler: (_a, ctx) => ({ result: listAgents().filter((x) => x.id !== ctx.agent.id).map((x) => ({ name: x.name, role: x.role, description: x.description, ready: x.status === 'ready' })) }),
 });
 defineTool({
   name: 'ask_agent',
-  description: "Ask another agent on the team to do something or answer a question, and wait for their reply. Give a complete, self-contained request: they cannot see this conversation. The exchange is visible to the owner. There are limits on how deep and how many requests one piece of work may make; if a request is refused, carry on without it.",
+  description: "Message another of the owner's Kano agents (the team list_agents shows) and wait for their reply: ask a question, hand over a task, or pass on information or a new rule. This is the only way to reach the other Kano agents; your own subagents and messaging tools cannot. Give a complete, self-contained message: they cannot see this conversation. The exchange is visible to the owner. There are limits on how deep and how many requests one piece of work may make; if a request is refused or fails, tell the owner the reason it gives.",
   schema: z.object({ agent: z.string().describe('Name of the agent to ask'), request: z.string().min(1).describe('What you need, with all necessary context') }),
   activity: (a) => ({ kind: 'messaging', text: `Asking ${clip(a.agent, 24)}` }),
   async handler(a, ctx) {

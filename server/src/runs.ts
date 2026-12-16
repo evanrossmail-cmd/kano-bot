@@ -15,13 +15,13 @@ import { appendRow, emitChat, getChat, getLive, getRow, sessionIdFor, setLive, u
 import { config } from './config.js';
 import { db, getSetting, now } from './db.js';
 import { devicesPromptParts, devicesPromptSummary } from './devices.js';
-import { HermesError, hermesClient, isTerminalEvent, type HermesRuntime, type HermesSession, type HermesUsage, type RunEvent } from './hermes/client.js';
+import { HermesError, hermesClient, isTerminalEvent, runFailureText, type HermesRuntime, type HermesSession, type HermesUsage, type RunEvent } from './hermes/client.js';
 import { profileSettled } from './hermes/gateway.js';
 import { readSoul, workspaceDir } from './hermes/profiles.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
-import { isQuotaOrRateLimitError, pickFallbackFor } from './model-providers.js';
+import { isQuotaOrRateLimitError, pickFallbackFor, shouldTryFallbackModel } from './model-providers.js';
 import { mcpSkillsIndexFor } from './mcp-client.js';
 import { takeChatNotes } from './notes.js';
 import { notify } from './notifications.js';
@@ -353,12 +353,13 @@ async function execute(runId: string, fallbackOverride?: FallbackOverride) {
   } catch (e: any) {
     if (ctrl.signal.aborted && shuttingDown) return; // left running in Hermes; resumed on next start
     const errMsg = String(e?.message ?? e);
-    if (!fallbackOverride && (e instanceof QuotaFallbackError || isQuotaOrRateLimitError(errMsg))) {
+    const hermesDown = e instanceof HermesError && e.code === 'unreachable'; // another model can't help when Hermes itself is down
+    if (!fallbackOverride && !hermesDown && (e instanceof QuotaFallbackError || shouldTryFallbackModel(errMsg))) {
       const fb = await pickFallbackFor(effectiveProvider, effectiveModel).catch(() => null);
       if (fb) {
-        log.warn('runs', `run ${runId} hit quota/rate-limit on ${effectiveProvider}/${effectiveModel}; falling back to ${fb.provider}/${fb.model}`);
+        log.warn('runs', `run ${runId} failed on ${effectiveProvider}/${effectiveModel} (${clip(errMsg, 160)}); falling back to ${fb.provider}/${fb.model}`);
         if (!routine) {
-          appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Quota limit on ${effectiveModel || effectiveProvider} — switched to fallback ${fb.provider} / ${fb.model}.` });
+          appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `${isQuotaOrRateLimitError(errMsg) ? 'Quota limit on' : 'No answer from'} ${effectiveModel || effectiveProvider} — switched to fallback ${fb.provider} / ${fb.model}.` });
         }
         db.prepare('UPDATE runs SET hermes_run_id=NULL, last_event_seq=-1 WHERE id=?').run(runId);
         handingOffFallback = true;
@@ -754,8 +755,10 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         await settle(run, agent, chat, before, 'completed', { output: routine ? s.text : ev.output ?? '', usage: ev.usage, runtime: ev.runtime });
         return 'done';
       case 'run.failed': {
-        const failErr = ev.error ?? ev.message ?? 'The run failed.';
-        if (allowQuotaFallback && !s.text.trim() && isQuotaOrRateLimitError(failErr)) {
+        const failErr = runFailureText(ev);
+        // Text that is only Hermes's own failure explanation is not a reply worth keeping over a retry.
+        const repliedSomething = !!s.text.trim() && s.text.trim() !== String(ev.output ?? '').trim();
+        if (allowQuotaFallback && !repliedSomething && shouldTryFallbackModel(failErr)) {
           throw new QuotaFallbackError(failErr);
         }
         flush(true);
@@ -815,7 +818,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
       }
       if (st.status === 'completed' || st.status === 'failed' || st.status === 'cancelled' || st.status === 'interrupted') {
         const kind = st.status as 'completed' | 'failed' | 'cancelled' | 'interrupted';
-        await handle({ event: `run.${kind}`, output: st.output ?? '', error: st.error, usage: st.usage, runtime: st.runtime, seq: afterSeq + 1 } as RunEvent);
+        await handle({ event: `run.${kind}`, output: st.output ?? '', error: st.error, turn_exit_reason: st.turn_exit_reason, usage: st.usage, runtime: st.runtime, seq: afterSeq + 1 } as RunEvent);
         return;
       }
       if (st.status === 'unknown' && st.admission_id && st.execution_generation != null) {

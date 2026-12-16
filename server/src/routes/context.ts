@@ -3,6 +3,7 @@ import { agentContext, applyDraft, discardDraft, saveInstructions, startInstruct
 import { askFromApp, askResult, deleteApp, getApp, getAppState, listApps, pinArtifact, setAppState, updateApp } from '../apps.js';
 import { buildArtifactDocument, FRAME_CSP } from '../artifact-frame.js';
 import { requireOwner } from '../auth.js';
+import { applySettingsProposal, discardSettingsProposal } from '../settings-agent.js';
 import { getRow } from '../chats.js';
 import type { CardBody } from '../types.js';
 import type { Context } from 'hono';
@@ -44,6 +45,16 @@ contextApi.post('/chats/:id/rows/:seq/instructions', async (c) => {
   const b = await body(c);
   const seq = Number(c.req.param('seq'));
   const r = b.action === 'apply' ? applyDraft(chat.id, seq, str(b.text, 40_000) || undefined) : b.action === 'discard' ? discardDraft(chat.id, seq) : { ok: false as const, error: 'unknown action', status: 400 as const };
+  return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status);
+});
+
+/** Apply or discard a settings change an agent proposed. The change is read from the stored card, never from this request. */
+contextApi.post('/chats/:id/rows/:seq/settings-change', async (c) => {
+  const chat = chatOf(c);
+  if (!chat) return notFound(c);
+  const b = await body(c);
+  const seq = Number(c.req.param('seq'));
+  const r = b.action === 'apply' ? await applySettingsProposal(chat.id, seq) : b.action === 'discard' ? discardSettingsProposal(chat.id, seq) : { ok: false as const, error: 'unknown action', status: 400 as const };
   return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status);
 });
 

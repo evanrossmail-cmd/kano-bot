@@ -1,0 +1,146 @@
+import { z } from 'zod';
+import { proposeSettingsChange, readSettings, SETTINGS_SECTIONS, type SettingsChangeInput } from '../settings-agent.js';
+import { TOOL_CATEGORIES } from '../policy.js';
+import { defineTool } from './registry.js';
+
+/**
+ * Kano's own settings, for agents. Reading is open; changing is a proposal card
+ * the owner applies. Keys, tokens and passwords are never readable here, and
+ * signing in to providers or apps stays with the owner.
+ */
+
+defineTool({
+  name: 'kano_settings',
+  description:
+    "Read Kano's own settings so you can explain what is set up, find what is missing, and help the owner set things up. "
+    + "Start with section 'overview' (what needs attention, and a summary). Other sections: agents, models (linked providers, their models, fallback), "
+    + 'permissions (autonomy modes, tool categories, standing rules), connections (connected apps and MCP servers, and who may use each), '
+    + 'platform (which platform keys are present and working), computer, usage (budgets), notifications, about (Kano and Hermes versions, gateway). '
+    + 'Key and password values are never shown. To change a setting, use propose_settings_change.',
+  schema: z.object({
+    section: z.enum(SETTINGS_SECTIONS).default('overview'),
+  }),
+  activity: (a) => ({ kind: 'working', text: a.section === 'overview' ? 'Checking Kano settings' : `Checking ${a.section} settings` }),
+  async handler(a, ctx) {
+    return { result: await readSettings(a.section, ctx.agent) };
+  },
+});
+
+const agentRef = z.string().trim().min(1).max(80).describe("'self', or an agent's name or id");
+const catPerm = z.enum(['inherit', 'allow', 'ask', 'deny']);
+
+const strictChange = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('autonomy'),
+    target: z.string().trim().min(1).max(80).describe("'global' for the default every agent follows, or an agent ('self', name or id) for its own override"),
+    mode: z.enum(['ask', 'workspace_auto', 'full_auto']).optional(),
+    categories: z.object(Object.fromEntries(TOOL_CATEGORIES.map((c) => [c, catPerm.optional()]))).strict().optional(),
+    reset: z.boolean().optional().describe("Drop an agent's own override so it follows the global setting"),
+  }),
+  z.object({
+    kind: z.literal('agent_model'),
+    agent: z.string().trim().min(1).max(80).describe("'self', an agent's name or id, or 'all'"),
+    provider: z.string().trim().min(1).max(60).describe('Provider slug as kano_settings models lists it; it must already be linked'),
+    model: z.string().trim().min(1).max(120),
+    effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']).optional(),
+  }),
+  z.object({
+    kind: z.literal('fallback_model'),
+    enabled: z.boolean().optional(),
+    provider: z.string().trim().min(1).max(60).optional().describe("'auto' or a linked provider slug"),
+    model: z.string().trim().max(120).optional(),
+    effort: z.string().trim().max(20).optional(),
+  }),
+  z.object({
+    kind: z.literal('app_access'),
+    toolkit: z.string().trim().min(1).max(60).describe('Connected app short name, e.g. gmail'),
+    agents: z.array(agentRef).min(1).max(20),
+    access: z.enum(['grant', 'revoke']),
+  }),
+  z.object({
+    kind: z.literal('mcp_access'),
+    server: z.string().trim().min(1).max(80).describe('MCP server name or id'),
+    agents: z.array(agentRef).min(1).max(20),
+    access: z.enum(['grant', 'revoke']),
+  }),
+  z.object({
+    kind: z.literal('budget'),
+    scope: z.enum(['all', 'agent']),
+    agent: agentRef.optional().describe("For scope 'agent'"),
+    period: z.enum(['day', 'month']),
+    limit_usd: z.number().positive().max(100_000),
+    warn_at: z.number().min(0.1).max(1).optional().describe('Fraction of the limit that triggers a warning; default 0.8'),
+    action: z.enum(['warn', 'stop']),
+  }),
+  z.object({
+    kind: z.literal('notifications'),
+    prefs: z.object({
+      desktopEnabled: z.boolean(), soundEnabled: z.boolean(), quietHoursEnabled: z.boolean(),
+      quietStart: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/), quietEnd: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/),
+      onApproval: z.boolean(), onRunComplete: z.boolean(), onRoutine: z.boolean(), onPlaybook: z.boolean(), onAgentNotice: z.boolean(),
+    }).partial(),
+  }),
+]);
+
+/**
+ * The model sees one flat object (a top-level oneOf trips some providers' tool
+ * schemas); the handler then checks it strictly against the change's kind.
+ */
+const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
+const flatChange = z.object({
+  kind: z.enum(['autonomy', 'agent_model', 'fallback_model', 'app_access', 'mcp_access', 'budget', 'notifications']),
+  target: z.string().optional().describe("autonomy: 'global' for the default every agent follows, or an agent ('self', name or id)"),
+  mode: z.enum(['ask', 'workspace_auto', 'full_auto']).optional().describe('autonomy'),
+  categories: z.object(Object.fromEntries(TOOL_CATEGORIES.map((c) => [c, catPerm.optional()]))).optional().describe('autonomy: per tool category allow, ask, deny, or inherit to drop the target\'s own setting'),
+  reset: z.boolean().optional().describe("autonomy: drop an agent's own override so it follows the global setting"),
+  agent: z.string().optional().describe("agent_model: 'self', a name or id, or 'all'. budget with scope 'agent': which agent"),
+  provider: z.string().optional().describe("agent_model: a linked provider slug. fallback_model: 'auto' or a linked provider slug"),
+  model: z.string().optional().describe('agent_model, fallback_model'),
+  effort: effort.optional().describe('agent_model, fallback_model'),
+  enabled: z.boolean().optional().describe('fallback_model'),
+  toolkit: z.string().optional().describe('app_access: connected app short name, e.g. gmail'),
+  server: z.string().optional().describe('mcp_access: MCP server name or id'),
+  agents: z.array(z.string()).optional().describe("app_access, mcp_access: agents ('self', names or ids)"),
+  access: z.enum(['grant', 'revoke']).optional().describe('app_access, mcp_access'),
+  scope: z.enum(['all', 'agent']).optional().describe('budget'),
+  period: z.enum(['day', 'month']).optional().describe('budget'),
+  limit_usd: z.number().optional().describe('budget'),
+  warn_at: z.number().optional().describe('budget: fraction of the limit that warns, default 0.8'),
+  action: z.enum(['warn', 'stop']).optional().describe('budget: what happens at the limit'),
+  prefs: z.object({
+    desktopEnabled: z.boolean(), soundEnabled: z.boolean(), quietHoursEnabled: z.boolean(), quietStart: z.string().describe('HH:MM'), quietEnd: z.string().describe('HH:MM'),
+    onApproval: z.boolean(), onRunComplete: z.boolean(), onRoutine: z.boolean(), onPlaybook: z.boolean(), onAgentNotice: z.boolean(),
+  }).partial().optional().describe('notifications: only the fields to change'),
+});
+
+defineTool({
+  name: 'propose_settings_change',
+  description:
+    "Propose a change to Kano's settings. The owner sees it as a card showing exactly what changes (before and after) and applies or discards it; "
+    + 'nothing changes until they do. Use it when the owner asks you to set something up or change a setting, or when kano_settings shows something you can fix. '
+    + 'Kinds: autonomy (permission mode and tool categories, globally or for one agent), agent_model, fallback_model, app_access (which agents may use a connected app), '
+    + 'mcp_access, budget (add a spending limit), notifications. Read the relevant kano_settings section first so the change is based on what is set now. '
+    + 'You cannot add keys, passwords or sign-ins; for those, tell the owner where in Settings to go. One card per setting: a newer proposal for the same setting replaces your older one.',
+  schema: z.object({
+    change: flatChange,
+    reason: z.string().trim().min(1).max(400).describe('One or two sentences on why, shown on the card'),
+  }),
+  activity: () => ({ kind: 'working', text: 'Proposing a settings change' }),
+  async handler(a, ctx) {
+    const parsed = strictChange.safeParse(a.change);
+    if (!parsed.success) {
+      return { result: { proposed: false, error: `For kind "${a.change.kind}": ${parsed.error.issues.map((i) => `${i.path.join('.') || 'change'}: ${i.message}`).join('; ')}` } };
+    }
+    try {
+      const r = await proposeSettingsChange(ctx.agent, ctx.chat.id, parsed.data as SettingsChangeInput, a.reason);
+      return {
+        result: {
+          proposed: true, proposalId: r.proposalId, title: r.title, changes: r.lines,
+          note: 'The owner sees this as a card and decides whether to apply it. Tell them briefly what you proposed and why; do not claim it is done. Check kano_settings later to see whether it was applied.',
+        },
+      };
+    } catch (e: any) {
+      return { result: { proposed: false, error: String(e?.message ?? e) } };
+    }
+  },
+});

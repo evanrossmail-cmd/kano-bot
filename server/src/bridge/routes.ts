@@ -33,6 +33,7 @@ import './tools-research.js';
 import './tools-sandbox.js';
 import './tools-proactive.js';
 import './tools-context.js';
+import './tools-settings.js';
 
 /**
  * Endpoints the kano-bridge Hermes plugin calls. Loopback only, and each call

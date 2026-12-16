@@ -9,7 +9,7 @@ import { Async, Badge, Button, Empty, Notice, Page } from '../components/ui';
 
 interface PreviewItem { change: Change; canRestore: boolean; conflict: boolean; note: string }
 const ACTION: Record<Change['action'], string> = { create: 'created', update: 'changed', delete: 'deleted', send: 'sent', run: 'ran' };
-const TYPES: [string, string][] = [['', 'Everything'], ['document', 'Documents'], ['file', 'Files'], ['task', 'Tasks'], ['goal', 'Goals'], ['fact', 'Memory'], ['agent', 'Agents'], ['rule', 'Rules'], ['routine', 'Routines'], ['external', 'Outside actions']];
+const TYPES: [string, string][] = [['', 'Everything'], ['document', 'Documents'], ['file', 'Files'], ['task', 'Tasks'], ['goal', 'Goals'], ['fact', 'Memory'], ['agent', 'Agents'], ['rule', 'Rules'], ['setting', 'Settings'], ['routine', 'Routines'], ['external', 'Outside actions']];
 
 /**
  * Change history: who changed what, when and why. Changes Kano Bot made to its

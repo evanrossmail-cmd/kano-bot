@@ -28,14 +28,15 @@ export type RunEvent =
   | { event: 'run.steered'; seq: number }
   | { event: 'replay.truncated'; seq: number }
   | { event: 'run.completed'; output: string; usage?: HermesUsage; runtime?: HermesRuntime; partial?: boolean; seq: number }
-  | { event: 'run.failed'; error?: string; message?: string; usage?: HermesUsage; runtime?: HermesRuntime; seq: number }
+  /** A turn that ended unfinished (retries exhausted, empty replies, iteration limit) carries its explanation in `output` and `turn_exit_reason`, not `error`. */
+  | { event: 'run.failed'; error?: string; message?: string; output?: string; turn_exit_reason?: string; usage?: HermesUsage; runtime?: HermesRuntime; seq: number }
   | { event: 'run.cancelled'; output?: string; usage?: HermesUsage; runtime?: HermesRuntime; seq: number }
   | { event: 'run.interrupted'; error?: string; output?: string; usage?: HermesUsage; runtime?: HermesRuntime; seq: number };
 
 export interface HermesUsage { input_tokens?: number; output_tokens?: number; total_tokens?: number; cache_read_tokens?: number; cache_write_tokens?: number }
 export interface HermesRuntime { provider?: string; model?: string; route_source?: string }
 export interface HermesRunStatus {
-  run_id: string; status: string; session_id?: string; output?: string; error?: string; usage?: HermesUsage; runtime?: HermesRuntime;
+  run_id: string; status: string; session_id?: string; output?: string; error?: string; turn_exit_reason?: string; usage?: HermesUsage; runtime?: HermesRuntime;
   pending_controls?: { kind: string; prompt_id: string; execution_generation: number; command?: string; description?: string; choices?: string[]; question?: string; multi_select?: boolean }[];
   admission_id?: string; execution_generation?: number;
 }
@@ -187,3 +188,31 @@ export function hermesClient(profile: string): HermesClient {
 export function evictHermesClient(profile: string) {
   clients.delete(profile);
 }
+
+const EXIT_REASONS: [RegExp, string][] = [
+  [/^empty_response_exhausted/, 'The model kept returning empty replies.'],
+  [/^max_iterations_reached/, 'The turn hit its step limit before finishing.'],
+  [/^context_compression_(?:exhausted|timeout)/, 'The conversation is too long for the model, even after compressing it.'],
+  [/^interpreter_shutdown/, 'Hermes was shutting down.'],
+];
+
+/**
+ * Why a run failed, from whichever field Hermes put it in. Hermes v0.23.1 sets
+ * `error` only for exceptions and non-retryable client errors; a turn that ended
+ * unfinished puts its user-facing explanation in `output` and a machine reason
+ * in `turn_exit_reason`.
+ */
+export function runFailureText(ev: { error?: string; message?: string; output?: string; turn_exit_reason?: string }): string {
+  const pick = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+  const direct = pick(ev.error) || pick(ev.message);
+  if (direct && direct !== 'agent run failed') return direct;
+  const output = pick(ev.output);
+  if (output) return output;
+  const reason = pick(ev.turn_exit_reason);
+  if (reason) {
+    const known = EXIT_REASONS.find(([re]) => re.test(reason));
+    return known ? `${known[1]} (${reason})` : `The turn ended without finishing (${reason}).`;
+  }
+  return direct || 'The run failed without a reason from Hermes.';
+}
+

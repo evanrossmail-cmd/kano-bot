@@ -1,7 +1,7 @@
 // Typed chat cards. The server decides which card to show and validates every
 // action; nothing here renders model-written markup or runs model-written code.
 import { useEffect, useState } from 'react';
-import { BedDouble, Bell, CalendarDays, Check, CircleHelp, Clock, CloudSun, Droplets, ExternalLink, FileText, FlaskConical, FolderInput, Hourglass, ListChecks, Mail, MapPin, NotebookPen, Plane, Plug, ShieldAlert, ShoppingBag, Sparkles, Star, Wind, Wrench } from 'lucide-react';
+import { BedDouble, Bell, CalendarDays, Check, CircleHelp, Clock, CloudSun, Droplets, ExternalLink, FileText, FlaskConical, FolderInput, Hourglass, ListChecks, Mail, MapPin, NotebookPen, Plane, Plug, ShieldAlert, ShoppingBag, SlidersHorizontal, Sparkles, Star, Wind, Wrench } from 'lucide-react';
 import type { Agent, ApprovalChoice, CardBody, Chat, ElicitField, EmailDraft, RichItem, Row, Task } from '@shared/types';
 import { api, ApiError } from '../lib/api';
 import { AppLogo, useConnect } from './apps';
@@ -63,6 +63,7 @@ export function Card({ row, body, agent, chatId, chatAgentId, task }: Props) {
     case 'elicitation': return <ElicitationCard body={body} row={row} chatId={chatId} />;
     case 'mcp_task': return <McpTaskCard body={body} row={row} chatId={chatId} />;
     case 'instructions_draft': return <InstructionsDraftCard body={body} row={row} chatId={chatId} agent={agent} />;
+    case 'settings_change': return <SettingsChangeCard body={body} row={row} chatId={chatId} />;
   }
 }
 
@@ -675,6 +676,38 @@ function InstructionsDraftCard({ body, row, chatId, agent }: { body: CardOf<'ins
         <div className="card__actions">
           <Button size="sm" variant="agent" busy={busy} onClick={() => void act('apply')}>Apply</Button>
           <Button size="sm" disabled={busy} onClick={() => useStore.getState().openTab(agent.id, 'context')}>Edit in Context</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act('discard')}>Discard</Button>
+        </div>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+    </Shell>
+  );
+}
+
+// ---------- a settings change an agent proposed ----------
+function SettingsChangeCard({ body, row, chatId }: { body: CardOf<'settings_change'>; row: Row; chatId: string }) {
+  const { busy, run } = useAction();
+  const [error, setError] = useState<string | null>(null);
+  const setView = useStore((s) => s.setView);
+  const proposer = useStore((s) => s.agents.find((a) => a.id === body.agentId));
+  const pending = body.status === 'pending';
+  const act = (action: 'apply' | 'discard') => run(async () => { setError(null); await api.post(`/chats/${chatId}/rows/${row.seq}/settings-change`, { action }); }, (m) => setError(m));
+  return (
+    <Shell icon={<SlidersHorizontal size={16} />} title={body.title} tone={pending ? 'attention' : body.status === 'applied' ? 'done' : 'muted'} aside={<Badge tone={pending ? 'warn' : body.status === 'applied' ? 'ok' : 'neutral'}>{pending ? 'For you to review' : body.status === 'applied' ? 'Applied' : 'Discarded'}</Badge>}>
+      {body.summary && <p className="card__text">{body.summary}</p>}
+      <dl className="card__kv">
+        {body.lines.map((l) => (
+          <div key={l.label} style={{ display: 'contents' }}>
+            <dt>{l.label}</dt>
+            <dd><span className="settings-change__before">{l.before}</span> → <strong>{l.after}</strong></dd>
+          </div>
+        ))}
+      </dl>
+      {pending && body.elevates && <Notice tone="warn">This lets {proposer?.name ?? 'an agent'} do more without asking you first. Nothing changes until you apply it.</Notice>}
+      {pending && (
+        <div className="card__actions">
+          <Button size="sm" variant="agent" busy={busy} onClick={() => void act('apply')}>Apply</Button>
+          <Button size="sm" disabled={busy} onClick={() => setView('settings', body.tab)}>Open in Settings</Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act('discard')}>Discard</Button>
         </div>
       )}
