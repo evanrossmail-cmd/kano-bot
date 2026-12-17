@@ -374,7 +374,7 @@ struct Administration:View {
                 }
                 if section == "History" { HistoryDetails() } else if let data {
                     switch section {
-                    case "Platform": platformSection(data)
+                    case "Platform": platformSection(data); SpeechSetupView()
                     case "Memory": memorySection(data)
                     case "Vault", "Secrets": vaultSection(data)
                     case "Permissions": permissionsSection(data)

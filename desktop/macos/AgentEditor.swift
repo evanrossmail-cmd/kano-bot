@@ -99,12 +99,15 @@ struct AgentEditor:View {
             let id = item.identifier
             guard !id.isEmpty, seen.insert(id).inserted else { continue }
             let name = item.string("name")
-            list.append((value:id,title:name.isEmpty ? id.capitalized : name))
+            let provider = item.string("provider") == "openai" ? "OpenAI" : "xAI"
+            list.append((value:id,title:(name.isEmpty ? id.capitalized : name) + " · " + provider))
         }
         if !agent.voice.isEmpty, seen.insert(agent.voice).inserted {
-            list.append((value:agent.voice,title:agent.voice.capitalized))
+            list.append((value:agent.voice,title:voiceDisplayName(agent.voice)))
         }
-        return list.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        // xAI's voices, then OpenAI's, each in name order.
+        let openai = { (v:(value:String,title:String)) in v.value.lowercased().hasPrefix("openai:") }
+        return list.sorted { openai($0) != openai($1) ? !openai($0) : $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
     var skillsPanel:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -243,6 +246,8 @@ struct AgentEditor:View {
                     Button("Rewrite Hermes profile") { operate { let _:Receipt = try await model.request(path + "/reprovision",[:]) } }.disabled(busy)
                 case "Voice":
                     if let voices {
+                        Text("Pick an xAI (Grok) or OpenAI voice. It speaks on calls, in voice memos and in samples. Add either key under Settings → Platform.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                         SquareChoices(label:"Voice",selection:binding("voice"),options:voiceOptions(from:voices))
                         SquareChoices(label:"Language",selection:binding("voiceLanguage"),options:voices["languages"].elements.map { ($0.string("code"),$0.string("name")) })
                         SquareChoices(label:"Speaking speed",selection:$speed,options:voices["speeds"].elements.map { (Double($0.display) ?? 1,$0.display + "×") })

@@ -17,7 +17,8 @@ export type IntegrationId = IntegrationStatus['id'];
 const DEFS: Record<IntegrationId, { name: string; purpose: string; env: string; account: string; required: boolean; docsUrl: string; recurringCost: string; extra?: string[] }> = {
   orgo: { name: 'Orgo', purpose: 'Optional cloud computer for the agents. Not needed when the computer runs on this Mac', env: 'ORGO_API_KEY', account: 'integration/ORGO_API_KEY', required: false, docsUrl: 'https://docs.orgo.ai', recurringCost: 'Billed by Orgo while a computer is running, per its plan' },
   composio: { name: 'Composio', purpose: 'Powers Connected apps: it runs each app\'s official sign-in and carries out the app actions agents ask for. One developer key covers the whole installation', env: 'COMPOSIO_API_KEY', account: 'integration/COMPOSIO_API_KEY', required: false, docsUrl: 'https://docs.composio.dev/kb/guide/dashboard-project-settings-navigation', recurringCost: 'Composio plan; free tier available' },
-  xai: { name: 'xAI', purpose: 'Voice calls and dictation, and optional X research', env: 'XAI_API_KEY', account: 'integration/XAI_API_KEY', required: false, docsUrl: 'https://docs.x.ai', recurringCost: 'Billed by xAI per use (voice minutes, tokens)' },
+  xai: { name: 'xAI', purpose: 'Grok voices for calls, dictation and voice memos, and optional X research', env: 'XAI_API_KEY', account: 'integration/XAI_API_KEY', required: false, docsUrl: 'https://docs.x.ai', recurringCost: 'Billed by xAI per use (voice minutes, tokens)' },
+  openai: { name: 'OpenAI', purpose: 'OpenAI voices for calls, dictation and voice memos (Realtime, gpt-4o transcription, gpt-4o-mini-tts). The same key also lets agents use OpenAI models', env: 'OPENAI_API_KEY', account: 'env/shared/OPENAI_API_KEY', required: false, docsUrl: 'https://platform.openai.com/api-keys', recurringCost: 'Billed by OpenAI per use (voice minutes, audio tokens)' },
   honcho: { name: 'Honcho', purpose: 'Optional long-term memory service', env: 'HONCHO_API_KEY', account: 'env/shared/HONCHO_API_KEY', required: false, docsUrl: 'https://docs.honcho.dev', recurringCost: 'Honcho plan, or free if self-hosted' },
   agentmail: { name: 'AgentMail', purpose: 'Optional. The key is stored and handed to Hermes for skills that use AgentMail; Kano Bot has no AgentMail features of its own yet', env: 'AGENTMAIL_API_KEY', account: 'env/shared/AGENTMAIL_API_KEY', required: false, docsUrl: 'https://docs.agentmail.to', recurringCost: 'AgentMail plan; free tier available' },
 };
@@ -37,7 +38,12 @@ export const integrationConfigured = async (id: IntegrationId) => !!(await integ
 export async function setIntegrationKey(id: IntegrationId, value: string | null) {
   const d = DEFS[id];
   if (id === 'composio' && value) validateComposioKey(value);
-  if (value) await keychain.set(d.account, value.trim()); else await keychain.delete(d.account);
+  if (id === 'openai') {
+    // One OpenAI key for voice and for agents' OpenAI models: store it as the shared provider key so
+    // Hermes sees it too, exactly as if it had been added under Settings → Models.
+    const vault = await import('./vault.js');
+    if (value) await vault.setEnvKey('OPENAI_API_KEY', 'shared', value); else await vault.deleteEnvKey('OPENAI_API_KEY', 'shared');
+  } else if (value) await keychain.set(d.account, value.trim()); else await keychain.delete(d.account);
   cache.delete(id);
   setSetting(`integration.health:${id}`, null);
   hub.emit({ type: 'changed', what: 'connections' });

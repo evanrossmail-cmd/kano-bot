@@ -7,7 +7,9 @@ import type { IntegrationStatus } from '@shared/types';
 import { api } from '../../lib/api';
 import { ago } from '../../lib/format';
 import { useAction, useLoad } from '../../lib/hooks';
-import { Async, Badge, Button, ConfirmButton, Notice, Section } from '../../components/ui';
+import { Async, Badge, Button, ConfirmButton, Field, Notice, Section } from '../../components/ui';
+import { Choices } from '../../components/Choices';
+import { providerName, voiceApi, type SpeechSetup } from '../../voice/api';
 
 const HEALTH: Record<IntegrationStatus['health'], { label: string; tone: 'ok' | 'error' | 'neutral' | 'warn' }> = {
   ok: { label: 'Working', tone: 'ok' },
@@ -19,15 +21,17 @@ const HEALTH: Record<IntegrationStatus['health'], { label: string; tone: 'ok' | 
 /** What each key switches on, in the app's own words. The service's name comes second. */
 const ROLE: Record<IntegrationStatus['id'], { title: string; order: number }> = {
   composio: { title: 'Connected apps', order: 0 },
-  xai: { title: 'Voice', order: 1 },
-  honcho: { title: 'Long-term memory service', order: 2 },
-  orgo: { title: 'Cloud computer', order: 3 },
-  agentmail: { title: 'AgentMail', order: 4 },
+  xai: { title: 'Voice (Grok)', order: 1 },
+  openai: { title: 'Voice (OpenAI)', order: 2 },
+  honcho: { title: 'Long-term memory service', order: 3 },
+  orgo: { title: 'Cloud computer', order: 4 },
+  agentmail: { title: 'AgentMail', order: 5 },
 };
 
 export function PlatformSettings() {
   const services = useLoad(() => api.get<IntegrationStatus[]>('/integrations'), [], ['connections']);
   return (
+    <>
     <Section title="Platform keys" hint="Optional installation-wide developer keys stored securely in Keychain. Separate from your passphrase and agent models.">
       <Async state={services}>{(list) => (
         <ul className="compact-list">
@@ -36,6 +40,45 @@ export function PlatformSettings() {
           ))}
         </ul>
       )}</Async>
+    </Section>
+    <SpeechSettings />
+    </>
+  );
+}
+
+/** Which provider transcribes dictation, and which OpenAI speech models are used. Each agent's voice picks who speaks for it. */
+function SpeechSettings() {
+  const state = useLoad(() => voiceApi.setup(), [], ['connections']);
+  const [error, setError] = useState<string | null>(null);
+  const act = useAction();
+  const save = (patch: Parameters<typeof voiceApi.saveSetup>[0]) => act.run(async () => { setError(null); state.setData(await voiceApi.saveSetup(patch)); }, (msg) => setError(msg));
+  return (
+    <Section title="Voice & speech" hint="Each agent's voice (in its settings) decides who speaks for it on calls and in voice memos. These choices cover dictation and OpenAI's models.">
+      <Async state={state}>{(s: SpeechSetup) => {
+        const openai = s.providers.find((p) => p.id === 'openai')?.configured;
+        return (
+          <div className="form">
+            <Field label="Dictation and push to talk">
+              <Choices value={s.setup.dictation} onChange={(e) => save({ dictation: e.target.value })}>
+                <option value="auto">Automatic</option>
+                {s.providers.map((p) => <option key={p.id} value={p.id}>{p.name}{p.configured ? '' : ' (no key)'}</option>)}
+              </Choices>
+            </Field>
+            <p className="muted" style={{ margin: 0 }}>{s.dictationUses ? `Dictation uses ${providerName(s.dictationUses)} right now.` : 'Dictation needs an xAI or OpenAI key.'}</p>
+            {!openai && <Notice>Add an OpenAI key above to use OpenAI voices and models. It is the same key agents use for OpenAI models.</Notice>}
+            <Field label="OpenAI call voice model">
+              <Choices value={s.setup.openai.realtime} disabled={!openai} onChange={(e) => save({ openai: { realtime: e.target.value } })}>{s.models.realtime.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.note}</option>)}</Choices>
+            </Field>
+            <Field label="OpenAI transcription model">
+              <Choices value={s.setup.openai.transcribe} disabled={!openai} onChange={(e) => save({ openai: { transcribe: e.target.value } })}>{s.models.transcribe.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.note}</option>)}</Choices>
+            </Field>
+            <Field label="OpenAI speech model">
+              <Choices value={s.setup.openai.tts} disabled={!openai} onChange={(e) => save({ openai: { tts: e.target.value } })}>{s.models.tts.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.note}</option>)}</Choices>
+            </Field>
+            {error && <Notice tone="error">{error}</Notice>}
+          </div>
+        );
+      }}</Async>
     </Section>
   );
 }

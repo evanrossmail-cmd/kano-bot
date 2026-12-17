@@ -99,7 +99,7 @@ Kano Bot session; if it expired, sign back in and use **Check now**.
 
 In the agent's settings → **Model**, configure its provider through the existing
 Hermes flow. Google app sign-in and Composio do not supply model access. Live
-voice additionally requires the xAI key under **Settings → Platform → Voice**.
+voice additionally requires an xAI or OpenAI key under **Settings → Platform**.
 
 ## Migration and backup
 

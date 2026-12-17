@@ -317,9 +317,15 @@ until some Mac has been switched on.
   and stops the runs that worked on that Mac (`POST /api/your-mac/stop`).
 - **Companion.** The agent's own character flies to the spot before each action, in a click-through
   window that is left out of every screenshot.
-- **Talk.** Holding ⌃⌥Space records; letting go transcribes with Kano's speech-to-text and sends the
-  words to the chosen agent (`POST /api/your-mac/talk`) with the instruction to do it on that Mac. The
-  answer appears next to the character.
+- **Live.** ⌃⌥Space starts a realtime voice session (`POST /api/voice/live` mints a short-lived key;
+  the API key stays on the server). The Mac streams the microphone straight to the model, and before
+  each reply it adds the current screen (front app, its controls with ids, and a screenshot when the
+  model is OpenAI's) and deletes the previous one. The model's `mac_act`, `mac_point` and `mac_find`
+  calls run on the Mac itself, with the same approval rules as agents (the owner says yes, heard from
+  their own microphone, or presses ⌃⌥Return). `send_task` hands bigger work to the agent as a normal
+  run. On OpenAI the Mac starts each reply itself (`create_response: false`) so the screen is always
+  current. The session ends on ⌃⌥Space, Esc twice, "I'm done", or two quiet minutes.
+  `POST /api/your-mac/talk` (one spoken request as an agent run) remains for older Mac apps.
 
 ## Secrets
 

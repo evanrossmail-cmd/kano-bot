@@ -159,7 +159,8 @@ Bot is built on; they are not the same thing as the apps you connect.
 |---|---|---|---|
 | A model provider | An agent's settings → Model | Any agent to answer at all | Either paste an API key (billed per use by that provider), or sign in with the provider's own flow: `scripts/kano-hermes -p <profile> auth add <provider>` in Terminal. A chat subscription does not by itself include API access; only what that sign-in grants is used |
 | Composio developer key | Settings → Platform, "Connected apps" | Connected apps such as Gmail and Calendar | Then open Settings → Connected apps, press **Connect** on each app you want (its own sign-in page opens), and choose which agents may use it |
-| xAI API key | Settings → Platform, "Voice" | Voice calls, dictation; optional X search | Allow the microphone when the browser asks. X search is the optional `x_search` tool group per agent |
+| xAI API key | Settings → Platform, "Voice (Grok)" | Voice calls, dictation, voice memos with Grok voices; optional X search | Allow the microphone when the browser asks. X search is the optional `x_search` tool group per agent |
+| OpenAI API key | Settings → Platform, "Voice (OpenAI)", or Settings → Models | Voice calls, dictation, voice memos with OpenAI voices; OpenAI models for agents | One shared key (`env/shared/OPENAI_API_KEY`). Models for calls, transcription and speech are chosen under Platform → Voice & speech |
 | Honcho API key | Settings → Platform, then Settings → Memory | Honcho long-term memory (optional) | Press **Install plugin** (downloads the Honcho plugin for Hermes at a pinned version), then switch **Use Honcho** on |
 | Orgo API key | Settings → Platform, "Cloud computer" | Only if you choose Orgo instead of the computer on this Mac | Then choose Orgo under Settings → Computer and press **Create computer** (starts Orgo billing) |
 | AgentMail API key | Settings → Platform | Nothing in Kano Bot yet (stored for Hermes skills that use it) | — |
@@ -181,6 +182,7 @@ signed in without one.
 | The computer on this Mac | Nothing. Uses up to 6 GB of this Mac's memory while running | Stays on until you shut it down (Settings → Computer can shut it down when idle) |
 | Orgo (only if chosen) | While the cloud computer is awake | It sleeps after 20 idle minutes by default (Settings → Computer) |
 | xAI | Per minute of voice and per token | Calls and dictation only |
+| OpenAI (speech) | Per audio token / minute | Calls, dictation and voice memos when an OpenAI voice or OpenAI dictation is used |
 | Composio | Its plan (free tier exists) | Connected-app use |
 | Honcho | Its plan, or free if self-hosted | Each conversation, when on |
 | Tailscale | Free for personal use | Always on |
@@ -284,7 +286,7 @@ service first (`scripts/kano-service.sh stop`) and start it again afterwards.
 | Agents do not reply | Settings → Runtime: is the gateway running, is the agent reachable, does it have a model that is signed in |
 | An agent seems out of step with its settings | Its settings → Tools → Rewrite Hermes profile |
 | Gateway keeps restarting | `~/.kanobot/logs/hermes-gateway.log` |
-| Voice will not start | Needs HTTPS or localhost, the microphone permission, and an xAI key (Settings → Platform) |
+| Voice will not start | Needs HTTPS or localhost, the microphone permission, and an xAI or OpenAI key (Settings → Platform). The agent's voice decides which provider is used |
 | The Computer tab says "Problem" | Section 4, "If something is wrong" |
 | Connected apps says it is not switched on | Add the Composio developer key under Settings → Platform |
 | Health check keeps restarting it | `~/.kanobot/logs/health.log` |

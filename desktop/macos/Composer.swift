@@ -254,22 +254,24 @@ extension Model {
 }
 @MainActor final class Dictation: ObservableObject {
     @Published var recording = false
-    private var recorder: AVAudioRecorder?
+    private var recorder: MicRecorder?
     func start() async throws {
         guard await AVCaptureDevice.requestAccess(for:.audio) else { throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:"Allow Kano Bot to use the microphone in System Settings."]) }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
-        let r = try AVAudioRecorder(url:url,settings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:24000,AVNumberOfChannelsKey:1])
-        guard r.record() else { throw CocoaError(.fileWriteUnknown) }
+        // The built-in microphone when the Mac's input is Bluetooth headphones (see Microphone.swift).
+        let r = MicRecorder()
+        try r.start()
         recorder = r; recording = true
     }
     func cancel() {
-        recorder?.stop(); recorder?.deleteRecording(); recorder = nil; recording = false
+        recorder?.cancel(); recorder = nil; recording = false
     }
     func finish(_ model: Model) async throws -> String {
         guard let r = recorder else { return "" }
-        r.stop(); recording = false; recorder = nil
-        defer { r.deleteRecording() }
-        let transcript: Transcription = try await model.upload("voice/stt",file:r.url,limit:25*1024*1024)
+        recording = false; recorder = nil
+        let clip = try r.stop()
+        defer { try? FileManager.default.removeItem(at:clip.url) }
+        guard clip.peak >= MicRecorder.quiet else { throw NSError(domain:"Kano",code:3,userInfo:[NSLocalizedDescriptionKey:"Kano couldn't hear anything. Check the microphone in Settings → Your Mac."]) }
+        let transcript: Transcription = try await model.upload("voice/stt",file:clip.url,limit:25*1024*1024)
         return transcript.text
     }
 }

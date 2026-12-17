@@ -43,8 +43,9 @@ the agents' computer, connected apps, schedules and usage.
   hosts, without ever seeing its value.
 - **Your Mac.** Agents can see and work on any of your Macs that run the Kano app,
   once you turn it on there. Their character flies to each spot before it clicks,
-  risky steps wait for your approval, and Esc twice stops them. Hold ⌃⌥Space to
-  talk. Inspired by [Freefall](https://github.com/walidboulanouar/freefall).
+  risky steps wait for your approval, and Esc twice stops them. Press ⌃⌥Space for
+  **Live**: talk normally while the agent watches your screen and works in your
+  apps as you speak. Inspired by [Freefall](https://github.com/walidboulanouar/freefall).
 - **Voice.** Live voice calls and voice memos.
 - **Usage.** Token and cost tracking per agent and per task.
 - **Cross-device chat.** Use the native Mac app, the web app or the SwiftUI
@@ -54,12 +55,27 @@ the agents' computer, connected apps, schedules and usage.
 ## Grok in Kano
 
 - **Voice calls** run on xAI's realtime API (`grok-voice-latest`) and transcription
-  (`grok-voice-transcribe-2.0`). The voice agent talks with you and hands real
-  work to a text agent as a tracked Hermes run.
+  (`grok-voice-transcribe-2.0`), or on OpenAI (below). The voice agent talks with
+  you and hands real work to a text agent as a tracked Hermes run.
 - **Agent model.** Any agent, and the orchestrator's planner and executor, can
   run on Grok through Hermes's xAI provider.
   <!-- DRAFT: keep this bullet only once you are actually running agents on Grok,
        and say what for, e.g. "My main agent runs on grok-X for ..." -->
+
+
+## OpenAI voice and speech
+
+- **Voices.** Give any agent an OpenAI voice (Marin, Cedar, Alloy and others) in
+  its Voice settings. Its calls then run on OpenAI's Realtime API (`gpt-realtime`
+  or `gpt-realtime-mini`) and its voice memos on `gpt-4o-mini-tts` (or `tts-1-hd`,
+  `tts-1`).
+- **Live on your Mac** uses OpenAI's realtime model when there is an OpenAI key,
+  because it can see screenshots (with only xAI, it reads the screen's controls).
+- **Dictation** can transcribe with `gpt-4o-transcribe`,
+  `gpt-4o-mini-transcribe` or `whisper-1` (Settings → Platform → Voice & speech).
+- **One key.** The OpenAI key under Settings → Platform is the same shared key
+  agents use for OpenAI models. With only one provider's key, voice falls back to
+  that provider's default voice, so voice works with either.
 
 ## Status
 

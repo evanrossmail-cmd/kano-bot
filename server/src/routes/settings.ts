@@ -86,7 +86,7 @@ export const settingsApi = new Hono();
 settingsApi.use('*', requireOwner);
 
 const startedAt = Date.now();
-const INTEGRATIONS: IntegrationId[] = ['orgo', 'composio', 'xai', 'honcho', 'agentmail'];
+const INTEGRATIONS: IntegrationId[] = ['orgo', 'composio', 'xai', 'openai', 'honcho', 'agentmail'];
 /** The Honcho plugin for Hermes, pinned to an exact upstream commit. */
 const HONCHO_PLUGIN = { name: 'honcho', ref: '894b88321872e01702a1aa638ddfdde6ad60f173', version: '1.2.0' };
 

@@ -1,14 +1,25 @@
 import AVFoundation
 import SwiftUI
 
-// The same ephemeral xAI session and server-mediated tool calls as the web client.
+/// How a stored voice id reads: "openai:marin" → "Marin · OpenAI"; "eve" → "Eve".
+func voiceDisplayName(_ id:String,fallback:String = "Default voice") -> String {
+    guard !id.isEmpty else { return fallback }
+    let openai = id.lowercased().hasPrefix("openai:")
+    return (openai ? String(id.dropFirst(7)) : id).capitalized + (openai ? " · OpenAI" : "")
+}
+
+// The same ephemeral session and server-mediated tool calls as the web client. The server picks the
+// provider (xAI or OpenAI, from the agent's voice) and says how to present the short-lived secret.
 @MainActor final class VoiceCall: ObservableObject {
     struct Session: Decodable {
         let callId, clientSecret:String
         let websocketUrl:URL
+        let protocols:[String]?
         let sampleRate:Double
         let session:Value
     }
+    /// The only places a call may connect to.
+    static let realtimeHosts:Set<String> = ["api.x.ai","api.openai.com"]
     struct ToolOutput:Decodable { let output:String }
     @Published var label = "Connecting…"
     @Published var captions:[String] = []
@@ -40,32 +51,27 @@ import SwiftUI
             let s:Session = try await model.request("voice/session",["agentId":chat.agentId,"chatId":chat.id])
             session = s
             guard !ended else { await finish(model); return }
-            guard s.websocketUrl.scheme == "wss", s.websocketUrl.host == "api.x.ai", s.sampleRate == 24000 else { throw URLError(.badServerResponse) }
-            let sock = URLSession.shared.webSocketTask(with:s.websocketUrl,protocols:["xai-client-secret." + s.clientSecret])
+            guard s.websocketUrl.scheme == "wss", let host = s.websocketUrl.host, Self.realtimeHosts.contains(host), s.sampleRate == 24000 else { throw URLError(.badServerResponse) }
+            let protocols = s.protocols?.isEmpty == false ? s.protocols! : ["xai-client-secret." + s.clientSecret]
+            let sock = URLSession.shared.webSocketTask(with:s.websocketUrl,protocols:protocols)
             ws = sock; sock.resume()
             try await send(["type":"session.update","session":try JSONSerialization.jsonObject(with:JSONEncoder().encode(s.session))])
-            let node = engine.inputNode
-            try node.setVoiceProcessingEnabled(true)
-            let format = node.outputFormat(forBus:0)
-            guard format.sampleRate > 0, let converter = AVAudioConverter(from:format,to:pcm) else { throw URLError(.cannotDecodeContentData) }
+            // Echo cancellation keeps the agent from hearing itself through the Mac's speakers. With
+            // Bluetooth headphones there is no echo, and macOS refuses to start it (-10875) anyway.
+            if !MicDevices.headphonesOut { try? engine.inputNode.setVoiceProcessingEnabled(true) }
             engine.attach(player)
-            let playbackFormat = AVAudioFormat(standardFormatWithSampleRate:24000,channels:1)!
-            engine.connect(player,to:engine.mainMixerNode,format:playbackFormat)
-            let target = pcm
-            node.installTap(onBus:0,bufferSize:2048,format:format) { [weak self] input,_ in
-                let capacity = AVAudioFrameCount(ceil(Double(input.frameLength)*target.sampleRate/format.sampleRate))+16
-                guard let out = AVAudioPCMBuffer(pcmFormat:target,frameCapacity:capacity) else { return }
-                var available = true, err:NSError?
-                converter.convert(to:out,error:&err) { _,status in
-                    if available { available = false; status.pointee = .haveData; return input }
-                    status.pointee = .noDataNow; return nil
-                }
-                guard err == nil, out.frameLength > 0, let bytes = out.int16ChannelData?[0] else { return }
-                let data = Data(bytes:bytes,count:Int(out.frameLength)*2)
-                Task { @MainActor in guard let self, !self.muted, !self.ended else { return }; try? await self.send(["type":"input_audio_buffer.append","audio":data.base64EncodedString()]) }
+            do { try startAudio() } catch where engine.inputNode.isVoiceProcessingEnabled {
+                try? engine.inputNode.setVoiceProcessingEnabled(false)
+                try startAudio()
             }
-            recording = true
-            try engine.start(); player.play()
+            // Bluetooth headphones switch modes once the mic opens, and macOS reconfigures the engine,
+            // which stops it. Restart the audio each time, or the call goes deaf about a second in.
+            configObserver = NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:engine,queue:.main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, !self.ended else { return }
+                    do { try self.startAudio() } catch { model.report(error); await self.finish(model) }
+                }
+            }
             var seen = Set<String>()
             while !ended {
                 let response = try await sock.receive()
@@ -109,7 +115,12 @@ import SwiftUI
                         answered = true
                     }
                     if answered { try await send(["type":"response.create"]) }
-                case "error": throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:(event["error"] as? [String:Any])?["message"] as? String ?? "Voice service error"])
+                case "error":
+                    let err = event["error"] as? [String:Any]
+                    let code = (err?["code"] as? String ?? "") + " " + (err?["message"] as? String ?? "")
+                    // Harmless races (cancelling a reply that already ended, asking while one is running) do not end the call.
+                    if code.localizedCaseInsensitiveContains("cancel") || code.localizedCaseInsensitiveContains("active response") || code.localizedCaseInsensitiveContains("active_response") { continue }
+                    throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:err?["message"] as? String ?? "Voice service error"])
                 default: break
                 }
             }
@@ -118,7 +129,34 @@ import SwiftUI
             await finish(model)
         }
     }
+    private var configObserver:NSObjectProtocol?
+    private let playbackFormat = AVAudioFormat(standardFormatWithSampleRate:24000,channels:1)!
+    /// Connects the speaker, taps the microphone in its current format, and starts the engine.
+    private func startAudio() throws {
+        let node = engine.inputNode
+        if recording { node.removeTap(onBus:0); recording = false }
+        let format = node.outputFormat(forBus:0)
+        guard format.sampleRate > 0, format.channelCount > 0, let converter = AVAudioConverter(from:format,to:pcm) else { throw URLError(.cannotDecodeContentData) }
+        engine.connect(player,to:engine.mainMixerNode,format:playbackFormat)
+        let target = pcm
+        node.installTap(onBus:0,bufferSize:2048,format:format) { [weak self] input,_ in
+            let capacity = AVAudioFrameCount(ceil(Double(input.frameLength)*target.sampleRate/format.sampleRate))+16
+            guard let out = AVAudioPCMBuffer(pcmFormat:target,frameCapacity:capacity) else { return }
+            var available = true, err:NSError?
+            converter.convert(to:out,error:&err) { _,status in
+                if available { available = false; status.pointee = .haveData; return input }
+                status.pointee = .noDataNow; return nil
+            }
+            guard err == nil, out.frameLength > 0, let bytes = out.int16ChannelData?[0] else { return }
+            let data = Data(bytes:bytes,count:Int(out.frameLength)*2)
+            Task { @MainActor in guard let self, !self.muted, !self.ended else { return }; try? await self.send(["type":"input_audio_buffer.append","audio":data.base64EncodedString()]) }
+        }
+        recording = true
+        if !engine.isRunning { engine.prepare(); try engine.start() }
+        player.play()
+    }
     func finish(_ model:Model) async {
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
         if let id = agentID { model.voiceActivity[id] = nil }; ended = true; label = "Call ended"; ws?.cancel(with:.normalClosure,reason:nil); ws = nil
         if recording { engine.inputNode.removeTap(onBus:0); recording = false }
         player.stop()
@@ -144,5 +182,52 @@ struct CallView:View {
                 Button("End call") { Task { await call.finish(model); dismiss() } }.keyboardShortcut(.cancelAction)
             }
         }.onChange(of:call.muted) { _,_ in if call.label == "Listening" || call.label == "Microphone muted" { call.listening(model) } }.padding(24).frame(width:460,height:390).task { await call.start(model,chat:chat) }.onDisappear { Task { await call.finish(model) } }
+    }
+}
+
+/// Which provider transcribes dictation, and which OpenAI speech models Kano uses. Each agent's
+/// voice (in its settings) decides who speaks for it on calls and in voice memos.
+struct SpeechSetupView:View {
+    @EnvironmentObject var model:Model
+    @State private var data:Value?
+    @State private var problem = ""
+    private func load() async {
+        do { data = try await model.request("voice/setup"); problem = "" } catch { problem = error.localizedDescription }
+    }
+    private func save(_ patch:[String:Any]) {
+        Task { do { data = try await model.request("voice/setup",patch,method:"PUT"); problem = "" } catch { problem = error.localizedDescription } }
+    }
+    private func choice(_ key:String) -> Binding<String> {
+        Binding(get:{ data?["setup"]["openai"][key].display ?? "" },set:{ save(["openai":[key:$0]]) })
+    }
+    private func models(_ kind:String) -> [(value:String,title:String)] {
+        (data?["models"][kind].elements ?? []).map { ($0.identifier,$0.string("name") + " · " + $0.string("note")) }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text("# Voice & speech").accessibilityLabel("Voice and speech").font(.systemLabel).foregroundStyle(.secondary)
+            Text("Each agent's voice, in its settings, decides who speaks for it on calls and in voice memos: an xAI (Grok) voice or an OpenAI voice.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            if let data {
+                let providers = data["providers"].elements
+                let dictationOptions:[(value:String,title:String)] = [("auto","Automatic")] + providers.map { ($0.identifier,$0.string("name") + ($0["configured"].display == "true" ? "" : " (no key)")) }
+                let openai = providers.first { $0.identifier == "openai" }?["configured"].display == "true"
+                SquareSegments(label:"Dictation and push to talk",selection:Binding(get:{ data["setup"]["dictation"].display },set:{ save(["dictation":$0]) }),
+                               options:dictationOptions)
+                let uses = data["dictationUses"].display
+                Text(uses == "openai" ? "Dictation uses OpenAI right now." : uses == "xai" ? "Dictation uses xAI right now." : "Dictation needs an xAI or OpenAI key.")
+                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                if !openai {
+                    Text("Add an OpenAI key above to use OpenAI voices and models. It is the same key agents use for OpenAI models.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                Group {
+                    SquareChoices(label:"OpenAI call voice model",selection:choice("realtime"),options:models("realtime"))
+                    SquareChoices(label:"OpenAI transcription model",selection:choice("transcribe"),options:models("transcribe"))
+                    SquareChoices(label:"OpenAI speech model",selection:choice("tts"),options:models("tts"))
+                }.disabled(!openai).opacity(openai ? 1 : 0.55)
+            } else if problem.isEmpty { ProgressView().controlSize(.small) }
+            if !problem.isEmpty { Text(problem).font(.caption).foregroundStyle(.red) }
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).detailSurface().task { await load() }
     }
 }

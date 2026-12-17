@@ -9,11 +9,11 @@ Run `scripts/install-mac-app.sh` from the project, then reopen Kano Bot. The scr
 ## Your Mac
 
 Settings → Your Mac lets agents see this Mac's screen and work in its apps. Turn it on, pick a mode and
-allow Screen Recording and Accessibility (and the microphone for push to talk). macOS applies Screen
+allow Screen Recording and Accessibility (and the microphone for Live). macOS applies Screen
 Recording only after Kano is reopened. The install script signs the app with a local identity
 (`scripts/kano-signing-identity.sh`, created on first install in its own keychain) so these permissions
 survive reinstalls; with `KANO_ADHOC_SIGN=1` it signs ad hoc as before, and macOS then drops the
-permissions at every install. Hold ⌃⌥Space to talk; press Esc twice to stop. Each Mac is turned on
+permissions at every install. Press ⌃⌥Space for Live (talk while the agent works on screen); press it again, or Esc twice, to stop. Each Mac is turned on
 separately, in Kano on that Mac.
 
 ## Reproducing the checks

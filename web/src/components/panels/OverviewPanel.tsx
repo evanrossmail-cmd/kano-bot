@@ -14,6 +14,7 @@ import { chatDropdownItems } from '../Conversation';
 import { ActionPanel, anchorFromEvent, type AnchorRect } from '../Menu';
 import { Spinner, Toggle } from '../ui';
 import { computerStatusText } from '../../lib/computer';
+import { voiceLabel } from '../../voice/api';
 
 interface RoutineList { routines: Routine[]; errors: { agentId: string; error: string }[] }
 const KIND_ICON: Partial<Record<Chat['kind'], typeof MessageCircle>> = { routine: CalendarClock, experiment: FlaskConical };
@@ -102,7 +103,7 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
         <h3 className="ov-label">Voice</h3>
         <div className="ov-card">
           <button type="button" className="ov-row ov-row--link" onClick={() => openModal({ kind: 'agent-settings', agentId: agent.id, tab: 'voice' })}>
-            <span className="ov-row__text"><span className="ov-row__title">{agent.voice ? agent.voice.charAt(0).toUpperCase() + agent.voice.slice(1) : 'Default voice'}</span><span className="ov-row__sub">{agent.voiceLanguage && agent.voiceLanguage !== 'auto' ? agent.voiceLanguage : 'Language detected automatically'} · speed {agent.voiceSpeed ?? 1}×</span></span>
+            <span className="ov-row__text"><span className="ov-row__title">{voiceLabel(agent.voice, 'Default voice')}</span><span className="ov-row__sub">{agent.voiceLanguage && agent.voiceLanguage !== 'auto' ? agent.voiceLanguage : 'Language detected automatically'} · speed {agent.voiceSpeed ?? 1}×</span></span>
             <ChevronRight size={14} className="ov-row__chev" />
           </button>
         </div>

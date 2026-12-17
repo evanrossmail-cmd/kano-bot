@@ -164,9 +164,9 @@ export function recordOrchestratorTurnUsage(a: {
 const originLabel = (o: string) => ({ chat: 'Chat', voice: 'Voice requests', routine: 'Routines', agent: 'Agent requests', card: 'Card actions', experiment: 'Experiments', feed: 'Feed', system: 'System' } as Record<string, string>)[o] ?? o;
 
 /** A finished voice call. Duration is measured; cost is an estimate from the per-minute rate you entered, if any. */
-export function recordVoice(agentId: string, chatId: string | null, seconds: number, model: string) {
+export function recordVoice(agentId: string, chatId: string | null, seconds: number, model: string, provider: 'xai' | 'openai' = 'xai') {
   const rate = getSetting<number | null>('usage.voiceUsdPerMinute', null);
-  recordUsage({ kind: 'voice', agentId, chatId, provider: 'xai', model, seconds, costUsd: rate == null ? null : (seconds / 60) * rate, costBasis: rate == null ? 'unavailable' : 'estimated', taskLabel: 'Voice calls' });
+  recordUsage({ kind: 'voice', agentId, chatId, provider, model, seconds, costUsd: rate == null ? null : (seconds / 60) * rate, costBasis: rate == null ? 'unavailable' : 'estimated', taskLabel: 'Voice calls' });
 }
 
 /** Computer runtime between two observed states. Only billed cloud computers incur cost. */

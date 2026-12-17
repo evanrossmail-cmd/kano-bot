@@ -121,7 +121,7 @@ app.use('*', async (c, next) => {
   c.header('referrer-policy', 'no-referrer');
   if (!c.res.headers.has('content-security-policy')) {
     c.header('x-frame-options', 'SAMEORIGIN');
-    c.header('content-security-policy', "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws: wss: https://api.x.ai; frame-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+    c.header('content-security-policy', "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws: wss: https://api.x.ai https://api.openai.com; frame-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
   }
 });
 

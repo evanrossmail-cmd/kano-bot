@@ -63,7 +63,7 @@ const PILLARS: Pillar[] = [
         id: 'platform',
         label: 'Platform keys',
         blurb: 'Keys for connected apps, voice, memory, cloud computer and email',
-        keywords: 'platform keys composio xai voice honcho orgo agentmail developer key',
+        keywords: 'platform keys composio xai openai voice speech honcho orgo agentmail developer key',
       },
     ],
   },

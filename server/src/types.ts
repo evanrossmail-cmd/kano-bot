@@ -241,7 +241,8 @@ export interface VoiceCallRecord {
   id: string; phase: 'started' | 'ended'; durationMs?: number; summary?: string;
   transcript?: { role: 'user' | 'assistant'; text: string }[]; tasks?: string[];
 }
-export interface VoiceOption { id: string; name: string; gender?: string }
+/** A voice an agent can speak with. OpenAI voice ids start with "openai:"; xAI's are bare. */
+export interface VoiceOption { id: string; name: string; gender?: string; provider?: 'xai' | 'openai'; available?: boolean }
 
 /** What an agent is visibly doing. Always derived from a real run or tool event. */
 export type ActivityKind = 'thinking' | 'working' | 'researching' | 'computer' | 'terminal' | 'writing' | 'messaging' | 'apps' | 'remembering' | 'speaking' | 'waiting' | 'queued' | 'paused';
@@ -318,7 +319,7 @@ export interface Connection {
   account: string | null; scopes: string[]; createdAt: number | null; agentIds: string[];
 }
 export interface IntegrationStatus {
-  id: 'orgo' | 'composio' | 'xai' | 'honcho' | 'agentmail';
+  id: 'orgo' | 'composio' | 'xai' | 'openai' | 'honcho' | 'agentmail';
   name: string; purpose: string; required: boolean; configured: boolean;
   health: 'ok' | 'error' | 'unchecked' | 'missing'; detail: string | null; checkedAt: number | null; docsUrl: string; recurringCost: string;
 }

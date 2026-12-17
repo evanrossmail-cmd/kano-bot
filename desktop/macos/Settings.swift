@@ -142,7 +142,7 @@ private let nativeSettingsPillars: [SettingsPillar] = [
         subtitle: "Link AI model providers, automatic quota fallback, and platform keys",
         items: [
             SettingsSubItem(tab: "Model Providers", label: "Model Providers & Fallback", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter and quota fallback", keywords: "models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
-            SettingsSubItem(tab: "Platform", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai voice honcho orgo agentmail"),
+            SettingsSubItem(tab: "Platform", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai openai voice speech dictation transcription tts realtime honcho orgo agentmail"),
         ]
     ),
     SettingsPillar(

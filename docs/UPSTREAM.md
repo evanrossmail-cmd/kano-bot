@@ -21,7 +21,7 @@ zustand), the texting layout and design tokens, and these parts, adapted:
 | `server/src/vnc.ts`, `server/src/lib/des.ts` | The server-side VNC relay and its handshake. Changed: input is gated per message by takeover state |
 | `server/src/orgo.ts`, `server/src/computer.ts`, `server/src/computers/orgo-provider.ts` | Orgo client and screen leasing. Changed: creation only by the owner, queueing at the display limit, exclusive input ownership |
 | `server/src/connections.ts` | Composio catalogue and connect flow. Changed: per-agent grants, read/write classification |
-| `server/src/voice.ts`, `web/src/voice/*`, `web/src/components/VoiceCallBar.tsx`, `web/public/pcm16-capture.worklet.js` | xAI realtime voice with its relay-to-text-agent design. Changed: hand-offs are Hermes runs tracked by run id |
+| `server/src/voice.ts`, `web/src/voice/*`, `web/src/components/VoiceCallBar.tsx`, `web/public/pcm16-capture.worklet.js` | xAI realtime voice with its relay-to-text-agent design. Changed: hand-offs are Hermes runs tracked by run id; OpenAI Realtime, transcription and speech added beside xAI (`server/src/speech.ts`) |
 | `web/src/styles/tokens.css`, parts of `chat.css` and `voice.css`, `web/src/components/Markdown.tsx` | Design tokens, bubble and composer styling, markdown rendering |
 
 Removed: its Grok Responses agent loop, its memory module, its sign-in, and **all

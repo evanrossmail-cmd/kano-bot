@@ -188,7 +188,7 @@ struct AgentWorkspace: View {
                             }
                         }
                         InspectorSection(name:"Computer") { Button { select("Computer") } label:{ DetailRow(title:["remote","host"].contains(agent.execTarget) ? agent.name + "’s desktop" : agent.execTarget == "local" ? "Folder on this Mac" : "No workspace",subtitle:["remote","host"].contains(agent.execTarget) ? "Open the agent’s computer" : "No desktop to show",icon:"desktopcomputer") } }
-                        InspectorSection(name:"Voice") { Button { settingsTarget = AgentSettingsTarget(tab: "Voice") } label:{ DetailRow(title:agent.voice.isEmpty ? "Default voice" : agent.voice.capitalized,subtitle:(agent.voiceLanguage == "auto" ? "Language detected automatically" : agent.voiceLanguage) + " · " + String(agent.voiceSpeed) + "×",icon:"waveform") } }
+                        InspectorSection(name:"Voice") { Button { settingsTarget = AgentSettingsTarget(tab: "Voice") } label:{ DetailRow(title:voiceDisplayName(agent.voice),subtitle:(agent.voiceLanguage == "auto" ? "Language detected automatically" : agent.voiceLanguage) + " · " + String(agent.voiceSpeed) + "×",icon:"waveform") } }
                         InspectorSection(name:"Main chat") {
                             DetailRow(title:model.live.first(where:{$0.agentId == agent.id && $0.state == "running"})?.activity?.text ?? (agent.status == "needs_model" ? "Needs a model before it can answer" : model.mood(agent) == "idle" ? "Ready" : model.mood(agent).capitalized),subtitle:"The conversation in the center. It is permanent and always open.",icon:nil,link:false)
                             Divider()

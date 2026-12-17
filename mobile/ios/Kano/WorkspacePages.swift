@@ -178,7 +178,7 @@ private struct WorkspaceContent: UIViewRepresentable {
                     let html = """
                     <!doctype html><html><head><meta charset="utf-8">
                     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-                    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob: https:; connect-src 'self' \(socket) wss://api.x.ai blob:; media-src 'self' data: blob:; frame-src 'self' blob:; worker-src blob:; base-uri 'none'">
+                    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob: https:; connect-src 'self' \(socket) wss://api.x.ai wss://api.openai.com blob:; media-src 'self' data: blob:; frame-src 'self' blob:; worker-src blob:; base-uri 'none'">
                     <style>\(style)</style></head><body><div id="root"></div>
                     <script nonce="\(nonce)">window.kanoLaunch={...\(args),device:\(device)};
                     window.addEventListener('error',()=>{if(!document.querySelector('#root > *'))window.webkit.messageHandlers.kano.postMessage({type:'failed'})});</script>

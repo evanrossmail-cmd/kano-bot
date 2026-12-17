@@ -1,6 +1,7 @@
 // The in-browser side of a voice call (adapted from the Grokbot clone's voice/call.ts).
 //
-// A lightweight voice agent runs against the xAI realtime API and speaks as the selected agent.
+// A lightweight voice agent runs against a realtime voice API (xAI or OpenAI, whichever speaks
+// for the agent's chosen voice) and speaks as the selected agent.
 // It cannot do work itself: `send_task` hands the request to the server, which starts an ordinary
 // Hermes run for that agent (same profile, same permission checks, same task record). This file
 // watches that run and tells the voice agent when the result has landed.
@@ -124,7 +125,8 @@ class VoiceCall {
   }
 
   private connect(sess: VoiceSession) {
-    const ws = new WebSocket(sess.websocketUrl, [`xai-client-secret.${sess.clientSecret}`]);
+    // The server says how the provider wants the secret presented (xAI and OpenAI differ).
+    const ws = new WebSocket(sess.websocketUrl, sess.protocols?.length ? sess.protocols : [`xai-client-secret.${sess.clientSecret}`]);
     this.ws = ws;
     this.connectTimer = setTimeout(() => { if (!this.ready) this.end('Couldn’t connect the call'); }, 15000);
     ws.onopen = () => this.send({ type: 'session.update', session: sess.session });
@@ -307,7 +309,7 @@ class VoiceCall {
     this.inflight.clear();
     const outputs = await Promise.all(batch.map(([, b]) => b.promise));
     if (this.ended) return;
-    // Every output first, then a single response.create (xAI parallel-call rule).
+    // Every output first, then a single response.create (parallel-call rule on both providers).
     batch.forEach(([callId], i) => this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: outputs[i] } }));
     if (batch.some(([, b]) => b.name === 'end_the_call')) {
       await this.player.whenIdle(8000);
@@ -428,7 +430,7 @@ function landedNote(request: string, run: RunRecord, rows: Row[]): string {
   return `The work you handed off ${outcome}. Request: "${clip(request, 200)}". ${text ? `Your full agent replied:\n\"\"\"\n${clip(text, 1800)}\n\"\"\"` : 'There was no written reply.'}${waiting.length ? `\nStill waiting on the owner in the chat: ${waiting.join('; ')}.` : ''}`;
 }
 
-/** Play a short sample of a voice. The server returns an MP3 from xAI's text-to-speech. */
+/** Play a short sample of a voice. The server returns an MP3 from the voice's provider. */
 export async function previewVoice(p: { agentId: string; voice?: string; speed?: number; language?: string }): Promise<void> {
   const blob = await voiceApi.preview(p);
   const url = URL.createObjectURL(blob);

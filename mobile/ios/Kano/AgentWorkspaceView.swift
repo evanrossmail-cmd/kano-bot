@@ -599,7 +599,7 @@ struct AgentWorkspacePanel: View {
         let speedText = speed == floor(speed) ? String(format: "%.1f", speed) : String(speed)
         return InspectorSection(name: "Voice") {
             Button { store.page = PhonePage("agent-settings", chat: chat.id, tab: "voice") } label: {
-                DetailRow(title: voice.isEmpty ? "Default voice" : voice.capitalized,
+                DetailRow(title: voice.isEmpty ? "Default voice" : voice.lowercased().hasPrefix("openai:") ? String(voice.dropFirst(7)).capitalized + " · OpenAI" : voice.capitalized,
                           subtitle: (lang == "auto" ? "Language detected automatically" : lang) + " · " + speedText + "×",
                           icon: "waveform")
             }

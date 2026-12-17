@@ -5,7 +5,7 @@ import type { Agent, Effort, ModelProviderOAuthFlow, ProviderOption, SkillInfo }
 import { api, ApiError, errorText } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { useStore } from '../../store';
-import { voiceApi, type VoiceOptions } from '../../voice/api';
+import { providerName, voiceApi, voiceLabel, type VoiceOptions } from '../../voice/api';
 import { previewVoice } from '../../voice/call';
 import { ModelPicker, type ModelChoice } from '../ModelPicker';
 import { Async, Badge, Button, ConfirmButton, Field, Modal, Notice, Section, Segmented, Toggle } from '../ui';
@@ -254,19 +254,21 @@ function VoiceTab({ agent, onClose }: { agent: Agent; onClose: () => void }) {
   const preview = useAction();
   const set = (p: Record<string, unknown>) => act.run(() => patchAgent(agent.id, p));
   const play = () => preview.run(async () => { setNote(null); await previewVoice({ agentId: agent.id }); }, (msg, e) => setNote({ tone: e instanceof ApiError && e.status === 424 ? 'warn' : 'error', text: msg }));
+  const chosen = agent.voice?.toLowerCase().startsWith('openai:') ? 'openai' : 'xai';
   return (
-    <Async state={opts}>{(o) => (
+    <Async state={opts}>{(o) => { const chosenMissing = !!o.providers && !o.providers.find((p) => p.id === chosen)?.configured; return (
       <div className="form">
-        <p className="muted">Calls use xAI's realtime voice. The voice only speaks and listens: anything you ask for is handed to {agent.name} and done with its usual model, tools and permissions.</p>
-        {!o.configured && <Notice tone="warn" action={<Button size="sm" onClick={() => { onClose(); useStore.getState().setView('settings', 'platform'); }}>Open Platform</Button>}>Voice is not set up. Add an xAI key under Settings → Platform to make calls. You can still choose a voice now.</Notice>}
-        {o.configured && !o.voicesLive && <Notice>xAI's voice list could not be fetched, so a standard list is shown.</Notice>}
-        <Field label="Voice"><Choices value={agent.voice} onChange={(e) => set({ voice: e.target.value })}>{!o.voices.some((v) => v.id === agent.voice) && <option value={agent.voice}>{agent.voice ? agent.voice.charAt(0).toUpperCase() + agent.voice.slice(1) : 'Default'}</option>}{o.voices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.gender ? ` (${v.gender})` : ''}</option>)}</Choices></Field>
+        <p className="muted">Calls, voice memos and samples speak in the voice you pick here, with xAI (Grok) or OpenAI. The voice only speaks and listens: anything you ask for is handed to {agent.name} and done with its usual model, tools and permissions.</p>
+        {!o.configured && <Notice tone="warn" action={<Button size="sm" onClick={() => { onClose(); useStore.getState().setView('settings', 'platform'); }}>Open Platform</Button>}>Voice is not set up. Add an xAI or OpenAI key under Settings → Platform to make calls. You can still choose a voice now.</Notice>}
+        {o.configured && chosenMissing && <Notice tone="warn">{providerName(chosen)} has no key yet, so {agent.name} will use {providerName(chosen === 'openai' ? 'xai' : 'openai')}'s default voice until you add one.</Notice>}
+        {o.configured && !o.voicesLive && o.providers?.find((p) => p.id === 'xai')?.configured && <Notice>xAI's voice list could not be fetched, so a standard list is shown.</Notice>}
+        <Field label="Voice"><Choices value={agent.voice} onChange={(e) => set({ voice: e.target.value })}>{!o.voices.some((v) => v.id === agent.voice) && <option value={agent.voice}>{voiceLabel(agent.voice)}</option>}{o.voices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.gender ? ` (${v.gender})` : ''} · {providerName(v.provider ?? 'xai')}</option>)}</Choices></Field>
         <Field label="Speaking speed"><Choices value={String(agent.voiceSpeed)} onChange={(e) => set({ voiceSpeed: Number(e.target.value) })}>{o.speeds.map((s) => <option key={s} value={String(s)}>{s === 1 ? 'Normal' : `${s}×`}</option>)}</Choices></Field>
         <Field label="Language"><Choices value={agent.voiceLanguage || 'auto'} onChange={(e) => set({ voiceLanguage: e.target.value })}>{o.languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</Choices></Field>
         <div className="form__row"><Button icon={<Play size={14} />} busy={preview.busy} disabled={!o.configured} onClick={play}>Hear a sample</Button></div>
         {note && <Notice tone={note.tone}>{note.text}</Notice>}
       </div>
-    )}</Async>
+    ); }}</Async>
   );
 }
 
