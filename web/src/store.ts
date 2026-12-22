@@ -105,7 +105,7 @@ interface State {
   pinAgent: (agentId: string, pinned: boolean) => Promise<void>;
   reorderAgents: (ids: string[]) => Promise<void>;
   loadChat: (chatId: string) => Promise<void>;
-  loadOlder: (chatId: string) => Promise<void>;
+  loadOlder: (chatId: string, limit?: number) => Promise<void>;
   markChatRead: (chatId: string) => void;
   send: (chatId: string, text: string, attachmentIds?: string[]) => Promise<RunRecord[]>;
   queuePrompt: (chatId: string, text: string, attachmentIds?: string[]) => Promise<QueuedPrompt>;
@@ -166,6 +166,8 @@ let uiTimer: ReturnType<typeof setTimeout> | undefined;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let bootstrapInFlight: Promise<void> | null = null;
 const chatLoadSeq = new Map<string, number>();
+/** Rows that arrived while their chat was still loading: the answer on its way may predate them. */
+const earlyRows = new Map<string, Row[]>();
 let rosterSeq = 0;
 const chatsSeq = new Map<string, number>();
 
@@ -353,31 +355,38 @@ export const useStore = create<State>((set, get) => ({
     try {
       const d = await api.get<{ chat: Chat; rows: Row[]; members: string[]; live: LiveState[]; queue?: QueuedPrompt[] }>(`/chats/${chatId}?limit=160`);
       if (chatLoadSeq.get(chatId) !== seq) return;
+      const early = earlyRows.get(chatId) ?? [];
+      earlyRows.delete(chatId);
       set((s) => {
+        // After a long absence the newest page may not reach back to what is cached: start again from it.
+        const first = d.rows[0]?.seq ?? 0;
+        const cached = s.rows[chatId];
+        const gap = !!cached?.length && cached[cached.length - 1].seq + 1 < first;
         const nextLive: Record<string, LiveState> = {};
         for (const [k, v] of Object.entries(s.live)) if (v.chatId !== chatId) nextLive[k] = v;
         for (const l of d.live) nextLive[liveKey(l)] = l;
         return {
-          rows: { ...s.rows, [chatId]: mergeRows(s.rows[chatId], d.rows) },
+          rows: { ...s.rows, [chatId]: mergeRows(mergeRows(gap ? undefined : cached, d.rows), early.filter((r) => r.seq >= first)) },
           queues: { ...s.queues, [chatId]: d.queue ?? [] },
           rowState: { ...s.rowState, [chatId]: 'ready' },
-          hasOlder: { ...s.hasOlder, [chatId]: s.hasOlder[chatId] ?? d.rows.length >= 160 },
+          hasOlder: { ...s.hasOlder, [chatId]: gap || (s.hasOlder[chatId] ?? d.rows.length >= 160) },
           members: { ...s.members, [chatId]: d.members },
           live: nextLive,
         };
       });
     } catch (e) {
       if (chatLoadSeq.get(chatId) !== seq) return;
+      earlyRows.delete(chatId);
       set((s) => ({ rowState: { ...s.rowState, [chatId]: 'error' } }));
       get().notify(errorText(e), 'error');
     }
   },
 
-  async loadOlder(chatId) {
+  async loadOlder(chatId, limit = 160) {
     const cur = get().rows[chatId] ?? [];
     if (!cur.length) return;
-    const older = await api.get<Row[]>(`/chats/${chatId}/rows?before=${cur[0].seq}&limit=160`);
-    set((s) => ({ rows: { ...s.rows, [chatId]: mergeRows(s.rows[chatId], older) }, hasOlder: { ...s.hasOlder, [chatId]: older.length >= 160 } }));
+    const older = await api.get<Row[]>(`/chats/${chatId}/rows?before=${cur[0].seq}&limit=${limit}`);
+    set((s) => ({ rows: { ...s.rows, [chatId]: mergeRows(s.rows[chatId], older) }, hasOlder: { ...s.hasOlder, [chatId]: older.length >= limit } }));
   },
 
   markChatRead(chatId) {
@@ -469,7 +478,10 @@ export const useStore = create<State>((set, get) => ({
       }
       case 'rows':
         if (ev.rows.some((r) => r.body.type === 'card' && r.body.card === 'approval')) refreshApprovals();
-        if (!get().rows[ev.chatId]) return; // loaded in full when the chat is opened
+        if (!get().rows[ev.chatId]) { // loaded in full when the chat is opened
+          if (get().rowState[ev.chatId] === 'loading') earlyRows.set(ev.chatId, mergeRows(earlyRows.get(ev.chatId), ev.rows));
+          return;
+        }
         set((s) => ({ rows: { ...s.rows, [ev.chatId]: mergeRows(s.rows[ev.chatId], ev.rows) } }));
         return;
       case 'live':

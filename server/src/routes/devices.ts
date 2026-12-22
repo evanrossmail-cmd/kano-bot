@@ -3,8 +3,7 @@ import { listAgents } from '../agents.js';
 import { ensureMainChat } from '../chats.js';
 import { startRun, stopRun } from '../runs.js';
 import { deliverMacResult, forgetMac, listYourMacs, reportMacStatus, stopFromMac } from '../your-mac.js';
-import { currentSessionHash, requireOwner } from '../auth.js';
-import { db } from '../db.js';
+import { currentSessionHash, endSession, requireOwner } from '../auth.js';
 import {
   createRemoteDevice,
   deleteRemoteDevice,
@@ -111,9 +110,9 @@ devicesApi.post('/devices/handoff', async (c) => {
 
 devicesApi.delete('/devices/sessions/:id', (c) => {
   const id = c.req.param('id');
-  const res = db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(id);
-  if (res.changes > 0) hub.emit({ type: 'changed', what: 'devices' });
-  return res.changes > 0 ? c.json({ ok: true }) : notFound(c);
+  const removed = endSession(id);
+  if (removed) hub.emit({ type: 'changed', what: 'devices' });
+  return removed ? c.json({ ok: true }) : notFound(c);
 });
 
 // ---------- Your Mac: agents working on the owner's own Macs (your-mac.ts) ----------

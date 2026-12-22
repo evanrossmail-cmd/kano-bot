@@ -42,10 +42,11 @@ export async function updateTopic(id: string, p: { muted?: boolean; frequency?: 
   if (!r) return null;
   const agent = getAgent(r.agent_id);
   if (p.frequency && p.frequency !== r.frequency && agent) {
-    if (r.routine_id) await deleteRoutine(agent, r.routine_id).catch(() => {});
     const schedule = SCHEDULES[p.frequency];
     const routineId = schedule ? (await createRoutine(agent, { name: `Feed: ${r.topic}`, prompt: promptFor(r.topic), schedule, paused: !!r.muted })).id : null;
     db.prepare('UPDATE feed_topics SET frequency=?, routine_id=? WHERE id=?').run(p.frequency, routineId, id);
+    // Last, so that a schedule which cannot be made leaves the old one working.
+    if (r.routine_id) await deleteRoutine(agent, r.routine_id).catch(() => {});
   }
   if (p.muted !== undefined) {
     db.prepare('UPDATE feed_topics SET muted=? WHERE id=?').run(p.muted ? 1 : 0, id);

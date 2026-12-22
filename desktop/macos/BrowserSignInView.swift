@@ -1,4 +1,8 @@
+#if os(iOS)
+import UIKit
+#else
 import AppKit
+#endif
 import SwiftUI
 
 private struct LiveBrowserFrameDTO: Decodable {
@@ -20,7 +24,7 @@ private struct SavedBrowserSitesDTO: Decodable {
 }
 
 struct BrowserSignInView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var urlInput = "https://github.com/login"
     @State private var frame: LiveBrowserFrameDTO?
     @State private var sites: [SavedBrowserSitesDTO.Site] = []
@@ -38,11 +42,15 @@ struct BrowserSignInView: View {
         ("LinkedIn", "https://www.linkedin.com/login"),
     ]
 
-    private func decodeImage(_ dataUrl: String?) -> NSImage? {
+    private func decodeImage(_ dataUrl: String?) -> Image? {
         guard let dataUrl, let comma = dataUrl.firstIndex(of: ",") else { return nil }
         let b64 = String(dataUrl[dataUrl.index(after: comma)...])
         guard let data = Data(base64Encoded: b64) else { return nil }
-        return NSImage(data: data)
+        #if os(iOS)
+        return UIImage(data: data).map { Image(uiImage: $0) }
+        #else
+        return NSImage(data: data).map { Image(nsImage: $0) }
+        #endif
     }
 
     private func loadSites() async {
@@ -154,7 +162,7 @@ struct BrowserSignInView: View {
                         }
 
                         GeometryReader { geo in
-                            Image(nsImage: img)
+                            img
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .frame(width: geo.size.width)
@@ -246,7 +254,7 @@ struct BrowserSignInView: View {
 }
 
 struct ComposerQuickPillsView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     let agent: Agent
     let chat: Chat
     @State private var autonomyMode = "ask"
@@ -286,7 +294,7 @@ struct ComposerQuickPillsView: View {
         busy = true
         defer { busy = false }
         do {
-            let _: Receipt = try await model.request("autonomy/agents/\(agent.id)", ["mode": next], method: "PUT")
+            let _: Receipt = try await model.request("autonomy/\(agent.id)", ["mode": next], method: "PUT")
         } catch {
             autonomyMode = prev
             model.report(error)
@@ -299,7 +307,9 @@ struct ComposerQuickPillsView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "cpu").font(.system(size: 10))
                     Text(activeModel).lineLimit(1)
-                    Text("· \(activeEffort)").foregroundStyle(.secondary)
+                    if !activeEffort.isEmpty {
+                        Text("· \(activeEffort)").foregroundStyle(.secondary)
+                    }
                 }
                 .font(.system(size: 11, design: .monospaced))
                 .padding(.horizontal, 7).padding(.vertical, 3)
@@ -351,7 +361,9 @@ struct ComposerQuickPillsView: View {
                 Divider()
                 BrowserSignInView().padding(14)
             }
+            #if os(macOS)
             .frame(minWidth: 720, idealWidth: 900, minHeight: 540, idealHeight: 680)
+            #endif
         }
         .task(id: agent.id) {
             if let res: AutonomyEnvelope = try? await model.request("autonomy") {
@@ -362,7 +374,7 @@ struct ComposerQuickPillsView: View {
 }
 
 struct QuickAutomationBarView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     let onCreated: (String) -> Void
     @State private var prompt = ""
     @State private var selectedAgentId = ""

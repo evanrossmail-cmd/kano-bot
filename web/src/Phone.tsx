@@ -25,6 +25,10 @@ declare global {
 const launch = window.kanoLaunch;
 const send = (type: string, fields = {}) => window.webkit.messageHandlers.kano.postMessage({ type, ...fields });
 const rooms = new Set(['feed', 'goals', 'routines', 'experiments', 'brain']);
+const settingsTabs = new Set<SettingsTab>([
+  'permissions', 'models', 'orchestrator', 'curator', 'apps', 'browser', 'mcp', 'custom_tools',
+  'computer', 'devices', 'vault', 'usage', 'history', 'account', 'platform', 'runtime', 'memory', 'related',
+]);
 
 async function open() {
   const { page, chat, sequence } = launch;
@@ -42,7 +46,12 @@ async function open() {
   const shared = target?.kind === 'group' || target?.kind === 'team';
   const key = shared ? target.id : agent;
   const view: View = rooms.has(page) ? page as View : ['settings', 'apps', 'account'].includes(page) ? 'settings' : 'agent';
-  const settingsTab: SettingsTab = page === 'apps' ? 'apps' : page === 'account' ? 'account' : 'permissions';
+  const requestedTab = launch.tab === 'connections' ? 'apps' : launch.tab === 'secrets' ? 'vault' : launch.tab;
+  const settingsTab: SettingsTab = page === 'apps'
+    ? 'apps'
+    : page === 'account'
+      ? 'account'
+      : (requestedTab && settingsTabs.has(requestedTab as SettingsTab) ? requestedTab as SettingsTab : 'permissions');
   const panel = key ? workspaceOf(s, key) : null;
   const childChat = target && !shared && target.kind !== 'main' && (page === 'conversation' || page === 'call');
   let modal: Modal | null = null;
@@ -63,17 +72,30 @@ async function open() {
     if (modal && prev.modal && !next.modal && next.view === 'agent') return send('close');
     if (next.view !== 'agent' || next.modal) return;
     const id = next.convoId ?? next.selectedAgentId;
-    if (id && workspaceOf(next, id).open) return;
+    const nextWs = id ? workspaceOf(next, id) : null;
+    const prevWs = id ? workspaceOf(prev, id) : null;
     if (next.view !== prev.view || id !== (prev.convoId ?? prev.selectedAgentId) ||
-        (id && workspaceOf(prev, id).open)) {
+        nextWs?.open !== prevWs?.open || nextWs?.active !== prevWs?.active) {
       // A room link can select an agent and then open a document or a
-      // secondary chat in the same turn. Keep that tab visible.
+      // secondary chat in the same turn. Let both updates settle before handing off natively.
       await Promise.resolve();
       const current = useStore.getState();
-      if (current.view !== 'agent' || current.modal || (id && workspaceOf(current, id).open)) return;
-      const dest = next.convoId ?? (next.selectedAgentId && mainChatOf(next, next.selectedAgentId)?.id);
-      if (dest) send('chat', { id: dest });
-      else send('close');
+      if (current.view !== 'agent' || current.modal) return;
+      const curId = current.convoId ?? current.selectedAgentId;
+      const curWs = curId ? workspaceOf(current, curId) : null;
+      const activeTab = curWs?.open ? curWs.tabs.find((t) => t.id === curWs.active) : null;
+      if (activeTab?.kind === 'chat') {
+        send('chat', { id: activeTab.chatId });
+        return;
+      }
+      const dest = current.convoId ?? (current.selectedAgentId && mainChatOf(current, current.selectedAgentId)?.id);
+      if (dest) {
+        if (activeTab?.kind === 'doc') send('chat', { id: dest, tab: `doc:${activeTab.docId}` });
+        else if (activeTab?.kind === 'app') send('chat', { id: dest, tab: `app:${activeTab.appId}` });
+        else send('chat', { id: dest });
+      } else {
+        send('close');
+      }
     }
   });
   const stop = startEvents();

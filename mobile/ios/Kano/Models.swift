@@ -5,18 +5,69 @@ struct Workspace: Decodable {
         let theme, selectedAgentId, convoId: String?
         let workspaces: Value?
     }
+    struct Config: Decodable {
+        let testMode: Bool
+        let version: String
+        let timezone: String?
+        init(testMode: Bool = false, version: String = "", timezone: String? = nil) {
+            self.testMode = testMode; self.version = version; self.timezone = timezone
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            testMode = try c.decodeIfPresent(Bool.self, forKey: .testMode) ?? false
+            version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
+            timezone = try c.decodeIfPresent(String.self, forKey: .timezone)
+        }
+        private enum CodingKeys: String, CodingKey { case testMode, version, timezone }
+    }
+    let config: Config
+    let limits: Value
+    let onboarding: String?
     let ui: Preferences?
     struct Owner: Decodable { let name: String }
     struct Pause: Decodable { let paused: Bool }
     struct Agent: Decodable, Identifiable {
         let id, name, role, avatarShape, avatarColor, status: String
-        let execTarget, description, provider, model, effort, voice, voiceLanguage: String?
-        let voiceSpeed: Double?
+        let profile, execTarget, description, provider, model, effort, voice, voiceLanguage: String
+        let voiceSpeed: Double
         let isMain: Bool
         let pinned: Bool?
         var unread: Int?
         let lastActivityAt: Double?
+        let autonomyMode: String?
+        let orchestratorEnabled: Bool?
         var isPinned: Bool { isMain || pinned == true }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, name, role, avatarShape, avatarColor, status, profile, execTarget, description
+            case provider, model, effort, voice, voiceLanguage, voiceSpeed, isMain, pinned, unread
+            case lastActivityAt, autonomyMode, orchestratorEnabled
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            name = try c.decode(String.self, forKey: .name)
+            role = try c.decodeIfPresent(String.self, forKey: .role) ?? ""
+            avatarShape = try c.decodeIfPresent(String.self, forKey: .avatarShape) ?? "tile"
+            avatarColor = try c.decodeIfPresent(String.self, forKey: .avatarColor) ?? "slate"
+            status = try c.decodeIfPresent(String.self, forKey: .status) ?? "ready"
+            profile = try c.decodeIfPresent(String.self, forKey: .profile) ?? id
+            execTarget = try c.decodeIfPresent(String.self, forKey: .execTarget) ?? "remote"
+            description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+            provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? ""
+            model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
+            effort = try c.decodeIfPresent(String.self, forKey: .effort) ?? ""
+            voice = try c.decodeIfPresent(String.self, forKey: .voice) ?? ""
+            voiceLanguage = try c.decodeIfPresent(String.self, forKey: .voiceLanguage) ?? "auto"
+            voiceSpeed = try c.decodeIfPresent(Double.self, forKey: .voiceSpeed) ?? 1.0
+            isMain = try c.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
+            pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned)
+            unread = try c.decodeIfPresent(Int.self, forKey: .unread)
+            lastActivityAt = try c.decodeIfPresent(Double.self, forKey: .lastActivityAt)
+            autonomyMode = try c.decodeIfPresent(String.self, forKey: .autonomyMode)
+            orchestratorEnabled = try c.decodeIfPresent(Bool.self, forKey: .orchestratorEnabled)
+        }
     }
 
     struct Chat: Decodable, Identifiable {
@@ -25,6 +76,8 @@ struct Workspace: Decodable {
         let memberIds: [String]
         let peerAgentId, lastPreview, hermesSessionId: String?
         let lastActivityAt: Double
+        var isPrivate: Bool? = nil
+        var modelOverride: Value? = nil
         let pinPosition: Int?
         var unread: Int
 
@@ -56,6 +109,25 @@ struct Workspace: Decodable {
     var notifications: [Notice]
     var live: [Activity]
     var pause: Pause
+
+    private enum CodingKeys: String, CodingKey {
+        case config, limits, onboarding, ui, owner, agents, chats, pendingApprovals, notifications, live, pause
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        config = try c.decodeIfPresent(Config.self, forKey: .config) ?? Config()
+        limits = try c.decodeIfPresent(Value.self, forKey: .limits) ?? .null
+        onboarding = try c.decodeIfPresent(String.self, forKey: .onboarding)
+        ui = try c.decodeIfPresent(Preferences.self, forKey: .ui)
+        owner = try c.decode(Owner.self, forKey: .owner)
+        agents = try c.decode([Agent].self, forKey: .agents)
+        chats = try c.decode([String: [Chat]].self, forKey: .chats)
+        pendingApprovals = try c.decode([Approval].self, forKey: .pendingApprovals)
+        notifications = try c.decode([Notice].self, forKey: .notifications)
+        live = try c.decode([Activity].self, forKey: .live)
+        pause = try c.decode(Pause.self, forKey: .pause)
+    }
 
     func agent(_ id: String?) -> Agent? { agents.first { $0.id == id } }
 
@@ -127,34 +199,11 @@ struct Activity: Decodable {
     }
 }
 
-struct Attachment: Decodable, Identifiable {
-    let id, name, mime: String
-    let size: Int
-}
-
-struct Row: Decodable, Identifiable {
-    struct Body: Decodable {
-        struct Sender: Decodable { let name, kind: String; let id: String? }
-        struct Reaction: Decodable { let emoji: String }
-        let role, text, title, label, detail, card, status, approvalId: String?
-        let summary, excerpt, message, reason, location, preview, error: String?
-        let from: Sender?
-        let reactions: [Reaction]?
-        let attachments: [Attachment]?
-        let streaming, interim: Bool?
-        let question, answer: String?
-        let choices: [String]?
-        let multiSelect, skippable: Bool?
-        let recommended: Int?
-    }
-    let seq, updatedSeq: Int
-    let createdAt: Double
-    let kind: String
-    let body: Body
-    var id: Int { seq }
-}
-
-typealias Line = Row
+typealias Chat = Workspace.Chat
+typealias Agent = Workspace.Agent
+typealias Row = Line
+typealias Attachment = FileAttachment
+typealias QueuedPrompt = QueuedPromptItem
 
 struct Transcript {
     private(set) var rows: [Row] = []
@@ -195,11 +244,8 @@ struct Transcript {
     }
 }
 
-struct QueuedPrompt: Decodable, Identifiable {
-    let id, text: String
-    let autoSend: Bool
-}
 struct Snapshot: Decodable {
+    let chat: Chat?
     let rows: [Row]
     let queue: [QueuedPrompt]?
 }
@@ -207,18 +253,6 @@ struct SessionState: Decodable {
     struct Methods: Decodable { let google: Bool? }
     let authenticated, setupNeeded: Bool
     let methods: Methods?
-}
-
-struct RoutineItem: Decodable, Identifiable {
-    let id: String
-    let name, scheduleDisplay, agentId: String?
-    let enabled: Bool?
-}
-
-struct RoutinesSnapshot: Decodable {
-    struct Issue: Decodable { let agentId, error: String }
-    let routines: [RoutineItem]
-    let errors: [Issue]
 }
 
 struct ComputerSnapshot: Decodable {

@@ -6,7 +6,7 @@ struct WorkspaceView: View {
     let workspace: Workspace
     @Binding var searching: Bool
     var visible = true
-    let select: (String) -> Void
+    let select: (String, Int?) -> Void
     let selectRoom: (WorkspaceRoom) -> Void
     @State private var panel: Panel?
     @State private var agentID: String?
@@ -21,13 +21,14 @@ struct WorkspaceView: View {
     @State private var confirmPause = false
 
     private enum Panel: Identifiable, Equatable {
-        case inbox, chat, group, agent
+        case inbox, chat, group, agent, details(String)
         var id: String {
             switch self {
             case .inbox: "Inbox"
             case .agent: "New agent"
             case .chat: "New chat"
             case .group: "New group chat"
+            case .details(let id): "details-" + id
             }
         }
     }
@@ -79,8 +80,7 @@ struct WorkspaceView: View {
                         ForEach(hits) { hit in
                             Button {
                                 searchFocused = false
-                                select(hit.chatId)
-                                store.page = PhonePage("conversation", chat: hit.chatId, sequence: hit.seq)
+                                select(hit.chatId, hit.seq)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(hit.chatTitle).font(.caption.bold())
@@ -124,7 +124,7 @@ struct WorkspaceView: View {
             }
         }
         .sheet(item: $panel, onDismiss: {
-            if let newID { select(newID); self.newID = nil }
+            if let newID { select(newID, nil); self.newID = nil }
         }) { destination in
             contents(destination).kanoStyle()
         }
@@ -172,7 +172,7 @@ struct WorkspaceView: View {
             || workspace.pendingApprovals.contains { $0.agentId == agent.id })
         let hasUnread = main ? workspace.conversations(agentID: agent.id).contains { $0.unread > 0 } : chat.unread > 0
         let unread = hasUnread && !selected && !attention
-        return Button { select(chat.id) } label: {
+        return Button { select(chat.id, nil) } label: {
             SidebarTile(title: chat.name(for: agent), pinned: pinned, isAgent: main, selected: selected,
                         unread: unread, preview: chat.lastPreview, tileAccent: agent.adaptiveAccent,
                         hasCustomAccent: agent.hasCustomAccent) {
@@ -189,7 +189,7 @@ struct WorkspaceView: View {
                     Button("Make main agent") { Task { await store.updateSidebar(["agents", agent.id, "main"]) } }
                 }
             } else {
-                Button("Conversation settings") { store.page = PhonePage("chat-options", chat: chat.id) }
+                Button("Conversation settings") { panel = .details(chat.id) }
             }
             Button("Open workspace") { store.showWorkspace(for: chat.id) }
             Button("Inbox") { panel = .inbox }
@@ -266,6 +266,10 @@ struct WorkspaceView: View {
                 inbox
             }
             .refreshable { await store.sync() }
+        case .details(let id):
+            if let chat = workspace.chat(id) {
+                ChatDetails(chat: chat)
+            }
         }
     }
 

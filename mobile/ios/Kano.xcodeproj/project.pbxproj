@@ -30,6 +30,47 @@
 		000000000000000000000045 /* Kano/AgentWorkspaceTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000044 /* Kano/AgentWorkspaceTabs.swift */; };
 		000000000000000000000047 /* Kano/KanoNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000046 /* Kano/KanoNotifications.swift */; };
 		000000000000000000000031 /* KanoUITests/KanoUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000030 /* KanoUITests/KanoUITests.swift */; };
+		000000000000000000000049 /* ../../desktop/macos/ChatModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000048 /* ../../desktop/macos/ChatModels.swift */; };
+		00000000000000000000004B /* ../../desktop/macos/ArtifactPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000004A /* ../../desktop/macos/ArtifactPreview.swift */; };
+		00000000000000000000004D /* ../../desktop/macos/ArtifactCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000004C /* ../../desktop/macos/ArtifactCard.swift */; };
+		00000000000000000000004F /* ../../desktop/macos/ChoiceControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000004E /* ../../desktop/macos/ChoiceControls.swift */; };
+		000000000000000000000051 /* ../../desktop/macos/RichCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000050 /* ../../desktop/macos/RichCards.swift */; };
+		000000000000000000000053 /* ../../desktop/macos/McpCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000052 /* ../../desktop/macos/McpCards.swift */; };
+		000000000000000000000055 /* ../../desktop/macos/EmailCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000054 /* ../../desktop/macos/EmailCard.swift */; };
+		000000000000000000000057 /* ../../desktop/macos/BriefingBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000056 /* ../../desktop/macos/BriefingBoard.swift */; };
+		000000000000000000000059 /* ../../desktop/macos/ChatCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000058 /* ../../desktop/macos/ChatCommands.swift */; };
+		00000000000000000000005B /* ../../desktop/macos/PromptQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005A /* ../../desktop/macos/PromptQueue.swift */; };
+		00000000000000000000005D /* ../../desktop/macos/VoiceCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005C /* ../../desktop/macos/VoiceCall.swift */; };
+		00000000000000000000005F /* ../../desktop/macos/RichMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005E /* ../../desktop/macos/RichMessage.swift */; };
+		000000000000000000000061 /* ../../desktop/macos/Transcript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000060 /* ../../desktop/macos/Transcript.swift */; };
+		000000000000000000000063 /* ../../desktop/macos/MessageDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000062 /* ../../desktop/macos/MessageDetails.swift */; };
+		000000000000000000000065 /* ../../desktop/macos/TerminalControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000064 /* ../../desktop/macos/TerminalControls.swift */; };
+		000000000000000000000067 /* ../../desktop/macos/NotificationPreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000066 /* ../../desktop/macos/NotificationPreferencesView.swift */; };
+		000000000000000000000069 /* ../../desktop/macos/GoogleSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000068 /* ../../desktop/macos/GoogleSignIn.swift */; };
+		00000000000000000000006B /* ../../desktop/macos/Calls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006A /* ../../desktop/macos/Calls.swift */; };
+		00000000000000000000006D /* ../../desktop/macos/Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006C /* ../../desktop/macos/Settings.swift */; };
+		00000000000000000000006F /* ../../desktop/macos/SettingsActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006E /* ../../desktop/macos/SettingsActions.swift */; };
+		000000000000000000000071 /* ../../desktop/macos/Administration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000070 /* ../../desktop/macos/Administration.swift */; };
+		000000000000000000000073 /* ../../desktop/macos/Connections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000072 /* ../../desktop/macos/Connections.swift */; };
+		000000000000000000000075 /* ../../desktop/macos/AgentEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000074 /* ../../desktop/macos/AgentEditor.swift */; };
+		000000000000000000000077 /* ../../desktop/macos/ModelProvidersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000076 /* ../../desktop/macos/ModelProvidersView.swift */; };
+		000000000000000000000079 /* ../../desktop/macos/BrowserSignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000078 /* ../../desktop/macos/BrowserSignInView.swift */; };
+		00000000000000000000007B /* ../../desktop/macos/McpHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000007A /* ../../desktop/macos/McpHubView.swift */; };
+		00000000000000000000007D /* ../../desktop/macos/PowerFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000007C /* ../../desktop/macos/PowerFeatures.swift */; };
+		00000000000000000000007F /* ../../desktop/macos/UsageDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000007E /* ../../desktop/macos/UsageDetails.swift */; };
+		000000000000000000000081 /* ../../desktop/macos/HistoryDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000080 /* ../../desktop/macos/HistoryDetails.swift */; };
+		000000000000000000000083 /* ../../desktop/macos/RelatedDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000082 /* ../../desktop/macos/RelatedDetails.swift */; };
+		000000000000000000000085 /* ../../desktop/macos/DevicesAndQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000084 /* ../../desktop/macos/DevicesAndQueue.swift */; };
+		000000000000000000000087 /* ../../desktop/macos/CuratorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000086 /* ../../desktop/macos/CuratorView.swift */; };
+		000000000000000000000089 /* ../../desktop/macos/RuntimeDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000088 /* ../../desktop/macos/RuntimeDetails.swift */; };
+		00000000000000000000008B /* ../../desktop/macos/MemoryDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000008A /* ../../desktop/macos/MemoryDetails.swift */; };
+		00000000000000000000008D /* ../../desktop/macos/Briefing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000008C /* ../../desktop/macos/Briefing.swift */; };
+		00000000000000000000008F /* ../../desktop/macos/WorkList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000008E /* ../../desktop/macos/WorkList.swift */; };
+		000000000000000000000091 /* ../../desktop/macos/WorkEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000090 /* ../../desktop/macos/WorkEditor.swift */; };
+		000000000000000000000093 /* ../../desktop/macos/RoomLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000092 /* ../../desktop/macos/RoomLayout.swift */; };
+		000000000000000000000095 /* ../../desktop/macos/PlaybooksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000094 /* ../../desktop/macos/PlaybooksView.swift */; };
+		000000000000000000000097 /* ../../desktop/macos/NextFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000096 /* ../../desktop/macos/NextFeatures.swift */; };
+		000000000000000000000099 /* ../../desktop/macos/BrainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000098 /* ../../desktop/macos/BrainView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -68,6 +109,47 @@
 		000000000000000000000046 /* Kano/KanoNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kano/KanoNotifications.swift; sourceTree = "<group>"; };
 		000000000000000000000030 /* KanoUITests/KanoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanoUITests/KanoUITests.swift; sourceTree = "<group>"; };
 		000000000000000000000032 /* KanoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KanoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000048 /* ../../desktop/macos/ChatModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ChatModels.swift; sourceTree = "<group>"; };
+		00000000000000000000004A /* ../../desktop/macos/ArtifactPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ArtifactPreview.swift; sourceTree = "<group>"; };
+		00000000000000000000004C /* ../../desktop/macos/ArtifactCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ArtifactCard.swift; sourceTree = "<group>"; };
+		00000000000000000000004E /* ../../desktop/macos/ChoiceControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ChoiceControls.swift; sourceTree = "<group>"; };
+		000000000000000000000050 /* ../../desktop/macos/RichCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/RichCards.swift; sourceTree = "<group>"; };
+		000000000000000000000052 /* ../../desktop/macos/McpCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/McpCards.swift; sourceTree = "<group>"; };
+		000000000000000000000054 /* ../../desktop/macos/EmailCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/EmailCard.swift; sourceTree = "<group>"; };
+		000000000000000000000056 /* ../../desktop/macos/BriefingBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/BriefingBoard.swift; sourceTree = "<group>"; };
+		000000000000000000000058 /* ../../desktop/macos/ChatCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ChatCommands.swift; sourceTree = "<group>"; };
+		00000000000000000000005A /* ../../desktop/macos/PromptQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/PromptQueue.swift; sourceTree = "<group>"; };
+		00000000000000000000005C /* ../../desktop/macos/VoiceCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/VoiceCall.swift; sourceTree = "<group>"; };
+		00000000000000000000005E /* ../../desktop/macos/RichMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/RichMessage.swift; sourceTree = "<group>"; };
+		000000000000000000000060 /* ../../desktop/macos/Transcript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Transcript.swift; sourceTree = "<group>"; };
+		000000000000000000000062 /* ../../desktop/macos/MessageDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/MessageDetails.swift; sourceTree = "<group>"; };
+		000000000000000000000064 /* ../../desktop/macos/TerminalControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/TerminalControls.swift; sourceTree = "<group>"; };
+		000000000000000000000066 /* ../../desktop/macos/NotificationPreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/NotificationPreferencesView.swift; sourceTree = "<group>"; };
+		000000000000000000000068 /* ../../desktop/macos/GoogleSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/GoogleSignIn.swift; sourceTree = "<group>"; };
+		00000000000000000000006A /* ../../desktop/macos/Calls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Calls.swift; sourceTree = "<group>"; };
+		00000000000000000000006C /* ../../desktop/macos/Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Settings.swift; sourceTree = "<group>"; };
+		00000000000000000000006E /* ../../desktop/macos/SettingsActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/SettingsActions.swift; sourceTree = "<group>"; };
+		000000000000000000000070 /* ../../desktop/macos/Administration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Administration.swift; sourceTree = "<group>"; };
+		000000000000000000000072 /* ../../desktop/macos/Connections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Connections.swift; sourceTree = "<group>"; };
+		000000000000000000000074 /* ../../desktop/macos/AgentEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/AgentEditor.swift; sourceTree = "<group>"; };
+		000000000000000000000076 /* ../../desktop/macos/ModelProvidersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ModelProvidersView.swift; sourceTree = "<group>"; };
+		000000000000000000000078 /* ../../desktop/macos/BrowserSignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/BrowserSignInView.swift; sourceTree = "<group>"; };
+		00000000000000000000007A /* ../../desktop/macos/McpHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/McpHubView.swift; sourceTree = "<group>"; };
+		00000000000000000000007C /* ../../desktop/macos/PowerFeatures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/PowerFeatures.swift; sourceTree = "<group>"; };
+		00000000000000000000007E /* ../../desktop/macos/UsageDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/UsageDetails.swift; sourceTree = "<group>"; };
+		000000000000000000000080 /* ../../desktop/macos/HistoryDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/HistoryDetails.swift; sourceTree = "<group>"; };
+		000000000000000000000082 /* ../../desktop/macos/RelatedDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/RelatedDetails.swift; sourceTree = "<group>"; };
+		000000000000000000000084 /* ../../desktop/macos/DevicesAndQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/DevicesAndQueue.swift; sourceTree = "<group>"; };
+		000000000000000000000086 /* ../../desktop/macos/CuratorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/CuratorView.swift; sourceTree = "<group>"; };
+		000000000000000000000088 /* ../../desktop/macos/RuntimeDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/RuntimeDetails.swift; sourceTree = "<group>"; };
+		00000000000000000000008A /* ../../desktop/macos/MemoryDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/MemoryDetails.swift; sourceTree = "<group>"; };
+		00000000000000000000008C /* ../../desktop/macos/Briefing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Briefing.swift; sourceTree = "<group>"; };
+		00000000000000000000008E /* ../../desktop/macos/WorkList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/WorkList.swift; sourceTree = "<group>"; };
+		000000000000000000000090 /* ../../desktop/macos/WorkEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/WorkEditor.swift; sourceTree = "<group>"; };
+		000000000000000000000092 /* ../../desktop/macos/RoomLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/RoomLayout.swift; sourceTree = "<group>"; };
+		000000000000000000000094 /* ../../desktop/macos/PlaybooksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/PlaybooksView.swift; sourceTree = "<group>"; };
+		000000000000000000000096 /* ../../desktop/macos/NextFeatures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/NextFeatures.swift; sourceTree = "<group>"; };
+		000000000000000000000098 /* ../../desktop/macos/BrainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/BrainView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -107,6 +189,47 @@
 				000000000000000000000042 /* Kano/AgentWorkspaceView.swift */,
 				000000000000000000000044 /* Kano/AgentWorkspaceTabs.swift */,
 				000000000000000000000046 /* Kano/KanoNotifications.swift */,
+				000000000000000000000048 /* ../../desktop/macos/ChatModels.swift */,
+				00000000000000000000004A /* ../../desktop/macos/ArtifactPreview.swift */,
+				00000000000000000000004C /* ../../desktop/macos/ArtifactCard.swift */,
+				00000000000000000000004E /* ../../desktop/macos/ChoiceControls.swift */,
+				000000000000000000000050 /* ../../desktop/macos/RichCards.swift */,
+				000000000000000000000052 /* ../../desktop/macos/McpCards.swift */,
+				000000000000000000000054 /* ../../desktop/macos/EmailCard.swift */,
+				000000000000000000000056 /* ../../desktop/macos/BriefingBoard.swift */,
+				000000000000000000000058 /* ../../desktop/macos/ChatCommands.swift */,
+				00000000000000000000005A /* ../../desktop/macos/PromptQueue.swift */,
+				00000000000000000000005C /* ../../desktop/macos/VoiceCall.swift */,
+				00000000000000000000005E /* ../../desktop/macos/RichMessage.swift */,
+				000000000000000000000060 /* ../../desktop/macos/Transcript.swift */,
+				000000000000000000000062 /* ../../desktop/macos/MessageDetails.swift */,
+				000000000000000000000064 /* ../../desktop/macos/TerminalControls.swift */,
+				000000000000000000000066 /* ../../desktop/macos/NotificationPreferencesView.swift */,
+				000000000000000000000068 /* ../../desktop/macos/GoogleSignIn.swift */,
+				00000000000000000000006A /* ../../desktop/macos/Calls.swift */,
+				00000000000000000000006C /* ../../desktop/macos/Settings.swift */,
+				00000000000000000000006E /* ../../desktop/macos/SettingsActions.swift */,
+				000000000000000000000070 /* ../../desktop/macos/Administration.swift */,
+				000000000000000000000072 /* ../../desktop/macos/Connections.swift */,
+				000000000000000000000074 /* ../../desktop/macos/AgentEditor.swift */,
+				000000000000000000000076 /* ../../desktop/macos/ModelProvidersView.swift */,
+				000000000000000000000078 /* ../../desktop/macos/BrowserSignInView.swift */,
+				00000000000000000000007A /* ../../desktop/macos/McpHubView.swift */,
+				00000000000000000000007C /* ../../desktop/macos/PowerFeatures.swift */,
+				00000000000000000000007E /* ../../desktop/macos/UsageDetails.swift */,
+				000000000000000000000080 /* ../../desktop/macos/HistoryDetails.swift */,
+				000000000000000000000082 /* ../../desktop/macos/RelatedDetails.swift */,
+				000000000000000000000084 /* ../../desktop/macos/DevicesAndQueue.swift */,
+				000000000000000000000086 /* ../../desktop/macos/CuratorView.swift */,
+				000000000000000000000088 /* ../../desktop/macos/RuntimeDetails.swift */,
+				00000000000000000000008A /* ../../desktop/macos/MemoryDetails.swift */,
+				00000000000000000000008C /* ../../desktop/macos/Briefing.swift */,
+				00000000000000000000008E /* ../../desktop/macos/WorkList.swift */,
+				000000000000000000000090 /* ../../desktop/macos/WorkEditor.swift */,
+				000000000000000000000092 /* ../../desktop/macos/RoomLayout.swift */,
+				000000000000000000000094 /* ../../desktop/macos/PlaybooksView.swift */,
+				000000000000000000000096 /* ../../desktop/macos/NextFeatures.swift */,
+				000000000000000000000098 /* ../../desktop/macos/BrainView.swift */,
 				00000000000000000000002B /* ../../desktop/macos/KanoInterface.swift */,
 				000000000000000000000001 /* Kano/Cards.swift */,
 				000000000000000000000002 /* Kano/ConversationView.swift */,
@@ -213,8 +336,9 @@
 			inputPaths = ();
 			name = "Build workspace views";
 			outputPaths = (
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/KanoViews.js",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/KanoViews.css",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/message.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/message.css",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/message-mermaid.js",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -234,6 +358,47 @@
 				000000000000000000000043 /* Kano/AgentWorkspaceView.swift in Sources */,
 				000000000000000000000045 /* Kano/AgentWorkspaceTabs.swift in Sources */,
 				000000000000000000000047 /* Kano/KanoNotifications.swift in Sources */,
+				000000000000000000000049 /* ../../desktop/macos/ChatModels.swift in Sources */,
+				00000000000000000000004B /* ../../desktop/macos/ArtifactPreview.swift in Sources */,
+				00000000000000000000004D /* ../../desktop/macos/ArtifactCard.swift in Sources */,
+				00000000000000000000004F /* ../../desktop/macos/ChoiceControls.swift in Sources */,
+				000000000000000000000051 /* ../../desktop/macos/RichCards.swift in Sources */,
+				000000000000000000000053 /* ../../desktop/macos/McpCards.swift in Sources */,
+				000000000000000000000055 /* ../../desktop/macos/EmailCard.swift in Sources */,
+				000000000000000000000057 /* ../../desktop/macos/BriefingBoard.swift in Sources */,
+				000000000000000000000059 /* ../../desktop/macos/ChatCommands.swift in Sources */,
+				00000000000000000000005B /* ../../desktop/macos/PromptQueue.swift in Sources */,
+				00000000000000000000005D /* ../../desktop/macos/VoiceCall.swift in Sources */,
+				00000000000000000000005F /* ../../desktop/macos/RichMessage.swift in Sources */,
+				000000000000000000000061 /* ../../desktop/macos/Transcript.swift in Sources */,
+				000000000000000000000063 /* ../../desktop/macos/MessageDetails.swift in Sources */,
+				000000000000000000000065 /* ../../desktop/macos/TerminalControls.swift in Sources */,
+				000000000000000000000067 /* ../../desktop/macos/NotificationPreferencesView.swift in Sources */,
+				000000000000000000000069 /* ../../desktop/macos/GoogleSignIn.swift in Sources */,
+				00000000000000000000006B /* ../../desktop/macos/Calls.swift in Sources */,
+				00000000000000000000006D /* ../../desktop/macos/Settings.swift in Sources */,
+				00000000000000000000006F /* ../../desktop/macos/SettingsActions.swift in Sources */,
+				000000000000000000000071 /* ../../desktop/macos/Administration.swift in Sources */,
+				000000000000000000000073 /* ../../desktop/macos/Connections.swift in Sources */,
+				000000000000000000000075 /* ../../desktop/macos/AgentEditor.swift in Sources */,
+				000000000000000000000077 /* ../../desktop/macos/ModelProvidersView.swift in Sources */,
+				000000000000000000000079 /* ../../desktop/macos/BrowserSignInView.swift in Sources */,
+				00000000000000000000007B /* ../../desktop/macos/McpHubView.swift in Sources */,
+				00000000000000000000007D /* ../../desktop/macos/PowerFeatures.swift in Sources */,
+				00000000000000000000007F /* ../../desktop/macos/UsageDetails.swift in Sources */,
+				000000000000000000000081 /* ../../desktop/macos/HistoryDetails.swift in Sources */,
+				000000000000000000000083 /* ../../desktop/macos/RelatedDetails.swift in Sources */,
+				000000000000000000000085 /* ../../desktop/macos/DevicesAndQueue.swift in Sources */,
+				000000000000000000000087 /* ../../desktop/macos/CuratorView.swift in Sources */,
+				000000000000000000000089 /* ../../desktop/macos/RuntimeDetails.swift in Sources */,
+				00000000000000000000008B /* ../../desktop/macos/MemoryDetails.swift in Sources */,
+				00000000000000000000008D /* ../../desktop/macos/Briefing.swift in Sources */,
+				00000000000000000000008F /* ../../desktop/macos/WorkList.swift in Sources */,
+				000000000000000000000091 /* ../../desktop/macos/WorkEditor.swift in Sources */,
+				000000000000000000000093 /* ../../desktop/macos/RoomLayout.swift in Sources */,
+				000000000000000000000095 /* ../../desktop/macos/PlaybooksView.swift in Sources */,
+				000000000000000000000097 /* ../../desktop/macos/NextFeatures.swift in Sources */,
+				000000000000000000000099 /* ../../desktop/macos/BrainView.swift in Sources */,
 				00000000000000000000002C /* ../../desktop/macos/KanoInterface.swift in Sources */,
 				000000000000000000000018 /* Kano/Cards.swift in Sources */,
 				000000000000000000000019 /* Kano/ConversationView.swift in Sources */,

@@ -3,7 +3,7 @@ import SwiftUI
 struct RuntimeDetails:View {
     let report:Value
     let reload:() async -> Void
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var existing:Value?
     @State private var updateInfo:Value?
     @State private var logs:String?

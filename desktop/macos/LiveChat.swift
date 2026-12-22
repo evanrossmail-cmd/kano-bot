@@ -247,7 +247,10 @@ extension Model {
                         case "autonomy", "orchestrator":
                             slashTick += 1
                             scheduleBootstrapRefresh()
-                        case "proactive", "tasks":
+                        case "goals", "tasks", "routines", "watchers", "experiments", "feed":
+                            workTick += 1
+                            if what == "tasks" { KanoQuickBar.shared.refreshReadyStatus() }
+                        case "proactive":
                             KanoQuickBar.shared.refreshReadyStatus()
                         case "notifications", "rules":
                             KanoQuickBar.shared.refreshReadyStatus()

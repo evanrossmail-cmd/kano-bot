@@ -630,7 +630,7 @@ export function fireEventRoutine(
     ? (typeof opts.payload === 'string' ? opts.payload : JSON.stringify(opts.payload, null, 2)).slice(0, 6000)
     : '';
   const expandedPrompt = routine.prompt.includes('{{event}}')
-    ? routine.prompt.replace(/\{\{event\}\}/g, payloadText || opts.eventSummary)
+    ? routine.prompt.replace(/\{\{event\}\}/g, () => payloadText || opts.eventSummary)
     : `${routine.prompt}\n\n[Trigger event (${routine.triggerType}${routine.triggerType === 'webhook' && routine.webhookProvider !== 'generic' ? `/${routine.webhookProvider}` : ''}): ${opts.eventSummary}]${payloadText ? `\n\`\`\`\n${payloadText}\n\`\`\`` : ''}`;
 
   const chat = ensureMainChat(agent.id);
@@ -656,7 +656,7 @@ export function fireEventRoutine(
     .run(logId, routine.id, agent.id, runId, routine.triggerType, opts.eventSummary.slice(0, 300), status, ts);
   db.prepare('UPDATE event_routines SET last_fired_at=?, fire_count=fire_count+1, updated_at=? WHERE id=?').run(ts, ts, routine.id);
   emitRoutines(agent.id);
-  return { fired: true, runId, logId };
+  return runId ? { fired: true, runId, logId } : { fired: false, reason: 'failed', logId };
 }
 
 /** Broadcast an internal Kano event to all enabled matching event-driven routines. Never throws. */
@@ -681,6 +681,9 @@ export function emitRoutineEvent(
   }
 }
 
+/** GitHub's own limit for a webhook, and the largest of the providers here. */
+const MAX_HOOK_BODY = 25_000_000;
+
 /** Public token-authenticated webhook route: POST /api/routines/hooks/:token */
 export const routineHooksRoute = new Hono();
 routineHooksRoute.post('/:token', async (c) => {
@@ -691,7 +694,9 @@ routineHooksRoute.post('/:token', async (c) => {
   if (!matched) return c.json({ error: 'hook not found or disabled' }, 404);
   const routine = toEventRoutine(matched);
 
-  const rawBody = (await c.req.text()).slice(0, 256_000);
+  // Whole, because a signature covers all of it: a cut-off body would be refused as forged.
+  const rawBody = await c.req.text();
+  if (rawBody.length > MAX_HOOK_BODY) return c.json({ error: 'payload too large' }, 413);
 
   if (routine.hasWebhookSecret) {
     const secret = await keychain.get(webhookSecretAccount(routine.id));

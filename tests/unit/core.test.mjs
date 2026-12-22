@@ -69,6 +69,18 @@ test('group chats: @mentions pick who answers; @all means everyone; no mention m
   assert.deepEqual(names('@all please summarise'), ['Kano', 'Scout', 'Ada Lovelace']);
   assert.deepEqual(names('no one in particular'), []);
   assert.deepEqual(names('email scout@example.com about it'), []);
+  assert.deepEqual(names('email me@all.com about it'), []);
+  assert.deepEqual(names('@Kanobot is a product, not the agent'), []);
+  assert.deepEqual(names("@scout's notes, please"), ['Scout']);
+});
+
+test('group chats: a full name is not also read as the agent who has only the first name', () => {
+  const members = [{ id: 'a', name: 'Ada' }, { id: 'b', name: 'Ada Lovelace' }, { id: 'c', name: 'Zoë' }];
+  const names = (text) => groups.mentioned(text, members).map((m) => m.name);
+  assert.deepEqual(names('@Ada Lovelace, over to you'), ['Ada Lovelace']);
+  assert.deepEqual(names('@Ada, over to you'), ['Ada']);
+  assert.deepEqual(names('@Ada and @Ada Lovelace'), ['Ada', 'Ada Lovelace']);
+  assert.deepEqual(names('ask @zoë'), ['Zoë']);
 });
 
 test('activity labels are derived from the tool that is actually running', () => {

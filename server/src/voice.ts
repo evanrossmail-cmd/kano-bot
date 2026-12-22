@@ -182,7 +182,7 @@ ${facts ? `\n## What you know about ${first}\n${facts}\n` : ''}`;
 }
 
 // ---------- calls ----------
-interface ActiveCall { id: string; agentId: string; chatId: string; startedAt: number; tasks: string[]; runIds: string[]; provider?: SpeechProvider; model?: string; live?: string }
+interface ActiveCall { id: string; agentId: string; chatId: string; startedAt: number; lastHeardAt: number; tasks: string[]; runIds: string[]; provider?: SpeechProvider; model?: string; live?: string }
 const calls = new Map<string, ActiveCall>();
 const callEvent = (text: string, call: VoiceCallRecord): EventBody => ({ type: 'event', event: 'voice-call', text, ref: call.id, call });
 const fmtDuration = (ms: number) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`; };
@@ -227,7 +227,7 @@ voiceApi.post('/session', async (c) => {
   }
   const callId = newId('call');
   appendRow(chat.id, 'event', callEvent(`Voice call with ${agent.name} started`, { id: callId, phase: 'started' }));
-  calls.set(callId, { id: callId, agentId: agent.id, chatId: chat.id, startedAt: now(), tasks: [], runIds: [], provider: rt.provider, model: rt.model });
+  calls.set(callId, { id: callId, agentId: agent.id, chatId: chat.id, startedAt: now(), lastHeardAt: now(), tasks: [], runIds: [], provider: rt.provider, model: rt.model });
   emitChat(chat.id);
   return c.json({
     callId, chatId: chat.id, provider: rt.provider, clientSecret: rt.clientSecret, expiresAt: rt.expiresAt, model: rt.model, websocketUrl: rt.websocketUrl, protocols: rt.protocols,
@@ -257,7 +257,7 @@ voiceApi.post('/live', async (c) => {
     throw e;
   }
   const callId = newId('call');
-  calls.set(callId, { id: callId, agentId: agent.id, chatId: chat.id, startedAt: now(), tasks: [], runIds: [], provider: rt.provider, model: rt.model, live: mac });
+  calls.set(callId, { id: callId, agentId: agent.id, chatId: chat.id, startedAt: now(), lastHeardAt: now(), tasks: [], runIds: [], provider: rt.provider, model: rt.model, live: mac });
   return c.json({
     callId, chatId: chat.id, agent: { id: agent.id, name: agent.name, avatarShape: agent.avatarShape, avatarColor: agent.avatarColor },
     provider: rt.provider, model: rt.model, clientSecret: rt.clientSecret, expiresAt: rt.expiresAt, websocketUrl: rt.websocketUrl, protocols: rt.protocols,
@@ -278,7 +278,7 @@ voiceApi.post('/test-call', async (c) => {
   const chat = ensureMainChat(agent.id);
   const callId = newId('call');
   appendRow(chat.id, 'event', callEvent(`Voice call with ${agent.name} started (test mode, no audio)`, { id: callId, phase: 'started' }));
-  calls.set(callId, { id: callId, agentId: agent.id, chatId: chat.id, startedAt: now(), tasks: [], runIds: [] });
+  calls.set(callId, { id: callId, agentId: agent.id, chatId: chat.id, startedAt: now(), lastHeardAt: now(), tasks: [], runIds: [] });
   return c.json({ callId, chatId: chat.id });
 });
 
@@ -287,6 +287,7 @@ voiceApi.post('/tool', async (c) => {
   const call = callId ? calls.get(callId) : undefined;
   const agent = call ? getAgent(call.agentId) : null;
   if (!call || !agent) return c.json({ output: 'The call is no longer active.' });
+  call.lastHeardAt = now();
   const a = args && typeof args === 'object' ? args : {};
   switch (name) {
     case 'send_task': {
@@ -314,9 +315,9 @@ voiceApi.post('/tool', async (c) => {
   }
 });
 
-function endCall(call: ActiveCall, transcript: { role: 'user' | 'assistant'; text: string }[], error?: string) {
+function endCall(call: ActiveCall, transcript: { role: 'user' | 'assistant'; text: string }[], error?: string, endedAt = now()) {
   calls.delete(call.id);
-  const durationMs = now() - call.startedAt;
+  const durationMs = Math.max(0, endedAt - call.startedAt);
   const agent = getAgent(call.agentId);
   const base = `${call.live ? `Live on ${call.live}` : 'Voice call'} ended · ${fmtDuration(durationMs)}${error ? ` · ${clip(error, 120)}` : ''}`;
   // A Live session that said nothing and did nothing leaves no trace in the chat.
@@ -336,8 +337,9 @@ voiceApi.post('/end', async (c) => {
   return c.json({ ok: true });
 });
 
-// Calls whose tab vanished without /end: close them after two hours.
-setInterval(() => { for (const call of [...calls.values()]) if (now() - call.startedAt > 2 * 3600_000) endCall(call, [], 'connection lost'); }, 10 * 60_000).unref();
+// Calls whose tab vanished without /end: close them after two hours, timed to when they were last heard from
+// (nobody knows when they really ended, and two hours of voice that never happened must not count as usage).
+setInterval(() => { for (const call of [...calls.values()]) if (now() - call.startedAt > 2 * 3600_000) endCall(call, [], 'connection lost', call.lastHeardAt); }, 10 * 60_000).unref();
 
 // ---------- voice preview (TTS) and dictation (STT) ----------
 voiceApi.post('/preview', async (c) => {

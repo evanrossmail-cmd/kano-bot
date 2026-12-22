@@ -7,7 +7,7 @@ import {
 } from '../agents.js';
 import { getAttachment, saveAttachment } from '../attachments.js';
 import { recoveryApi } from '../recovery.js';
-import { onPassphraseChange, changePassphrase, checkPassphrase, createOwner, createSession, currentSessionHash, destroySession, isLoopback, ownerExists, ownerFromCookieHeader, ownerName, requireOwner } from '../auth.js';
+import { onPassphraseChange, onSessionEnd, changePassphrase, checkPassphrase, createOwner, createSession, currentSessionHash, destroySession, isLoopback, ownerExists, ownerFromCookieHeader, ownerName, requireOwner } from '../auth.js';
 import { changeChatPin, allLive, clearLiveForChat, createChat, ensureMainChat, getChat, getRow, listChats, listRows, markRead, patchRow, searchRows, sessionIdFor, updateChat } from '../chats.js';
 import { config } from '../config.js';
 import { db, deleteSettingsByPrefix, getSetting, now, setSetting, upgradedAccount } from '../db.js';
@@ -23,6 +23,7 @@ import { forgetModelCache, providerOptions, validateModel } from '../models.js';
 import { listNotifications, markNotificationsRead } from '../notifications.js';
 import { addRule, deleteRule, listApprovals, listRules, pauseState, resolveApproval, setPaused } from '../policy.js';
 import { onOwnerPresence } from '../proactive/pulse.js';
+import { forgetAgentMemories } from '../memory/orchestrator.js';
 import { answerQuestion } from '../questions.js';
 import { answerElicitation, cancelTaskFromCard } from '../mcp-interactive.js';
 import { armQueuedPrompts, clearQueuedPrompts, dispatchQueuedPrompt, drainAllQueuedPrompts, enqueuePrompt, listQueuedPrompts, removeQueuedPrompt, updateQueuedPrompt } from '../prompt-queue.js';
@@ -256,6 +257,7 @@ coreApi.get('/events', (c) => {
   const clientName = str(c.req.query('deviceName'), 80) || undefined;
   const platform = str(c.req.query('platform'), 40) || undefined;
   const userAgent = c.req.header('user-agent') ?? '';
+  const signedIn = currentSessionHash(c);
   return streamSSE(c, async (stream) => {
     const unregisterClient = registerConnectedClient({ id: clientId, name: clientName, platform, userAgent });
     onOwnerPresence('sse_connect');
@@ -281,11 +283,11 @@ coreApi.get('/events', (c) => {
       if (key) unsent.set(key, queue.length - 1);
       wake?.();
     };
-    const unsub = hub.subscribe(enqueue);
+    const unsub = hub.connect(enqueue);
     const ping = setInterval(() => { touchConnectedClient(clientId); enqueue({ type: 'ping' }); }, 20_000);
     ping.unref?.();
     const close = () => { open = false; wake?.(); };
-    const stopWatching = onPassphraseChange(close);
+    const stopWatching = signedIn ? onSessionEnd(signedIn, close) : onPassphraseChange(close);
     stream.onAbort(close);
     try {
       while (open) {
@@ -392,7 +394,9 @@ coreApi.delete('/agents/:id', async (c) => {
   if (!a) return notFound(c);
   if (a.isMain) return bad(c, 'The main agent cannot be deleted. Make another agent the main one first.', 409);
   for (const r of activeRuns().filter((r) => r.agentId === a.id)) await stopRun(r.id, 'agent deleted');
-  return c.json({ ok: await deleteAgent(a.id) });
+  const ok = await deleteAgent(a.id);
+  if (ok) await forgetAgentMemories(a.id);
+  return c.json({ ok });
 });
 
 coreApi.post('/agents/:id/main', (c) => { const a = agentOf(c); if (!a) return notFound(c); setMainAgent(a.id); return c.json(listAgents()); });

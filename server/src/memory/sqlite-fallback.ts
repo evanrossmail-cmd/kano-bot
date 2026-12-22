@@ -12,16 +12,16 @@ import type {
 /**
  * Unicode-safe FTS5 query builder. Preserves non-ASCII letters/numbers via \p{L}\p{N}
  * and joins tokens with OR while quoting each term so punctuation never breaks FTS5 syntax.
+ * With `prefix`, a term also finds words that begin with it.
  */
-export function buildUnicodeFtsQuery(raw: string): string {
+export function buildUnicodeFtsQuery(raw: string, opts: { prefix?: boolean } = {}): string {
   const tokens = raw
-    .trim()
-    .split(/\s+/)
-    .map((t) => t.replace(/[^\p{L}\p{N}_-]+/gu, ''))
+    .replace(/['’]/g, '')
+    .split(/[^\p{L}\p{N}_-]+/u)
+    .map((t) => t.replace(/^[-_]+|[-_]+$/g, ''))
     .filter((t) => t.length >= 2)
     .slice(0, 12);
-  if (!tokens.length) return '';
-  return tokens.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ');
+  return tokens.map((t) => `"${t}"${opts.prefix ? '*' : ''}`).join(' OR ');
 }
 
 /**
@@ -59,6 +59,12 @@ export class SqliteFallbackProvider implements MemoryProvider {
     const limit = Math.max(1, Math.min(50, input.limit ?? 15));
     const ftsQ = buildUnicodeFtsQuery(input.query);
     const hits = new Map<string, MemoryProviderRecallHit>();
+    const terms = input.query
+      .toLowerCase()
+      .split(/\s+/)
+      .map((t) => t.replace(/[^\p{L}\p{N}_-]+/gu, ''))
+      .filter((t) => t.length >= 2)
+      .slice(0, 6);
 
     if (ftsQ) {
       try {
@@ -77,7 +83,12 @@ export class SqliteFallbackProvider implements MemoryProvider {
         for (const r of rows) {
           const tags = parseJsonArr(r.tags);
           if (!matchesTags(tags, input.tags, input.tagsMatch)) continue;
-          const baseScore = 1 / (1 + Math.max(0, -Number(r.rank ?? 0) * 0.1 + 0.2));
+          // How much of the question it covers, then how strong a match it is.
+          // bm25 is negative, and lower is better.
+          const hay = `${r.content} ${tags.join(' ')} ${parseJsonArr(r.entities).join(' ')}`.toLowerCase();
+          const covered = terms.length ? terms.filter((t) => hay.includes(t)).length / terms.length : 0.4;
+          const strength = Math.max(0, -Number(r.rank ?? 0)) * 0.1;
+          const baseScore = 0.35 + covered * 0.5 + 0.14 * (strength / (1 + strength));
           hits.set(r.id, {
             id: r.id,
             text: r.content,
@@ -96,12 +107,6 @@ export class SqliteFallbackProvider implements MemoryProvider {
     }
 
     if (hits.size < limit) {
-      const terms = input.query
-        .toLowerCase()
-        .split(/\s+/)
-        .map((t) => t.replace(/[^\p{L}\p{N}_-]+/gu, ''))
-        .filter((t) => t.length >= 2)
-        .slice(0, 6);
       const rows = db.prepare(`
         SELECT * FROM memory_records
         WHERE bank_id = ? AND deleted_at IS NULL AND status IN ('active', 'conflicted', 'stale')

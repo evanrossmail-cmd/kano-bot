@@ -206,7 +206,17 @@ export function createFollowup(input: {
   }
 
   hub.emit({ type: 'changed', what: 'proactive' });
+  if (kind === 'url_change') void rememberPage(id, String(target.url));
   return rec;
+}
+
+/** "Changed" means since the owner asked, so the page is read once at the start, not at the first check days later. */
+async function rememberPage(id: string, url: string) {
+  if (config.testMode) return;
+  const hash = await fetchUrlTextHash(url);
+  const rec = getFollowup(id);
+  if (!hash || rec?.status !== 'watching' || rec.target.lastHash) return;
+  db.prepare('UPDATE proactive_followups SET target_json=? WHERE id=?').run(JSON.stringify({ ...rec.target, lastHash: hash }), id);
 }
 
 export function cancelFollowup(id: string, note?: string, opts?: { skipFeedback?: boolean }): FollowupRecord | null {
@@ -434,7 +444,12 @@ async function evaluateSingleFollowup(
         actionability: rec.kind === 'mail_no_reply' ? 0.92 : 0.78,
       });
       if (decision.delivery === 'silent') {
-        if (prefs.mutedCategories.includes('followup')) return 'deferred';
+        if (prefs.mutedCategories.includes('followup')) {
+          // Look again later, so that it neither repeats its check every few minutes nor holds back the others.
+          db.prepare("UPDATE proactive_followups SET check_at=?, updated_at=? WHERE id=? AND status='watching'")
+            .run(Math.min(rec.expiresAt, ts + 30 * 60_000), ts, rec.id);
+          return 'deferred';
+        }
         delivery = 'chat';
       } else {
         delivery = decision.delivery;

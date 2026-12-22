@@ -1,5 +1,5 @@
 import { appendRow, patchRow } from './chats.js';
-import { emailRoute, sendEmail } from './connections.js';
+import { emailRoute, sendEmail, type SendResult } from './connections.js';
 import { db, now } from './db.js';
 import { OWNER, recordChange, type Actor } from './history.js';
 import { hub } from './lib/hub.js';
@@ -96,7 +96,8 @@ export async function sendDraft(id: string, approvedHash: string, actor: Actor =
   const claimed = db.prepare("UPDATE email_drafts SET status='sending', approved_hash=?, send_key=?, error=NULL, updated_at=? WHERE id=? AND status IN ('draft','failed') AND payload_hash=?").run(approvedHash, sendKey, now(), id, approvedHash);
   if (claimed.changes !== 1) return { ok: false, status: 409, error: 'This email is already being sent.', card: card(getRow_(id)) };
   refresh(id);
-  const res = await sendEmail(draft, sendKey);
+  // An error thrown here came before anything was sent; one from the send itself is reported as ambiguous.
+  const res = await sendEmail(draft, sendKey).catch((e: any): SendResult => ({ ok: false, error: String(e?.message ?? e).slice(0, 300), via: 'gmail' }));
   if (res.ok) {
     db.prepare("UPDATE email_drafts SET status='sent', provider_message_id=?, sent_at=?, updated_at=? WHERE id=?").run(res.messageId ?? null, now(), now(), id);
     recordChange({ actor, targetType: 'external', targetId: id, targetLabel: `Email to ${draft.to.join(', ')}: ${draft.subject || '(no subject)'}`, action: 'send', reason: `Sent by you from the draft card (${res.via})`, runId: r.run_id, chatId: r.chat_id, after: JSON.stringify(draft), restorable: false, restoreNote: 'A sent email cannot be unsent.' });

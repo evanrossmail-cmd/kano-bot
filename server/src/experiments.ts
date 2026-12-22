@@ -79,6 +79,14 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 
 /** The owner starts a proposed experiment. Creates one isolated worktree per variant and runs the agent in each. */
 export async function startExperiment(id: string): Promise<{ ok: true; experiment: Experiment } | { ok: false; error: string }> {
+  // It stays a draft until every copy exists, which takes a while: a second press must not start it twice.
+  if (starting.has(id)) return { ok: false, error: 'This experiment is already starting.' };
+  starting.add(id);
+  try { return await prepareExperiment(id); } finally { starting.delete(id); }
+}
+const starting = new Set<string>();
+
+async function prepareExperiment(id: string): ReturnType<typeof startExperiment> {
   const e = getExperiment(id);
   if (!e) return { ok: false, error: 'Experiment not found.' };
   if (e.status !== 'draft') return { ok: false, error: `This experiment is already ${e.status}.` };
@@ -266,12 +274,14 @@ export async function deleteExperiment(id: string) {
 /** After a restart: experiments whose runs ended while Kano was down are settled by the run recovery; ones with no live run are closed. */
 export function recoverExperiments() {
   for (const e of listExperiments().filter((x) => x.status === 'running')) {
-    const live = e.variants.some((v) => v.runId && ['queued', 'running', 'waiting'].includes(getRunRow(v.runId)?.status));
-    if (!live) {
+    const going = (v: ExperimentVariant) => !!v.runId && ['queued', 'running', 'waiting'].includes(getRunRow(v.runId)?.status);
+    // Those still going settle themselves when their run ends; nothing else will come of the others.
+    for (const v of e.variants) if ((v.status === 'running' || v.status === 'measuring') && !going(v)) { v.status = 'failed'; v.error = 'Kano Bot restarted before this variant was measured.'; }
+    if (!e.variants.some(going)) {
       e.status = e.variants.some((v) => v.status === 'done') ? 'ready' : 'failed';
-      for (const v of e.variants) if (v.status === 'running' || v.status === 'measuring') { v.status = 'failed'; v.error = 'Kano Bot restarted before this variant was measured.'; }
       save(e);
     } else {
+      save(e);
       const started = e.variants.map((v) => v.startedAt).filter((x): x is number => x != null).sort((a, b) => a - b)[0] ?? e.createdAt;
       const remaining = e.limits.maxMinutes * 60_000 - (now() - started);
       armExperimentTimer(e.id, remaining, e.limits.maxMinutes);

@@ -59,13 +59,18 @@ export function DocumentTab({ agent, id, tabId }: { agent: Agent; id: string; ta
   return <DocumentView id={id} onTitle={retitle} onBack={() => openTab(agent.id, 'documents')} onGone={() => { closeTab(agent.id, tabId); openTab(agent.id, 'documents'); }} />;
 }
 
+/** Edits not saved yet, by document: opening another tab must not throw them away. */
+const unsavedDocs = new Map<string, { text: string; title: string; base: number }>();
+
 function DocumentView({ id, onBack, onGone, onTitle }: { id: string; onBack: () => void; onGone: () => void; onTitle: (title: string) => void }) {
   const [version, setVersion] = useState<number | null>(null); // null = the current version
   const doc = useLoad(() => api.get<Doc>(`/documents/${id}${version ? `?version=${version}` : ''}`), [id, version], ['documents']);
-  const [mode, setMode] = useState<'view' | 'edit' | 'versions'>('view');
-  const [text, setText] = useState('');
-  const [title, setTitle] = useState('');
-  const [base, setBase] = useState(0);
+  const kept = unsavedDocs.get(id);
+  const [mode, setMode] = useState<'view' | 'edit' | 'versions'>(kept ? 'edit' : 'view');
+  const [text, setText] = useState(kept?.text ?? '');
+  const [title, setTitle] = useState(kept?.title ?? '');
+  const [base, setBase] = useState(kept?.base ?? 0);
+  useEffect(() => { if (mode === 'edit') unsavedDocs.set(id, { text, title, base }); else unsavedDocs.delete(id); }, [id, mode, text, title, base]);
   const [conflict, setConflict] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const act = useAction();

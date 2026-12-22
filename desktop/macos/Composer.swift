@@ -3,7 +3,6 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct FileAttachment: Decodable, Identifiable { let id, name: String; let mime:String? }
 struct DraftAttachment:View {
     let file:FileAttachment
     let remove:()->Void

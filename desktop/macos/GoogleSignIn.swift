@@ -1,55 +1,7 @@
-import AuthenticationServices
-import CryptoKit
 import SwiftUI
 
-@MainActor
-final class GoogleSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
-    private var session: ASWebAuthenticationSession?
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first ?? ASPresentationAnchor()
-    }
-    func run(model: Model) async throws {
-        let verifier = SymmetricKey(size: .bits256).withUnsafeBytes { $0.map { String(format:"%02x", $0) }.joined() }
-        let challenge = SHA256.hash(data: Data(verifier.utf8)).map { String(format:"%02x", $0) }.joined()
-        let result = try await authorize(model.endpoint("auth/google/start?desktop=" + challenge))
-        if let reason = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "error"})?.value { throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:"Google sign-in could not finish (" + reason + ")."]) }
-        guard result.host == "signin", let code = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where: { $0.name == "code" })?.value else { throw URLError(.badServerResponse) }
-        let _: Receipt = try await model.request("auth/desktop/exchange",["code":code,"verifier":verifier])
-        await model.connect()
-    }
-    func link(model:Model,passphrase:String) async throws {
-        struct Start:Decodable { let url:URL }
-        let start:Start = try await model.request("signin/google/link",["passphrase":passphrase,"desktop":true])
-        let result = try await authorize(start.url)
-        guard result.host == "linked", let receipt = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "receipt"})?.value else { throw URLError(.badServerResponse) }
-        let _:Receipt = try await model.request("auth/desktop/finish-link",["receipt":receipt])
-    }
-    private func authorize(_ url:URL) async throws -> URL {
-        defer { session = nil }
-        return try await withCheckedThrowingContinuation { continuation in
-            let lock = NSLock()
-            var resumed = false
-            func finish(_ result: Result<URL, Error>) {
-                lock.lock()
-                guard !resumed else { lock.unlock(); return }
-                resumed = true
-                lock.unlock()
-                continuation.resume(with: result)
-            }
-            let auth = ASWebAuthenticationSession(url:url, callbackURLScheme:"kanobot-auth") { url, error in
-                if let url { finish(.success(url)) }
-                else { finish(.failure(error ?? URLError(.cancelled))) }
-            }
-            auth.presentationContextProvider = self
-            session = auth
-            if !auth.start() { finish(.failure(URLError(.cannotConnectToHost))) }
-        }
-
-    }
-}
-
 struct GoogleAccountPanel:View {
-    @EnvironmentObject private var model:Model
+    @ChatModel private var model: ChatStore
     @State private var status:Value?
     @State private var editing = false
     @State private var action = ""
@@ -93,7 +45,7 @@ struct GoogleAccountPanel:View {
         do {
             switch action {
             case "save": let _:Receipt = try await model.request("signin/google",["clientId":client,"clientSecret":secret,"passphrase":pass],method:"PUT"); secret = ""
-            case "link": try await model.googleAuth.link(model:model,passphrase:pass)
+            case "link": try await model.linkGoogleAccount(passphrase: pass)
             case "remove","unlink": let _:Receipt = try await model.request("signin/google/" + action,["passphrase":pass])
             default: return
             }

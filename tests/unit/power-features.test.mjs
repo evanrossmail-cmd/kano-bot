@@ -10,7 +10,7 @@ process.env.KANO_HERMES_HOME = path.join(tmp, 'hermes');
 process.env.KANO_HERMES_INSTALL = path.join(tmp, 'no-hermes');
 process.env.KANO_TEST_MODE = '1';
 
-await import('../../server/src/db.ts');
+const dbMod = await import('../../server/src/db.ts');
 const agentsMod = await import('../../server/src/agents.ts');
 const chatsMod = await import('../../server/src/chats.ts');
 const fileCreate = await import('../../server/src/file-create.ts');
@@ -113,6 +113,14 @@ test('watchers: diffing, price extraction, conditions, and CRUD lifecycle', () =
   const regexHit = watchersMod.evaluateWatcherCondition('regex', 'v2\\.[0-9]+', 'v1.9', 'Released v2.4 today');
   assert.equal(regexHit.matched, true);
 
+  // The rest of the page changing is no reason to report the same thing again.
+  const again = (type, value, before, after) => watchersMod.evaluateWatcherCondition(type, value, before, after).matched;
+  assert.equal(again('price_below', '1850', 'Price: $1,799. 3 left', 'Price: $1,799. 2 left'), false);
+  assert.equal(again('price_below', '1850', 'Price: $1,799', 'Price: $1,599'), true);
+  assert.equal(again('price_below', '1850', '', 'Price: $1,799'), true);
+  assert.equal(again('regex', 'v2\\.[0-9]+', 'v2.4, 10 downloads', 'v2.4, 11 downloads'), false);
+  assert.equal(again('regex', 'v2\\.[0-9]+', 'v2.4', 'v2.5'), true);
+
   const w = watchersMod.createWatcher({
     name: 'Release Monitor',
     kind: 'web',
@@ -128,6 +136,11 @@ test('watchers: diffing, price extraction, conditions, and CRUD lifecycle', () =
   const updated = watchersMod.updateWatcher(w.id, { enabled: false, intervalSec: 1200 });
   assert.equal(updated?.enabled, false);
   assert.equal(updated?.intervalSec, 1200);
+
+  // Pointing it at another page starts from a new baseline instead of comparing the two.
+  dbMod.db.prepare("UPDATE watchers SET last_hash='h', last_snapshot='old page' WHERE id=?").run(w.id);
+  assert.equal(watchersMod.updateWatcher(w.id, { name: 'Renamed' })?.lastHash, 'h');
+  assert.equal(watchersMod.updateWatcher(w.id, { target: 'https://example.com/news' })?.lastHash, '');
 
   assert.ok(watchersMod.listWatchers().some((x) => x.id === w.id));
   watchersMod.deleteWatcher(w.id);

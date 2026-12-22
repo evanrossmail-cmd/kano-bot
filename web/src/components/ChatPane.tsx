@@ -242,9 +242,15 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
   }, [rows, state, loadingOlder]);
 
   // Arriving from search: bring the message into view and mark it briefly.
+  const firstSeq = rows?.[0]?.seq;
   useEffect(() => {
     if (!focus || focus.chatId !== chat.id || state !== 'ready') return;
     const el = scroller.current?.querySelector<HTMLElement>(`[data-seq="${focus.seq}"]`);
+    if (!el && hasOlder && firstSeq !== undefined && firstSeq > focus.seq) {
+      // Further back than what is loaded: fetch towards it; this runs again as each page lands.
+      loadOlder(chat.id, 500).catch((e) => { useStore.setState({ focus: null }); useStore.getState().notify(errorText(e), 'error'); });
+      return;
+    }
     if (el) {
       stick.current = false;
       autoScrolling.current = false;
@@ -255,7 +261,7 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
       setTimeout(() => el.classList.remove('is-found'), 2400);
     }
     useStore.setState({ focus: null });
-  }, [focus, chat.id, state]);
+  }, [focus, chat.id, state, firstSeq, hasOlder, loadOlder]);
 
   const older = async () => {
     const el = scroller.current;
@@ -936,7 +942,7 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
     setAutonomyBusy(true);
     setAutonomyMode(next);
     try {
-      await api.put(`/autonomy/agents/${encodeURIComponent(agent.id)}`, { mode: next });
+      await api.put(`/autonomy/${encodeURIComponent(agent.id)}`, { mode: next });
     } catch (e) {
       setAutonomyMode(cur);
       setError(errorText(e));

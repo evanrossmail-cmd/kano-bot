@@ -2,7 +2,7 @@ import SwiftUI
 
 struct RoutineHistory:View {
     let item:Item
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var expanded = false
     @State private var runs:[Value] = []
     var body:some View {

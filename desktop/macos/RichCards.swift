@@ -6,7 +6,7 @@ struct QuestionCardView: View {
     let chatId: String
     let seq: Int
     let card: Line.Body
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var picked: [String] = []
     @State private var other = ""
     @State private var busy = false
@@ -170,14 +170,14 @@ struct RichCardsView: View {
 struct VoiceMemoView: View {
     let file: FileAttachment
     let transcript: String?
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @StateObject private var player = MemoPlayer()
     @State private var showTranscript = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Button { player.toggle(url: model.endpoint("attachments/" + file.id)) { model.report($0) } } label: {
+                Button { player.toggle(load: { try await model.downloadChatFile(file) }, report: model.report) } label: {
                     Image(systemName: player.playing ? "pause.fill" : "play.fill").frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).background(Color.primary.opacity(0.08))
@@ -210,7 +210,7 @@ struct VoiceMemoView: View {
         loadTask?.cancel()
     }
 
-    func toggle(url: URL, report: @escaping (Error) -> Void) {
+    func toggle(load: @escaping @MainActor () async throws -> Data, report: @escaping (Error) -> Void) {
         if let player {
             if player.isPlaying { player.pause(); playing = false; ticker?.invalidate(); ticker = nil } else { start(player) }
             return
@@ -220,9 +220,13 @@ struct VoiceMemoView: View {
             defer { loadTask = nil }
             do {
                 // Downloaded through the app's own session, which carries the sign-in.
-                let (data, response) = try await URLSession.shared.data(from: url)
+                let data = try await load()
                 try Task.checkCancellation()
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                #if os(iOS)
+                let audio = AVAudioSession.sharedInstance()
+                try? audio.setCategory(.playback, mode: .default)
+                try? audio.setActive(true)
+                #endif
                 let created = try AVAudioPlayer(data: data)
                 created.delegate = self
                 player = created
@@ -252,7 +256,7 @@ struct VoiceMemoView: View {
 /// Inline 1-click staged proactive action card (Calendar event, Reminder, Finder move, Vault note, or bundle).
 struct StagedActionCardView: View {
     let card: Line.Body
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var busy = false
     @State private var localError = ""
 
@@ -372,7 +376,7 @@ struct StagedActionCardView: View {
             defer { busy = false }
             do {
                 let _: Receipt = try await model.request("proactive/staged/\(id)/\(verb)", [:])
-                KanoQuickBar.shared.refreshReadyStatus()
+                model.refreshChatActions()
             } catch {
                 localError = error.localizedDescription
             }
@@ -383,7 +387,7 @@ struct StagedActionCardView: View {
 /// Inline self-scheduling conditional follow-up card (Watching / Triggered / Auto-resolved / Cancelled).
 struct FollowupCardView: View {
     let card: Line.Body
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var busy = false
     @State private var localError = ""
 
@@ -493,10 +497,35 @@ struct FollowupCardView: View {
             defer { busy = false }
             do {
                 let _: Receipt = try await model.request("proactive/followups/\(id)/\(verb)", [:])
-                KanoQuickBar.shared.refreshReadyStatus()
+                model.refreshChatActions()
             } catch {
                 localError = error.localizedDescription
             }
+        }
+    }
+}
+
+struct NativeTaskCard:View {
+    let id:String
+    @ChatModel private var model: ChatStore
+    @State private var task:Value?
+    @State private var loaded = false
+    @State private var busy = false
+    func update(_ state:String) {
+        busy = true; Task { defer { busy = false }; do { task = try await model.request("tasks/" + id,["state":state],method:"PATCH") } catch { model.report(error) } }
+    }
+    var body:some View {
+        VStack(alignment:.leading) {
+            if let task {
+                Text(task.string("title")).bold(); Text(task.string("note"))
+                Text(task.string("state").replacingOccurrences(of:"_",with:" ").capitalized)
+                if case .number(let progress) = task["progress"] { ProgressView(value:progress) }
+                if ["done","cancelled","failed"].contains(task.string("state")) { Button("Reopen") { update("todo") } }
+                else { HStack { Button("Mark done") { update("done") }; Button("Cancel task") { update("cancelled") } } }
+            } else if loaded { Text("This task has been removed.") } else { ProgressView() }
+        }.disabled(busy).task {
+            do { let tasks:[Value] = try await model.request("tasks"); task = tasks.first { $0.identifier == id }; loaded = true }
+            catch { model.report(error) }
         }
     }
 }

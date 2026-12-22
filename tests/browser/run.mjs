@@ -74,14 +74,13 @@ try {
   const closeSettings = async (page) => { const sheet = page.locator('.settings-sheet'); if (await sheet.count()) { await sheet.getByRole('button', { name: 'Close', exact: true }).click(); await sheet.waitFor({ state: 'detached' }); } };
   // Settings has groups in the left column and, inside a group with several parts, a sub-tab bar.
   const SETTINGS = {
-    'General & Account': ['General'],
-    'Permissions & Autonomy': ['Autonomy'],
-    'Provider keys': ['Models & AI', 'Provider keys'],
-    'Connected apps': ['Connections', 'Connected apps'],
-    'Computer': ['Environment', 'Computer & macOS'],
-    'Runtime': ['Environment', 'Runtime'],
-    'Usage': ['Activity', 'Usage & Spend'],
-    'History': ['Activity', 'History & Undo'],
+    'Account': ['Account & Alerts'],
+    'Permissions & Autonomy': ['Autonomy & Usage', 'Permissions & Autonomy'],
+    'Connected apps': ['Connections & Browser', 'Connected apps'],
+    'Computer': ['Advanced', 'Computer & macOS'],
+    'Runtime': ['Advanced', 'Runtime'],
+    'Usage': ['Autonomy & Usage', 'Usage & Spend'],
+    'History': ['Autonomy & Usage', 'History & Undo'],
   };
   const settings = async (page, name) => {
     if (!SETTINGS[name]) throw new Error(`the tests do not know where "${name}" lives in Settings`);
@@ -328,12 +327,13 @@ try {
     return 'answered request opened its own conversation and returned to the initiating chat';
   });
 
-  await check('voice: without an xAI key the call explains what is missing instead of pretending', async () => {
+  await check('voice: without a voice key the call explains what is missing instead of pretending', async () => {
     await centre(page).getByRole('button', { name: 'Call Kano' }).click();
-    await page.locator('.vcall.is-error', { hasText: /xAI key/ }).waitFor({ timeout: 20_000 });
+    await page.locator('.vcall.is-error', { hasText: /needs an xAI or OpenAI key/ }).waitFor({ timeout: 20_000 });
+    assert(await page.locator('.vcall').getByRole('button', { name: 'Open Platform settings' }).isVisible(), 'it leads to where the key goes');
     await shot(page, '13-voice-needs-key');
     await page.locator('.vcall').getByRole('button', { name: 'Dismiss' }).click();
-    return 'microphone opened, then the call bar reported that voice needs an xAI key';
+    return 'microphone opened, then the call bar reported that voice needs an xAI or OpenAI key and offered to open the settings for it';
   });
 
   await check('pinning: pin from the agent menu, reorder pinned agents, and keep both across a reload', async () => {
@@ -371,7 +371,7 @@ try {
     return 'Scout pinned from its menu; Quill created pinned and moved ahead of Scout; order Kano, Quill, Scout survived a reload; Quill unpinned and stayed unpinned; the main agent cannot be unpinned';
   });
 
-  await check('navigation: Feed, Goals, Routines, Experiments and Brain sit at the bottom of the sidebar; Related opens from a goal and History is in Settings', async () => {
+  await check('navigation: Feed, Automations, Goals, Experiments and Brain sit at the bottom of the sidebar; Related opens from a goal and History is in Settings', async () => {
     const nav = await page.locator('.sidebar__nav .navlink').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
     assert(await page.locator('.sidebar__top .brand, .sidebar__top [aria-label="Kano Bot"]').count() === 0, 'top-left branding removed');
     for (const label of nav) {
@@ -381,7 +381,7 @@ try {
       const rect = await button.boundingBox();
       assert(rect.width >= 44 && rect.height >= 44, 'comfortable touch targets');
     }
-    assert(nav.join(' ') === 'Feed Goals Routines Experiments Brain', `the sidebar's section links (${nav.join(' ')})`);
+    assert(nav.join(' ') === 'Feed Automations Goals Experiments Brain', `the sidebar's section links (${nav.join(' ')})`);
     const [list, links, foot] = await Promise.all(['.sidebar__scroll', '.sidebar__nav', '.sidebar__foot'].map((s) => page.locator(s).boundingBox()));
     assert(list.y + list.height <= links.y + 1 && links.y + links.height <= foot.y + 1, 'the section links are below the agent list and above the account controls');
     assert(await page.locator('.sidebar').getByText(/^(Related|History)$/).count() === 0, 'Related and History are not in the sidebar');
@@ -610,7 +610,7 @@ try {
 
   await check('routines, feed and history: create a routine, follow a topic, undo a change', async () => {
     await closeSettings(page);
-    await page.locator('.navlink', { hasText: 'Routines' }).click();
+    await page.locator('.navlink', { hasText: 'Automations' }).click();
     await page.getByRole('button', { name: 'New routine' }).click();
     await page.getByLabel('Name', { exact: true }).fill('Morning briefing');
     await page.getByLabel('What to do').fill('Summarise what is on today.');
@@ -625,7 +625,7 @@ try {
     await tab(page, 'Activity').locator('.tab__main').click();
     await panel(page).locator('.ov-row', { hasText: 'Morning briefing' }).waitFor({ timeout: 30_000 });
     await closePanel(page);
-    await page.locator('.navlink', { hasText: 'Routines' }).click();
+    await page.locator('.navlink', { hasText: 'Automations' }).click();
     await routine.getByRole('button', { name: 'Details & history' }).click();
     await routine.getByRole('button', { name: 'Delete', exact:true }).click();
     await routine.getByRole('button', { name: 'Delete routine' }).click();
@@ -650,7 +650,7 @@ try {
   });
 
   await check('dark theme: the same screen renders in dark', async () => {
-    await settings(page, 'General & Account');
+    await settings(page, 'Account');
     await page.getByRole('tab', { name: 'Dark' }).click();
     await pick(page, 'Kano');
     await page.locator('.weather').waitFor();
@@ -658,7 +658,7 @@ try {
     assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark theme applied');
     await shot(page, '33-dark-theme');
     await closePanel(page);
-    await settings(page, 'General & Account');
+    await settings(page, 'Account');
     await page.getByRole('tab', { name: 'Match this device' }).click();
     await pick(page, 'Kano');
     return 'dark theme applied and restored';

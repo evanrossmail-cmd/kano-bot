@@ -5,7 +5,7 @@ import { HermesError, hermesClient } from './hermes/client.js';
 import { hub } from './lib/hub.js';
 import { newId, payloadHash } from './lib/ids.js';
 import { log } from './lib/log.js';
-import { notify } from './notifications.js';
+import { clearApprovalNotice, notify } from './notifications.js';
 import type { Agent, Approval, ApprovalChoice, AutonomyMode, AutonomyProfile, AutonomyState, CardBody, CategoryPermission, Chat, Rule, ToolCategory } from './types.js';
 
 /**
@@ -417,6 +417,7 @@ function setApprovalStatus(id: string, status: Approval['status']) {
   const r = db.prepare('SELECT * FROM approvals WHERE id=?').get(id) as any;
   if (!r) return;
   db.prepare('UPDATE approvals SET status=?, resolved_at=? WHERE id=?').run(status, now(), id);
+  clearApprovalNotice(id);
   if (r.row_seq != null && getRow(r.chat_id, r.row_seq)) patchRow<Extract<CardBody, { card: 'approval' }>>(r.chat_id, r.row_seq, (b) => ({ ...b, status }));
 }
 

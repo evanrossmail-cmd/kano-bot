@@ -137,11 +137,17 @@ export async function dispatchQueuedPrompt(chatId: string, itemId?: string, armR
   }
   emitQueue(chatId);
   try {
-    const slash = item.text.startsWith('/') && !item.attachmentIds.length
-      ? await executeSlashCommand(chat, item.text, { agentId: item.agentId ?? undefined })
+    // Once it waits its turn, a side question is an ordinary one: there is no pop-out open to answer it in.
+    const text = item.text.replace(/^\/btw\s+/i, '');
+    const slash = text.startsWith('/') && !item.attachmentIds.length
+      ? await executeSlashCommand(chat, text, { agentId: item.agentId ?? undefined })
       : null;
-    if (slash) return { dispatched: item, runs: slash.runs ?? [], slash };
-    const runs = sendMessage(chat, item.text, item.attachmentIds, {
+    if (slash) {
+      // A command that starts no turn in this chat gives no "run finished" to carry the queue on. (A swarm does: its final answer.)
+      if (!slash.runs?.length && !slash.swarmRun) queueMicrotask(() => { void drainNextQueuedPrompt(chatId); });
+      return { dispatched: item, runs: slash.runs ?? [], slash };
+    }
+    const runs = sendMessage(chat, text, item.attachmentIds, {
       agentId: item.agentId ?? undefined,
       originDevice: item.originDevice ?? undefined,
     });

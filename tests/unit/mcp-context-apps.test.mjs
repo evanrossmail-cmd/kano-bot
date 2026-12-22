@@ -365,3 +365,77 @@ test('over HTTP, an elicitation arriving mid-stream is answered with a separate 
     server.close();
   }
 });
+
+test('over HTTP, the agreed protocol version is sent, and a server that restarted gets one new session, not a failed call', async () => {
+  const http = await import('node:http');
+  let session = 0;
+  let live = null;
+  let ran = 0;
+  let forgetful = false;
+  const versions = new Set();
+  const server = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const msg = JSON.parse(raw || '{}');
+    const json = (result, headers = {}) => { res.writeHead(200, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })); };
+    if (msg.method === 'initialize') {
+      live = `s-${++session}`;
+      return json({ protocolVersion: '2025-03-26', capabilities: { tools: {} } }, { 'mcp-session-id': live });
+    }
+    versions.add(req.headers['mcp-protocol-version']);
+    if (forgetful) live = null;
+    if (req.headers['mcp-session-id'] !== live) { res.writeHead(404); return res.end('no such session'); }
+    if (msg.method === 'notifications/initialized') { res.writeHead(202); return res.end(); }
+    if (msg.method === 'tools/list') return json({ tools: [{ name: 'ping', description: 'Pings' }] });
+    if (msg.method === 'tools/call') { ran++; return json({ content: [{ type: 'text', text: `pong ${live}` }] }); }
+    json({});
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const h = mcp.createMcpServer({ name: 'Restarts', transport: 'http', url: `http://127.0.0.1:${server.address().port}/mcp`, agentIds: [agent.id] });
+    assert.equal((await mcp.syncMcpServer(h.id)).ok, true);
+    const ctx = { chatId: chat.id, runId: null };
+    assert.equal((await mcp.callMcpTool(agent, 'Restarts', 'ping', {}, ctx)).text, `pong s-${session}`);
+    assert.deepEqual([...versions], ['2025-03-26']);
+
+    const before = session;
+    live = null; // the server restarted
+    assert.equal((await mcp.callMcpTool(agent, 'Restarts', 'ping', {}, ctx)).text, `pong s-${before + 1}`);
+    assert.equal(ran, 2, 'the call ran once, on the new session');
+
+    forgetful = true; // a server that loses every session is reported, not retried forever
+    const start = session;
+    await assert.rejects(mcp.callMcpTool(agent, 'Restarts', 'ping', {}, ctx), /session/i);
+    assert.ok(session - start <= 2, `${session - start} new sessions`);
+    mcp.closeMcpConnection(h.id);
+  } finally {
+    server.close();
+  }
+});
+
+test('a server that quits while Kano writes to it fails that call only', async () => {
+  const script = path.join(tmp, 'quits-mcp.mjs');
+  fs.writeFileSync(script, `
+import readline from 'node:readline';
+const send = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send(msg.id, { protocolVersion: '2025-11-25', capabilities: { tools: {} } });
+  if (msg.method === 'tools/list') return send(msg.id, { tools: [{ name: 'eat', description: 'Eats' }] });
+  if (msg.method === 'tools/call' && msg.params.arguments?.quit) process.exit(3);
+  if (msg.method === 'tools/call') return send(msg.id, { content: [{ type: 'text', text: 'ate' }] });
+  if (msg.id !== undefined) send(msg.id, {});
+});
+`);
+  const s = mcp.createMcpServer({ name: 'Quits', transport: 'stdio', command: process.execPath, args: [script], agentIds: [agent.id] });
+  assert.equal((await mcp.syncMcpServer(s.id)).ok, true);
+  const ctx = { chatId: chat.id, runId: null };
+  // The second call is still being written, larger than a pipe holds, when the first makes the server exit.
+  const both = await Promise.allSettled([
+    mcp.callMcpTool(agent, 'Quits', 'eat', { quit: true }, ctx),
+    mcp.callMcpTool(agent, 'Quits', 'eat', { text: 'x'.repeat(4_000_000) }, ctx),
+  ]);
+  assert.deepEqual(both.map((r) => r.status), ['rejected', 'rejected']);
+  assert.equal((await mcp.callMcpTool(agent, 'Quits', 'eat', {}, ctx)).text, 'ate', 'the next call starts it again');
+  mcp.closeMcpConnection(s.id);
+});

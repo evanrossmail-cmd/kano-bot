@@ -55,6 +55,23 @@ export function onPassphraseChange(close: () => void) {
   return () => { sessionClosers.delete(close); };
 }
 
+const liveBySession = new Map<string, Set<() => void>>();
+/** Like onPassphraseChange, and also called when this one session is signed out or removed under Devices. */
+export function onSessionEnd(hash: string, close: () => void) {
+  const mine = liveBySession.get(hash) ?? new Set();
+  mine.add(close);
+  liveBySession.set(hash, mine);
+  const off = onPassphraseChange(close);
+  return () => { off(); mine.delete(close); if (!mine.size && liveBySession.get(hash) === mine) liveBySession.delete(hash); };
+}
+
+/** Sign one session out, and close the event stream, terminals and screens it has open. */
+export function endSession(hash: string): boolean {
+  const removed = db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(hash).changes > 0;
+  for (const close of [...(liveBySession.get(hash) ?? [])]) { try { close(); } catch { /* already gone */ } }
+  return removed;
+}
+
 /** Both ordinary changes and verified resets must still refer to the same credential. */
 export function replacePassphrase(expectedHash: string, next: string): boolean {
   if (next.length < 10 || next.length > 400) throw new Error('Use 10 to 400 characters.');
@@ -94,7 +111,7 @@ export function createSession(c: Context, label = '') {
 }
 export function destroySession(c: Context) {
   const t = getCookie(c, COOKIE);
-  if (t) db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(sha256(t));
+  if (t) endSession(sha256(t));
   deleteCookie(c, COOKIE, { path: '/' });
 }
 function lookupSession(t: string | undefined): { hash: string; lastSeenAt: number; expiresAt: number; ts: number } | null {
@@ -110,11 +127,12 @@ function lookupSession(t: string | undefined): { hash: string; lastSeenAt: numbe
 export function currentSessionHash(c: Context): string | null {
   return lookupSession(getCookie(c, COOKIE))?.hash ?? null;
 }
-export function ownerFromCookieHeader(cookieHeader: string | undefined): boolean {
+export function sessionFromCookieHeader(cookieHeader: string | undefined): string | null {
   const m = cookieHeader?.split(/;\s*/).find((p) => p.startsWith(`${COOKIE}=`));
-  if (!m) return false;
-  try { return !!lookupSession(decodeURIComponent(m.slice(COOKIE.length + 1))); } catch { return false; }
+  if (!m) return null;
+  try { return lookupSession(decodeURIComponent(m.slice(COOKIE.length + 1)))?.hash ?? null; } catch { return null; }
 }
+export const ownerFromCookieHeader = (cookieHeader: string | undefined): boolean => sessionFromCookieHeader(cookieHeader) !== null;
 
 /** True when the TCP connection comes from this machine. Reverse proxies (Tailscale Serve) connect from loopback too, so forwarded headers are checked as well. */
 export function isLoopback(c: Context): boolean {

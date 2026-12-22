@@ -20,6 +20,7 @@ import { hermesInstalled } from './hermes/cli.js';
 import { gateway, gatewayHealth } from './hermes/gateway.js';
 import { registerHealthCheck } from './integrations.js';
 import { desSelfTest } from './lib/des.js';
+import { hub } from './lib/hub.js';
 import { token } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { honchoHealth, reconcileAgentFiles, renderAllFiles, syncHoncho, writeHonchoConfig } from './memory.js';
@@ -27,7 +28,7 @@ import { rebuildBrainIndex } from './brain.js';
 import { hindsightService } from './hindsight/service.js';
 import { startLibrarianScheduler, stopLibrarianScheduler } from './librarian/index.js';
 import { migrateLegacyMemory } from './memory/migrate.js';
-import { flushMemoryQueue, syncCoreMemoryFiles } from './memory/orchestrator.js';
+import { flushMemoryQueue } from './memory/orchestrator.js';
 import { mcpRoute } from './mcp.js';
 import { shutdownBrowser } from './browser.js';
 import { shutdownMcpClients } from './mcp-client.js';
@@ -47,6 +48,7 @@ import { emitRoutineEvent, routineHooksRoute } from './event-routines.js';
 import { startRoutineWatcher, stopRoutineWatcher } from './routines.js';
 import { onRunFinished, prepareShutdown, recoverRuns } from './runs.js';
 import { startComposioPoller, stopComposioPoller } from './composio-poller.js';
+import { recoverPlaybookRuns } from './playbooks.js';
 import { shutdownSlashRunners } from './slash.js';
 import { attachTerminal, stopAllTerminals } from './terminal.js';
 import { migrateSecretsFromKeychain, secretEnvFor } from './vault.js';
@@ -76,29 +78,33 @@ onRunFinished.push((run) => releaseRun(run.id));
 onRunFinished.push((run) => {
   const a = getAgentCore(run.agent_id);
   if (a) reconcileAgentFiles(a);
+  if (run.status !== 'completed' && run.status !== 'failed') return;
+  const failed = run.status === 'failed';
+  const background = run.origin === 'routine' || run.origin === 'feed';
   // Background checks deliver their own result. A long quiet check must
   // neither echo the original prompt as a notification nor trigger more work.
-  if (run.origin === 'routine' || run.origin === 'feed') return;
-  if (run.status === 'completed' || run.status === 'failed') {
+  if (!background) {
     emitRoutineEvent('run_completed', {
       summary: `${a?.name ?? run.agent_id} run ${run.status}: ${String(run.input ?? '').slice(0, 120)}`,
       fields: { agentId: run.agent_id, status: run.status, origin: run.origin },
       payload: { runId: run.id, agentId: run.agent_id, status: run.status, output: String(run.output ?? '').slice(0, 2000), error: run.error ?? null },
     });
-    // Notify the owner on failed runs or longer completed runs (>= 12s) so background work taps them on the shoulder.
-    const durationMs = run.started_at && run.ended_at ? run.ended_at - run.started_at : 0;
-    if (run.depth === 0 && (run.status === 'failed' || durationMs >= 12_000)) {
-      notify({
-        kind: run.status === 'failed' ? 'failed' : 'done',
-        title: `${a?.name ?? 'Agent'} ${run.status === 'failed' ? 'hit an error' : 'finished'}`,
-        text: run.status === 'failed'
-          ? String(run.error || 'Run failed').slice(0, 240)
-          : String(run.output || run.input || 'Task completed.').replace(/\s+/g, ' ').trim().slice(0, 220),
-        priority: run.status === 'failed' ? 'high' : 'normal',
-        agentId: run.agent_id,
-        chatId: run.chat_id,
-      });
-    }
+  }
+  // The one notification a run sends: every failure, and finished work that took a while (>= 12s) or that nobody was
+  // there to see. Requests between agents are answered to the agent that asked; an experiment reports once, at its end.
+  if (run.origin === 'experiment') return;
+  const durationMs = run.started_at && run.ended_at ? run.ended_at - run.started_at : 0;
+  if (failed || (!background && run.depth === 0 && run.origin !== 'agent' && (durationMs >= 12_000 || !hub.online))) {
+    notify({
+      kind: background ? 'routine' : failed ? 'failed' : 'done',
+      title: `${a?.name ?? 'Agent'} ${failed ? 'hit an error' : 'finished'}`,
+      text: failed
+        ? String(run.error || 'Run failed').slice(0, 240)
+        : String(run.output || run.input || 'Task completed.').replace(/\s+/g, ' ').trim().slice(0, 220),
+      priority: failed ? 'high' : 'normal',
+      agentId: run.agent_id,
+      chatId: run.chat_id,
+    });
   }
 });
 onRunFinished.push((run) => {
@@ -108,6 +114,12 @@ onRunFinished.push((run) => {
 });
 
 const app = new Hono();
+// Every client reads `error` from a JSON answer; without this an unexpected failure is only "Internal Server Error".
+app.onError((e: any, c) => {
+  if (typeof e?.getResponse === 'function') return e.getResponse();
+  log.error('http', `${c.req.method} ${c.req.path}: ${e?.stack ?? e}`);
+  return c.json({ error: String(e?.message ?? e).slice(0, 500) }, 500);
+});
 const compressMiddleware = compress();
 
 app.use('*', async (c, next) => {
@@ -189,6 +201,10 @@ if (fs.existsSync(indexHtmlPath)) {
   app.get('*', (c) => c.text('The Kano Bot web app has not been built yet. Run: npm run build', 503));
 }
 
+// Work only a running server drives. After a crash or a power cut it would otherwise show as running for ever.
+shutdownSlashRunners();
+recoverPlaybookRuns();
+
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
   log.info('kano', `Kano Bot ${config.version} listening on http://${config.host}:${info.port}${config.testMode ? ' (TEST MODE)' : ''}`);
 });
@@ -213,7 +229,6 @@ async function boot() {
   if (!healthy) log.error('kano', 'The Hermes gateway is not answering. Agents cannot work until it is; see Settings → Runtime.');
 
   try { renderAllFiles(); } catch (e: any) { log.warn('kano', `memory files: ${e?.message ?? e}`); }
-  try { syncCoreMemoryFiles(); } catch (e: any) { log.warn('kano', `core memory sync: ${e?.message ?? e}`); }
   try { rebuildBrainIndex(); } catch (e: any) { log.warn('brain', `index: ${e?.message ?? e}`); }
   if (healthy && !(await gatewayHealth())) await gateway.ready(30_000);
 
@@ -224,7 +239,7 @@ async function boot() {
       const hsReady = await hindsightService.ready(25_000);
       if (hsReady) {
         await migrateLegacyMemory();
-        await flushMemoryQueue();
+        await flushMemoryQueue({ retryAll: true });
       }
       await syncVaultIndex({ syncHindsight: hsReady });
       startVaultWatcher();

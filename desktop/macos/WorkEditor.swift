@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct WorkEditor: View {
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @Environment(\.dismiss) private var dismiss
     let section:String
     let existing:Item?
@@ -63,7 +63,11 @@ struct WorkEditor: View {
             }
             HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Save") { Task { await save() } }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction)
                 .disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (section == "Experiments" && (project.isEmpty || approaches[0].isEmpty || approaches[1].isEmpty)) || (section == "Routines" && (schedule.isEmpty || detail.isEmpty))) }
-        }.formStyle(SquareForm()).settingsTypography().padding(24).background(Color.detailBody).frame(width:600).task {
+        }.formStyle(SquareForm()).settingsTypography().padding(24).background(Color.detailBody)
+        #if os(macOS)
+        .frame(width:600)
+        #endif
+        .task {
             guard section == "Experiments" else { return }
             do { let related:Value = try await model.request("related"); projects = related["projects"].elements.filter { !$0.string("repoPath").isEmpty }; project = projects.first?.identifier ?? "" }
             catch { model.report(error) }
@@ -72,7 +76,7 @@ struct WorkEditor: View {
 }
 struct AdoptReview: View {
     struct Diff:Decodable { let diff:String; let truncated:Bool }
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @Environment(\.dismiss) var dismiss
     let experiment:String, variant:Item.Variant, saved:() async -> Void
     @State var diff:Diff?
@@ -99,14 +103,18 @@ struct AdoptReview: View {
                     do { let _:Receipt = try await model.request("experiments/" + experiment + "/merge",["variantId":variant.id]); await saved(); dismiss() } catch { model.report(error) }
                 }
             }.buttonStyle(RoomControlStyle(primary:true)).disabled(busy || diff == nil) }
-        }.settingsTypography().padding(22).background(Color.detailBody).frame(width:700,height:480).task { await loadDiff() }
+        }.settingsTypography().padding(22).background(Color.detailBody)
+        #if os(macOS)
+        .frame(width:700,height:480)
+        #endif
+        .task { await loadDiff() }
     }
 }
 struct DiscussItem:View {
     let section:String, id:String, agent:String?
     var intent = "discuss"
     var title:String?
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var busy = false
     var body:some View {
         Button(title ?? (intent == "briefing" ? "Brief me" : "Discuss with agent")) {
@@ -115,8 +123,8 @@ struct DiscussItem:View {
                 defer { busy = false }
                 do {
                     let result:Value = try await model.request("work-context",["kind":section,"id":id,"agentId":agent ?? "","intent":intent])
-                    await model.connect()
-                    model.destination = result.string("chatId")
+                    await model.syncWorkspace()
+                    model.openConversation(result.string("chatId"))
                 } catch { model.report(error) }
             }
         }.disabled(busy)
@@ -127,7 +135,7 @@ struct ExperimentComparison:View {
     let item:Item
     let onApply:(Item.Variant) -> Void
     let reload:() async -> Void
-    @EnvironmentObject private var model:Model
+    @ChatModel private var model: ChatStore
     @State private var selected = ""
     @State private var check = ""
     @State private var minutes = 15
@@ -148,7 +156,7 @@ struct ExperimentComparison:View {
                 if let n = v.tokens { Text(String(n) + " tokens") }
                 if let exit = v.checkExitCode { Text("Check exit code " + String(exit)) }
                 if let log = v.checkOutputTail { Text(log).font(.caption.monospaced()).textSelection(.enabled) }
-                if let chat = v.chatId { Button("Open conversation") { model.destination = chat } }
+                if let chat = v.chatId { Button("Open conversation") { model.openConversation(chat) } }
             }
             if item.status == "ready", v.status == "done" { Button("Review adoption") { onApply(v) } }
         }.padding(14).frame(maxWidth:.infinity,alignment:.topLeading).background(Color.floating).border(Color.primary.opacity(0.22))

@@ -83,7 +83,7 @@ private struct DraftPlaybookStep: Identifiable {
 }
 
 struct PlaybooksView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @Binding var showCreateForm: Bool
 
     @State private var playbooks: [PlaybookDTO] = []

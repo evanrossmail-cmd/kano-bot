@@ -341,6 +341,10 @@ test('getDevicesOverview and devicesApi list active auth_sessions by token_hash 
       ],
     );
 
+    const { onSessionEnd } = await import('../../server/src/auth.ts');
+    let closed = 0, mine = 0;
+    onSessionEnd(otherHash, () => closed++);
+    const off = onSessionEnd(currentHash, () => mine++);
     const delRes = await devicesApi.request(
       new Request(`http://127.0.0.1/devices/sessions/${otherHash}`, {
         method: 'DELETE',
@@ -348,7 +352,10 @@ test('getDevicesOverview and devicesApi list active auth_sessions by token_hash 
       }),
     );
     assert.equal(delRes.status, 200);
+    assert.equal(closed, 1, 'a removed device loses its open streams and terminals at once');
 
+    assert.equal(mine, 0);
+    off();
     const after = await devices.getDevicesOverview(currentHash);
     assert.deepEqual(after.sessions.map((s) => s.id), [currentHash]);
   } finally {
@@ -356,3 +363,16 @@ test('getDevicesOverview and devicesApi list active auth_sessions by token_hash 
   }
 });
 
+
+test('a device that disconnects is no longer listed as online, however long it was connected', () => {
+  const id = 'phone-presence';
+  const online = () => devices.listConnectedClients().some((c) => c.id === id);
+  const first = devices.registerConnectedClient({ id, platform: 'ios' });
+  devices.touchConnectedClient(id); // the 20-second heartbeat
+  const second = devices.registerConnectedClient({ id, platform: 'ios' }); // reconnected before the old stream closed
+  first();
+  assert.equal(online(), true);
+  devices.touchConnectedClient(id);
+  second();
+  assert.equal(online(), false);
+});

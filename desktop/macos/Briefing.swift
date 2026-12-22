@@ -18,20 +18,29 @@ struct News: Decodable {
     let articles:[Article]
 }
 struct Briefing: View {
-    @EnvironmentObject var model:Model
-    @State private var news:News?
-    @State private var feed:[Item] = []
-    @State private var topics:[Value] = []
+    @ChatModel var model: ChatStore
+    @State private var news: News?
+    @State private var feed: [Item] = []
+    @State private var topics: [Value] = []
     @State private var filter = "For you"
-    @State private var article:News.Article?
-    @State private var focusedUpdate:Item?
+    private enum DetailSheet: Identifiable {
+        case article(News.Article)
+        case update(Item)
+        var id: String {
+            switch self {
+            case .article(let a): "article-\(a.id)"
+            case .update(let u): "update-\(u.id)"
+            }
+        }
+    }
+    @State private var detailSheet: DetailSheet?
     @State private var interest = ""
     @State private var kind = "topic"
     @State private var busy = false
     @State private var limit = 12
     @State private var personalising = false
     @State private var saved = false
-    @State private var tasks:[Value] = []
+    @State private var tasks: [Value] = []
     @State private var loadError = ""
     private func taskStateLabel(_ state:String) -> String {
         switch state {
@@ -51,8 +60,8 @@ struct Briefing: View {
         (news,tasks) = try await (stories,work.filter { ["done","needs_input","failed"].contains($0.string("state")) })
         if let id = model.requestedItem {
             model.requestedItem = nil
-            if let story = news?.articles.first(where:{$0.id == id}) { article = story }
-            else if let index = feed.firstIndex(where:{$0.id == id}) { filter = "Agent updates"; limit = max(limit,index+1); focusedUpdate = feed[index] }
+            if let story = news?.articles.first(where: { $0.id == id }) { detailSheet = .article(story) }
+            else if let index = feed.firstIndex(where: { $0.id == id }) { filter = "Agent updates"; limit = max(limit, index + 1); detailSheet = .update(feed[index]) }
             else if id != "briefing" { model.error = "This item is no longer in the briefing." }
         }
     }
@@ -76,8 +85,12 @@ struct Briefing: View {
         } content: {
                 if let news {
                     if personalising {
-                        HStack { TextField("Follow an interest",text:$interest); SquareSegments(label:"Kind",selection:$kind,options:["topic","person","organisation"].map { ($0,$0.capitalized) })
-                            Button("Follow") { follow(news.preferences.interests + [.init(name:interest,kind:kind)]); interest = "" }.disabled(interest.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextField("Follow an interest", text: $interest)
+                            FlowLayout(spacing: 8) {
+                                SquareSegments(label: "Kind", selection: $kind, options: ["topic", "person", "organisation"].map { ($0, $0.capitalized) })
+                                Button("Follow") { follow(news.preferences.interests + [.init(name: interest, kind: kind)]); interest = "" }.disabled(interest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
                         }
                         ForEach(news.preferences.interests,id:\.self) { i in HStack { Text(i.name); Spacer(); Button("Unfollow") { follow(news.preferences.interests.filter { $0 != i }) } } }
                         ForEach(news.suggestions,id:\.name) { suggestion in
@@ -94,10 +107,25 @@ struct Briefing: View {
                             })) }
                         }
                     }
-                    HStack {
-                        SquareSegments(label:"Filter",selection:$filter,options:["For you","News","Agent updates","Following"].map { ($0,$0) })
-                        Toggle("Saved",isOn:$saved)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SquareSegments(label: "Filter", selection: $filter, options: ["For you", "News", "Agent updates", "Following"].map { ($0, $0) })
+                        }
+                        Toggle("Saved", isOn: $saved)
                     }
+                    #if os(iOS)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top, spacing: 14) {
+                            if let owner = model.workspace?.agents.first(where: { $0.isMain }) { CharacterPortrait(agent: owner, size: 56, still: true) }
+                            VStack(alignment: .leading, spacing: 6) {
+                                RoomEyebrow(text: "Briefing desk")
+                                Text(news.articles.isEmpty ? "Choose your interests and refresh to start your edition." : "\(news.articles.prefix(limit).filter { !$0.read }.count) unread stories in this edition.")
+                                Text(feed.isEmpty && tasks.isEmpty ? "Agent findings and important task updates will appear alongside the news." : "\(feed.count + tasks.count) agent updates alongside the news.").foregroundStyle(.secondary)
+                            }
+                        }
+                        DiscussItem(section: "feed", id: "briefing", agent: nil, intent: "briefing")
+                    }.roomCard()
+                    #else
                     HStack(spacing:18) {
                         if let owner = model.workspace?.agents.first(where:{$0.isMain}) { CharacterPortrait(agent:owner,size:64,still:true) }
                         VStack(alignment:.leading,spacing:6) {
@@ -107,87 +135,124 @@ struct Briefing: View {
                         }
                         Spacer(); DiscussItem(section:"feed",id:"briefing",agent:nil,intent:"briefing")
                     }.roomCard()
+                    #endif
                     if let check = news.refresh {
                         Text("Last checked " + Date(timeIntervalSince1970:check.at/1000).formatted() + " · \(check.added) new stories").font(.caption)
                         ForEach(check.errors,id:\.source) { issue in Text(issue.source + " · " + issue.message) }
                     } else { Text("Not refreshed yet · Public RSS sources need no API key").font(.caption) }
-                    HStack(alignment:.top,spacing:24) {
-                    if filter != "Agent updates" {
-                        VStack(alignment:.leading,spacing:12) {
-                        let filtered = news.articles.filter { article in (!saved || article.saved) && (filter != "Following" || article.followed || (!article.reason.hasPrefix("Discovery") && news.preferences.interests.contains(where:{ article.reason.contains($0.name) }))) }
-                        let stories = filter == "News" ? filtered.sorted { ($0.publishedAt ?? 0) > ($1.publishedAt ?? 0) } : filtered
-                        if stories.isEmpty {
-                            VStack(spacing:10) { Image(systemName:"newspaper").font(.title)
-                                Text(saved ? "No saved stories yet" : "Your edition is waiting").font(.headline)
-                                Text("News comes from real publisher feeds. Save a story to return to it, or follow a topic, person or organisation.").foregroundStyle(.secondary)
-                                Button("Choose interests & sources") { personalising = true }
-                            }.frame(maxWidth:.infinity).padding()
+                    let storiesColumn = Group {
+                        if filter != "Agent updates" {
+                            VStack(alignment: .leading, spacing: 12) {
+                                let filtered = news.articles.filter { article in (!saved || article.saved) && (filter != "Following" || article.followed || (!article.reason.hasPrefix("Discovery") && news.preferences.interests.contains(where: { article.reason.contains($0.name) }))) }
+                                let stories = filter == "News" ? filtered.sorted { ($0.publishedAt ?? 0) > ($1.publishedAt ?? 0) } : filtered
+                                if stories.isEmpty {
+                                    VStack(spacing: 10) {
+                                        Image(systemName: "newspaper").font(.title)
+                                        Text(saved ? "No saved stories yet" : "Your edition is waiting").font(.headline)
+                                        Text("News comes from real publisher feeds. Save a story to return to it, or follow a topic, person or organisation.").foregroundStyle(.secondary)
+                                        Button("Choose interests & sources") { personalising = true }
+                                    }.frame(maxWidth: .infinity).padding()
+                                }
+                                ForEach(Array(stories.prefix(limit).enumerated()), id: \.element.id) { i, story in
+                                    Button { detailSheet = .article(story); change(story, ["read": true]) } label: {
+                                        VStack(alignment: .leading, spacing: 7) {
+                                            Text(story.publisher + " · " + story.topic).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                            Text(story.title).font(i == 0 ? .system(size: 26, weight: .semibold, design: .serif) : .title3.bold())
+                                            if i == 0 { Text(story.excerpt) }
+                                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
+                                    Divider()
+                                }
+                                if stories.count > limit { Button("More stories") { limit += 12 } } else if !stories.isEmpty { Text("You’re caught up with this edition").font(.caption) }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        ForEach(Array(stories.prefix(limit).enumerated()),id:\.element.id) { i,story in
-                            Button { article = story; change(story,["read":true]) } label: {
-                                VStack(alignment:.leading,spacing:7) {
-                                    Text(story.publisher + " · " + story.topic).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                    Text(story.title).font(i == 0 ? .system(size:28,weight:.semibold,design:.serif) : .title3.bold())
-                                    if i == 0 { Text(story.excerpt) }
-                                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            Divider()
-                        }
-                        if stories.count > limit { Button("More stories") { limit += 12 } } else if !stories.isEmpty { Text("You’re caught up with this edition").font(.caption) }
-                        }.frame(maxWidth:.infinity,alignment:.leading)
                     }
-                    VStack(alignment:.leading,spacing:10) {
-                        RoomEyebrow(text:"From your agents"); Text("Work & findings").font(.title3.bold())
-                        ForEach(tasks.prefix(6),id:\.identifier) { task in Text(task.string("title")).bold(); Text(taskStateLabel(task.string("state"))).font(.caption).foregroundStyle(.secondary) }
+                    let updatesColumn = VStack(alignment: .leading, spacing: 10) {
+                        RoomEyebrow(text: "From your agents"); Text("Work & findings").font(.title3.bold())
+                        ForEach(tasks.prefix(6), id: \.identifier) { task in Text(task.string("title")).bold(); Text(taskStateLabel(task.string("state"))).font(.caption).foregroundStyle(.secondary) }
                         ForEach(feed.filter { !saved || $0.saved == true }.prefix(limit)) { item in
                             Text(item.title ?? "").bold(); Text(item.summary ?? "")
-                            if let link = item.url, let url = URL(string:link), ["http","https"].contains(url.scheme) { Link(item.source ?? "Original source",destination:url) }
-                            Button(item.saved == true ? "Unsave update" : "Save update") { perform { let _:Receipt = try await model.request("feed/items/" + item.id,["saved":item.saved != true],method:"PATCH") } }
-                            DiscussItem(section:"feed",id:item.id,agent:item.agentId)
+                            if let link = item.url, let url = URL(string: link), ["http", "https"].contains(url.scheme) { Link(item.source ?? "Original source", destination: url) }
+                            Button(item.saved == true ? "Unsave update" : "Save update") { perform { let _: Receipt = try await model.request("feed/items/" + item.id, ["saved": item.saved != true], method: "PATCH") } }
+                            DiscussItem(section: "feed", id: item.id, agent: item.agentId)
                         }
                         if feed.isEmpty && tasks.isEmpty { Text("No updates yet. Completed tasks, findings and requests for your input appear here.").foregroundStyle(.secondary) }
-                    }.frame(maxWidth:filter == "Agent updates" ? .infinity : 220,alignment:.leading)
                     }
+                    #if os(iOS)
+                    VStack(alignment: .leading, spacing: 20) {
+                        storiesColumn
+                        updatesColumn.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    #else
+                    HStack(alignment: .top, spacing: 24) {
+                        storiesColumn
+                        updatesColumn.frame(maxWidth: filter == "Agent updates" ? .infinity : 220, alignment: .leading)
+                    }
+                    #endif
                 } else if !loadError.isEmpty {
                     Text(loadError).foregroundStyle(.secondary)
                     Button("Retry") { Task { do { try await load() } catch { if !Task.isCancelled { loadError = error.localizedDescription; model.report(error) } } } }
                 } else { ProgressView() }
-        }.task { do { try await load() } catch { if !Task.isCancelled { loadError = error.localizedDescription; model.report(error) } } }
-        .sheet(item:$focusedUpdate) { item in
-            VStack(alignment:.leading,spacing:12) {
-                Text(item.title ?? "Agent update").font(.title2.bold())
-                Text(item.summary ?? "").textSelection(.enabled)
-                if let link = item.url, let url = URL(string:link), ["https","http"].contains(url.scheme) { Link(item.source ?? "Original source",destination:url) }
-                DiscussItem(section:"feed",id:item.id,agent:item.agentId)
-                Button("Done") { focusedUpdate = nil }.keyboardShortcut(.cancelAction)
-            }.padding(22).frame(minWidth:560,idealWidth:640)
+        }.task(id: model.workTick) {
+            do { try await load() }
+            catch { if !Task.isCancelled, news == nil { loadError = error.localizedDescription; model.report(error) } }
         }
-        .sheet(item:$article) { original in
-            let story = news?.articles.first(where:{$0.id == original.id}) ?? original
-            ScrollView { VStack(alignment:.leading,spacing:12) {
-                HStack { Text(story.publisher); if let date = story.publishedAt { Text(Date(timeIntervalSince1970:date/1000),style:.date) }; Spacer(); Button("Done") { article = nil }.keyboardShortcut(.cancelAction) }
-                Text(story.title).font(.largeTitle.bold()); Text(story.excerpt).textSelection(.enabled)
-                DiscussItem(section:"feed",id:story.id,agent:nil)
-                if !story.reason.isEmpty { Text(story.reason).foregroundStyle(.secondary) }
-                if let url = URL(string:story.url), ["https","http"].contains(url.scheme) { Link("Read original reporting",destination:url) }
-                ForEach(story.related) { related in if let url = URL(string:related.url), ["https","http"].contains(url.scheme) { Link(related.publisher + " · " + related.title,destination:url) } }
-                HStack {
-                    Button(story.saved ? "Unsave" : "Save") { change(story,["saved":!story.saved]) }
-                    Button(story.followed ? "Unfollow story" : "Follow story") { change(story,["followed":!story.followed]) }
-                }.disabled(busy)
-                FlowLayout(spacing:8) {
-                        Button("More like this") { change(story,["vote":1]) }; Button("Less like this") { change(story,["vote":-1]) }
-                        Button("Mute topic") { preferences(["mutedTopics":(news?.preferences.mutedTopics ?? []) + [story.topic]]); article = nil }
-                        Button("Hide source") { preferences(["hiddenSources":(news?.preferences.hiddenSources ?? []) + [story.publisher]]); article = nil }
-                }.disabled(busy)
-            }.padding(24) }.frame(width:740,height:540)
+        .sheet(item: $detailSheet) { sheet in
+            switch sheet {
+            case .update(let item):
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(item.title ?? "Agent update").font(.title2.bold())
+                        Text(item.summary ?? "").textSelection(.enabled)
+                        if let link = item.url, let url = URL(string: link), ["https", "http"].contains(url.scheme) { Link(item.source ?? "Original source", destination: url) }
+                        DiscussItem(section: "feed", id: item.id, agent: item.agentId)
+                        Button("Done") { detailSheet = nil }.keyboardShortcut(.cancelAction)
+                    }.padding(22)
+                }
+                .settingsTypography().background(Color.detailBody)
+                #if os(macOS)
+                .frame(minWidth: 560, idealWidth: 640)
+                #endif
+            case .article(let original):
+                let story = news?.articles.first(where: { $0.id == original.id }) ?? original
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text(story.publisher)
+                            if let date = story.publishedAt { Text(Date(timeIntervalSince1970: date / 1000), style: .date) }
+                            Spacer()
+                            Button("Done") { detailSheet = nil }.keyboardShortcut(.cancelAction)
+                        }
+                        Text(story.title).font(.title.bold())
+                        Text(story.excerpt).textSelection(.enabled)
+                        DiscussItem(section: "feed", id: story.id, agent: nil)
+                        if !story.reason.isEmpty { Text(story.reason).foregroundStyle(.secondary) }
+                        if let url = URL(string: story.url), ["https", "http"].contains(url.scheme) { Link("Read original reporting", destination: url) }
+                        ForEach(story.related) { related in if let url = URL(string: related.url), ["https", "http"].contains(url.scheme) { Link(related.publisher + " · " + related.title, destination: url) } }
+                        HStack {
+                            Button(story.saved ? "Unsave" : "Save") { change(story, ["saved": !story.saved]) }
+                            Button(story.followed ? "Unfollow story" : "Follow story") { change(story, ["followed": !story.followed]) }
+                        }.disabled(busy)
+                        FlowLayout(spacing: 8) {
+                            Button("More like this") { change(story, ["vote": 1]) }
+                            Button("Less like this") { change(story, ["vote": -1]) }
+                            Button("Mute topic") { preferences(["mutedTopics": (news?.preferences.mutedTopics ?? []) + [story.topic]]); detailSheet = nil }
+                            Button("Hide source") { preferences(["hiddenSources": (news?.preferences.hiddenSources ?? []) + [story.publisher]]); detailSheet = nil }
+                        }.disabled(busy)
+                    }.padding(24)
+                }
+                .settingsTypography().background(Color.detailBody)
+                #if os(macOS)
+                .frame(width: 740, height: 540)
+                #endif
+            }
         }
     }
 }
 
 struct FeedAssignments:View {
     let topics:[Value], reload:() async throws -> Void
-    @EnvironmentObject private var model:Model
+    @ChatModel private var model: ChatStore
     @State private var name = ""
     @State private var agent = ""
     @State private var frequency = "manual"

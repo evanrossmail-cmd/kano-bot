@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 extension Workspace.Agent: KanoAgentAppearance {}
 
@@ -16,7 +19,119 @@ extension View {
         self.font(.system(size: 15, weight: .light)).fontDesign(.monospaced)
             .tint(Color.controlFocus).buttonStyle(.plain).textFieldStyle(.plain)
     }
+
+    @ViewBuilder func accessibilityRegion(hidden: Bool, identifier: String? = nil, onEscape: (() -> Void)? = nil) -> some View {
+        #if os(iOS)
+        AccessibilityRegion(hidden: hidden, identifier: identifier, onEscape: onEscape) { self }
+        #else
+        self
+            .accessibilityElement(children: hidden ? .ignore : .contain)
+            .accessibilityIdentifier(hidden ? "" : (identifier ?? ""))
+            .accessibilityHidden(hidden)
+        #endif
+    }
 }
+
+#if os(iOS)
+private struct AccessibilityRegionContent<Content: View>: View {
+    let store: WorkspaceStore
+    let content: Content
+    var body: some View {
+        content.kanoStyle().environment(store)
+    }
+}
+
+private final class AccessibilityGateView: UIView {
+    var isHiddenFromAccessibility = false {
+        didSet {
+            accessibilityElementsHidden = isHiddenFromAccessibility
+            if oldValue != isHiddenFromAccessibility {
+                UIAccessibility.post(notification: .layoutChanged, argument: nil)
+            }
+        }
+    }
+
+    override var accessibilityElements: [Any]? {
+        get { isHiddenFromAccessibility ? [] : super.accessibilityElements }
+        set { super.accessibilityElements = newValue }
+    }
+
+    override func accessibilityElementCount() -> Int {
+        isHiddenFromAccessibility ? 0 : super.accessibilityElementCount()
+    }
+}
+
+/// Hosts a SwiftUI subtree inside a plain UIView container so UIKit's
+/// `accessibilityElementsHidden` and `accessibilityElements` gate reliably hide
+/// covered layers (such as the closed drawer or the covered chat behind an open
+/// drawer) from VoiceOver and UI tests.
+private struct AccessibilityRegion<Content: View>: UIViewControllerRepresentable {
+    @Environment(WorkspaceStore.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    let hidden: Bool
+    let identifier: String?
+    let onEscape: (() -> Void)?
+    @ViewBuilder let content: () -> Content
+
+    final class Controller: UIViewController {
+        let gate = AccessibilityGateView()
+        let hosting: UIHostingController<AccessibilityRegionContent<Content>>
+        var onEscape: (() -> Void)?
+
+        init(rootView: AccessibilityRegionContent<Content>) {
+            self.hosting = UIHostingController(rootView: rootView)
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func loadView() {
+            gate.backgroundColor = .clear
+            gate.clipsToBounds = false
+            view = gate
+        }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            addChild(hosting)
+            hosting.view.backgroundColor = .clear
+            hosting.view.clipsToBounds = false
+            hosting.view.frame = gate.bounds
+            hosting.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            gate.addSubview(hosting.view)
+            hosting.didMove(toParent: self)
+        }
+
+        override func accessibilityPerformEscape() -> Bool {
+            guard !gate.isHiddenFromAccessibility, let onEscape else { return false }
+            onEscape()
+            return true
+        }
+
+        func apply(hidden: Bool, identifier: String?, scheme: ColorScheme) {
+            gate.isHiddenFromAccessibility = hidden
+            gate.accessibilityIdentifier = hidden ? nil : identifier
+            hosting.view.accessibilityElementsHidden = hidden
+            let style: UIUserInterfaceStyle = scheme == .dark ? .dark : .light
+            overrideUserInterfaceStyle = style
+            hosting.overrideUserInterfaceStyle = style
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller(rootView: AccessibilityRegionContent(store: store, content: content()))
+        controller.onEscape = onEscape
+        controller.apply(hidden: hidden, identifier: identifier, scheme: scheme)
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.hosting.rootView = AccessibilityRegionContent(store: store, content: content())
+        controller.onEscape = onEscape
+        controller.apply(hidden: hidden, identifier: identifier, scheme: scheme)
+    }
+}
+#endif
 
 struct SquareControl: View {
     let title, icon: String
@@ -120,6 +235,13 @@ struct Portrait: View {
         .onChange(of: moving, initial: true) { _, active in started = active ? Date() : nil }
         .frame(width: size, height: size).accessibilityHidden(true)
     }
+}
+
+struct CharacterPortrait: View {
+    let agent: Workspace.Agent
+    var size: CGFloat = 40
+    var still = true
+    var body: some View { Portrait(agent: agent, size: size, working: !still) }
 }
 
 struct ConnectionStatus: View {

@@ -13,31 +13,31 @@ struct TranscriptBubble: View {
         return regex.firstMatch(in: text, range: range) != nil
     }
 
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var textEnd: CGPoint?
-    var watchesStream = false
-    @EnvironmentObject var model: Model
-    @State private var connecting = false
-    let line:Line, chat:Chat
+    @ChatModel private var model: ChatStore
     @Environment(\.colorScheme) private var scheme
+    var watchesStream = false
+    let line: Line
+    let chat: Chat
+    var sources: [ChatMemory.Source] = []
+    @State private var picking = false
+    @State private var reacting = false
+    @State private var connecting = false
+    @State private var signIn: Task<Void, Never>?
+
     private var senderAgent: Agent? {
         let sender = line.body.from
         let agentID = sender?.string("kind") == "agent" ? sender?.string("id") : chat.agentId
         let agents = model.workspace?.agents
         return agents?.first { $0.id == agentID } ?? agents?.first { $0.id == chat.agentId }
     }
-    private var linkColour:NSColor {
+    private var linkColour: MessageColor {
         let key = senderAgent?.avatarColor ?? "ink"
         let rgb = scheme == .dark ? Agent.portraitColours[key] ?? 0xD9D4C8 : Agent.actionColours[key] ?? 0x33302B
-        return NSColor(Color(hex24:rgb))
+        return MessageColor(Color(hex24:rgb))
     }
     private var accentColor: Color {
         senderAgent?.adaptiveAccent ?? Color.surface(0x33302B, 0xD9D4C8)
     }
-    @State private var exchange:Chat?
-    @State private var showRequestDetails = false
-    @State private var showCallTranscript = false
-    private struct ExchangeResponse:Decodable { let chat:Chat }
     private var ownerMessage:Bool { line.body.role == "user" && line.body.from?.string("kind") != "agent" }
     private var ownerSections:[String] {
         guard ownerMessage, line.kind == "message", let text = line.body.text, text.count > 1200 else { return [] }
@@ -63,383 +63,328 @@ struct TranscriptBubble: View {
         }
         return out
     }
-    func forecast(_ day:Value) -> String {
-        let temperature = day["minC"].display + "–" + day["maxC"].display + " °C"
-        return [day.string("date"),day.string("condition"),temperature].joined(separator:" · ")
-    }
-    var body:some View {
-        if line.body.card == "request", let team = line.body.teamChatId {
-            let recipient = model.workspace?.agents.first { $0.id == line.body.toAgentId }
-            let details = [line.body.summary, line.body.answer].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-            VStack(alignment:.center,spacing:6) {
-                HStack(spacing:8) {
-                    Button {
-                        Task {
-                            do { let result:ExchangeResponse = try await model.request("chats/" + team + "?limit=1"); exchange = result.chat }
-                            catch { model.report(error) }
-                        }
-                    } label:{
-                        HStack(spacing:5) {
-                            Text("Messaged")
-                            if let recipient { CharacterPortrait(agent:recipient,size:16,still:true) }
-                            Text(recipient?.name.uppercased() ?? "agent")
-                            Image(systemName:"chevron.right").font(.system(size:9,weight:.medium))
-                        }.padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("View their conversation")
-                    Text("·").opacity(0.6)
-                    Button { showRequestDetails.toggle() } label: {
-                        HStack(spacing:4) {
-                            Image(systemName:showRequestDetails ? "chevron.down" : "chevron.right").font(.system(size:9,weight:.medium))
-                            Text(line.body.status?.capitalized ?? "Details")
-                        }.padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-                if showRequestDetails, !details.isEmpty {
-                    Text(details)
-                        .font(.system(size:12,design:.monospaced))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .textSelection(.enabled)
-                        .padding(10)
-                        .frame(maxWidth:560,alignment:.leading)
-                        .background(Self.detailSurface)
-                        .border(Color.primary.opacity(0.12))
-                }
-            }.font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.center)
-             .sheet(item:$exchange) { thread in
-                VStack {
-                    HStack {
-                        ForEach([line.body.fromAgentId,line.body.toAgentId].compactMap{$0},id:\.self) { id in
-                            if let a = model.workspace?.agents.first(where:{$0.id == id}) { CharacterPortrait(agent:a,size:21,still:true); Text(a.name.uppercased()) }
-                        }
-                    }.padding(8).background(Color.floating).border(Color.primary.opacity(0.22)).padding(.top)
-                    ChatView(chat:thread,compact:true,open:{ _ in })
-                    Button("Close chat") { exchange = nil }.keyboardShortcut(.cancelAction).padding(.bottom)
-                }.frame(minWidth:600,idealWidth:680,minHeight:420).background(Color.canvas)
-                // A sheet is its own window, so it needs its own host for the messages' right-click menus.
-                .overlay { KanoDropdownHost() }
-             }
-        } else if line.kind == "event" || line.kind == "notice" {
-            let label = line.body.text ?? line.body.title ?? line.body.label ?? line.body.detail ?? line.kind.capitalized
-            VStack(alignment:.center,spacing:6) {
-                Text(label)
-                    .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-                    .frame(maxWidth:560)
-                if let detail = line.body.detail, line.body.title != nil, detail != label {
-                    Text(detail)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-                        .frame(maxWidth:560)
-                }
-                if let origin = line.body.origin {
-                    Button {
-                        model.requestedItem = origin.string("id")
-                        model.destination = origin.string("section").capitalized
-                    } label: {
-                        Text("Back to " + origin.string("section").capitalized + " ↗")
-                            .padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-                if let need = line.body.need {
-                    Button {
-                        model.destination = need == "composio" ? "Connected apps" : "Settings"
-                    } label: {
-                        Text("Open settings")
-                            .padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-                if let call = line.body.call {
-                    let entries = call["transcript"].elements
-                    Button { showCallTranscript.toggle() } label: {
-                        HStack(spacing:4) {
-                            Image(systemName:showCallTranscript ? "chevron.down" : "chevron.right").font(.system(size:9,weight:.medium))
-                            Text("Call transcript")
-                        }.padding(.horizontal,6).padding(.vertical,3).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    if showCallTranscript, !entries.isEmpty {
-                        VStack(alignment:.leading,spacing:4) {
-                            ForEach(Array(entries.enumerated()),id:\.offset) { _, entry in
-                                Text(entry.string("role").capitalized + " · " + entry.string("text")).textSelection(.enabled)
-                            }
-                        }
-                        .padding(10)
-                        .frame(maxWidth:560,alignment:.leading)
-                        .background(Self.detailSurface)
-                        .border(Color.primary.opacity(0.12))
-                    }
-                }
-            }.font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary).padding(.vertical,2).frame(maxWidth:.infinity,alignment:.center)
-        } else {
-                        let sections = ownerSections
-                        // Pictures stand on their own just above the message bubble; other files stay in it.
-                        let allAttachments = line.body.attachments ?? []
-                        let pictures = allAttachments.filter { $0.mime?.hasPrefix("image/") == true }
-                        let audios = allAttachments.filter { $0.mime?.hasPrefix("audio/") == true }
-                        let otherFiles = allAttachments.filter { $0.mime?.hasPrefix("image/") != true && $0.mime?.hasPrefix("audio/") != true }
-                        let imageOnly = line.kind == "message" && line.body.role == "assistant" && line.body.streaming != true
-                            && Self.matches(Self.imageOnlyRegex, line.body.text ?? "")
-                        let needsBubble = line.kind != "message" || !otherFiles.isEmpty || line.body.streaming == true
-                            || (!(line.body.text ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !imageOnly && !(line.body.voice == true && !audios.isEmpty))
-                        VStack(alignment:ownerMessage ? .trailing : .leading,spacing:6) {
-                        if !pictures.isEmpty { MessageImages(files:pictures,trailing:ownerMessage) }
-                        if needsBubble {
-                        VStack(alignment: .leading, spacing: 7) {
-                            if let sender = line.body.from { Text(sender.string("name")).font(.caption.bold()).foregroundStyle(sender.string("kind") == "agent" ? accentColor : .primary) }
-                            if line.kind != "message" && !["a2ui","artifact","staged_action","followup","elicitation","mcp_task","instructions_draft","settings_change"].contains(line.body.card ?? "") {
-                                let richLabel = ["product":"Products","flight":"Flights","hotel":"Hotels","event":"Calendar"][line.body.kind ?? ""] ?? "Cards"
-                                Text(line.body.card == "items" ? (line.body.title ?? richLabel) : (line.body.card ?? line.kind).capitalized).font(.caption.bold()).foregroundStyle(.secondary)
-                            }
-                            if line.kind == "message", line.body.role == "assistant" {
-                                if let text = line.body.text, line.body.streaming != true,
-                                   Self.matches(Self.richMarkdownRegex, text) {
-                                    RichMessage(source:text,accent:linkColour)
-                                } else {
-                                MessageText(source:line.body.text ?? "",tracksEnd:watchesStream && !reduced,endpoint:$textEnd,linkColour:linkColour,fillWidth:line.body.streaming == true)
-                                    .overlay(alignment:.topLeading) {
-                                        // The reply is typed out behind a block cursor.
-                                        if watchesStream, let textEnd {
-                                            Rectangle().fill(accentColor.opacity(0.78)).frame(width:8,height:16)
-                                                .offset(x:textEnd.x + 3,y:textEnd.y - 8).allowsHitTesting(false).accessibilityHidden(true)
-                                        }
-                                    }
-                                }
-                            } else if line.body.card == "artifact" {
-                                ArtifactCardView(card: line.body, chatId: chat.id, seq: line.seq)
-                            } else if line.body.card == "elicitation" {
-                                ElicitationCardView(chatId: chat.id, seq: line.seq, card: line.body).id(line.updatedSeq)
-                            } else if line.body.card == "mcp_task" {
-                                McpTaskCardView(chatId: chat.id, seq: line.seq, card: line.body)
-                            } else if line.body.card == "instructions_draft" {
-                                InstructionsDraftCardView(chatId: chat.id, seq: line.seq, card: line.body)
-                            } else if line.body.card == "settings_change" {
-                                SettingsChangeCardView(chatId: chat.id, seq: line.seq, card: line.body)
-                            } else if line.body.card == "staged_action" {
-                                StagedActionCardView(card: line.body)
-                            } else if line.body.card == "followup" {
-                                FollowupCardView(card: line.body)
-                            } else if line.body.card == "a2ui", let messages = line.body.messages, messages.count == 2 {
-                                let update = messages[0]["surfaceUpdate"], begin = messages[1]["beginRendering"]
-                                let nodes = update["components"].elements
-                                if update.string("surfaceId") == begin.string("surfaceId"), let root = nodes.first(where:{$0.identifier == begin.string("root")}) {
-                                    let labels = root["component"]["Column"]["children"]["explicitList"].elements.compactMap { key in nodes.first(where:{$0.identifier == key.display})?["component"]["Text"] }
-                                    let title = labels.first?["text"].string("literalString") ?? "Briefing"
-                                    let sections = labels.indices.compactMap { i -> (String,String)? in
-                                        guard labels[i].string("usageHint") == "h3", i+1 < labels.count else { return nil }
-                                        return (labels[i]["text"].string("literalString"),labels[i+1]["text"].string("literalString"))
-                                    }
-                                    let ids = root["component"]["Column"]["children"]["explicitList"].elements.map(\.display)
-                                    BriefingBoard(title:title,sections:sections,facts:briefingFacts(ids,nodes))
-                                }
-                            } else if !sections.isEmpty {
-                                ForEach(sections.indices,id:\.self) { index in
-                                    if index > 0 { Divider().padding(.vertical,3) }
-                                    Text(sections[index]).font(.system(size:15,weight:.light)).lineSpacing(4).textSelection(.enabled)
-                                }
-                            } else { Text(line.body.text ?? line.body.title ?? line.body.label ?? line.body.detail ?? line.kind.capitalized).font(.system(size:15,weight:.light)).lineSpacing(4).textSelection(.enabled) }
-                            if let detail = line.body.detail, line.body.title != nil, !["artifact","staged_action","followup","elicitation","mcp_task","instructions_draft","settings_change"].contains(line.body.card ?? "") { Text(detail).textSelection(.enabled) }
-                            if let draft = line.body.draft, let id = line.body.draftId, let version = line.body.version, let hash = line.body.payloadHash {
-                                NativeEmail(id:id,hash:hash,version:version,status:line.body.status ?? "",draft:draft).id(hash + (line.body.status ?? ""))
-                            }
-                            if let location = line.body.location, let weather = line.body.current {
-                                Text(location).font(.headline)
-                                HStack(alignment:.firstTextBaseline,spacing:8) {
-                                    Text(weather["tempC"].display + "°").font(.system(size:32,weight:.medium))
-                                    Text(weather.string("condition")).foregroundStyle(.secondary)
-                                }
-                                ForEach(Array((line.body.days ?? []).enumerated()),id:\.offset) { _, day in
-                                    Divider()
-                                    HStack(spacing:10) {
-                                        Text(day.string("date"))
-                                        Text(day.string("condition")).foregroundStyle(.secondary)
-                                        Spacer(minLength:6)
-                                        Text(day["minC"].display + "–" + day["maxC"].display + " °C").monospacedDigit()
-                                    }.font(.callout)
-                                }
-                            }
-                            if line.body.card == "question" { QuestionCardView(chatId:chat.id,seq:line.seq,card:line.body) }
-                            if line.body.card == "items", let items = line.body.items { RichCardsView(kind:line.body.kind ?? "",items:items) }
-                            if !["question","artifact","staged_action","followup","elicitation","mcp_task","instructions_draft","settings_change"].contains(line.body.card ?? ""), let subtitle = line.body.excerpt ?? line.body.answer ?? line.body.summary { Text(subtitle).textSelection(.enabled) }
-                            if let preview = line.body.preview { DisclosureGroup("Arguments") { Text(preview).textSelection(.enabled) } }
-                            if let reactions = line.body.reactions, !reactions.isEmpty { Text(reactions.map(\.emoji).joined(separator:" ")) }
-                            if !otherFiles.isEmpty { ForEach(otherFiles) { AttachmentButton(file:$0) } }
-                            if line.body.card == "approval", let id = line.body.approvalId {
-                                if line.body.status == "pending" {
-                                    ApprovalActions(id:id,choices:line.body.choices ?? [],payload:line.body.payload)
-                                } else { Text((line.body.status ?? "").capitalized) }
-                            }
-                            if line.body.card == "connect", let toolkit = line.body.toolkit {
-                                let name = line.body.toolkitName ?? toolkit
-                                Text(line.body.reason ?? name)
-                                if let error = line.body.resumeError { Text(error).foregroundStyle(.secondary) }
-                                if line.body.status == "pending" {
-                                    let requester = model.workspace?.agents.first { $0.id == chat.agentId }?.name ?? "this agent"
-                                    Text("Connecting from this request gives " + requester + " access to " + name + ".").font(.caption)
-                                    Button("Connect " + name) { connecting = true; Task {
-                                        defer { connecting = false }
-                                        do { try await model.connectApp(toolkit,chat:chat.id,seq:line.seq) }
-                                        catch { model.report(error) }
-                                    } }.disabled(connecting)
-                                    Button("Not now") { cardAction("skip") }.disabled(connecting)
-                                } else {
-                                    Text((line.body.status ?? "").capitalized)
-                                    if line.body.status == "connected", line.body.resumeRunId == nil {
-                                        Button(line.body.granted == true ? "Resume task" : "Allow agent and resume") { cardAction("resume") }.disabled(connecting)
-                                    }
-                                }
-                            }
-                            if let origin = line.body.origin { Button("Back to " + origin.string("section").capitalized) { model.requestedItem = origin.string("id"); model.destination = origin.string("section").capitalized } }
-                            if let task = line.body.taskId { NativeTaskCard(id:task,agent:chat.agentId) }
-                            if let doc = line.body.documentId { DocumentCardLink(id:doc) }
-                            if let id = line.body.experimentId { Button("Compare alternatives") { model.requestedItem = id; model.destination = "Experiments" } }
-                            if let need = line.body.need { Button("Open settings") { model.destination = need == "composio" ? "Connected apps" : "Settings" } }
-                            if let call = line.body.call { DisclosureGroup("Call transcript") { ForEach(Array(call["transcript"].elements.enumerated()),id:\.offset) { _,entry in Text(entry.string("role").capitalized + " · " + entry.string("text")) } } }
 
-                        }.padding(.vertical,line.body.card == "a2ui" ? 0 : 11).padding(.horizontal,line.body.card == "a2ui" ? 0 : 15)
-                         .foregroundStyle(Color.primary)
-                         .background {
-                             if line.body.card != "a2ui" {
-                                 TranscriptSurface(ownerMessage: ownerMessage, message: line.kind == "message",
-                                                   accentColor: senderAgent?.hasCustomAccent == true ? accentColor : nil)
-                             }
-                         }
-                         .modifier(MessageActions(enabled:line.kind == "message") {
-                                 PanelAction("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(line.body.text ?? "",forType:.string) }
-                                 for emoji in ["👍","❤️","😂","🎉","👀","✅"] { PanelAction(emoji) { Task {
-                                     do { let _:Receipt = try await model.request("chats/\(chat.id)/rows/\(line.seq)/react",["emoji":emoji]) } catch { model.report(error) }
-                                 } } }
-                         })
-                         .frame(maxWidth:680,alignment:ownerMessage ? .trailing : .leading)
-                         .frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
-                        }
-                        if imageOnly, let text = line.body.text { RichMessage(source:text,accent:linkColour).frame(maxWidth:480,alignment:.leading) }
-                        ForEach(audios) { VoiceMemoView(file:$0,transcript:line.body.voice == true ? line.body.text : nil) }
-                        }.frame(maxWidth:.infinity,alignment:ownerMessage ? .trailing : .leading)
+    @ViewBuilder var body: some View {
+        switch line.kind {
+        case "message":
+            message
+        case "event", "notice":
+            event
+        case "card":
+            card
+        default:
+            if let text = line.body.text { Text(text).foregroundStyle(.secondary).textSelection(.enabled) }
         }
     }
-}
 
-/// Right-clicking a message offers its actions. Cards and steps have none, so they leave the click alone.
-private struct MessageActions:ViewModifier {
-    let enabled:Bool
-    @PanelActions let actions:() -> [PanelAction]
-    func body(content:Content) -> some View { if enabled { content.secondaryActions("Message") { actions() } } else { content } }
-}
+    private var message: some View {
+        let text = line.body.text ?? ""
+        let attachments = line.body.attachments ?? []
+        let pictures = attachments.filter { $0.mime?.hasPrefix("image/") == true }
+        let audios = attachments.filter { $0.mime?.hasPrefix("audio/") == true }
+        let files = attachments.filter { $0.mime?.hasPrefix("image/") != true && $0.mime?.hasPrefix("audio/") != true }
+        let streaming = line.body.streaming == true
+        let imageOnly = !ownerMessage && !streaming && Self.matches(Self.imageOnlyRegex, text)
+        let showText = !text.isEmpty && !imageOnly && !(line.body.voice == true && !audios.isEmpty)
+        let alignment: Alignment = ownerMessage ? .trailing : .leading
 
-struct NativeTaskCard:View {
-    let id:String, agent:String
-    @EnvironmentObject private var model:Model
-    @State private var task:Value?
-    @State private var loaded = false
-    @State private var busy = false
-    func update(_ state:String) {
-        busy = true; Task { defer { busy = false }; do { task = try await model.request("tasks/" + id,["state":state],method:"PATCH") } catch { model.report(error) } }
+        return VStack(alignment: ownerMessage ? .trailing : .leading, spacing: 4) {
+            if let sender = line.body.from {
+                let kind = sender.string("kind")
+                let senderLabel = kind == "voice" ? "You, on a call"
+                    : kind == "routine" ? "Routine: " + sender.string("name")
+                    : sender.string("name")
+                Text(senderLabel)
+                    .font(.caption.bold()).foregroundStyle(kind == "agent" ? accentColor : .primary)
+            }
+            if !pictures.isEmpty { MessageImages(files: pictures, trailing: ownerMessage) }
+            VStack(alignment: ownerMessage ? .trailing : .leading, spacing: 6) {
+                if showText || streaming || !files.isEmpty {
+                    VStack(alignment: .leading, spacing: 7) {
+                        if showText || streaming { messageText(text) }
+                        ForEach(files) { AttachmentButton(file: $0) }
+                    }
+                    .padding(.vertical, 11).padding(.horizontal, 15)
+                    .foregroundStyle(Color.primary)
+                    .background(TranscriptSurface(ownerMessage: ownerMessage, message: true,
+                                                 accentColor: senderAgent?.hasCustomAccent == true ? accentColor : nil))
+                    .modifier(MessageActions(text: text, react: react))
+                    .frame(maxWidth: 680, alignment: alignment)
+                }
+                if imageOnly { RichMessage(source: text, accent: linkColour).frame(maxWidth: 480, alignment: .leading) }
+                ForEach(audios) { VoiceMemoView(file: $0, transcript: line.body.voice == true ? text : nil) }
+            }
+            if !streaming {
+                messageTools
+            }
+            if picking {
+                FlowLayout(spacing: 4) {
+                    ForEach(ChatReactions.options, id: \.emoji) { reaction in
+                        Button { react(reaction.emoji) } label: {
+                            Text(reaction.emoji).font(.system(size: 18))
+                                .frame(width: 40, height: 40).contentShape(Rectangle())
+                        }.accessibilityLabel("React with " + reaction.label)
+                    }
+                    if !text.isEmpty {
+                        Button("Copy") { copyChatText(text); picking = false }.buttonStyle(RoomControlStyle())
+                    }
+                }
+                .buttonStyle(.plain).padding(4).background(Color.floating).border(Color.primary.opacity(0.2))
+                .accessibilityAction(.escape) { picking = false }
+            }
+            if let reactions = line.body.reactions, !reactions.isEmpty {
+                ChatReactions(reactions: reactions, react: react).disabled(reacting)
+            }
+            if !ownerMessage, !streaming, !sources.isEmpty {
+                MemoryCitations(sources: sources)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: alignment)
+        .tint(accentColor)
+        .interfaceMotion(picking)
     }
-    var body:some View {
-        VStack(alignment:.leading) {
-            if let task {
-                Text(task.string("title")).bold(); Text(task.string("note"))
-                Text(task.string("state").replacingOccurrences(of:"_",with:" ").capitalized)
-                if case .number(let progress) = task["progress"] { ProgressView(value:progress) }
-                if ["done","cancelled","failed"].contains(task.string("state")) { Button("Reopen") { update("todo") } }
-                else { HStack { Button("Mark done") { update("done") }; Button("Cancel task") { update("cancelled") } } }
-            } else if loaded { Text("This task has been removed.") } else { ProgressView() }
-        }.disabled(busy).task {
-            do { let tasks:[Value] = try await model.request("tasks?agentId=" + agent); task = tasks.first { $0.identifier == id }; loaded = true }
+
+    @ViewBuilder private func messageText(_ text: String) -> some View {
+        if line.body.role == "assistant" {
+            if line.body.streaming != true, Self.matches(Self.richMarkdownRegex, text) {
+                RichMessage(source: text, accent: linkColour)
+            } else {
+                TranscriptBodyText(line: line, accent: accentColor, linkColour: linkColour, watchesStream: watchesStream)
+            }
+        } else if !ownerSections.isEmpty {
+            ForEach(ownerSections.indices, id: \.self) { i in
+                if i > 0 { Divider().padding(.vertical, 3) }
+                Text(verbatim: ownerSections[i]).font(.system(size: 14, weight: .regular, design: .monospaced)).lineSpacing(3).textSelection(.enabled)
+            }
+        } else {
+            Text(verbatim: text).font(.system(size: 14, weight: .regular, design: .monospaced)).lineSpacing(3).textSelection(.enabled)
+        }
+    }
+
+    private var messageTools: some View {
+        Button { picking.toggle() } label: {
+            HStack(spacing: 5) {
+                if ownerMessage { time }
+                Image(systemName: picking ? "xmark" : "face.smiling").font(.system(size: 12.5))
+                if !ownerMessage { time }
+            }
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .padding(.horizontal, 4)
+            .padding(.vertical, 4)
+            .frame(minWidth: 44, minHeight: 28, alignment: ownerMessage ? .trailing : .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(picking ? "Close message actions" : "React")
+        .accessibilityValue(time)
+        .help("React or copy")
+        .disabled(reacting || line.body.streaming == true)
+    }
+
+    private var time: Text {
+        Text(Date(timeIntervalSince1970: line.createdAt / 1000), format: .dateTime.hour().minute())
+            .font(.system(size: 10, design: .monospaced))
+    }
+
+    private func react(_ emoji: String) {
+        guard !reacting, line.body.streaming != true else { return }
+        picking = false
+        reacting = true
+        Task {
+            defer { reacting = false }
+            do { let _: Receipt = try await model.request("chats/\(chat.id)/rows/\(line.seq)/react", ["emoji": emoji]) }
             catch { model.report(error) }
         }
     }
-}
-struct DocumentCardLink:View {
-    let id:String
-    @EnvironmentObject private var model:Model
-    @State private var showing = false
-    var body:some View {
-        Button("Open document") { showing = true }
-            .sheet(isPresented:$showing) {
-                VStack(alignment:.leading) {
-                    NativeDocumentTab(id:id,onClose:{ showing = false })
-                    Button("Close") { showing = false }.keyboardShortcut(.cancelAction)
-                }.padding(24).frame(width:680,height:520)
+
+    private var event: some View {
+        let body = line.body
+        let label = body.text ?? body.title ?? body.label ?? body.detail ?? line.kind.capitalized
+        return VStack(alignment: .center, spacing: 6) {
+            Text(label).multilineTextAlignment(.center).textSelection(.enabled)
+            if let detail = body.detail, detail != label { Text(detail).textSelection(.enabled) }
+            if let origin = body.origin {
+                Button("Back to " + origin.string("section").capitalized + " ↗") {
+                    model.openChatRoom(origin.string("section"), item: origin.string("id"))
+                }.buttonStyle(RoomControlStyle())
             }
+            if let need = body.need { setupLink(need) }
+            if let call = body.call {
+                let entries = call["transcript"].elements
+                let tasks = call["tasks"].elements
+                if !entries.isEmpty || !tasks.isEmpty {
+                    DisclosureGroup("Call transcript") {
+                        ForEach(Array(tasks.enumerated()), id: \.offset) { _, task in
+                            Label(task.display, systemImage: "checklist")
+                        }
+                        ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+                            Text(entry.string("role").capitalized + " · " + entry.string("text")).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }.padding(10).background(Self.detailSurface).border(Color.primary.opacity(0.12))
+                }
+            }
+        }.font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+            .padding(.vertical, 2).frame(maxWidth: 560).frame(maxWidth: .infinity)
     }
-}
 
-struct TranscriptBottom:PreferenceKey {
-    static let defaultValue = CGFloat.zero
-    static func reduce(value:inout CGFloat,nextValue:()->CGFloat) { value = nextValue() }
-}
-
-private enum MessageImageCache {
-    static let shared: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 80
-        cache.totalCostLimit = 64 * 1024 * 1024
-        return cache
-    }()
-}
-
-/// Pictures in a message, shown on their own at their natural size (never stretched), without a bubble.
-/// Right-click, or the VoiceOver actions, offer Save and Copy.
-struct MessageImages:View {
-    let files:[FileAttachment]
-    let trailing:Bool
-    var body:some View {
-        VStack(alignment:trailing ? .trailing : .leading,spacing:6) { ForEach(files) { MessageImage(file:$0) } }
-    }
-}
-private struct MessageImage:View {
-    let file:FileAttachment
-    @EnvironmentObject private var model:Model
-    @State private var image:NSImage?
-    @State private var failed = false
-    var body:some View {
-        Group {
-            if let image {
-                Image(nsImage:image).resizable().interpolation(.high).aspectRatio(contentMode:.fit)
-                    .frame(maxWidth:min(480,image.size.width),maxHeight:min(420,image.size.height))
-            } else if failed {
-                AttachmentButton(file:file)
-            } else {
-                Rectangle().fill(Color.primary.opacity(0.06)).frame(width:180,height:110)
+    @ViewBuilder private var card: some View {
+        let body = line.body
+        if body.card == "artifact" {
+            ArtifactCardView(card: body, chatId: chat.id, seq: line.seq)
+                .frame(maxWidth: 680, alignment: .leading)
+        } else if body.card == "a2ui", let messages = body.messages, messages.count == 2 {
+            briefing(messages)
+        } else if body.card == "request", let team = body.teamChatId {
+            let recipient = model.workspace?.agents.first { $0.id == body.toAgentId }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Messaged " + (recipient?.name ?? "agent") + " · " + (body.status ?? "").capitalized)
+                    .font(.caption.bold()).foregroundStyle(.secondary)
+                if let summary = body.summary { Text(summary).textSelection(.enabled) }
+                if let answer = body.answer { Text(answer).textSelection(.enabled) }
+                Button("View exchange") { model.openChatTab(team, from: chat.id) }.buttonStyle(RoomControlStyle())
+            }.roomCard(compact: true)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                cardBody
             }
-        }
-        .accessibilityElement(children:.ignore).accessibilityLabel(file.name).accessibilityAddTraits(.isImage)
-        .secondaryActions(file.name) {
-            PanelAction("Save image…") { save() }.disabled(image == nil)
-            PanelAction("Copy image") { if let image { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]) } }.disabled(image == nil)
-        }
-        .task(id:file.id) {
-            let key = file.id as NSString
-            if let cached = MessageImageCache.shared.object(forKey: key) {
-                image = cached
-                failed = false
-                return
-            }
-            do {
-                let (bytes,response) = try await URLSession.shared.data(from:model.endpoint("attachments/" + file.id))
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { failed = true; return }
-                let picture: NSImage? = await Task.detached(priority: .userInitiated) {
-                    NSImage(data: bytes)
-                }.value
-                guard !Task.isCancelled else { return }
-                guard let picture else { failed = true; return }
-                let cost = max(bytes.count, Int(picture.size.width * picture.size.height * 4))
-                MessageImageCache.shared.setObject(picture, forKey: key, cost: cost)
-                image = picture
-            } catch { if !Task.isCancelled { failed = true } }
+            .padding(.vertical, 11).padding(.horizontal, 15)
+            .background(TranscriptSurface(ownerMessage: false, message: false,
+                                          accentColor: senderAgent?.hasCustomAccent == true ? accentColor : nil))
+            .frame(maxWidth: 680, alignment: .leading)
         }
     }
-    private func save() {
-        let panel = NSSavePanel(); panel.nameFieldStringValue = URL(fileURLWithPath:file.name).lastPathComponent
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        let url = model.endpoint("attachments/" + file.id)
-        Task {
-            do {
-                let (bytes, response) = try await URLSession.shared.data(from: url)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-                try await Task.detached(priority: .userInitiated) { try bytes.write(to: destination, options: .atomic) }.value
-            } catch { model.report(error) }
+
+    @ViewBuilder private var cardBody: some View {
+        let body = line.body
+        switch body.card {
+        case "elicitation":
+            ElicitationCardView(chatId: chat.id, seq: line.seq, card: body).id(line.updatedSeq)
+        case "mcp_task":
+            McpTaskCardView(chatId: chat.id, seq: line.seq, card: body)
+        case "instructions_draft":
+            InstructionsDraftCardView(chatId: chat.id, seq: line.seq, card: body)
+        case "settings_change":
+            SettingsChangeCardView(chatId: chat.id, seq: line.seq, card: body)
+        case "staged_action":
+            StagedActionCardView(card: body)
+        case "followup":
+            FollowupCardView(card: body)
+        case "question":
+            Text("Question").font(.caption.bold()).foregroundStyle(.secondary)
+            QuestionCardView(chatId: chat.id, seq: line.seq, card: body)
+        case "approval":
+            Text("Approval").font(.caption.bold()).foregroundStyle(.secondary)
+            Text(body.title ?? "Approval requested")
+            if let detail = body.detail { Text(detail).font(.callout).textSelection(.enabled) }
+            if body.status == "pending", let id = body.approvalId {
+                ApprovalActions(id: id, choices: body.choices ?? ["once", "deny"], payload: body.payload)
+            } else { Text((body.status ?? "").capitalized).foregroundStyle(.secondary) }
+        case "email":
+            if let draft = body.draft, let id = body.draftId, let version = body.version, let hash = body.payloadHash {
+                NativeEmail(id: id, hash: hash, version: version, status: body.status ?? "", draft: draft)
+                    .id(hash + (body.status ?? ""))
+                if let error = body.error { Text(error).foregroundStyle(.red) }
+            }
+        case "weather":
+            weather
+        case "items":
+            let label = ["product": "Products", "flight": "Flights", "hotel": "Hotels", "event": "Calendar"]
+            Text(body.title ?? label[body.kind ?? ""] ?? "Cards").font(.caption.bold()).foregroundStyle(.secondary)
+            RichCardsView(kind: body.kind ?? "", items: body.items ?? [])
+        case "task":
+            if let task = body.taskId { NativeTaskCard(id: task) }
+        case "connect":
+            if let toolkit = body.toolkit { connection(toolkit) }
+        default:
+            Text((body.card ?? "Update").replacingOccurrences(of: "_", with: " ").capitalized)
+                .font(.caption.bold()).foregroundStyle(.secondary)
+            if let title = body.title ?? body.label { Text(title).bold() }
+            if let detail = body.detail ?? body.text ?? body.message ?? body.reason { Text(detail).textSelection(.enabled) }
+            if let subtitle = body.excerpt ?? body.answer ?? body.summary { Text(subtitle).textSelection(.enabled) }
+            if let preview = body.preview { DisclosureGroup("Arguments") { Text(preview).textSelection(.enabled) } }
+            if let status = body.status { Text(status.capitalized).font(.caption).foregroundStyle(.secondary) }
+            if let error = body.error { Text(error).foregroundStyle(.red) }
+            if let doc = body.documentId {
+                Button("Open document") { model.openChatTab("doc:" + doc, from: chat.id) }.buttonStyle(RoomControlStyle())
+            }
+            if let experiment = body.experimentId {
+                Button("Compare alternatives") { model.openChatRoom("experiments", item: experiment) }.buttonStyle(RoomControlStyle())
+            }
+            if let need = body.need { setupLink(need) }
+        }
+    }
+
+    private func setupLink(_ need: String) -> some View {
+        Button("Open settings") {
+            let tabs = ["composio": "apps", "computer": "computer", "orgo": "computer", "model": "models",
+                        "xai": "platform", "honcho": "memory"]
+            model.openChatSettings(tabs[need] ?? "permissions")
+        }.buttonStyle(RoomControlStyle())
+    }
+
+    @ViewBuilder private func connection(_ toolkit: String) -> some View {
+        let body = line.body
+        let name = body.toolkitName ?? toolkit
+        Text(body.reason ?? name)
+        if let error = body.resumeError { Text(error).foregroundStyle(.secondary) }
+        if body.status == "pending" {
+            let requester = model.workspace?.agents.first { $0.id == (body.agentId ?? chat.agentId) }?.name ?? "this agent"
+            Text("Connecting from this request gives " + requester + " access to " + name + ".").font(.caption)
+            FlowLayout(spacing: 8) {
+                Button(connecting ? "Waiting for sign-in…" : "Connect " + name) {
+                    connecting = true
+                    signIn = Task {
+                        defer { connecting = false }
+                        do { try await model.connectApp(toolkit, chat: chat.id, seq: line.seq) }
+                        catch { if !Task.isCancelled { model.report(error) } }
+                    }
+                }.disabled(connecting)
+                Button("Not now") { signIn?.cancel(); cardAction("skip") }
+            }.buttonStyle(RoomControlStyle())
+        } else {
+            Text((body.status ?? "").capitalized)
+            if body.status == "connected", body.resumeRunId == nil {
+                Button(body.granted == true ? "Resume task" : "Allow agent and resume") { cardAction("resume") }
+                    .buttonStyle(RoomControlStyle()).disabled(connecting)
+            }
+        }
+    }
+
+    @ViewBuilder private var weather: some View {
+        if let location = line.body.location, let current = line.body.current {
+            Text(location).font(.headline)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(current["tempC"].display + "°").font(.system(size: 32, weight: .medium))
+                Text(current.string("condition")).foregroundStyle(.secondary)
+            }
+            ForEach(Array((line.body.days ?? []).enumerated()), id: \.offset) { _, day in
+                Divider()
+                HStack(spacing: 8) {
+                    Text(day.string("date"))
+                    Text(day.string("condition")).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text(day["minC"].display + "–" + day["maxC"].display + " °C").monospacedDigit()
+                }.font(.callout)
+            }
+            if let source = line.body.source { Text(source).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+
+    @ViewBuilder private func briefing(_ messages: [Value]) -> some View {
+        let update = messages[0]["surfaceUpdate"], begin = messages[1]["beginRendering"]
+        let nodes = update["components"].elements
+        if update.string("surfaceId") == begin.string("surfaceId"),
+           let root = nodes.first(where: { $0.identifier == begin.string("root") }) {
+            let ids = root["component"]["Column"]["children"]["explicitList"].elements.map(\.display)
+            let labels = ids.compactMap { key in nodes.first { $0.identifier == key }?["component"]["Text"] }
+            let title = labels.first?["text"].string("literalString") ?? "Briefing"
+            let sections = labels.indices.compactMap { i -> (String, String)? in
+                guard labels[i].string("usageHint") == "h3", i + 1 < labels.count else { return nil }
+                return (labels[i]["text"].string("literalString"), labels[i + 1]["text"].string("literalString"))
+            }
+            BriefingBoard(title: title, sections: sections, facts: briefingFacts(ids, nodes))
         }
     }
 }

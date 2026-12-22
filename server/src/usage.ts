@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import { db, getSetting, now } from './db.js';
+import { db, getSetting, now, setSetting } from './db.js';
 import type { HermesRuntime, HermesSession, HermesUsage } from './hermes/client.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
@@ -110,8 +110,14 @@ export function recordModelUsage(a: {
 }
 
 /** Books one ephemeral Orchestrator Planner or Reviewer pass into the usage ledger. */
-export function recordOrchestratorTurnUsage(a: {
-  role: 'planner' | 'reviewer';
+export function recordOrchestratorTurnUsage(a: Omit<Parameters<typeof recordSideTurnUsage>[0], 'label' | 'meta'> & { role: 'planner' | 'reviewer' }) {
+  recordSideTurnUsage({ ...a, label: a.role === 'planner' ? 'Orchestrator planner' : 'Orchestrator reviewer', meta: { orchestratorRole: a.role } });
+}
+
+/** Books a one-off turn outside any chat session (a planner pass, a research thread, a side question): its session totals are its own. */
+export function recordSideTurnUsage(a: {
+  label: string;
+  meta?: Record<string, unknown>;
   agentId: string;
   chatId?: string | null;
   runId?: string | null;
@@ -147,7 +153,7 @@ export function recordOrchestratorTurnUsage(a: {
       agentId: a.agentId,
       chatId: a.chatId ?? null,
       runId: a.runId ?? null,
-      taskLabel: a.role === 'planner' ? 'Orchestrator planner' : 'Orchestrator reviewer',
+      taskLabel: a.label,
       provider: a.provider ?? null,
       model: a.model ?? a.session?.model ?? null,
       inputTokens,
@@ -156,7 +162,7 @@ export function recordOrchestratorTurnUsage(a: {
       cacheWriteTokens: cacheWrite,
       costUsd,
       costBasis,
-      meta: { orchestratorRole: a.role, hermesCostStatus: a.session?.cost_status ?? null },
+      meta: { ...a.meta, hermesCostStatus: a.session?.cost_status ?? null },
     });
   }
 }
@@ -214,14 +220,15 @@ export function saveBudget(b: { id?: string; scope: 'all' | 'agent'; agentId?: s
 }
 export function deleteBudget(id: string) { db.prepare('DELETE FROM budgets WHERE id=?').run(id); hub.emit({ type: 'changed', what: 'usage' }); }
 
-const warned = new Map<string, string>();
 function checkBudgets(agentId: string | null) {
+  const warned = getSetting<Record<string, string>>('usage.budgetWarned', {}); // stored, so that a restart does not warn again
   for (const b of listBudgets()) {
     if (b.scope === 'agent' && b.agentId !== agentId) continue;
     if (b.state === 'ok') continue;
     const key = `${b.state}:${periodStart(b.period)}`;
-    if (warned.get(b.id) === key) continue;
-    warned.set(b.id, key);
+    if (warned[b.id] === key) continue;
+    warned[b.id] = key;
+    setSetting('usage.budgetWarned', warned);
     const what = `${b.period === 'day' ? "today's" : "this month's"} ${b.scope === 'agent' ? 'agent ' : ''}budget of $${b.limitUsd.toFixed(2)}`;
     notify({ kind: 'budget', agentId: b.agentId, text: b.state === 'exceeded' ? `Recorded and estimated spend ($${b.spentUsd.toFixed(2)}) has passed ${what}.${b.action === 'stop' ? ' New runs are being held.' : ''}` : `Recorded and estimated spend ($${b.spentUsd.toFixed(2)}) is close to ${what}.` });
   }

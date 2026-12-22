@@ -10,7 +10,7 @@ import { hermesRunIdOf } from '../runs.js';
 import { readVaultNote, writeVaultNote } from '../vault-notes.js';
 import { PROACTIVE_CATEGORIES, recordProactiveFeedback } from './attention.js';
 import { cancelFollowup, snoozeFollowup } from './followups.js';
-import { extractOpenLoopsFromTurn, resolveOpenLoop } from './open-loops.js';
+import { extractOpenLoopsFromTurn, getOpenLoop, resolveOpenLoop } from './open-loops.js';
 import { applyStagedAction, discardStagedAction } from './staged.js';
 import type { ProactiveCategory } from './types.js';
 
@@ -73,6 +73,18 @@ function resolveLinkedSignal(input: NotificationActionInput): { signalId?: strin
   return { signalId, category };
 }
 
+/** One banner can stand for several commitments, and its buttons are for all of them that are still open. */
+function linkedLoops(loopId: string | undefined, signalId: string | undefined): string[] {
+  if (!loopId) return [];
+  let ids = [loopId];
+  try {
+    const row = signalId ? (db.prepare('SELECT metadata_json FROM proactive_signals WHERE id=?').get(signalId) as { metadata_json: string } | undefined) : undefined;
+    const all = JSON.parse(row?.metadata_json || '{}').loopIds;
+    if (Array.isArray(all) && all.includes(loopId)) ids = all.map(String);
+  } catch { /* just the one it names */ }
+  return ids.filter((id) => ['open', 'snoozed'].includes(getOpenLoop(id)?.status ?? ''));
+}
+
 /**
  * Handles background & foreground action callbacks from native macOS notification banners
  * (Approve, Snooze 2h, Dismiss, Save Note inline reply, Open/Engage).
@@ -81,6 +93,7 @@ function resolveLinkedSignal(input: NotificationActionInput): { signalId?: strin
 export async function handleNotificationAction(input: NotificationActionInput): Promise<NotificationActionResult> {
   const ts = now();
   const { signalId, category: cat } = resolveLinkedSignal(input);
+  const loopIds = linkedLoops(input.loopId, signalId);
 
   if (input.notificationId) {
     try { markNotificationsRead([input.notificationId]); } catch { /* ignore */ }
@@ -102,9 +115,7 @@ export async function handleNotificationAction(input: NotificationActionInput): 
     if (input.followupId) {
       acted = !!cancelFollowup(input.followupId, 'Dismissed from notification banner.', { skipFeedback: true }) || acted;
     }
-    if (input.loopId) {
-      acted = !!resolveOpenLoop(input.loopId, 'dismissed') || acted;
-    }
+    for (const id of loopIds) acted = !!resolveOpenLoop(id, 'dismissed') || acted;
     const feedbackCat = cat
       ?? (input.stagedActionId ? 'staged_action' : input.followupId ? 'followup' : input.draftId ? 'mail_triage' : input.loopId ? 'open_loop' : null);
     if (feedbackCat && (acted || signalId || cat)) {
@@ -118,9 +129,7 @@ export async function handleNotificationAction(input: NotificationActionInput): 
     const mins = Math.max(15, Math.min(24 * 60, input.snoozeMinutes ?? 120));
     const until = ts + mins * 60_000;
     let snoozedAny = false;
-    if (input.loopId) {
-      snoozedAny = !!resolveOpenLoop(input.loopId, 'snoozed', { snoozedUntil: until }) || snoozedAny;
-    }
+    for (const id of loopIds) snoozedAny = !!resolveOpenLoop(id, 'snoozed', { snoozedUntil: until }) || snoozedAny;
     if (input.followupId) {
       snoozedAny = !!snoozeFollowup(input.followupId, mins * 60_000) || snoozedAny;
     }

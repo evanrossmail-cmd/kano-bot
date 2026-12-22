@@ -33,6 +33,8 @@ export async function integrationKey(id: IntegrationId): Promise<string | null> 
   cache.set(id, { at: Date.now(), value });
   return value;
 }
+/** Some platform keys are provider keys too (OpenAI, Honcho): one changed under Settings → Models counts here at once. */
+export const forgetIntegrationKeys = () => cache.clear();
 export const integrationConfigured = async (id: IntegrationId) => !!(await integrationKey(id));
 
 export async function setIntegrationKey(id: IntegrationId, value: string | null) {

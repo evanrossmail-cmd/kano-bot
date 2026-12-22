@@ -561,7 +561,7 @@ export interface Limits { maxConcurrentRuns: number; maxDelegationDepth: number;
 export type NotificationPriority = 'low' | 'normal' | 'high';
 export interface Notification {
   id: string;
-  kind: 'approval' | 'failed' | 'done' | 'budget' | 'memory' | 'system' | 'question' | 'agent' | 'playbook';
+  kind: 'approval' | 'failed' | 'done' | 'budget' | 'memory' | 'system' | 'question' | 'agent' | 'playbook' | 'routine';
   title?: string;
   text: string;
   priority?: NotificationPriority;

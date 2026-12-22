@@ -12,7 +12,7 @@ struct HistoryDetails: View {
     struct Preview: Decodable, Identifiable { let change: Change, canRestore, conflict: Bool, note: String; var id: String { change.id } }
     struct Diff: Decodable { let id: String, before, after: String? }
     struct Result: Decodable, Identifiable { let id, message: String; let ok: Bool }
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var kind = ""
     @State private var picked = Set<String>()
     @State private var included = Set<String>()
@@ -45,7 +45,7 @@ struct HistoryDetails: View {
     private func reviewView(_ rows:[Preview]) -> some View {
         VStack(alignment:.leading,spacing:12) { Text("Review undo").font(.title2.bold()); ScrollView { VStack(alignment:.leading,spacing:10) { ForEach(rows) { row in
             Text(row.change.targetLabel).bold(); Text(row.note); if row.canRestore { Toggle("Include",isOn:membership(row.id,in:$included)); if row.conflict && included.contains(row.id) { Toggle("Discard the later edit and restore this version",isOn:membership(row.id,in:$overwrite)) } }; Divider()
-        } }.frame(maxWidth:.infinity,alignment:.leading) }; HStack { Button("Cancel") { previewSheet = nil }.keyboardShortcut(.cancelAction); Spacer(); Button("Put these back") { restore(rows) }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction).disabled(!rows.contains{ $0.canRestore && included.contains($0.id) && (!$0.conflict || overwrite.contains($0.id)) }) } }.settingsTypography().padding(22).background(Color.detailBody).frame(minWidth:520,idealWidth:620,minHeight:360,idealHeight:460).disabled(busy)
+        } }.frame(maxWidth:.infinity,alignment:.leading) }; HStack { Button("Cancel") { previewSheet = nil }.keyboardShortcut(.cancelAction); Spacer(); Button("Put these back") { restore(rows) }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction).disabled(!rows.contains{ $0.canRestore && included.contains($0.id) && (!$0.conflict || overwrite.contains($0.id)) }) } }.settingsTypography().padding(22).background(Color.detailBody).disabled(busy)
     }
     @ViewBuilder private func entry(_ row:Change) -> some View {
         VStack(alignment:.leading,spacing:5) {

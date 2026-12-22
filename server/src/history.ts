@@ -32,7 +32,7 @@ export function recordChange(c: ChangeInput): string {
 
 const toChange = (r: any): Change => ({
   id: r.id, at: r.at, actor: { kind: r.actor_kind, id: r.actor_id, name: r.actor_name }, targetType: r.target_type, targetId: r.target_id, targetLabel: r.target_label,
-  action: r.action, reason: r.reason, runId: r.run_id, chatId: r.chat_id, restorable: !!r.restorable && !r.undone_at, restoreNote: r.restore_note, undoneAt: r.undone_at,
+  action: r.action, reason: r.reason, runId: r.run_id, chatId: r.chat_id, restorable: !!r.restorable && !r.undone_at && restorers.has(r.target_type), restoreNote: r.restore_note, undoneAt: r.undone_at,
   hasDiff: r.before != null || r.after != null,
 });
 

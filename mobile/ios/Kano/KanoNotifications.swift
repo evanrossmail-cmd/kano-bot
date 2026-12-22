@@ -30,6 +30,14 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
     private var deliveredIDs = Set<String>()
     private var requestedAuth = false
     private var cachedPushToken: String?
+    /// The connection that already has the token. The workspace refreshes constantly; the token goes up once per sign-in.
+    private weak var tokenHolder: WorkspaceAPI?
+    /// A notification can launch the app: the chat it belongs to opens once the workspace is ready.
+    private var pendingChatID: String?
+    private static let soundKey = "kano.notifications.sound"
+    private static var soundEnabled: Bool { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true }
+
+    func setSoundEnabled(_ enabled: Bool) { UserDefaults.standard.set(enabled, forKey: Self.soundKey) }
     private let lastSeenKey = "kano.notifications.lastSeenMs"
 
     private override init() {
@@ -71,11 +79,20 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
 
     func attach(store: WorkspaceStore) {
         self.store = store
-        configureCategories()
+        if let chat = pendingChatID {
+            pendingChatID = nil
+            store.showChat(chat)
+        }
         if !requestedAuth {
             requestedAuth = true
+            configureCategories()
             Task { await requestPermissionAndRegister() }
-        } else if let token = cachedPushToken {
+            Task {
+                if let prefs: NotificationPreferencesDTO = try? await store.request("notifications/preferences") {
+                    setSoundEnabled(prefs.soundEnabled)
+                }
+            }
+        } else if let token = cachedPushToken, tokenHolder !== store.api {
             Task { await uploadPushToken(token) }
         }
     }
@@ -103,6 +120,7 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
 
     private func uploadPushToken(_ hex: String) async {
         guard let api = store?.api else { return }
+        tokenHolder = api
         #if DEBUG
         let sandbox = true
         #else
@@ -114,22 +132,25 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         let label = "Mac"
         #endif
         let bundleId = Bundle.main.bundleIdentifier ?? "dev.kanobot.iphone"
-        _ = try? await api.post(
-            ["notifications", "push-token"],
-            [
-                "token": .string(hex),
-                "platform": .string("ios"),
-                "bundleId": .string(bundleId),
-                "sandbox": .bool(sandbox),
-                "label": .string(label),
-            ]
-        )
+        do {
+            try await api.post(
+                ["notifications", "push-token"],
+                [
+                    "token": .string(hex),
+                    "platform": .string("ios"),
+                    "bundleId": .string(bundleId),
+                    "sandbox": .bool(sandbox),
+                    "label": .string(label),
+                ]
+            )
+        } catch { if tokenHolder === api { tokenHolder = nil } } // The next refresh tries again.
     }
 
     func updateBadge(from workspace: Workspace?) {
-        let unreadNotices = workspace?.notifications.filter { !$0.read }.count ?? 0
-        let pendingApprovals = workspace?.pendingApprovals.count ?? 0
-        let total = unreadNotices + pendingApprovals
+        // A pending approval also has its own notice; count the pair once.
+        let pending = Set(workspace?.pendingApprovals.map(\.id) ?? [])
+        let notices = workspace?.notifications.filter { !$0.read && !pending.contains($0.metadata?.string("approvalId") ?? "") } ?? []
+        let total = notices.count + pending.count
         if let newest = workspace?.notifications.map(\.createdAt).max() {
             recordSeen(newest)
         }
@@ -155,7 +176,7 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         let content = UNMutableNotificationContent()
         content.title = (notice.title?.isEmpty == false ? notice.title! : "Kano Bot")
         content.body = notice.text
-        content.sound = .default
+        content.sound = Self.soundEnabled ? .default : nil
 
         let approvalId = notice.metadata?.string("approvalId") ?? ""
         let isApproval = notice.kind == "approval" || !approvalId.isEmpty
@@ -204,7 +225,10 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         guard let delta: DeltaResponse = try? await api.get("notifications", "since", query: query) else {
             return false
         }
-        for notice in delta.notifications {
+        let shown = Set(await UNUserNotificationCenter.current().deliveredNotifications().compactMap {
+            $0.request.content.userInfo["notificationId"] as? String
+        })
+        for notice in delta.notifications where !shown.contains(notice.id) {
             deliver(notice)
         }
         recordSeen(delta.serverTime)
@@ -220,7 +244,12 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound, .list, .badge])
+        Task { @MainActor in
+            // While connected, Kano shows its own banner for the same event.
+            let connected = self.store?.workspace != nil && self.store?.offline == false
+            let options: UNNotificationPresentationOptions = [.list, .badge]
+            completionHandler(options.union(connected ? [] : .banner).union(Self.soundEnabled ? .sound : []))
+        }
     }
 
     nonisolated func userNotificationCenter(
@@ -251,29 +280,37 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
                     break
                 }
             }
+            let dismissed = actionId == UNNotificationDismissActionIdentifier
+            if !dismissed, let chatId, !chatId.isEmpty {
+                if let store = self.store, store.workspace != nil { store.showChat(chatId) }
+                else { self.pendingChatID = chatId }
+            }
             if let notificationId, !notificationId.isEmpty, let api = self.store?.api {
                 _ = try? await api.post(["notifications", "read"], ["ids": .array([.string(notificationId)])])
-            }
-            if let chatId, !chatId.isEmpty, let store = self.store {
-                store.room = nil
-                store.page = nil
-                store.workspaceOpen = false
-                store.destination = chatId
             }
         }
     }
 
     private func resolveApproval(id: String, choice: String) async {
-        if let api = store?.api {
-            _ = try? await api.post(["approvals", id], ["choice": .string(choice)])
-            store?.scheduleRefresh()
-            return
-        }
-        let address = UserDefaults.standard.string(forKey: "workspaceAddress") ?? ""
-        guard !address.isEmpty, let api = try? WorkspaceAPI(address: address) else { return }
-        if let saved = try? SessionVault().load(for: api.base) {
+        do {
+            if let api = store?.api {
+                defer { store?.scheduleRefresh() }
+                try await api.post(["approvals", id], ["choice": .string(choice)])
+                return
+            }
+            let api = try WorkspaceAPI(address: UserDefaults.standard.string(forKey: "workspaceAddress") ?? "")
+            guard let saved = try SessionVault().load(for: api.base) else {
+                throw ServerError(status: 401, message: "Open Kano and sign in to answer this.")
+            }
             api.restore(saved)
-            _ = try? await api.post(["approvals", id], ["choice": .string(choice)])
+            try await api.post(["approvals", id], ["choice": .string(choice)])
+        } catch {
+            // Answered from the lock screen, so a failure has to say so there too.
+            let content = UNMutableNotificationContent()
+            content.title = choice == "deny" ? "Not denied" : "Not allowed"
+            content.body = error.localizedDescription
+            guard canUseSystemNotifications else { return }
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "kano-failure-\(id)", content: content, trigger: nil))
         }
     }
 }
@@ -284,9 +321,8 @@ final class KanoAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        Task { @MainActor in
-            KanoNotificationManager.shared.configureCategories()
-        }
+        // Set before launch finishes, or the notification that opened the app is never delivered to it.
+        KanoNotificationManager.shared.configureCategories()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: KanoNotificationManager.refreshTaskId, using: nil) { task in
             guard let refresh = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)

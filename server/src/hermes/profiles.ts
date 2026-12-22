@@ -88,6 +88,10 @@ function readYaml(file: string): Record<string, any> {
     return doc && typeof doc === 'object' ? doc : {};
   } catch { return {}; }
 }
+/** Whether a file is there but is not valid YAML, so writing over it would lose what the owner put in it. */
+function yamlBroken(file: string): boolean {
+  try { YAML.parse(fs.readFileSync(file, 'utf8')); return false; } catch (e: any) { return e?.code !== 'ENOENT'; }
+}
 function writeYaml(file: string, doc: Record<string, any>) {
   const tmp = `${file}.kano-tmp`;
   fs.writeFileSync(tmp, YAML.stringify(doc), { mode: 0o600 });
@@ -207,6 +211,11 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
     setPath(doc, ['checkpoints', 'enabled'], false);
   }
   const configChanged = JSON.stringify(before) !== JSON.stringify(doc);
+  if (configChanged && yamlBroken(file)) {
+    const kept = `${file}.unreadable-${Date.now()}`;
+    fs.copyFileSync(file, kept);
+    log.warn('hermes', `${file} was not valid YAML; wrote a fresh one and kept the old one as ${kept}`);
+  }
   if (configChanged) writeYaml(file, doc);
 
   const pluginChanged = installBridgePlugin(spec.profile, tools);
@@ -220,6 +229,7 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
  */
 export function hardenRootConfig(): boolean {
   const file = path.join(paths.hermesHome, 'config.yaml');
+  if (yamlBroken(file)) { log.warn('hermes', `${file} is not valid YAML, so Kano leaves it as it is`); return false; }
   const before = readYaml(file);
   const doc = structuredClone(before);
   setPath(doc, ['cli', 'expose_on_path'], false);

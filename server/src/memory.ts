@@ -9,6 +9,7 @@ import { HonchoError, OWNER_PEER, honcho, honchoSettings } from './honcho.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { getMemoryPolicy } from './memory/policies.js';
 import { notify } from './notifications.js';
 import type { Agent, Fact, FactScope, MemoryStatus } from './types.js';
 
@@ -26,6 +27,8 @@ import type { Agent, Fact, FactScope, MemoryStatus } from './types.js';
  *       USER.md; private facts to that agent's own files. Anything an agent
  *       writes there itself (Hermes's `memory` tool) is imported into the
  *       ledger as "inferred", so the files and the ledger never silently differ.
+ *       Memories pinned as Core in the Second Brain (memory_records) come first in
+ *       the same files. This is the only code that writes them.
  *
  *   Honcho
  *       Durable memory across sessions and authoritative for what it derives
@@ -54,6 +57,14 @@ export const getFact = (id: string): Fact | null => { const r = db.prepare('SELE
 
 const honchoInitial = () => (honchoSettings().enabled ? 'pending' : 'off');
 const changed = () => hub.emit({ type: 'changed', what: 'memory' });
+
+/** Called after a fact was corrected (`after` is the new fact) or forgotten (`after` is null). */
+type FactListener = (change: { before: Fact; after: Fact | null }) => void;
+const factListeners: FactListener[] = [];
+export const onFactChanged = (fn: FactListener) => { factListeners.push(fn); };
+function tellFactListeners(before: Fact, after: Fact | null) {
+  for (const fn of factListeners) { try { fn({ before, after }); } catch (e: any) { log.warn('memory', `fact listener: ${e?.message ?? e}`); } }
+}
 
 export interface FactInput { text: string; scope: FactScope; agentId?: string | null; projectId?: string | null; basis: Fact['basis']; source: Fact['source'] }
 
@@ -86,7 +97,9 @@ export function updateFact(id: string, p: { text?: string; scope?: FactScope; ag
   if (remote && r.honcho_id) { db.prepare('INSERT INTO facts(id,text,scope,agent_id,basis,source,honcho_id,honcho_state,files_state,created_at,updated_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(newId('tomb'), '', r.scope, r.agent_id, r.basis, '{}', r.honcho_id, 'pending', 'synced', now(), now(), now()); db.prepare('UPDATE facts SET honcho_id=NULL WHERE id=?').run(id); }
   recordChange({ actor, targetType: 'fact', targetId: id, targetLabel: text.slice(0, 80), action: 'update', reason: scope !== r.scope ? `Changed who can see it: ${r.scope} → ${scope}` : 'Corrected', before: JSON.stringify({ text: r.text, scope: r.scope, agentId: r.agent_id }), after: JSON.stringify({ text, scope, agentId }), restorable: true });
   afterChange();
-  return getFact(id);
+  const next = getFact(id);
+  tellFactListeners(toFact(r), next);
+  return next;
 }
 
 /** Forget a fact everywhere: ledger, memory files, and Honcho. */
@@ -97,6 +110,7 @@ export function forgetFact(id: string, actor: Actor, runId?: string | null): boo
   db.prepare('UPDATE facts SET deleted_at=?, text=?, honcho_state=?, files_state=?, updated_at=? WHERE id=?').run(now(), '', r.honcho_id ? 'pending' : 'off', 'pending', now(), id);
   recordChange({ actor, targetType: 'fact', targetId: id, targetLabel: 'A remembered fact', action: 'delete', reason: 'Forgotten', runId, restorable: false, restoreNote: 'Forgotten facts are erased, so there is nothing to restore. Add it again if you need it.' });
   afterChange();
+  tellFactListeners(toFact(r), null);
   return true;
 }
 
@@ -134,6 +148,16 @@ function fit(texts: string[], limit: number): { entries: string[]; dropped: numb
   return { entries, dropped };
 }
 
+/** What the owner pinned as Core in the Second Brain: about them (every agent), and for this agent only. */
+function coreMemories(agentId: string): { user: string[]; memory: string[] } {
+  const read = (where: string, ...args: string[]) => (db.prepare(`
+    SELECT content FROM memory_records
+    WHERE deleted_at IS NULL AND status='active' AND (scope='core' OR pinned_core=1) AND ${where}
+    ORDER BY importance DESC, updated_at DESC LIMIT 40
+  `).all(...args) as { content: string }[]).map((r) => r.content.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return { user: read("scope IN ('global','core') AND agent_id IS NULL"), memory: read('agent_id=?', agentId) };
+}
+
 function writeEntries(file: string, entries: string[]) {
   const next = entries.join(DELIM) + (entries.length ? '\n' : '');
   let prev = '';
@@ -157,7 +181,9 @@ export function reconcileAgentFiles(agent: Agent) {
   const prevRenderedList = getSetting<string[]>(`memory.rendered:${agent.id}`, []);
   const rendered = new Set<string>(prevRenderedList);
   const existingFacts = listFacts({ visibleTo: agent.id });
-  const known = new Set(existingFacts.map((f) => norm(f.text)));
+  const core = coreMemories(agent.id);
+  // Pinned memories are not the agent's own notes: importing them would make a private copy for every agent.
+  const known = new Set([...existingFacts.map((f) => f.text), ...core.user, ...core.memory].map(norm));
   let imported = 0;
   for (const which of ['user', 'memory'] as const) {
     for (const entry of readEntries(files[which])) {
@@ -172,8 +198,14 @@ export function reconcileAgentFiles(agent: Agent) {
     }
   }
   const mine = (imported > 0 ? listFacts({ visibleTo: agent.id }) : existingFacts).sort((a, b) => b.updatedAt - a.updatedAt);
-  const userTexts = mine.filter((f) => f.scope === 'shared' || (f.source as any).file === 'user').map((f) => f.text);
-  const memTexts = mine.filter((f) => f.scope !== 'shared' && (f.source as any).file !== 'user').map((f) => f.text);
+  const readsShared = getMemoryPolicy('agent', agent.id).readGlobal;
+  const seen = new Set<string>();
+  const once = (texts: string[]) => texts.filter((t) => { const n = norm(t); if (seen.has(n)) return false; seen.add(n); return true; });
+  const userTexts = once([
+    ...(readsShared ? core.user : []),
+    ...mine.filter((f) => (f.scope === 'shared' ? readsShared : (f.source as any).file === 'user')).map((f) => f.text),
+  ]);
+  const memTexts = once([...core.memory, ...mine.filter((f) => f.scope !== 'shared' && (f.source as any).file !== 'user').map((f) => f.text)]);
   const u = fit(userTexts, USER_CHAR_LIMIT), m = fit(memTexts, MEMORY_CHAR_LIMIT);
   try {
     const uChanged = writeEntries(files.user, u.entries);

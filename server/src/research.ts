@@ -6,11 +6,13 @@ import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { notify } from './notifications.js';
-import { runEphemeralHermesTurn } from './orchestrator.js';
+import { runEphemeralHermesTurn, turnModel } from './orchestrator.js';
 import type { Agent, Attachment, Chat, ResearchRun } from './types.js';
+import { budgetStop } from './usage.js';
 import { writeVaultNote } from './vault-notes.js';
 
-const stoppedResearch = new Set<string>();
+/** Research still working: one signal ends all of its turns. */
+const activeResearch = new Map<string, AbortController>();
 
 const toResearchRun = (r: any): ResearchRun => ({
   id: r.id,
@@ -46,10 +48,10 @@ export function getResearchRun(id: string): ResearchRun | null {
 
 export function stopResearchRun(id: string): ResearchRun | null {
   const cur = getResearchRun(id);
-  if (!cur) return null;
-  stoppedResearch.add(id);
+  if (!cur || cur.status !== 'running') return cur;
   db.prepare("UPDATE research_runs SET status='stopped', phase='stopped', updated_at=? WHERE id=? AND status='running'").run(now(), id);
   appendRow(cur.chatId, 'event', { type: 'event', event: 'run', text: `Stopped /research: "${cur.topic.slice(0, 100)}"` });
+  activeResearch.get(id)?.abort();
   emitResearch(cur.chatId, cur.agentId);
   return getResearchRun(id);
 }
@@ -146,6 +148,8 @@ export function startDeepResearch(
     topic = topic.replace(/(?:^|\s)--deep(?=\s|$)/gi, ' ').trim();
   }
   if (!topic) throw new Error('Usage: /research <topic> (optional: --pdf, --deep)');
+  const held = budgetStop(agent.id);
+  if (held) throw new Error(held);
 
   const id = newId('res');
   const ts = now();
@@ -172,19 +176,24 @@ async function executeDeepResearch(
   topic: string,
   opts: { exportPdf: boolean; depth: 'standard' | 'deep' },
 ) {
-  const isStopped = () => stoppedResearch.has(id);
+  const abort = new AbortController();
+  activeResearch.set(id, abort);
+  const isStopped = () => abort.signal.aborted;
+  const turn = { ...turnModel(agent, chat), usage: { label: 'Research', agentId: agent.id, chatId: chat.id } };
   const subCount = opts.depth === 'deep' ? 5 : 3;
 
   try {
-    // 1. Plan sub-questions
+    // 1. Plan sub-questions. A slow or failed plan falls back to the standard angles.
     const planTurn = await runEphemeralHermesTurn({
       profile: agent.profile,
+      ...turn,
       sessionPrefix: 'res_plan',
       timeoutMs: 45_000,
+      signal: abort.signal,
       instructions:
         'You are a research planner. Break the user\'s topic into distinct, non-overlapping sub-questions that together provide comprehensive coverage. Respond ONLY with a JSON array of question strings.',
       input: `Create ${subCount} focused research sub-questions for:\n${topic}`,
-    });
+    }).catch((e: any) => { log.warn('research', `planning ${id}: ${e?.message ?? e}`); return { output: '' }; });
     if (isStopped()) return;
     const subQuestions = parseSubQuestions(planTurn.output, topic, subCount);
     patchPhase(id, chat.id, agent.id, `researching 0/${subQuestions.length}`, {
@@ -193,15 +202,17 @@ async function executeDeepResearch(
     });
 
     // 2. Parallel worker gathering
-    let completedCount = 0;
+    let completedCount = 0, failed = 0, lastError = '';
     const findings = await Promise.all(
       subQuestions.map(async (q, idx) => {
         if (isStopped()) return { q, output: '' };
         try {
-          const turn = await runEphemeralHermesTurn({
+          const res = await runEphemeralHermesTurn({
             profile: agent.profile,
+            ...turn,
             sessionPrefix: `res_w${idx + 1}`,
             timeoutMs: 120_000,
+            signal: abort.signal,
             instructions:
               'You are a thorough research analyst. Use web search / browser tools when available to gather accurate, up-to-date facts, numbers, and source URLs. Cite sources inline as Markdown links [Source Title](https://...). Be concise, factual, and flag uncertainty rather than guessing.',
             input: `Overall topic: ${topic}\n\nYour assigned sub-question:\n${q}\n\nReturn concise bulleted findings with source URLs.`,
@@ -212,14 +223,16 @@ async function executeDeepResearch(
               summary: `Completed ${completedCount}/${subQuestions.length} research threads…`,
             });
           }
-          return { q, output: turn.output.trim() };
+          return { q, output: res.output.trim() };
         } catch (e: any) {
-          completedCount++;
-          return { q, output: `(Sub-query failed: ${String(e?.message ?? e).slice(0, 160)})` };
+          completedCount++; failed++;
+          lastError = String(e?.message ?? e);
+          return { q, output: `(Sub-query failed: ${lastError.slice(0, 160)})` };
         }
       }),
     );
     if (isStopped()) return;
+    if (failed === subQuestions.length) throw new Error(lastError); // nothing to write a brief from
 
     // 3. Cross-check & synthesize
     patchPhase(id, chat.id, agent.id, 'synthesizing', {
@@ -232,8 +245,10 @@ async function executeDeepResearch(
 
     const synthTurn = await runEphemeralHermesTurn({
       profile: agent.profile,
+      ...turn,
       sessionPrefix: 'res_synth',
       timeoutMs: 120_000,
+      signal: abort.signal,
       instructions:
         'You are a senior research editor. Synthesize the parallel research threads into a crisp, well-structured Markdown brief with:\n1. **Executive Summary** (3-5 bullets)\n2. **Key Findings** (organized by theme, with inline Markdown citations [Title](URL))\n3. **Tradeoffs, Gaps & Recommendations**\n4. **Sources** (deduplicated bullet list of URLs)\nCross-check claims across threads and call out any contradictions explicitly.',
       input: `Topic: ${topic}\n\nResearch threads:\n\n${dossier}`,
@@ -261,11 +276,13 @@ async function executeDeepResearch(
       '',
     ].join('\n');
 
+    let savedPath: string | null = null;
     try {
       writeVaultNote(vaultPath, `${frontmatter}# ${topic}\n\n${briefMarkdown}\n`, { kind: 'agent', id: agent.id, name: agent.name }, {
         reason: `Deep Research brief: ${topic}`,
         chatId: chat.id,
       });
+      savedPath = vaultPath;
     } catch (e: any) {
       log.warn('research', `failed writing vault note ${vaultPath}: ${e?.message ?? e}`);
     }
@@ -284,18 +301,20 @@ async function executeDeepResearch(
       }
     }
 
+    const cited = `${sources.length} cited source${sources.length === 1 ? '' : 's'}`;
+    const where = savedPath ? `Saved to ${savedPath}` : 'Could not be saved to the Knowledge Vault';
     db.prepare(
       `UPDATE research_runs SET status='completed', phase='done', sources_json=?, vault_path=?, pdf_attachment_id=?, summary=?, updated_at=? WHERE id=?`,
     ).run(
       JSON.stringify(sources),
-      vaultPath,
+      savedPath,
       pdfAttachmentId,
-      `Saved to ${vaultPath} (${sources.length} source${sources.length === 1 ? '' : 's'})`,
+      `${where} (${cited})`,
       now(),
       id,
     );
 
-    const footer = `\n\n---\n*Saved to Knowledge Vault: \`${vaultPath}\` · ${sources.length} cited source${sources.length === 1 ? '' : 's'}${pdfAttachmentId ? ' · PDF attached' : ''}*`;
+    const footer = `\n\n---\n*${savedPath ? `Saved to Knowledge Vault: \`${savedPath}\`` : where} · ${cited}${pdfAttachmentId ? ' · PDF attached' : ''}*`;
     appendRow(chat.id, 'message', {
       type: 'message',
       role: 'assistant',
@@ -307,7 +326,7 @@ async function executeDeepResearch(
     notify({
       kind: 'done',
       title: `Research complete: ${topic.slice(0, 60)}`,
-      text: `Saved cited brief to ${vaultPath} (${sources.length} sources).`,
+      text: `${where} (${cited}).`,
       priority: 'normal',
       agentId: agent.id,
       chatId: chat.id,
@@ -321,6 +340,6 @@ async function executeDeepResearch(
     appendRow(chat.id, 'notice', { type: 'notice', tone: 'error', text: `/research failed: ${msg}` });
     emitResearch(chat.id, agent.id);
   } finally {
-    stoppedResearch.delete(id);
+    activeResearch.delete(id);
   }
 }

@@ -38,3 +38,49 @@ enum Value: Codable {
         }
     }
 }
+
+extension Value {
+    subscript(_ key: String) -> Value {
+        if case .object(let fields) = self { return fields[key] ?? .null }
+        return .null
+    }
+    var elements: [Value] {
+        if case .array(let values) = self { return values }
+        return []
+    }
+    func string(_ key: String) -> String {
+        if case .string(let value) = self[key] { return value }
+        return ""
+    }
+    var identifier: String { string("id") }
+    var foundation: Any {
+        switch self {
+        case .string(let s): return s
+        case .number(let n): return n
+        case .bool(let b): return b
+        case .null: return NSNull()
+        case .array(let a): return a.map(\.foundation)
+        case .object(let o): return o.mapValues(\.foundation)
+        }
+    }
+    init(foundation: Any?) {
+        switch foundation {
+        case nil, is NSNull: self = .null
+        case let n as NSNumber:
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { self = .bool(n.boolValue) }
+            else { self = .number(n.doubleValue) }
+        case let s as String: self = .string(s)
+        case let a as [Any]: self = .array(a.map { Value(foundation: $0) })
+        case let d as [String: Any]: self = .object(d.mapValues { Value(foundation: $0) })
+        default: self = .string(String(describing: foundation!))
+        }
+    }
+}
+
+/// An edit of a document that is not saved yet: opening another tab or page must not throw it away.
+struct DocumentDraft: Equatable {
+    var title: String
+    var content: String
+    var base: Int
+    @MainActor static var unsaved: [String: DocumentDraft] = [:]
+}

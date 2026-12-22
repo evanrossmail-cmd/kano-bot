@@ -3,11 +3,13 @@ import AVFoundation
 
 struct AgentEditor:View {
     let agent:Agent
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @Environment(\.dismiss) var dismiss
     @State private var tab = "Identity"
     @State private var fields:[String:String]
+    @State private var original:[String:String]
     @State private var soul = ""
+    @State private var savedSoul = ""
     @State private var providers:[Value] = []
     @State private var skills:[Value] = []
     @State private var toolsets:Value?
@@ -19,6 +21,7 @@ struct AgentEditor:View {
     @State private var oauthCode = ""
     @State private var copiedOAuthCode = false
     @State private var customEndpoint:String?
+    @State private var savedEndpoint:String?
     @State private var speed:Double
     @State private var skillQuery = ""
     @State private var skillRef = ""
@@ -29,43 +32,50 @@ struct AgentEditor:View {
     @State private var loadedSoul = false
     @State private var loadedSkills = false
     init(agent:Agent,initial:String = "Identity") {
-        _tab = State(initialValue:initial)
+        let mapped: String
+        switch initial.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "", "identity", "profile": mapped = "Identity"
+        case "personality", "soul": mapped = "Personality"
+        case "model": mapped = "Model"
+        case "access", "tools": mapped = "Access"
+        case "skills": mapped = "Skills"
+        case "voice": mapped = "Voice"
+        default: mapped = initial
+        }
+        _tab = State(initialValue: mapped)
         self.agent = agent; _speed = State(initialValue:agent.voiceSpeed)
-        _fields = State(initialValue:["name":agent.name,"role":agent.role,"description":agent.description,"avatarShape":agent.avatarShape,"avatarColor":agent.avatarColor,"provider":agent.provider,"model":agent.model,"execTarget":agent.execTarget,"effort":agent.effort,"voice":agent.voice,"voiceLanguage":agent.voiceLanguage])
+        let fields = ["name":agent.name,"role":agent.role,"description":agent.description,"avatarShape":agent.avatarShape,"avatarColor":agent.avatarColor,"provider":agent.provider,"model":agent.model,"execTarget":agent.execTarget,"effort":agent.effort,"voice":agent.voice,"voiceLanguage":agent.voiceLanguage]
+        _fields = State(initialValue:fields); _original = State(initialValue:fields)
     }
     func binding(_ key:String) -> Binding<String> { Binding(get:{fields[key] ?? ""},set:{fields[key] = $0}) }
     var path:String { "agents/" + agent.id }
+    /// Saves what was edited in every tab, not only the open one: the editor closes afterwards.
     func save(_ confirmed:Bool = false) async {
-        if tab == "Access", let target = fields["execTarget"], ["local","host"].contains(target), agent.execTarget != target, !confirmed { pendingLocal = true; return }
+        let edited = Set(fields.keys.filter { fields[$0] != original[$0] })
+        let name = (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if edited.contains("execTarget"), ["local","host"].contains(fields["execTarget"] ?? ""), !confirmed { pendingLocal = true; return }
         busy = true; defer { busy = false }
         do {
-            if tab == "Personality" {
-                let _:Receipt = try await model.request(path + "/soul",["text":soul],method:"PUT")
-            } else {
-                let keys:[String]
-                switch tab {
-                case "Model": keys = ["provider","model","effort"]
-                case "Access": keys = ["execTarget"]
-                case "Voice": keys = ["voice","voiceLanguage"]
-                default: keys = ["name","role","description","avatarShape","avatarColor"]
-                }
-                var update:[String:Any] = fields.filter { keys.contains($0.key) }
-                if tab == "Identity" {
-                    let trimmedName = (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
-                    guard !trimmedName.isEmpty else { return }
-                    update["name"] = trimmedName
-                }
-                if tab == "Model" {
-                    let validation:Value = try await model.request(path + "/models/validate",["provider":fields["provider"] ?? "","model":fields["model"] ?? ""])
-                    guard validation["ok"].display == "true" else { model.error = validation.string("error"); return }
-                    if fields["provider"] == "custom", let customEndpoint { update["customBaseUrl"] = customEndpoint }
-                    if !validation.string("warning").isEmpty { model.error = validation.string("warning") }
-                }
-                if tab == "Voice" { update["voiceSpeed"] = speed }
+            var update:[String:Any] = fields.filter { edited.contains($0.key) }
+            if edited.contains("name") { update["name"] = name }
+            let endpointEdited = fields["provider"] == "custom" && customEndpoint != nil && customEndpoint != savedEndpoint
+            if edited.contains("provider") || edited.contains("model") || endpointEdited {
+                let validation:Value = try await model.request(path + "/models/validate",["provider":fields["provider"] ?? "","model":fields["model"] ?? ""])
+                guard validation["ok"].display == "true" else { model.error = validation.string("error"); return }
+                update["provider"] = fields["provider"] ?? ""; update["model"] = fields["model"] ?? ""
+                if fields["provider"] == "custom", let customEndpoint { update["customBaseUrl"] = customEndpoint }
+                if !validation.string("warning").isEmpty { model.error = validation.string("warning") }
+            }
+            if speed != agent.voiceSpeed { update["voiceSpeed"] = speed }
+            if !update.isEmpty {
                 if confirmed { update["confirmLocal"] = true }
                 let _:Receipt = try await model.request(path,update,method:"PATCH")
             }
-            await model.connect(); dismiss()
+            if loadedSoul, soul != savedSoul, !soul.isEmpty {
+                let _:Receipt = try await model.request(path + "/soul",["text":soul],method:"PUT")
+            }
+            await model.syncWorkspace(); dismiss()
         } catch { model.report(error) }
     }
     func operate(_ operation:@escaping () async throws -> Void) {
@@ -73,7 +83,9 @@ struct AgentEditor:View {
     }
     func loadModels() async throws {
         let data:Value = try await model.request(path + "/models?refresh=1")
-        providers = data["providers"].elements; customEndpoint = data.string("customBaseUrl")
+        providers = data["providers"].elements
+        if customEndpoint == savedEndpoint { customEndpoint = data.string("customBaseUrl") }
+        savedEndpoint = data.string("customBaseUrl")
     }
     var providerOptions:[(value:String,title:String)] {
         var seen = Set<String>()
@@ -143,15 +155,25 @@ struct AgentEditor:View {
     var body:some View {
         VStack(alignment:.leading) {
             HStack(spacing:10) { CharacterPortrait(agent:agent,size:36,still:true); Text(agent.name + " settings").font(.system(size:19,weight:.semibold)); Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
+            #if os(iOS)
+            ScrollView(.horizontal, showsIndicators: false) {
+                SquareSegments(label:"Agent settings section",selection:$tab,options:["Identity","Personality","Model","Access","Skills","Voice"].map { ($0,$0) })
+            }
+            #else
             ViewThatFits(in:.horizontal) {
                 SquareSegments(label:"Agent settings section",selection:$tab,options:["Identity","Personality","Model","Access","Skills","Voice"].map { ($0,$0) }).fixedSize(horizontal:true,vertical:false)
                 SquareChoices(label:"",selection:$tab,options:["Identity","Personality","Model","Access","Skills","Voice"].map { ($0,$0) }).accessibilityLabel("Agent settings section")
             }
+            #endif
             Form {
                 switch tab {
                 case "Identity":
                     LabelledField(label:"Name",text:binding("name")); LabelledField(label:"Role",text:binding("role")); LabelledField(label:"Description",text:binding("description"),axis:.vertical)
+                    #if os(iOS)
+                    CharacterPicker(shape:binding("avatarShape"),colour:binding("avatarColor"),compact:true)
+                    #else
                     CharacterPicker(shape:binding("avatarShape"),colour:binding("avatarColor"))
+                    #endif
                 case "Personality":
                     if !loadedSoul {
                         ProgressView("Loading personality…").controlSize(.small)
@@ -178,15 +200,14 @@ struct AgentEditor:View {
                                         HStack(spacing: 8) {
                                             Text(code).font(.system(size: 15, weight: .bold, design: .monospaced)).textSelection(.enabled)
                                             Button(copiedOAuthCode ? "Copied" : "Copy code") {
-                                                NSPasteboard.general.clearContents()
-                                                NSPasteboard.general.setString(code, forType: .string)
+                                                copyChatText(code)
                                                 copiedOAuthCode = true
                                             }
                                         }
                                     }
                                     HStack(spacing: 8) {
                                         if let u = f.verificationUrl, let url = URL(string: u) {
-                                            Button("Open sign-in page") { NSWorkspace.shared.open(url) }.buttonStyle(RoomControlStyle(primary: true))
+                                            Button("Open sign-in page") { openExternalURL(url) }.buttonStyle(RoomControlStyle(primary: true))
                                         }
                                         Button("Check sign-in") { operate {
                                             let st: ModelProviderOAuthStatusDTO = try await model.request("model-providers/\(slug)/oauth/status")
@@ -253,10 +274,12 @@ struct AgentEditor:View {
                         SquareChoices(label:"Speaking speed",selection:$speed,options:voices["speeds"].elements.map { (Double($0.display) ?? 1,$0.display + "×") })
                         Button("Hear a sample") { operate {
                             sample?.stop(); sample = nil
-                            var req = URLRequest(url:model.endpoint("voice/preview")); req.httpMethod = "POST"; req.setValue("application/json",forHTTPHeaderField:"Content-Type"); req.httpBody = try JSONSerialization.data(withJSONObject:["agentId":agent.id,"voice":fields["voice"] ?? agent.voice,"speed":speed,"language":fields["voiceLanguage"] ?? agent.voiceLanguage])
-                            let (data,response) = try await URLSession.shared.data(for:req)
-                            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-                            sample = try AVAudioPlayer(data:data); sample?.play()
+                            let data = try await model.requestData("voice/preview", ["agentId": agent.id, "voice": fields["voice"] ?? agent.voice, "speed": speed, "language": fields["voiceLanguage"] ?? agent.voiceLanguage])
+                            #if os(iOS)
+                            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+                            try? AVAudioSession.sharedInstance().setActive(true)
+                            #endif
+                            sample = try AVAudioPlayer(data: data); sample?.play()
                         } }.disabled(voices["configured"].display != "true" || busy)
                     } else { ProgressView() }
                 default: skillsPanel
@@ -271,12 +294,17 @@ struct AgentEditor:View {
                         .disabled(busy || (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (tab == "Personality" && (!loadedSoul || soul.isEmpty)))
                 }
             }
-        }.settingsTypography().padding(22).background(Color.detailBody).frame(minWidth:580,idealWidth:780,minHeight:460,idealHeight:680)
+        }.settingsTypography()
+        #if os(iOS)
+        .padding(14).background(Color.detailBody)
+        #else
+        .padding(22).background(Color.detailBody).frame(minWidth:580,idealWidth:780,minHeight:460,idealHeight:680)
+        #endif
         .onDisappear { sample?.stop(); sample = nil }
         .task(id:tab) {
             do {
                 switch tab {
-                case "Personality" where !loadedSoul: let data:Value = try await model.request(path + "/soul"); soul = data.string("text"); loadedSoul = true
+                case "Personality" where !loadedSoul: let data:Value = try await model.request(path + "/soul"); soul = data.string("text"); savedSoul = soul; loadedSoul = true
                 case "Model": try await loadModels()
                 case "Voice": voices = try await model.request("voice/options")
                 case "Access": toolsets = try await model.request(path + "/toolsets")

@@ -354,13 +354,18 @@ defineTool({
   async handler(a, ctx) {
     const project = a.project ? resolveEntity('project', a.project) : null;
     const chatMeta = getChatMemoryMeta(ctx.chat.id);
-    const res = await reflectMemories({
-      query: a.topic,
-      actor: { kind: 'agent', agentId: ctx.agent.id },
-      agentId: ctx.agent.id,
-      projectId: project?.id ?? chatMeta.projectId,
-    });
-    return { result: res };
+    try {
+      return {
+        result: await reflectMemories({
+          query: a.topic,
+          actor: { kind: 'agent', agentId: ctx.agent.id },
+          agentId: ctx.agent.id,
+          projectId: project?.id ?? chatMeta.projectId,
+        }),
+      };
+    } catch (e: any) {
+      return { result: { error: String(e?.message ?? e) } };
+    }
   },
 });
 

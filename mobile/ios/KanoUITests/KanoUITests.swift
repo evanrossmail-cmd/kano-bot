@@ -127,17 +127,17 @@ final class KanoUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(reply.waitForExistence(timeout: 15), "The saved session and last conversation should reopen.")
 
-        let web = app.webViews.firstMatch
         for (name, control) in [("Goals", "New goal"), ("Feed", "Personalise"), ("Routines", "New routine"),
                                 ("Experiments", "New experiment"), ("Brain", "Overview")] {
             openSidebar()
             app.buttons[name].firstMatch.tap()
-            let action = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", control)).firstMatch
+            let action = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", control)).firstMatch
             guard action.waitForExistence(timeout: 15) else {
                 capture(name + " failure")
                 XCTFail("The \(name) destination didn't display \(control)")
                 return
             }
+            XCTAssertFalse(app.webViews.firstMatch.exists, "\(name) must render natively, not in a web view.")
             XCTAssertTrue(sidebar.isHittable, "Rooms must leave the drawer button visible")
             if name == "Routines" {
                 XCTAssertTrue(action.isHittable)
@@ -145,7 +145,12 @@ final class KanoUITests: XCTestCase {
             }
             if name == "Goals" {
                 action.tap()
-                XCTAssertTrue(web.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+                let cancel = app.buttons["Cancel"].firstMatch
+                XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+                XCTAssertFalse(app.webViews.firstMatch.exists, "New goal editor must open natively.")
+                capture("New goal")
+                cancel.tap()
+                XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
             }
             capture(name)
         }
@@ -154,8 +159,9 @@ final class KanoUITests: XCTestCase {
             app.buttons[name].tap()
             let search = app.textFields["Search settings"].firstMatch
             XCTAssertTrue(search.waitForExistence(timeout: 12))
+            XCTAssertFalse(app.webViews.firstMatch.exists, "\(name) must open natively, not in a web sheet.")
             if name == "Settings for Alex" {
-                app.buttons["General"].firstMatch.tap()
+                app.buttons["Account & Alerts"].firstMatch.tap()
                 XCTAssertTrue(app.staticTexts["Appearance"].firstMatch.waitForExistence(timeout: 6))
             }
             capture(name)
@@ -164,6 +170,15 @@ final class KanoUITests: XCTestCase {
         }
         openSidebar()
         app.buttons["SCOUT"].firstMatch.tap()
+        XCTAssertTrue(reply.waitForExistence(timeout: 8))
+        app.buttons["Chat options"].tap()
+        let agentSettings = app.buttons["Agent settings"].firstMatch
+        XCTAssertTrue(agentSettings.waitForExistence(timeout: 5))
+        agentSettings.tap()
+        XCTAssertTrue(app.staticTexts["Scout settings"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.webViews.firstMatch.exists, "Agent settings must open natively, not in a web sheet.")
+        capture("Agent settings")
+        app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(reply.waitForExistence(timeout: 8))
         app.buttons["Open Scout workspace"].tap()
         XCTAssertTrue(app.buttons["Close workspace"].waitForExistence(timeout: 8))
@@ -179,5 +194,15 @@ final class KanoUITests: XCTestCase {
         capture("Agent workspace context")
         app.buttons["Close workspace"].tap()
         XCTAssertTrue(reply.waitForExistence(timeout: 8))
+
+        // Rich Markdown and interactive HTML artifacts must render directly inside the main chat.
+        openSidebar()
+        app.buttons["ATLAS"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["FPV Gate Runner"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Open details"].exists, "Artifacts must render inline instead of opening a detail sheet.")
+        let artifactText = app.webViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'FPV GATE RUNNER READY'")).firstMatch
+        XCTAssertTrue(artifactText.waitForExistence(timeout: 12), "Interactive HTML artifacts should render inline.")
+        capture("Rich artifact")
     }
 }

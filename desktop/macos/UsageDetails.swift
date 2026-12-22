@@ -5,7 +5,7 @@ struct UsageDetails:View {
     let data:Value
     @Binding var days:Int
     let reload:() async -> Void
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var breakdown = "byAgent"
     @State private var chartMode = "tokens"
     @State private var addBudgetOpen = false

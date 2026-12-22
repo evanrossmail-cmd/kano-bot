@@ -423,3 +423,157 @@ test('v2: idempotent legacy migration preserves legacy facts and decisions witho
   assert.ok(overview.counts.projects >= 2);
   assert.ok(overview.counts.documents >= 2);
 });
+
+test('v2: a better match scores higher, in memories and in vault search', async () => {
+  for (const content of ['The cedar bookshelf arrives Tuesday', 'Cedar smells nice', 'The bookshelf in the hall is oak']) {
+    await orchestrator.retainMemory({ content, scope: 'agent', agentId: 'agent-alpha' }, alphaActor);
+  }
+  const res = await orchestrator.recallMemories({ query: 'cedar bookshelf arrives', actor: alphaActor, agentId: 'agent-alpha', scopes: ['agent'], includeVault: false });
+  assert.match(res.items[0].content, /cedar bookshelf arrives/);
+
+  for (let i = 0; i < 12; i++) vault.writeVaultNote(`Filler/Note ${i}.md`, `# Note ${i}\n\nNothing much here about item ${i}.`, ownerHistory);
+  vault.writeVaultNote('Garden/Marigolds.md', '# Marigolds\n\nMarigolds: water marigolds daily.', ownerHistory);
+  vault.writeVaultNote('Garden/Shed.md', '# Shed\n\nThe shed holds tools, pots, soil, twine, gloves and one packet of marigolds behind the ladder by the door.', ownerHistory);
+  await vault.syncVaultIndex({ syncHindsight: false });
+  const found = vault.searchVaultNotes('marigolds');
+  assert.equal(found[0].path, 'Garden/Marigolds.md');
+  assert.ok(found[0].score > found[1].score);
+});
+
+test('v2: what an agent may not read never comes from the cache or the vault', async () => {
+  vault.writeVaultNote('Projects/apollo/Launch codename.md', '---\nproject_id: proj-apollo\n---\n# Launch codename\n\nThe codename is Heliotrope.', ownerHistory);
+  await vault.syncVaultIndex({ syncHindsight: false });
+  const ask = (actor) => orchestrator.recallMemories({ query: 'Heliotrope codename', actor, scopes: ['global'] });
+  const sees = (r) => r.items.some((i) => i.vaultPath === 'Projects/apollo/Launch codename.md');
+  assert.equal(sees(await ask(alphaActor)), true);
+  assert.equal(sees(await ask(betaActor)), false, 'no access to the project');
+  policies.upsertMemoryPolicy('agent', 'agent-alpha', { vaultRead: false });
+  assert.equal(sees(await ask(alphaActor)), false, 'the vault switch counts at once');
+  policies.upsertMemoryPolicy('agent', 'agent-alpha', { vaultRead: true });
+  await assert.rejects(orchestrator.reflectMemories({ query: 'launch', actor: betaActor, agentId: 'agent-beta', projectId: 'proj-apollo' }), /Permission denied/);
+});
+
+test('v2: correcting only the capitals keeps the memory', async () => {
+  const rec = await orchestrator.retainMemory({ content: 'the owner prefers earl grey', scope: 'global' }, ownerActor);
+  const next = await orchestrator.updateMemory(rec.id, { content: 'The owner prefers Earl Grey', supersedeOld: true }, ownerActor);
+  assert.equal(next.id, rec.id);
+  assert.equal(next.status, 'active');
+  assert.equal(next.content, 'The owner prefers Earl Grey');
+});
+
+test('v2: a privacy exclusion also applies to an edited memory', async () => {
+  updateHindsightSettings({ exclusions: ['project nightjar'] });
+  try {
+    const rec = await orchestrator.retainMemory({ content: 'The owner has a side project', scope: 'global' }, ownerActor);
+    await assert.rejects(orchestrator.updateMemory(rec.id, { content: 'The side project is Project Nightjar' }, ownerActor), /exclusion/);
+  } finally { updateHindsightSettings({ exclusions: [] }); }
+});
+
+test('v2: deleting reaches Hindsight in the end, and nothing older brings the text back', async (t) => {
+  const { hindsightProvider } = await import('../../server/src/memory/hindsight-provider.ts');
+  const store = new Map();
+  let online = false, deletesWork = true;
+  t.mock.method(hindsightProvider, 'isAvailable', async () => online);
+  t.mock.method(hindsightProvider, 'retain', async (i) => { store.set(i.documentId, i.content); return { ok: true, async: true }; });
+  t.mock.method(hindsightProvider, 'deleteDocument', async (_b, id) => { if (deletesWork) store.delete(id); return deletesWork; });
+  db.prepare('DELETE FROM memory_queue').run();
+
+  // Saved and corrected while Hindsight is down: only the newest text is sent.
+  const rec = await orchestrator.retainMemory({ content: 'The spare key is under the blue pot', scope: 'global' }, ownerActor);
+  await orchestrator.updateMemory(rec.id, { content: 'The spare key is with the neighbour' }, ownerActor);
+  assert.equal(orchestrator.pendingQueueCount(), 1);
+  online = true;
+  const before = orchestrator.getMemoryRecord(rec.id).updatedAt;
+  await orchestrator.flushMemoryQueue({ retryAll: true });
+  assert.equal(store.get(rec.documentId), 'The spare key is with the neighbour');
+  assert.equal(orchestrator.getMemoryRecord(rec.id).updatedAt, before, 'sending it is not an edit');
+
+  // Forgotten while Hindsight refuses: the deletion stays queued until it works.
+  await orchestrator.updateMemory(rec.id, { importance: 1 }, ownerActor);
+  deletesWork = false;
+  const gone = await orchestrator.forgetMemory(rec.id, ownerActor);
+  assert.match(gone.disclosure, /as soon as Hindsight can be reached/);
+  await orchestrator.flushMemoryQueue({ retryAll: true });
+  assert.equal(orchestrator.pendingQueueCount(), 1);
+  deletesWork = true;
+  await orchestrator.flushMemoryQueue({ retryAll: true });
+  assert.equal(store.has(rec.documentId), false);
+  assert.equal(orchestrator.pendingQueueCount(), 0);
+
+  // A superseded memory leaves Hindsight too.
+  const old = await orchestrator.retainMemory({ content: 'The dentist is on Elm Street', scope: 'global', syncNow: true }, ownerActor);
+  assert.equal(store.has(old.documentId), true);
+  await orchestrator.updateMemory(old.id, { status: 'superseded' }, ownerActor);
+  await orchestrator.flushMemoryQueue({ retryAll: true });
+  assert.equal(store.has(old.documentId), false);
+});
+
+test('v2: a note with a stray % in a link can still be read', () => {
+  vault.writeVaultNote('Notes/Growth.md', '# Growth\n\nSee [the 50% plan](50%.md) for more.', ownerHistory);
+  assert.match(vault.readVaultNote('Notes/Growth.md').content, /50% plan/);
+});
+
+test('v2: the memory files, the fact ledger and the Second Brain agree', async () => {
+  const facts = await import('../../server/src/memory.ts');
+  const { profileDir } = await import('../../server/src/hermes/client.ts');
+  const { memoryDir } = await import('../../server/src/hermes/profiles.ts');
+  const { getAgentCore } = await import('../../server/src/agents.ts');
+  const alpha = getAgentCore('agent-alpha');
+  fs.mkdirSync(profileDir(alpha.profile), { recursive: true });
+  fs.mkdirSync(memoryDir(alpha.profile), { recursive: true });
+  const file = (name) => fs.readFileSync(path.join(memoryDir(alpha.profile), name), 'utf8');
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  // A pinned memory is in every agent's file, and is never taken for the agent's own note.
+  const pinned = await orchestrator.retainMemory({ content: 'The owner lives in Lisbon', scope: 'global', pinnedCore: true }, ownerActor);
+  facts.renderAllFiles();
+  assert.match(file('USER.md'), /lives in Lisbon/);
+  const first = file('USER.md');
+  facts.reconcileAgentFiles(alpha);
+  facts.renderAllFiles();
+  assert.equal(file('USER.md'), first, 'nothing rewrites it differently');
+  assert.equal(facts.listFacts().some((f) => f.text.includes('Lisbon')), false);
+
+  // Said once, stored in both: correcting or forgetting either one does it everywhere.
+  const both = async (text) => {
+    const rec = await orchestrator.retainMemory({ content: text, scope: 'global' }, ownerActor);
+    return { rec, fact: facts.addFact({ text, scope: 'shared', basis: 'stated', source: { kind: 'chat' } }, ownerHistory) };
+  };
+  const a = await both('The owner is allergic to walnuts');
+  await orchestrator.updateMemory(a.rec.id, { content: 'The owner is allergic to cashews', supersedeOld: true }, ownerActor);
+  assert.equal(facts.getFact(a.fact.id).text, 'The owner is allergic to cashews');
+  facts.renderAllFiles();
+  assert.match(file('USER.md'), /cashews/);
+  assert.doesNotMatch(file('USER.md'), /walnuts/);
+  const live = orchestrator.listMemoryRecords({ q: 'cashews', status: 'active' })[0];
+  await orchestrator.forgetMemory(live.id, ownerActor);
+  assert.equal(facts.getFact(a.fact.id), null);
+  facts.renderAllFiles();
+  assert.doesNotMatch(file('USER.md'), /cashews/);
+
+  const b = await both('The owner drives a green van');
+  facts.updateFact(b.fact.id, { scope: 'agent', agentId: 'agent-beta' }, ownerHistory);
+  await settle();
+  assert.equal(orchestrator.getMemoryRecord(b.rec.id).scope, 'agent');
+  assert.equal(orchestrator.getMemoryRecord(b.rec.id).agentId, 'agent-beta');
+  facts.forgetFact(b.fact.id, ownerHistory);
+  await settle();
+  assert.equal(orchestrator.getMemoryRecord(b.rec.id), null);
+
+  // Another agent's private fact with the same words is not the owner's shared one.
+  const own = facts.addFact({ text: 'Fridays are for reports', scope: 'agent', agentId: 'agent-beta', basis: 'inferred', source: { kind: 'chat' } }, ownerHistory);
+  const c = await orchestrator.retainMemory({ content: 'Fridays are for reports', scope: 'global' }, ownerActor);
+  await orchestrator.forgetMemory(c.id, ownerActor);
+  assert.ok(facts.getFact(own.id));
+
+  // Unpinned and forgotten: gone from the file, and not brought back from it.
+  await orchestrator.forgetMemory(pinned.id, ownerActor);
+  facts.reconcileAgentFiles(alpha);
+  assert.doesNotMatch(file('USER.md'), /Lisbon/);
+  assert.equal(facts.listFacts().some((f) => f.text.includes('Lisbon')), false);
+
+  // Deleting an agent takes its private memories with it.
+  const priv = await orchestrator.retainMemory({ content: 'Beta keeps the build log', scope: 'agent', agentId: 'agent-beta' }, betaActor);
+  await orchestrator.forgetAgentMemories('agent-beta');
+  assert.equal(orchestrator.getMemoryRecord(priv.id), null);
+});

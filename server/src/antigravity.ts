@@ -26,19 +26,21 @@ export const ANTIGRAVITY_NAME = 'Google Antigravity';
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const stripAnsi = (s: string) => s.replace(ANSI_RE, '').replace(/\r/g, '\n');
 
+/** Where the CLI is. KANO_AGY_BIN, when set, is the only place looked, so an install can be pointed at one binary or at none. */
 export function findAgyBin(): string | null {
-  const candidates = [
-    process.env.KANO_AGY_BIN,
+  const only = process.env.KANO_AGY_BIN;
+  const candidates = only ? [only] : [
     path.join(os.homedir(), '.local', 'bin', 'agy'),
     '/opt/homebrew/bin/agy',
     '/usr/local/bin/agy',
-  ].filter((p): p is string => !!p);
+  ];
   for (const p of candidates) {
     try {
       fs.accessSync(p, fs.constants.X_OK);
       return p;
     } catch { /* try next */ }
   }
+  if (only) return null;
   const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
   for (const dir of pathDirs) {
     const p = path.join(dir, 'agy');
@@ -91,9 +93,13 @@ export interface AntigravityModel {
   label: string;
 }
 
+/** A status check under way. Several screens ask at once, and each check starts a process. */
+let statusCheck: Promise<AntigravityStatus> | null = null;
+
 export function forgetAntigravityCache() {
   statusCache = null;
   modelsCache = null;
+  statusCheck = null; // its answer may predate the sign-in or sign-out that caused this
 }
 
 export function parseAgyLoginStatus(code: number, stdout: string, stderr: string): { authenticated: boolean; account: string | null; detail: string | null } {
@@ -130,36 +136,43 @@ export function parseAgyLoginUrl(raw: string): string | null {
   return m ? m[0].replace(/[.,;:!?]+$/, '') : null;
 }
 
-export async function antigravityStatus(refresh = false): Promise<AntigravityStatus> {
-  if (!refresh && statusCache && Date.now() - statusCache.at < 15_000) return statusCache.value;
+export function antigravityStatus(refresh = false): Promise<AntigravityStatus> {
+  if (!refresh && statusCache && Date.now() - statusCache.at < 15_000) return Promise.resolve(statusCache.value);
+  if (statusCheck) return statusCheck;
+  const check = readAntigravityStatus().then((value) => {
+    if (statusCheck === check) { statusCache = { at: Date.now(), value }; statusCheck = null; }
+    return value;
+  });
+  statusCheck = check;
+  return check;
+}
+
+async function readAntigravityStatus(): Promise<AntigravityStatus> {
   const binPath = findAgyBin();
   if (!binPath) {
-    const v: AntigravityStatus = {
+    return {
       installed: false,
       binPath: null,
       authenticated: false,
       account: null,
       detail: 'Install the Antigravity CLI (agy) on the host Mac, then sign in with Google here.',
     };
-    statusCache = { at: Date.now(), value: v };
-    return v;
   }
   const res = await runAgy(['login', '--status'], 12_000);
   const parsed = parseAgyLoginStatus(res.code, res.stdout, res.stderr);
-  const v: AntigravityStatus = {
+  return {
     installed: true,
     binPath,
     authenticated: parsed.authenticated,
     account: parsed.account,
     detail: parsed.detail,
   };
-  statusCache = { at: Date.now(), value: v };
-  return v;
 }
 
 export async function antigravityModels(refresh = false): Promise<AntigravityModel[]> {
   if (!refresh && modelsCache && Date.now() - modelsCache.at < 5 * 60_000) return modelsCache.value;
-  const st = await antigravityStatus(refresh);
+  const justChecked = !!statusCache && Date.now() - statusCache.at < 2_000;
+  const st = await antigravityStatus(refresh && !justChecked);
   if (!st.installed || !st.authenticated) return [];
   const res = await runAgy(['models'], 25_000);
   if (res.code !== 0) {
@@ -237,8 +250,8 @@ export async function startAntigravityLogin(onSuccess?: () => Promise<void>): Pr
   });
   rec.child = child;
 
-  const onChunk = (chunk: Buffer) => {
-    rec.output = (rec.output + chunk.toString('utf8')).slice(-16_000);
+  const onChunk = (chunk: string) => {
+    rec.output = (rec.output + chunk).slice(-16_000);
     const url = parseAgyLoginUrl(rec.output);
     if (url && !rec.flow.verificationUrl) {
       rec.flow.verificationUrl = url;
@@ -248,8 +261,8 @@ export async function startAntigravityLogin(onSuccess?: () => Promise<void>): Pr
     }
   };
 
-  child.stdout?.on('data', onChunk);
-  child.stderr?.on('data', onChunk);
+  child.stdout?.setEncoding('utf8').on('data', onChunk);
+  child.stderr?.setEncoding('utf8').on('data', onChunk);
 
   child.on('error', (err) => {
     if (rec.flow.status === 'cancelled') return;
@@ -579,6 +592,21 @@ export function parseAgyStreamLine(line: string): AgyStreamEvent | null {
   return null;
 }
 
+/**
+ * The reply to show when a turn ends. The CLI's `response` holds either its last message or everything it wrote along the
+ * way; `commentary` is what was already shown before tool calls, and `tail` what was written after the last one.
+ * Empty when the answer is already on screen as the latest commentary.
+ */
+export function finalAgyAnswer(response: string, commentary: string, tail: string): string {
+  const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
+  const full = response.trim();
+  const rest = tail.trim();
+  if (!full || !commentary.trim()) return full || rest;
+  if (rest) return flat(full).endsWith(flat(rest)) ? rest : full;
+  if (flat(commentary).endsWith(flat(full))) return '';
+  return full.startsWith(commentary.trim()) ? full.slice(commentary.trim().length).trim() : full;
+}
+
 export interface RunAntigravityOptions {
   model: string;
   effort?: string;
@@ -655,11 +683,15 @@ export async function runAntigravityTurn(opts: RunAntigravityOptions): Promise<{
     let stderrBuf = '';
     let stdoutBuf = '';
     let aborted = false;
+    let killTimer: NodeJS.Timeout | undefined;
 
     const onAbort = () => {
       aborted = true;
       if (!child.killed) {
         try { child.kill('SIGTERM'); } catch { /* ignore */ }
+        // The chat's next message uses the same conversation, so a stopped turn may not linger.
+        killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } }, 5_000);
+        killTimer.unref?.();
       }
     };
     if (opts.signal.aborted) {
@@ -687,8 +719,9 @@ export async function runAntigravityTurn(opts: RunAntigravityOptions): Promise<{
       opts.onEvent(ev);
     };
 
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdoutBuf += chunk.toString('utf8');
+    // Decoded as a stream: a character split between two chunks must not turn into replacement marks.
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdoutBuf += chunk;
       let nl: number;
       while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
         const line = stdoutBuf.slice(0, nl);
@@ -697,8 +730,8 @@ export async function runAntigravityTurn(opts: RunAntigravityOptions): Promise<{
       }
     });
 
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderrBuf = (stderrBuf + chunk.toString('utf8')).slice(-8000);
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      stderrBuf = (stderrBuf + chunk).slice(-8000);
     });
 
     child.on('error', (err) => {
@@ -708,6 +741,7 @@ export async function runAntigravityTurn(opts: RunAntigravityOptions): Promise<{
 
     child.on('close', (code) => {
       opts.signal.removeEventListener('abort', onAbort);
+      clearTimeout(killTimer);
       if (stdoutBuf.trim()) handleLine(stdoutBuf);
       if (aborted) {
         resolve({ conversationId: convId, output: accumulated, usage: finalUsage, model: resolvedModel, cancelled: true });

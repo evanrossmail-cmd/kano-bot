@@ -2,7 +2,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { getAgent } from './agents.js';
 import { config } from './config.js';
-import { onPassphraseChange, ownerFromCookieHeader } from './auth.js';
+import { onSessionEnd, sessionFromCookieHeader } from './auth.js';
 import { ownerControls, provider, screenFor, viewerClosed, viewerOpened } from './computer.js';
 import type { VncTransport } from './computers/provider.js';
 import { vncAuthResponse } from './lib/des.js';
@@ -151,22 +151,22 @@ export function sameOrigin(req: IncomingMessage): boolean {
 export function attachVncRelay(server: Server) {
   const wss = new WebSocketServer({ noServer: true, handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false) });
 
-  const stopWatching = onPassphraseChange(() => {
-    for (const client of wss.clients) client.terminate();
-  });
-  server.once('close', stopWatching);
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     try {
       const url = new URL(req.url ?? '/', 'http://x');
       const m = url.pathname.match(/^\/api\/agents\/([^/]+)\/screen$/);
       if (!m) return; // not ours
-      const agent = ownerFromCookieHeader(req.headers.cookie) && sameOrigin(req) ? getAgent(m[1]) : null;
-      if (!agent) {
+      const signedIn = sessionFromCookieHeader(req.headers.cookie);
+      const agent = signedIn && sameOrigin(req) ? getAgent(m[1]) : null;
+      if (!signedIn || !agent) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
       }
-      wss.handleUpgrade(req, socket, head, (client) => relay(client, agent.id));
+      wss.handleUpgrade(req, socket, head, (client) => {
+        client.once('close', onSessionEnd(signedIn, () => client.terminate()));
+        void relay(client, agent.id);
+      });
     } catch {
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
       socket.destroy();

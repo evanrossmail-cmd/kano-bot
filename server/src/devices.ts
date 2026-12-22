@@ -64,7 +64,7 @@ export function registerConnectedClient(info: {
   const name = (info.name ?? '').trim().slice(0, 80) || platform;
   const ts = now();
   const prev = clients.get(id);
-  clients.set(id, {
+  const entry: ConnectedClient = {
     id,
     name,
     platform,
@@ -72,11 +72,12 @@ export function registerConnectedClient(info: {
     activeChatId: info.activeChatId ?? prev?.activeChatId ?? null,
     connectedAt: prev?.connectedAt ?? ts,
     lastSeenAt: ts,
-  });
+  };
+  clients.set(id, entry);
   hub.emit({ type: 'changed', what: 'devices' });
   return () => {
-    const cur = clients.get(id);
-    if (cur && cur.lastSeenAt <= ts) {
+    // A device that already reconnected has a newer entry, which stays.
+    if (clients.get(id) === entry) {
       clients.delete(id);
       hub.emit({ type: 'changed', what: 'devices' });
     }
@@ -446,8 +447,9 @@ export async function sshExecOnDevice(
     };
   } catch (e: any) {
     const stdout = String(e?.stdout ?? '');
-    const stderr = String(e?.stderr ?? e?.message ?? '');
-    const exitCode = typeof e?.code === 'number' ? e.code : 1;
+    const late = e?.killed === true && e?.signal === 'SIGTERM' && e?.code == null;
+    const stderr = `${String(e?.stderr || (late ? '' : e?.message) || '')}${late ? `\nStopped: it was still running after ${Math.round(timeoutMs / 1000)} seconds. Raise timeout_seconds (up to 180) or run it in the background.` : ''}`.trim();
+    const exitCode = typeof e?.code === 'number' ? e.code : late ? 124 : 1;
     if (exitCode === 255) {
       recordDeviceProbe(device.id, classifySshError(stderr), stderr.slice(0, 400));
     } else {
@@ -475,7 +477,13 @@ export async function readRemoteFile(
   const limit = Math.min(MAX_REMOTE_FILE_BYTES, Math.max(1024, maxBytes));
   const cmd = `p=${remotePathQuote(filePath)}; if [ ! -f "$p" ]; then echo "__KANO_MISSING__" >&2; exit 2; fi; wc -c < "$p"; head -c ${limit} -- "$p"`;
   const args = [...buildSshBaseArgs(device, false), sshTarget(device), cmd];
-  const { stdout } = await execFileAsync('ssh', args, { timeout: 20_000, maxBuffer: limit + 4096 });
+  const { stdout } = await execFileAsync('ssh', args, { timeout: 20_000, maxBuffer: limit + 4096 }).catch((e: any) => {
+    // execFile's own message is the whole ssh command line, which tells nobody anything.
+    const stderr = String(e?.stderr ?? '').trim();
+    if (stderr.includes('__KANO_MISSING__')) throw new Error(`There is no file at ${filePath} on ${device.name}.`);
+    if (e?.code === 255) recordDeviceProbe(device.id, classifySshError(stderr), stderr.slice(0, 400));
+    throw new Error(stderr.slice(0, 400) || (e?.killed ? `${device.name} did not answer in time.` : `Could not read ${filePath} on ${device.name}.`));
+  });
   recordDeviceProbe(device.id, 'online', null);
   const nl = stdout.indexOf('\n');
   const size = nl >= 0 ? Number(stdout.slice(0, nl).trim()) || 0 : stdout.length;
@@ -704,6 +712,8 @@ export function sendDeviceHandoff(opts: {
     );
   }
 
+  // A name that fits several devices goes to the one used most recently, and only that one is reported.
+  if (low !== 'all' && low !== '*' && targetQuery) matched = matched.slice(0, 1);
   const single = matched.length === 1 ? matched[0] : null;
   const event: DeviceActionEvent = {
     id: newId('act'),

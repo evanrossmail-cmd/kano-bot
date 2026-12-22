@@ -8,14 +8,15 @@ import { newId, token } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { recallMemories, retainMemory } from './memory/orchestrator.js';
 import { isChatPrivate, setChatPrivacy } from './memory/policies.js';
-import { effectiveOrchestrator, runEphemeralHermesTurn } from './orchestrator.js';
+import { effectiveOrchestrator, runEphemeralHermesTurn, turnModel } from './orchestrator.js';
 import { pauseState } from './policy.js';
-import { getRunRow, startRun, stopRun, whenDone } from './runs.js';
+import { getRunRow, startRun, stopRun, whenFinished } from './runs.js';
 import { backupAgentSkills, getAgentCuratorSnapshot, runAgentCurator, setAgentCuratorPaused } from './curator.js';
 import { listPlaybooks, startPlaybookRun } from './playbooks.js';
 import { listResearchRuns, shutdownResearchRunners, startDeepResearch, stopResearchRun } from './research.js';
 import { createGoal, updateGoal } from './tasks.js';
 import type { BtwResponse, Chat, GoalRun, LoopRun, ResearchRun, RunRecord, SlashCommandDef, SwarmRun, SwarmWorker } from './types.js';
+import { budgetStop } from './usage.js';
 import { searchVaultNotes, writeVaultNote } from './vault-notes.js';
 
 export { stopResearchRun };
@@ -75,7 +76,8 @@ const emitSlash = (chatId: string, agentId?: string) => hub.emit({ type: 'change
 
 // ---------- in-process stop tokens & loop timers ----------
 const activeGoalStops = new Set<string>();
-const activeSwarmStops = new Set<string>();
+/** Swarms still working: their parallel turns share one signal, and the final answer is an ordinary run. */
+const activeSwarms = new Map<string, { abort: AbortController; synthRunId: string | null }>();
 const loopTimers = new Map<string, NodeJS.Timeout>();
 
 export function listChatAutomations(chatId: string): { goals: GoalRun[]; loops: LoopRun[]; swarms: SwarmRun[]; research: ResearchRun[] } {
@@ -89,6 +91,7 @@ export function listChatAutomations(chatId: string): { goals: GoalRun[]; loops: 
 export async function stopGoalRun(id: string): Promise<GoalRun | null> {
   const row = db.prepare('SELECT * FROM goal_runs WHERE id=?').get(id) as any;
   if (!row) return null;
+  if (row.status !== 'running') return toGoalRun(row);
   activeGoalStops.add(id);
   db.prepare("UPDATE goal_runs SET status='stopped', updated_at=? WHERE id=? AND status='running'").run(now(), id);
   if (row.last_run_id) { try { await stopRun(row.last_run_id, 'goal stopped by owner'); } catch { /* already done */ } }
@@ -100,6 +103,7 @@ export async function stopGoalRun(id: string): Promise<GoalRun | null> {
 export async function stopLoopRun(id: string): Promise<LoopRun | null> {
   const row = db.prepare('SELECT * FROM loop_runs WHERE id=?').get(id) as any;
   if (!row) return null;
+  if (row.status !== 'running') return toLoopRun(row);
   const t = loopTimers.get(id);
   if (t) { clearTimeout(t); loopTimers.delete(id); }
   db.prepare("UPDATE loop_runs SET status='stopped', next_run_at=NULL, updated_at=? WHERE id=? AND status='running'").run(now(), id);
@@ -112,15 +116,13 @@ export async function stopLoopRun(id: string): Promise<LoopRun | null> {
 export async function stopSwarmRun(id: string): Promise<SwarmRun | null> {
   const row = db.prepare('SELECT * FROM swarm_runs WHERE id=?').get(id) as any;
   if (!row) return null;
-  activeSwarmStops.add(id);
+  if (!['planning', 'running', 'verifying'].includes(row.status)) return toSwarmRun(row);
   const workers: SwarmWorker[] = JSON.parse(row.workers_json || '[]');
-  for (const w of workers) {
-    if (w.runId && (w.status === 'running' || w.status === 'queued')) {
-      try { await stopRun(w.runId, 'swarm stopped by owner'); } catch { /* ignore */ }
-      w.status = 'stopped';
-    }
-  }
-  db.prepare("UPDATE swarm_runs SET status='stopped', workers_json=?, updated_at=? WHERE id=? AND status IN ('planning','running','verifying')").run(JSON.stringify(workers), now(), id);
+  for (const w of workers) if (w.status === 'running' || w.status === 'queued') w.status = 'stopped';
+  db.prepare("UPDATE swarm_runs SET status='stopped', workers_json=?, updated_at=? WHERE id=?").run(JSON.stringify(workers), now(), id);
+  const swarm = activeSwarms.get(id);
+  swarm?.abort.abort();
+  if (swarm?.synthRunId) { try { await stopRun(swarm.synthRunId, 'swarm stopped by owner'); } catch { /* already done */ } }
   appendRow(row.chat_id, 'event', { type: 'event', event: 'run', text: `Stopped /swarm: "${row.objective.slice(0, 100)}"` });
   emitSlash(row.chat_id, row.coordinator_agent_id);
   return toSwarmRun(db.prepare('SELECT * FROM swarm_runs WHERE id=?').get(id));
@@ -190,9 +192,10 @@ export function startGoalLoop(chat: Chat, agentId: string, rawArgs: string): { g
 
 async function driveGoalLoop(goalRunId: string, currentRunId: string) {
   let runId = currentRunId;
+  let failures = 0;
   try {
     while (true) {
-      const done = await whenDone(runId, 35 * 60_000);
+      const done = await whenFinished(runId);
       const gr = db.prepare('SELECT * FROM goal_runs WHERE id=?').get(goalRunId) as any;
       if (!gr || gr.status !== 'running' || activeGoalStops.has(goalRunId)) {
         activeGoalStops.delete(goalRunId);
@@ -221,6 +224,14 @@ async function driveGoalLoop(goalRunId: string, currentRunId: string) {
         const reason = blockedMatch[1].trim();
         db.prepare("UPDATE goal_runs SET status='stopped', summary=?, updated_at=? WHERE id=?").run(`Blocked: ${reason}`, now(), goalRunId);
         appendRow(gr.chat_id, 'notice', { type: 'notice', tone: 'warn', text: `Goal paused (blocked): ${reason}` }, { unread: true });
+        emitSlash(gr.chat_id, gr.agent_id);
+        return;
+      }
+      failures = done.status === 'failed' ? failures + 1 : 0;
+      if (failures >= 3) {
+        const reason = String(done.error ?? 'error').slice(0, 160);
+        db.prepare("UPDATE goal_runs SET status='failed', summary=?, updated_at=? WHERE id=?").run(`Failed ${failures} times in a row: ${reason}`, now(), goalRunId);
+        appendRow(gr.chat_id, 'notice', { type: 'notice', tone: 'error', text: `Goal stopped after ${failures} failed attempts in a row: ${reason}` }, { unread: true });
         emitSlash(gr.chat_id, gr.agent_id);
         return;
       }
@@ -312,7 +323,7 @@ export function startLoopJob(chat: Chat, agentId: string, rawArgs: string): { lo
 }
 
 async function scheduleNextLoopTick(loopId: string, lastRunId: string) {
-  await whenDone(lastRunId, 30 * 60_000);
+  await whenFinished(lastRunId);
   const lr = db.prepare('SELECT * FROM loop_runs WHERE id=?').get(loopId) as any;
   if (!lr || lr.status !== 'running') return;
   if (pauseState().paused) {
@@ -333,16 +344,27 @@ async function scheduleNextLoopTick(loopId: string, lastRunId: string) {
   const timer = setTimeout(() => {
     loopTimers.delete(loopId);
     const cur = db.prepare('SELECT * FROM loop_runs WHERE id=?').get(loopId) as any;
-    if (!cur || cur.status !== 'running' || pauseState().paused) return;
+    if (!cur || cur.status !== 'running') return;
+    const stop = (status: 'stopped' | 'failed') => {
+      db.prepare('UPDATE loop_runs SET status=?, next_run_at=NULL, updated_at=? WHERE id=?').run(status, now(), loopId);
+      emitSlash(cur.chat_id, cur.agent_id);
+    };
+    if (pauseState().paused) return stop('stopped');
     const nextIter = cur.iteration + 1;
-    const run = startRun({
-      agentId: cur.agent_id,
-      chatId: cur.chat_id,
-      origin: 'system',
-      showInput: false,
-      input: cur.prompt,
-      extraInstructions: `[LOOP ITERATION ${nextIter}${cur.max_iterations ? `/${cur.max_iterations}` : ''}] Run this repeating check/task concisely and note what changed since the last iteration.`,
-    });
+    let run: RunRecord;
+    try {
+      run = startRun({
+        agentId: cur.agent_id,
+        chatId: cur.chat_id,
+        origin: 'system',
+        showInput: false,
+        input: cur.prompt,
+        extraInstructions: `[LOOP ITERATION ${nextIter}${cur.max_iterations ? `/${cur.max_iterations}` : ''}] Run this repeating check/task concisely and note what changed since the last iteration.`,
+      });
+    } catch (e: any) { // its agent is gone
+      log.warn('slash', `loop ${loopId} could not continue: ${e?.message ?? e}`);
+      return stop('failed');
+    }
     db.prepare('UPDATE loop_runs SET iteration=?, last_run_id=?, next_run_at=NULL, updated_at=? WHERE id=?').run(nextIter, run.id, now(), loopId);
     emitSlash(cur.chat_id, cur.agent_id);
     void scheduleNextLoopTick(loopId, run.id);
@@ -357,6 +379,8 @@ export function startSwarm(chat: Chat, coordinatorAgentId: string, rawObjective:
   if (!objective) throw new Error('Usage: /swarm <complex task>');
   const coordinator = getAgent(coordinatorAgentId);
   if (!coordinator) throw new Error('Agent not found');
+  const held = budgetStop(coordinator.id);
+  if (held) throw new Error(held);
 
   const id = newId('swm');
   const ts = now();
@@ -383,7 +407,11 @@ export function startSwarm(chat: Chat, coordinatorAgentId: string, rawObjective:
 
 async function executeSwarm(swarmId: string, chat: Chat, coordinator: ReturnType<typeof getAgent> & object, objective: string, initialWorkers: SwarmWorker[]) {
   const workers = initialWorkers.map((w) => ({ ...w }));
+  const swarm = { abort: new AbortController(), synthRunId: null as string | null };
+  activeSwarms.set(swarmId, swarm);
+  const stopped = () => swarm.abort.signal.aborted;
   const saveWorkers = (status: SwarmRun['status'], synthesis = '') => {
+    if (stopped()) return; // stopSwarmRun recorded how it ended
     db.prepare('UPDATE swarm_runs SET status=?, workers_json=?, synthesis=?, updated_at=? WHERE id=?')
       .run(status, JSON.stringify(workers), synthesis, now(), swarmId);
     emitSlash(chat.id, coordinator.id);
@@ -393,19 +421,20 @@ async function executeSwarm(swarmId: string, chat: Chat, coordinator: ReturnType
     saveWorkers('running');
     // Launch workers concurrently via isolated ephemeral Hermes turns so they execute in parallel without blocking the main chat session
     await Promise.all(workers.map(async (w) => {
-      if (activeSwarmStops.has(swarmId)) { w.status = 'stopped'; return; }
       w.status = 'running';
       saveWorkers('running');
       const workerAgent = getAgent(w.agentId) ?? coordinator;
       try {
         const res = await runEphemeralHermesTurn({
           profile: workerAgent.profile,
+          ...turnModel(workerAgent),
+          usage: { label: 'Swarm workers', agentId: workerAgent.id, chatId: chat.id },
           input: `Swarm Objective: ${objective}\n\nYour Worker Role: ${w.role}\nYour Subtask: ${w.subtask}\n\nDeliver a thorough, concrete, self-contained report for the Swarm Coordinator.`,
           instructions: `You are ${workerAgent.name} acting as the "${w.role}" worker inside a Kano Bot /swarm run. Focus tightly on your subtask, be concrete and actionable, and keep your output clear and structured.`,
           timeoutMs: 120_000,
           sessionPrefix: `swarm_${swarmId.slice(-6)}`,
+          signal: swarm.abort.signal,
         });
-        if (activeSwarmStops.has(swarmId)) { w.status = 'stopped'; return; }
         w.status = 'done';
         w.summary = res.output || '(no output)';
       } catch (e: any) {
@@ -415,12 +444,7 @@ async function executeSwarm(swarmId: string, chat: Chat, coordinator: ReturnType
       saveWorkers('running');
     }));
 
-    if (activeSwarmStops.has(swarmId)) {
-      activeSwarmStops.delete(swarmId);
-      saveWorkers('stopped');
-      return;
-    }
-
+    if (stopped()) return;
     saveWorkers('verifying');
     const workerReports = workers.map((w, i) => `### Worker ${i + 1}: ${w.agentName} (${w.role}) [${w.status}]\n${w.summary}`).join('\n\n');
     const synthRun = startRun({
@@ -431,13 +455,18 @@ async function executeSwarm(swarmId: string, chat: Chat, coordinator: ReturnType
       input: `Synthesize the following parallel /swarm worker results for the objective "${objective}" into one clear, verified final answer for the owner.\n\n${workerReports}`,
       extraInstructions: '[SWARM SYNTHESIS & VERIFICATION] Combine the parallel worker outputs, resolve any contradictions, highlight verified conclusions and next actions concisely.',
     });
-    const done = await whenDone(synthRun.id, 15 * 60_000);
+    swarm.synthRunId = synthRun.id;
+    const done = await whenFinished(synthRun.id);
+    if (stopped()) return;
     const synthesis = String(done?.output ?? '').trim();
-    saveWorkers(done?.status === 'completed' ? 'completed' : 'failed', synthesis);
-    appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Swarm completed (${workers.filter((w) => w.status === 'done').length}/${workers.length} workers succeeded).` });
+    const ok = done?.status === 'completed';
+    saveWorkers(ok ? 'completed' : 'failed', synthesis);
+    appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Swarm ${ok ? 'completed' : 'could not finish its final answer'} (${workers.filter((w) => w.status === 'done').length}/${workers.length} workers succeeded).` });
   } catch (e: any) {
     log.warn('slash', `swarm ${swarmId} failed: ${e?.message ?? e}`);
     saveWorkers('failed', String(e?.message ?? e));
+  } finally {
+    activeSwarms.delete(swarmId);
   }
 }
 
@@ -447,7 +476,9 @@ export async function runBtwQuery(chat: Chat, question: string, history: { role:
   if (!q) throw new Error('Ask a question for /btw.');
   const agent = getAgent(chat.agentId);
   if (!agent) throw new Error('Agent not found');
-  if (!agent.model) throw new Error(`${agent.name} needs a model configured before using /btw.`);
+  if (!agent.model && !chat.modelOverride?.model) throw new Error(`${agent.name} needs a model configured before using /btw.`);
+  const held = budgetStop(agent.id);
+  if (held) throw new Error(held);
 
   // Read-only context snapshot from recent rows in this chat (never modifies main chat!)
   const recentRows = listRows(chat.id, { limit: 20 });
@@ -481,6 +512,7 @@ export async function runBtwQuery(chat: Chat, question: string, history: { role:
     effort: o?.effort || 'low',
     timeoutMs: 60_000,
     sessionPrefix: 'btw',
+    usage: { label: 'Side questions', agentId: agent.id, chatId: chat.id },
   });
   return { answer: res.output || '(no answer)', provider: res.provider, model: res.model };
 }

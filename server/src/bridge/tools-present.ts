@@ -193,7 +193,7 @@ defineTool({
   name: 'react_with_emoji',
   description: 'React to the owner\'s latest message with a single emoji (for example 👍 ❤️ 😂 🎉 👀 ✅), the way a person would. Good for acknowledgements that need no reply. One reaction per message; a new one replaces yours.',
   schema: z.object({ emoji: z.string().trim().min(1).max(16).refine((e) => EMOJI.test(e), 'one emoji') }),
-  activity: (a) => ({ kind: 'working', text: `Reacting ${a.emoji}` }),
+  activity: (a) => ({ kind: 'working', text: a?.emoji ? `Reacting ${a.emoji}` : 'Reacting' }),
   handler(a, ctx) {
     const pick = (sql: string, ...args: unknown[]) => db.prepare(sql).get(...args) as { seq: number } | undefined;
     const target = (ctx.run ? pick("SELECT seq FROM rows WHERE chat_id=? AND kind='message' AND json_extract(body,'$.role')='user' AND json_extract(body,'$.runId')=? ORDER BY seq DESC LIMIT 1", ctx.chat.id, ctx.run.id) : undefined)

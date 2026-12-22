@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { db, getSetting, now, setSetting } from '../db.js';
 import { hub } from '../lib/hub.js';
 import { newId } from '../lib/ids.js';
-import { getNotificationPreferences, isInQuietHours } from '../notifications.js';
+import { getNotificationPreferences, isInQuietHours, listPushDevices } from '../notifications.js';
 import type {
   AttentionState,
   CachedCalendarEvent,
@@ -333,7 +333,8 @@ export async function assessAttentionState(opts: {
   if (focusActive) reasons.push('macos_focus');
   if (inMeeting) reasons.push('in_meeting');
   if (dailyInterruptsUsed >= prefs.maxDailyInterrupts) reasons.push('daily_budget_exhausted');
-  if (idleSeconds !== null && idleSeconds > 1800 && !online) reasons.push('owner_away');
+  // Away means out of reach: nothing connected, and no phone that notifications could be pushed to.
+  if (idleSeconds !== null && idleSeconds > 1800 && !online && !listPushDevices().length) reasons.push('owner_away');
 
   return {
     interruptible: reasons.length === 0,

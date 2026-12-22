@@ -16,33 +16,15 @@ struct AppDirectory: Decodable {
     let catalog: [Toolkit]
     let connections: [Account]
 }
-struct ConnectLink: Decodable { let redirectUrl: URL; let attemptId: String }
-struct ConnectResult: Decodable { let status: String; let detail: String? }
-
-extension Model {
-    func connectApp(_ toolkit: String, chat: String? = nil, seq: Int? = nil) async throws {
-        var input: [String:Any] = ["toolkit":toolkit]
-        if let chat, let seq { input["chatId"] = chat; input["seq"] = seq }
-        let link: ConnectLink = try await request("apps/connect",input)
-        guard link.redirectUrl.scheme == "https", NSWorkspace.shared.open(link.redirectUrl) else { throw URLError(.cannotOpenFile) }
-        for _ in 0..<180 {
-            try await Task.sleep(for:.seconds(2))
-            let result: ConnectResult = try await request("apps/attempts/\(link.attemptId)/settle",[:])
-            if result.status == "connected" { return }
-            if result.status == "failed" { throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:result.detail ?? "Connection failed."]) }
-        }
-        throw URLError(.timedOut)
-    }
-}
-
 struct ConnectedAppsView: View {
-    @EnvironmentObject var model: Model
+    @ChatModel var model: ChatStore
     @State private var directory: AppDirectory?
     @State private var search = ""
     @State private var key = ""
     @State private var busy = false
     @State private var disconnecting:AppDirectory.Account?
     @State private var activeTask: Task<Void, Never>?
+    @State private var connecting = ""
     func load() async {
         do {
             var query = URLComponents()
@@ -154,9 +136,16 @@ struct ConnectedAppsView: View {
                                     Spacer()
                                     if app.connected {
                                         Text("Connected").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    } else if connecting == app.slug {
+                                        Text("Waiting for sign-in…").font(.caption).foregroundStyle(.secondary)
+                                        Button("Cancel") { activeTask?.cancel() }.buttonStyle(RoomControlStyle())
                                     } else {
                                         Button(app.needsOwnApp ? "Dev setup required" : "Connect") {
-                                            run { try await model.connectApp(app.slug) }
+                                            run {
+                                                connecting = app.slug
+                                                defer { connecting = "" }
+                                                try await model.connectApp(app.slug)
+                                            }
                                         }.buttonStyle(RoomControlStyle()).disabled(busy || app.needsOwnApp)
                                     }
                                 }.padding(.horizontal,14).padding(.vertical,9)

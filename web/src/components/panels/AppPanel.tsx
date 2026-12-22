@@ -18,9 +18,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function askAgent(appId: string, text: string): Promise<string> {
   const { runId } = await api.post<{ runId: string }>(`/pinned-apps/${appId}/ask`, { text });
   const until = Date.now() + 10 * 60_000;
+  let missed = 0;
   while (Date.now() < until) {
     await sleep(1500);
-    const r = await api.get<{ status: string; output?: string; error?: string }>(`/pinned-apps/${appId}/ask/${runId}`);
+    let r: { status: string; output?: string; error?: string };
+    // The agent works on while the connection is briefly gone.
+    try { r = await api.get(`/pinned-apps/${appId}/ask/${runId}`); missed = 0; }
+    catch (e) { if (e instanceof ApiError && e.status === 0 && ++missed <= 5) continue; throw e; }
     if (DONE.has(r.status)) {
       if (r.status === 'completed') return r.output ?? '';
       throw new Error(r.error || `The agent's turn ${r.status}.`);

@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// A small square status badge in the style of the staged action card.
@@ -23,7 +22,8 @@ struct ElicitationCardView: View {
     let chatId: String
     let seq: Int
     let card: Line.Body
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
+    @Environment(\.openURL) private var openURL
     @State private var text: [String: String] = [:]
     @State private var flags: [String: Bool] = [:]
     @State private var picks: [String: Set<String>] = [:]
@@ -46,13 +46,13 @@ struct ElicitationCardView: View {
             Text(card.message ?? "").textSelection(.enabled)
             if let tool = card.tool { Text("Asked while running \(tool). Your answer goes only to \(card.server ?? "that server").").font(.caption).foregroundStyle(.secondary) }
             if status == "pending" {
-                if card.mode == "url", let raw = card.url, let url = URL(string: raw) {
+                if card.mode == "url", let raw = card.url, let url = URL(string: raw), url.scheme?.lowercased() == "https" {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(url.host() ?? raw).font(.system(size: 13, weight: .semibold, design: .monospaced))
                         Text(raw).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                     }.padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04)).overlay { Rectangle().strokeBorder(Color.primary.opacity(0.14)) }
                     HStack(spacing: 8) {
-                        Button("Open " + (url.host() ?? "link")) { NSWorkspace.shared.open(url); send("accept") }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                        Button("Open " + (url.host() ?? "link")) { openURL(url) { opened in if opened { send("accept") } } }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
                         Button("Decline") { send("decline") }.buttonStyle(RoomControlStyle()).disabled(busy)
                     }
                 } else {
@@ -140,7 +140,7 @@ struct McpTaskCardView: View {
     let chatId: String
     let seq: Int
     let card: Line.Body
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var busy = false
     @State private var confirming = false
     @State private var localError = ""
@@ -202,7 +202,7 @@ struct InstructionsDraftCardView: View {
     let chatId: String
     let seq: Int
     let card: Line.Body
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var busy = false
     @State private var expanded = false
     @State private var localError = ""
@@ -223,9 +223,9 @@ struct InstructionsDraftCardView: View {
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04)).overlay { Rectangle().strokeBorder(Color.primary.opacity(0.14)) }
             if lines.count > 14 { Button(expanded ? "Show less" : "Show all \(lines.count) lines") { expanded.toggle() }.buttonStyle(.plain).foregroundStyle(.secondary) }
             if status == "pending" {
-                HStack(spacing: 8) {
+                FlowLayout(spacing: 8) {
                     Button("Apply") { act("apply") }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
-                    Button("Edit in Context") { model.requestedTab = "Context" }.buttonStyle(RoomControlStyle()).disabled(busy)
+                    Button("Edit in Context") { model.openChatTab("Context", from: chatId) }.buttonStyle(RoomControlStyle()).disabled(busy)
                     Button("Discard") { act("discard") }.buttonStyle(RoomControlStyle()).disabled(busy)
                 }
             }
@@ -247,16 +247,11 @@ struct SettingsChangeCardView: View {
     let chatId: String
     let seq: Int
     let card: Line.Body
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var busy = false
     @State private var localError = ""
 
     private var status: String { card.status ?? "pending" }
-    /// The web app's tab ids, mapped to the native Settings sections.
-    private var section: String {
-        ["permissions": "Permissions", "models": "Model Providers", "apps": "Connected apps", "mcp": "MCP Hub", "usage": "Usage", "account": "Account"][card.tab ?? ""] ?? "Permissions"
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -282,9 +277,9 @@ struct SettingsChangeCardView: View {
                     .font(.caption).foregroundStyle(amber)
             }
             if status == "pending" {
-                HStack(spacing: 8) {
+                FlowLayout(spacing: 8) {
                     Button("Apply") { act("apply") }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
-                    Button("Open in Settings") { model.settingsSection = section }.buttonStyle(RoomControlStyle()).disabled(busy)
+                    Button("Open in Settings") { model.openChatSettings(card.tab ?? "permissions") }.buttonStyle(RoomControlStyle()).disabled(busy)
                     Button("Discard") { act("discard") }.buttonStyle(RoomControlStyle()).disabled(busy)
                 }
             }

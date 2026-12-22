@@ -49,6 +49,8 @@ final class LiveMac: ObservableObject {
     private var lastActivity = Date()
     private var userSpeaking = false
     private var toolsRunning = 0
+    /// Counts starts, so what is left of a stopped session cannot touch the next one.
+    private var generation = 0
     private var agent: CompanionAgent?
     private var approval: CheckedContinuation<Bool, Never>?
     private var approvalKey: EventHotKeyRef?
@@ -83,6 +85,8 @@ final class LiveMac: ObservableObject {
             return
         }
         phase = .connecting
+        generation += 1
+        toolsRunning = 0
         agent = who
         lastActivity = Date()
         YourMacCompanion.shared.show(agent: who, at: nil, mood: .thinking, label: "starting live…")
@@ -90,10 +94,11 @@ final class LiveMac: ObservableObject {
     }
 
     private func run(_ model: Model) async {
+        let mine = generation
         do {
             let mac = YourMac.shared
             let s: Start = try await model.request("voice/live", ["agentId": mac.talkAgentId, "mac": ClientDeviceIdentity.name, "mode": mac.mode.rawValue])
-            guard phase == .connecting else { end(s, model); return }
+            guard phase == .connecting, generation == mine else { end(s, model); return }
             guard s.websocketUrl.scheme == "wss", let host = s.websocketUrl.host, VoiceCall.realtimeHosts.contains(host), s.sampleRate == 24000 else {
                 throw URLError(.badServerResponse)
             }
@@ -108,15 +113,16 @@ final class LiveMac: ObservableObject {
             try a.start { [weak self] data in Task { @MainActor in self?.sendAudio(data) } }
             // Have the first screen ready before the first sentence ends.
             prefetchScreen()
-            while phase != .off {
+            while phase != .off, generation == mine {
                 let message = try await sock.receive()
+                guard generation == mine else { return }
                 guard case .string(let text) = message,
                       let event = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
                       let type = event["type"] as? String else { continue }
                 handle(type, event)
             }
         } catch {
-            guard phase != .off else { return }
+            guard phase != .off, generation == mine else { return }
             let ns = error as NSError
             let message = ns.domain == "Kano" && ns.code == 404
                 ? "the mac running kano needs the latest update for live"
@@ -175,11 +181,12 @@ final class LiveMac: ObservableObject {
             let calls = (response?["output"] as? [[String: Any]] ?? []).filter { ($0["type"] as? String) == "function_call" }
             guard !calls.isEmpty else { return }
             toolsRunning += 1
-            let previous = toolChain
+            let previous = toolChain, mine = generation
             toolChain = Task {
                 await previous?.value
                 await self.runTools(calls, s)
-                self.toolsRunning -= 1
+                // Stopping has already set this to 0. Counting on from there left the next session deaf.
+                if self.phase != .off, self.generation == mine { self.toolsRunning -= 1 }
             }
         case "error":
             let err = event["error"] as? [String: Any]
@@ -196,9 +203,10 @@ final class LiveMac: ObservableObject {
     // MARK: Tools
 
     private func runTools(_ calls: [[String: Any]], _ s: Start) async {
+        let mine = generation
         var acted = false
         for call in calls {
-            guard phase == .live, let id = call["call_id"] as? String, seenCalls.insert(id).inserted, let name = call["name"] as? String else { continue }
+            guard phase == .live, generation == mine, let id = call["call_id"] as? String, seenCalls.insert(id).inserted, let name = call["name"] as? String else { continue }
             lastActivity = Date()
             let raw = Data((call["arguments"] as? String ?? "{}").utf8)
             let args = (try? JSONDecoder().decode([String: Value].self, from: raw)) ?? [:]
@@ -228,10 +236,10 @@ final class LiveMac: ObservableObject {
                     output = "Error: \(error.localizedDescription)"
                 }
             }
-            guard phase == .live else { return }
+            guard phase == .live, generation == mine else { return }
             try? await send(["type": "conversation.item.create", "item": ["type": "function_call_output", "call_id": id, "output": output]])
         }
-        guard phase == .live else { return }
+        guard phase == .live, generation == mine else { return }
         if acted || s.vision { await pushScreen(acted ? await settledScreen() : await freshScreen()) }
         try? await send(["type": "response.create"])
     }

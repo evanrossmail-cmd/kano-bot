@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - Model Providers (Settings -> Models & AI -> Model Providers)
 
@@ -59,7 +58,7 @@ struct ModelProviderOAuthStatusDTO: Decodable {
 }
 
 struct ModelProvidersView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var overview: ModelProvidersOverviewDTO?
     @State private var loading = false
     @State private var filter = "all"
@@ -127,7 +126,7 @@ struct ModelProvidersView: View {
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
                 }
 
-                HStack(spacing: 10) {
+                let filterSegments = ScrollView(.horizontal, showsIndicators: false) {
                     SquareSegments(
                         label: "Provider filter",
                         selection: $filter,
@@ -137,23 +136,34 @@ struct ModelProvidersView: View {
                             ("available", "Not linked (\(max(0, providers.count - connectedCount)))"),
                         ]
                     ).fixedSize(horizontal: true, vertical: false)
-                    Spacer()
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
-                        TextField("Filter providers or models…", text: $query)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12.5, design: .monospaced))
-                        if !query.isEmpty {
-                            Button { query = "" } label: {
-                                Image(systemName: "xmark").font(.system(size: 10)).foregroundStyle(.secondary)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .frame(width: 230)
-                    .background(Color.floating)
-                    .border(Color.primary.opacity(0.25))
                 }
+                let filterSearch = HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
+                    TextField("Filter providers or models…", text: $query)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5, design: .monospaced))
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark").font(.system(size: 10)).foregroundStyle(.secondary)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .background(Color.floating)
+                .border(Color.primary.opacity(0.25))
+
+                #if os(iOS)
+                VStack(alignment: .leading, spacing: 8) {
+                    filterSegments
+                    filterSearch.frame(maxWidth: .infinity)
+                }
+                #else
+                HStack(spacing: 10) {
+                    filterSegments
+                    Spacer()
+                    filterSearch.frame(width: 230)
+                }
+                #endif
 
                 if addingCustom, let ov = overview {
                     VStack(alignment: .leading, spacing: 10) {
@@ -216,7 +226,7 @@ struct ModelProvidersView: View {
                             ForEach(connected) { entry in
                                 ModelProviderRow(entry: entry, agents: agents) { updated in
                                     overview = updated
-                                    Task { await model.connect() }
+                                    Task { await model.syncWorkspace() }
                                 } onRefresh: {
                                     Task { await load(refresh: true) }
                                 }
@@ -230,7 +240,7 @@ struct ModelProvidersView: View {
                             ForEach(available) { entry in
                                 ModelProviderRow(entry: entry, agents: agents) { updated in
                                     overview = updated
-                                    Task { await model.connect() }
+                                    Task { await model.syncWorkspace() }
                                 } onRefresh: {
                                     Task { await load(refresh: true) }
                                 }
@@ -258,7 +268,7 @@ struct FallbackModelDTO: Decodable {
 }
 
 private struct FallbackModelCard: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     let providers: [ModelProviderEntryDTO]
     @State private var enabled = true
     @State private var providerSlug = "auto"
@@ -351,7 +361,7 @@ private struct ModelProviderRow: View {
     let onOverview: (ModelProvidersOverviewDTO) -> Void
     let onRefresh: () -> Void
 
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var editingKey = false
     @State private var keyValue = ""
     @State private var scope = "shared"
@@ -458,7 +468,7 @@ private struct ModelProviderRow: View {
                     }
                     if let urlStr = entry.docsUrl, let url = URL(string: urlStr) {
                         Button(entry.oauthSupported ? "Account" : "Get key") {
-                            NSWorkspace.shared.open(url)
+                            openExternalURL(url)
                         }
                         .buttonStyle(RoomControlStyle())
                     }
@@ -508,8 +518,7 @@ private struct ModelProviderRow: View {
                                     .border(Color.primary.opacity(0.28))
                                     .textSelection(.enabled)
                                 Button(copiedCode ? "Copied" : "Copy code") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(code, forType: .string)
+                                    copyChatText(code)
                                     copiedCode = true
                                     Task { try? await Task.sleep(for: .seconds(2)); copiedCode = false }
                                 }
@@ -518,7 +527,7 @@ private struct ModelProviderRow: View {
                         }
                         HStack(spacing: 8) {
                             if let urlStr = f.verificationUrl, let url = URL(string: urlStr) {
-                                Button("Open sign-in page") { NSWorkspace.shared.open(url) }
+                                Button("Open sign-in page") { openExternalURL(url) }
                                     .buttonStyle(RoomControlStyle(primary: true))
                             }
                             Button("Cancel") { cancelOAuth() }

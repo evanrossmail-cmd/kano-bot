@@ -15,10 +15,21 @@ struct NativeDocumentTab: View {
     @State private var busy = false
     @State private var remove = false
     @State private var revision = 0
+    @State private var conflict = false
     var path:String { "documents/" + id }
+    private var draft:DocumentDraft? { mode == "Edit" ? DocumentDraft(title:title,content:content,base:base) : nil }
     func action(_ perform:@escaping () async throws -> Void) {
         busy = true
-        Task { defer { busy = false }; do { try await perform(); error = "" } catch { self.error = error.localizedDescription } }
+        Task { defer { busy = false }; do { try await perform(); error = ""; conflict = false } catch { self.error = error.localizedDescription; conflict = (error as NSError).code == 409 } }
+    }
+    /// `overNewer` puts this text on top of a version somebody else saved in the meantime; both stay in the history.
+    private func save(overNewer:Bool = false) {
+        action {
+            var onto = base
+            if overNewer { let latest:Value = try await model.request(path); onto = Int(latest["version"].display) ?? base }
+            let _:Receipt = try await model.request(path,["title":title,"content":content,"baseVersion":onto],method:"PUT")
+            mode = "Read"; version = nil; revision += 1
+        }
     }
     @ViewBuilder func documentBody(_ row:Value) -> some View {
         let source = row.string("content")
@@ -51,12 +62,9 @@ struct NativeDocumentTab: View {
                     TextField("Title",text:$title).textFieldStyle(DetailField())
                     TextEditor(text:$content).scrollContentBackground(.hidden).padding(8).background(Color.floating).border(Color.primary.opacity(0.22))
                     HStack {
-                        Button("Cancel") { mode = "Read" }.buttonStyle(RoomControlStyle())
+                        Button("Cancel") { mode = "Read"; error = ""; conflict = false }.buttonStyle(RoomControlStyle())
                         Spacer()
-                        Button("Save as a new version") { action {
-                            let _:Receipt = try await model.request(path,["title":title,"content":content,"baseVersion":base],method:"PUT")
-                            mode = "Read"; version = nil; revision += 1
-                        } }.buttonStyle(RoomControlStyle(primary:true)).disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        Button("Save as a new version") { save() }.buttonStyle(RoomControlStyle(primary:true)).disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }
                 } else {
                     if document["version"].display != document["shownVersion"].display {
@@ -69,7 +77,7 @@ struct NativeDocumentTab: View {
                         }
                     } else {
                         Button("Edit") {
-                            title = document.string("title"); content = document.string("content"); base = Int(document["version"].display) ?? 0; mode = "Edit"
+                            title = document.string("title"); content = document.string("content"); base = Int(document["version"].display) ?? 0; error = ""; conflict = false; mode = "Edit"
                         }
                     }
                     documentBody(document)
@@ -77,17 +85,26 @@ struct NativeDocumentTab: View {
             } else if error.isEmpty { ProgressView() }
             if !error.isEmpty {
                 Text(error).textSelection(.enabled)
-                HStack { Button("Reload document") { mode = "Read"; version = nil; revision += 1 }; Button("Close") { onClose() } }
+                if mode != "Edit" {
+                    HStack { Button("Reload document") { mode = "Read"; version = nil; revision += 1 }; Button("Close") { onClose() } }
+                } else if conflict {
+                    Text("Your text is still here. Both versions stay in the history, whichever you choose.").font(.caption).foregroundStyle(.secondary)
+                    HStack { Button("Keep mine as the newest") { save(overNewer:true) }; Button("Load the newer one") { mode = "Read"; version = nil; conflict = false; revision += 1 } }
+                }
             }
         }.disabled(busy)
         .confirmationDialog("Delete this document?",isPresented:$remove) {
             Button("Delete",role:.destructive) { action { let _:Receipt = try await model.request(path,method:"DELETE"); onClose() } }
         } message:{ Text("You can restore it in Settings → History.") }
+        .onChange(of:draft) { _,now in DocumentDraft.unsaved[id] = now }
         .task(id:"\(id)-\(version ?? 0)-\(revision)") {
             do {
                 let data:Value = try await model.request(path + (version.map { "?version=" + String($0) } ?? ""))
                 try Task.checkCancellation()
                 document = data; error = ""; if version == nil { onTitle(data.string("title")) }
+                if mode != "Edit", version == nil, let kept = DocumentDraft.unsaved[id] {
+                    title = kept.title; content = kept.content; base = kept.base; mode = "Edit"
+                }
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }

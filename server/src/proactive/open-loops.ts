@@ -142,7 +142,8 @@ export function upsertOpenLoop(input: {
   const byKey = db.prepare('SELECT * FROM open_loops WHERE dedupe_key=?').get(dedupeKey) as any;
   if (byKey) {
     // If already open/snoozed, refresh detail/dueAt; if previously dismissed/done, only reopen if explicitly manual or new due date in future
-    const shouldKeepClosed = (byKey.status === 'done' || byKey.status === 'dismissed') && sourceKind !== 'manual';
+    const newDeadline = input.dueAt != null && input.dueAt > ts && (byKey.due_at == null || input.dueAt > Number(byKey.due_at));
+    const shouldKeepClosed = (byKey.status === 'done' || byKey.status === 'dismissed') && sourceKind !== 'manual' && !newDeadline;
     if (shouldKeepClosed) return rowToLoop(byKey);
     db.prepare(`
       UPDATE open_loops
@@ -197,6 +198,56 @@ export function resolveOpenLoop(
     .run(status, snoozedUntil, detail, ts, id);
   hub.emit({ type: 'changed', what: 'proactive' });
   return getOpenLoop(id);
+}
+
+const REMINDER_DONE = 'Completed in Reminders.';
+
+/**
+ * Keep the loops that came from Apple Reminders in step with it: what is due soon is tracked, a moved deadline moves,
+ * and what is ticked off there is done here. `whole` says that every open reminder is in the list, so a missing one is finished.
+ */
+export function syncReminderLoops(
+  reminders: Array<{ list?: string; title: string; completed?: boolean; due?: string | null; notes?: string }>,
+  opts: { whole: boolean; nowMs?: number; horizonMs?: number },
+): number {
+  const ts = opts.nowMs ?? now();
+  const horizon = ts + (opts.horizonMs ?? 48 * 3600_000);
+  const present = new Set<string>();
+  let synced = 0;
+  for (const r of reminders) {
+    const title = r.title?.trim();
+    if (r.completed || !title) continue;
+    const dedupeKey = `rem:${(r.list || '').toLowerCase()}:${title.toLowerCase().slice(0, 80)}`;
+    const parsed = r.due ? Date.parse(r.due) : NaN;
+    const dueAt = Number.isFinite(parsed) ? parsed : null;
+    const again = present.has(dedupeKey); // two reminders with one name share a loop, which follows the first
+    present.add(dedupeKey);
+    const known = db.prepare("SELECT * FROM open_loops WHERE dedupe_key=? AND source_kind='reminder'").get(dedupeKey) as any;
+    if (dueAt == null || dueAt > horizon) {
+      if (known && !again && ['open', 'snoozed'].includes(known.status) && known.due_at !== dueAt) {
+        db.prepare('UPDATE open_loops SET due_at=?, updated_at=? WHERE id=?').run(dueAt, ts, known.id);
+      }
+      continue;
+    }
+    // Ticked off by mistake and then put back.
+    if (known?.status === 'done' && String(known.detail).endsWith(REMINDER_DONE)) resolveOpenLoop(known.id, 'open');
+    upsertOpenLoop({
+      kind: 'deadline',
+      title,
+      detail: r.notes ? `[Reminders/${r.list || 'Default'}] ${r.notes}` : `[Reminders/${r.list || 'Default'}]`,
+      sourceKind: 'reminder',
+      sourceRef: `${r.list || ''}:${title}`,
+      dueAt,
+      dedupeKey,
+    });
+    synced++;
+  }
+  if (opts.whole) {
+    for (const l of db.prepare("SELECT id, dedupe_key FROM open_loops WHERE source_kind='reminder' AND status IN ('open','snoozed')").all() as any[]) {
+      if (!present.has(l.dedupe_key)) resolveOpenLoop(l.id, 'done', { note: REMINDER_DONE });
+    }
+  }
+  return synced;
 }
 
 export function markLoopNudged(id: string, ts = now()) {
@@ -262,7 +313,7 @@ export function parseDueHint(text: string, refMs = now()): number | null {
   let hour = 17;
   let minute = 0;
   let hasExplicitTime = false;
-  const tm = lower.match(/\b(?:at|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+  const tm = lower.match(/\b(?:at|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/) ?? lower.match(/\b(?:at|by)\s+(\d{1,2}):(\d{2})\b/);
   if (tm) {
     let h = Number(tm[1]);
     const m = Number(tm[2] ?? 0);
@@ -291,9 +342,9 @@ export function parseDueHint(text: string, refMs = now()): number | null {
 
   if (/\b(?:eow|end of (?:the )?week|this week)\b/.test(lower)) {
     const d = new Date(ref);
-    const diff = (5 - d.getDay() + 7) % 7 || 7;
-    d.setDate(d.getDate() + diff);
+    d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7));
     d.setHours(17, 0, 0, 0);
+    if (d.getTime() <= refMs) d.setDate(d.getDate() + 7);
     return d.getTime();
   }
 
@@ -357,11 +408,12 @@ function tokenSet(text: string): Set<string> {
   );
 }
 
+/** One word in common says little unless it is the only word there is: "finished lunch with the team" is not "Book the team offsite". */
 function overlapScore(a: Set<string>, b: Set<string>): number {
-  if (!a.size || !b.size) return 0;
   let hits = 0;
   for (const t of a) if (b.has(t)) hits++;
-  return hits / Math.min(a.size, b.size);
+  const least = Math.min(a.size, b.size);
+  return hits >= 2 || hits === least ? hits / (least || 1) : 0;
 }
 
 /**
@@ -405,11 +457,14 @@ export function extractOpenLoopsFromTurn(params: {
         for (const loop of active) {
           if (loop.status === 'done' || loop.status === 'dismissed') continue;
           const lTokens = tokenSet(`${loop.title} ${loop.counterparty}`);
-          const cpMatch = loop.counterparty && phrase.toLowerCase().includes(loop.counterparty.toLowerCase());
-          const score = overlapScore(pTokens, lTokens);
-          if (score >= 0.5 || (cpMatch && score >= 0.25)) {
+          // The same person, and either nothing else is said or something else matches too.
+          const cpTokens = tokenSet(loop.counterparty);
+          const rest = [...pTokens].filter((t) => !cpTokens.has(t));
+          const cpMatch = loop.counterparty && phrase.toLowerCase().includes(loop.counterparty.toLowerCase())
+            && (!rest.length || rest.some((t) => lTokens.has(t)));
+          if (cpMatch || overlapScore(pTokens, lTokens) >= 0.5) {
             const done = resolveOpenLoop(loop.id, 'done', { note: `Auto-resolved from chat: "${phrase.slice(0, 120)}"` });
-            if (done) resolved.push(done);
+            if (done) { resolved.push(done); loop.status = 'done'; }
           }
         }
       }

@@ -1,5 +1,14 @@
 import SwiftUI
 import Observation
+import UserNotifications
+
+typealias ChatStore = WorkspaceStore
+
+/// Shared chat views read the phone's observed store here. The Mac target uses its EnvironmentObject.
+@propertyWrapper struct ChatModel: DynamicProperty {
+    @Environment(WorkspaceStore.self) private var store
+    var wrappedValue: WorkspaceStore { store }
+}
 
 // Property-level observation keeps draft edits and streaming tokens out of
 // the sidebar and other parts of the workspace that don't display them.
@@ -15,11 +24,14 @@ final class WorkspaceStore {
     private(set) var moreHistory = false
     private(set) var chatError: String?
     private(set) var offline = false
+    var online: Bool { !offline }
     private(set) var busyChats = Set<String>()
     private(set) var resolving = Set<String>()
     var drafts: [String: Draft] = [:]
     var message = ""
     var destination: String?
+    var searchChat: String?
+    var searchSequence: Int?
     var banner: Workspace.Notice?
     var room: WorkspaceRoom?
     var page: PhonePage?
@@ -28,17 +40,156 @@ final class WorkspaceStore {
     var sidebarRequests = 0
     var appsTick = 0
     var contextTick = 0
+    var requestedTab: String?
+    var roomItem: String?
+    var slashTick = 0
+    var brainTick = 0
+    var deviceTick = 0
+    var mcpTick = 0
+    var playbookTick = 0
+    /// Goals, routines, watchers, experiments, tasks or the feed changed, perhaps by an agent.
+    var workTick = 0
+    var voiceActivity: [String: String] = [:]
 
-    func showChat(_ id: String) {
+    var base: URL { api?.base ?? URL(string: "https://localhost/api/")! }
+    /// Signed in to the server, for files a shared view loads itself.
+    var fileSession: URLSession { api?.session ?? .shared }
+    var error: String {
+        get { message }
+        set { message = newValue }
+    }
+    var requestedItem: String? {
+        get { roomItem }
+        set { roomItem = newValue }
+    }
+    func scheduleBootstrapRefresh() { scheduleRefresh() }
+    var uiTheme: String { workspace?.ui?.theme ?? "" }
+    nonisolated static let supportsLocalMacSettings = false
+    var localMacSettingsView: AnyView? { nil }
+    func openQuickBar() {}
+    func notificationAuthorizationLabel() async -> String {
+        #if os(iOS)
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: return "Allowed"
+        case .denied: return "Blocked in Settings"
+        case .notDetermined: return "Not requested"
+        @unknown default: return "Unknown"
+        }
+        #else
+        return "Not requested"
+        #endif
+    }
+    func requestNotificationPermission() async -> String {
+        #if os(iOS)
+        do {
+            let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            if granted {
+                await KanoNotificationManager.shared.requestPermissionAndRegister()
+                return "Notifications enabled."
+            }
+            return "Notifications are turned off in iOS Settings."
+        } catch {
+            return error.localizedDescription
+        }
+        #else
+        return "Notifications are configured on iPhone."
+        #endif
+    }
+    func setNotificationSoundEnabled(_ enabled: Bool) { KanoNotificationManager.shared.setSoundEnabled(enabled) }
+    func openConversation(_ chatId: String, sequence: Int? = nil) { showChat(chatId, sequence: sequence) }
+    func signOutAccount() async { await signOut() }
+    func linkGoogleAccount(passphrase: String) async throws {
+        #if os(iOS)
+        guard let api else { throw URLError(.notConnectedToInternet) }
+        struct Start: Decodable { let url: URL }
+        let start: Start = try await request("signin/google/link", ["passphrase": passphrase, "desktop": true])
+        try await PhoneSignIn().link(start.url, api: api)
+        #else
+        throw URLError(.unsupportedURL)
+        #endif
+    }
+    func requestData(_ path: String, _ body: [String: Any]) async throws -> Data {
+        guard let api else { throw CancellationError() }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true).map {
+            String($0).removingPercentEncoding ?? String($0)
+        }
+        let data = try await api.post(parts, body.mapValues { Value(foundation: $0) }, method: "POST")
+        guard api === self.api else { throw CancellationError() }
+        return data
+    }
+
+    /// Adapt the shared native views' requests to the phone's private session and URL validation.
+    func request<T: Decodable>(_ path: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> T {
+        guard let api else { throw CancellationError() }
+        let rawPath: String
+        let query: [URLQueryItem]
+        if let qIndex = path.firstIndex(of: "?") {
+            rawPath = String(path[..<qIndex])
+            // Parsing (unlike assigning percentEncodedQuery) tolerates characters a caller left unescaped.
+            query = URLComponents(string: String(path[qIndex...]))?.queryItems ?? []
+        } else {
+            rawPath = path
+            query = []
+        }
+        let parts = rawPath.split(separator: "/", omittingEmptySubsequences: true).map {
+            String($0).removingPercentEncoding ?? String($0)
+        }
+        let response: T
+        if let body {
+            response = try await api.send(parts, body.mapValues { Value(foundation: $0) }, method: method ?? "POST", query: query)
+        } else if let method, method.uppercased() != "GET" {
+            response = try await api.send(parts, [:], method: method, query: query)
+        } else {
+            response = try await api.get(parts, query: query)
+        }
+        guard api === self.api else { throw CancellationError() }
+        return response
+    }
+
+
+    func openChatTab(_ tab: String, from id: String) {
+        guard chatID == id || workspaceOpen else { return }
+        requestedTab = tab
+        workspaceOpen = true
+    }
+
+    func openChatRoom(_ section: String, item: String? = nil) {
+        guard let next = WorkspaceRoom.allCases.first(where: { $0.id == section.lowercased() }) else { return }
+        showRoom(next)
+        roomItem = item
+    }
+
+    func openChatSettings(_ tab: String) { page = PhonePage("settings", tab: tab) }
+    var useVoiceProcessing: Bool { true }
+    func refreshChatActions() { scheduleRefresh() }
+    func downloadChatFile(_ file: FileAttachment) async throws -> Data {
+        guard let api else { throw CancellationError() }
+        let data = try await api.download(file)
+        guard api === self.api else { throw CancellationError() }
+        return data
+    }
+
+    func showChat(_ id: String, sequence: Int? = nil) {
         page = nil
         room = nil
+        requestedTab = nil
         workspaceOpen = false
+        if let sequence {
+            searchChat = id
+            searchSequence = sequence
+        } else if searchChat != id {
+            searchChat = nil
+            searchSequence = nil
+        }
         destination = id
     }
 
     func showRoom(_ next: WorkspaceRoom) {
         page = nil
         workspaceOpen = false
+        requestedTab = nil
+        roomItem = nil
         room = next
     }
 
@@ -52,6 +203,7 @@ final class WorkspaceStore {
     func mood(_ agent: Workspace.Agent) -> String {
         if offline || ["needs_model", "provisioning"].contains(agent.status) { return "offline" }
         if agent.status == "error" { return "error" }
+        if let voice = voiceActivity[agent.id] { return voice }
         let active = (workspace?.live ?? []).filter { $0.agentId == agent.id }
         if active.contains(where: { $0.state == "waiting" }) { return "waiting" }
         if let run = active.first(where: { $0.state == "running" }) {
@@ -163,8 +315,13 @@ final class WorkspaceStore {
         googleAvailable = false
         workspace = nil
         destination = nil
+        searchChat = nil
+        searchSequence = nil
         banner = nil
         room = nil
+        requestedTab = nil
+        roomItem = nil
+        voiceActivity.removeAll()
         page = nil
         workspaceOpen = false
         offline = false
@@ -198,8 +355,17 @@ final class WorkspaceStore {
         guard let api else { return }
         do {
             try await refresh(api)
-            if let chatID { try await reloadChat(chatID, client: api) }
+            if let id = chatID {
+                do { try await reloadChat(id, client: api) }
+                catch let error as ServerError where error.status == 404 {
+                    if destination == id { destination = nil }
+                }
+            }
         } catch { if api === self.api { report(error) } }
+    }
+
+    func syncWorkspace() async {
+        await sync()
     }
 
     func scheduleRefresh() {
@@ -261,17 +427,42 @@ final class WorkspaceStore {
         }
     }
 
-    func loadEarlier() async {
+    func loadEarlier(limit: Int? = nil) async {
         guard let api, let id = chatID, let first = rows.first, moreHistory, !loadingHistory else { return }
         let version = chatVersion
         loadingHistory = true
         defer { if version == chatVersion { loadingHistory = false } }
         do {
-            let older: [Row] = try await api.get("chats", id, "rows", query: [.init(name: "before", value: String(first.seq))])
+            var params = [URLQueryItem(name: "before", value: String(first.seq))]
+            if let limit { params.append(URLQueryItem(name: "limit", value: String(limit))) }
+            let older: [Row] = try await api.get("chats", id, "rows", query: params)
             guard version == chatVersion else { return }
             moreHistory = (older.first?.seq ?? 1) > 1
             transcript.merge(older)
         } catch { if version == chatVersion { report(error) } }
+    }
+
+    func ensureSequenceLoaded(_ seq: Int, in id: String) async {
+        guard let api, chatID == id else { return }
+        let version = chatVersion
+        while !Task.isCancelled, version == chatVersion, chatID == id,
+              let begin = rows.first?.seq, begin > seq {
+            do {
+                let page: [Row] = try await api.get("chats", id, "rows", query: [
+                    .init(name: "before", value: String(begin)),
+                    .init(name: "limit", value: "500")
+                ])
+                try Task.checkCancellation()
+                guard version == chatVersion, chatID == id, !page.isEmpty else { break }
+                let older = page.filter { $0.seq < begin }
+                guard !older.isEmpty else { break }
+                moreHistory = (older.first?.seq ?? 1) > 1
+                transcript.merge(older)
+            } catch {
+                if version == chatVersion { report(error) }
+                break
+            }
+        }
     }
 
     func watch() async {
@@ -294,10 +485,11 @@ final class WorkspaceStore {
                         self.offline = false
                         backoff = 1
                     case .notice(let notice):
+                        // Nothing to announce about the chat already on screen.
                         if !notice.read && (notice.chatId == nil || notice.chatId != self.chatID) {
                             self.banner = notice
+                            KanoNotificationManager.shared.deliver(notice)
                         }
-                        KanoNotificationManager.shared.deliver(notice)
                         self.scheduleRefresh()
                     case .queue(let id, let items):
                         if id == self.chatID { self.queue = items }
@@ -307,7 +499,8 @@ final class WorkspaceStore {
                     case .chat(let chat):
                         self.workspace?.update(chat)
                         if chat.id == self.chatID && chat.unread > 0 {
-                            try await client.post(["chats", chat.id, "read"])
+                            // Not awaited: a slow or failed receipt must not hold up or end the stream.
+                            Task { try? await client.post(["chats", chat.id, "read"]) }
                         }
                     case .activity(let activity):
                         self.workspace?.live.removeAll { $0.chatId == activity.chatId && $0.agentId == activity.agentId }
@@ -317,7 +510,17 @@ final class WorkspaceStore {
                     case .changed(let what):
                         switch what {
                         case "apps": self.appsTick += 1
-                        case "context", "skills", "memory", "mcp_hub": self.contextTick += 1
+                        case "context", "skills": self.contextTick += 1
+                        case "mcp_hub":
+                            self.contextTick += 1
+                            self.mcpTick += 1
+                        case "devices": self.deviceTick += 1
+                        case "playbooks": self.playbookTick += 1
+                        case "memory", "brain", "vault":
+                            self.brainTick += 1
+                            if what == "memory" { self.contextTick += 1 }
+                        case "slash": self.slashTick += 1
+                        case "goals", "tasks", "routines", "watchers", "experiments", "feed": self.workTick += 1
                         case "notifications", "rules", "autonomy", "orchestrator": self.scheduleRefresh()
                         default: break
                         }
@@ -441,6 +644,69 @@ final class WorkspaceStore {
         }
     }
 
+    func sendDirect(_ text: String, to id: String) async {
+        guard let api, busyChats.insert(id).inserted else { return }
+        defer { if api === self.api { busyChats.remove(id) } }
+        do {
+            try await api.post(["chats", id, "messages"], ["text": .string(text), "attachmentIds": .array([])])
+        } catch {
+            if api === self.api { report(error) }
+            return
+        }
+        guard api === self.api, chatID == id else { return }
+        do { try await reloadChat(id, client: api) }
+        catch {
+            guard api === self.api, chatID == id else { return }
+            if (error as? ServerError)?.status == 401 { report(error) }
+            else { message = "Message sent. Couldn’t refresh the conversation yet." }
+        }
+    }
+
+    func runQueuedPrompt(_ item: QueuedPrompt, in id: String) async {
+        do {
+            let res: QueueListResponse = try await request("chats/\(id)/queue/\(item.id)/run", [:])
+            if chatID == id { queue = res.items }
+        } catch { report(error) }
+    }
+
+    func removeQueuedPrompt(_ item: QueuedPrompt, in id: String) async {
+        do {
+            let res: QueueListResponse = try await request("chats/\(id)/queue/\(item.id)", nil, method: "DELETE")
+            if chatID == id { queue = res.items }
+        } catch { report(error) }
+    }
+
+    func editQueuedPrompt(_ item: QueuedPrompt, in id: String) async {
+        do {
+            let res: QueueListResponse = try await request("chats/\(id)/queue/\(item.id)", nil, method: "DELETE")
+            if chatID == id { queue = res.items }
+            var next = drafts[id] ?? Draft()
+            if next.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                next.text = item.text
+            } else {
+                next.text = item.text + "\n" + next.text
+            }
+            for file in item.attachments where !next.attachments.contains(where: { $0.id == file.id }) {
+                if next.attachments.count < 8 { next.attachments.append(file) }
+            }
+            drafts[id] = next
+        } catch { report(error) }
+    }
+
+    func runAllQueuedPrompts(in id: String) async {
+        do {
+            let res: QueueListResponse = try await request("chats/\(id)/queue/run", [:])
+            if chatID == id { queue = res.items }
+        } catch { report(error) }
+    }
+
+    func clearQueuedPrompts(in id: String) async {
+        do {
+            let _: Receipt = try await request("chats/\(id)/queue", nil, method: "DELETE")
+            if chatID == id { queue = [] }
+        } catch { report(error) }
+    }
+
     func stop(_ id: String) async {
         guard let api else { return }
         do {
@@ -453,18 +719,22 @@ final class WorkspaceStore {
         await decide(id, choice: allow ? "once" : "deny")
     }
 
-    func decide(_ id: String, choice: String) async {
+    func submitApproval(_ id: String, choice: String) async throws {
         guard let api, resolving.insert(id).inserted else { return }
         defer { if api === self.api { resolving.remove(id) } }
         do {
             try await api.post(["approvals", id], ["choice": .string(choice)])
-            guard api === self.api else { return }
+            guard api === self.api else { throw CancellationError() }
             workspace?.pendingApprovals.removeAll { $0.id == id }
         } catch {
-            guard api === self.api else { return }
-            report(error)
-            await sync()
+            if api === self.api { await sync() }
+            throw error
         }
+    }
+
+    func decide(_ id: String, choice: String) async {
+        do { try await submitApproval(id, choice: choice) }
+        catch { report(error) }
     }
 
     func answer(_ seq: Int, in id: String, with answer: Value) async {

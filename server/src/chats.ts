@@ -210,14 +210,15 @@ function indexableText(body: RowBody): string | null {
   return null;
 }
 
-function indexRow(chatId: string, seq: number, body: RowBody, isNew = false) {
+/**
+ * Keeps the search index in step with a row. The index can only be searched by its text, so taking an
+ * entry out by chat and position reads the whole of it: that is done only when the text really changed.
+ */
+function indexRow(chatId: string, seq: number, body: RowBody, before: RowBody | null) {
   const text = indexableText(body);
-  if (isNew) {
-    if (text) db.prepare('INSERT INTO rows_fts(text, chat_id, seq) VALUES (?,?,?)').run(text, chatId, seq);
-    return;
-  }
-  if (body.type !== 'message' && body.type !== 'card') return;
-  db.prepare('DELETE FROM rows_fts WHERE chat_id=? AND seq=?').run(chatId, seq);
+  const indexed = before ? indexableText(before) : null;
+  if (text === indexed) return;
+  if (indexed) db.prepare('DELETE FROM rows_fts WHERE chat_id=? AND seq=?').run(chatId, seq);
   if (text) db.prepare('INSERT INTO rows_fts(text, chat_id, seq) VALUES (?,?,?)').run(text, chatId, seq);
 }
 
@@ -233,7 +234,7 @@ export function appendRow(chatId: string, kind: RowKind, body: RowBody, opts: { 
     const seq = c.next_seq - 1;
     const rev = c.rev;
     db.prepare('INSERT INTO rows(chat_id,seq,updated_seq,kind,body,created_at) VALUES (?,?,?,?,?,?)').run(chatId, seq, rev, kind, JSON.stringify(body), t);
-    indexRow(chatId, seq, body, true);
+    indexRow(chatId, seq, body, null);
     return { chatId, seq, updatedSeq: rev, kind, body, createdAt: t } as Row;
   });
   const row = tx();
@@ -245,11 +246,11 @@ export function appendRow(chatId: string, kind: RowKind, body: RowBody, opts: { 
 /** Rewrite a row (streaming text, card status, reactions). `quiet` skips indexing while a message streams. */
 export function updateRow(chatId: string, seq: number, body: RowBody, quiet = false): Row | null {
   const tx = db.transaction(() => {
-    const existing = db.prepare('SELECT kind, created_at FROM rows WHERE chat_id=? AND seq=?').get(chatId, seq) as { kind: RowKind; created_at: number } | undefined;
+    const existing = db.prepare('SELECT kind, body, created_at FROM rows WHERE chat_id=? AND seq=?').get(chatId, seq) as { kind: RowKind; body: string; created_at: number } | undefined;
     if (!existing) return null;
     const rev = bumpRev(chatId);
     db.prepare('UPDATE rows SET body=?, updated_seq=? WHERE chat_id=? AND seq=?').run(JSON.stringify(body), rev, chatId, seq);
-    if (!quiet) indexRow(chatId, seq, body, false);
+    if (!quiet) indexRow(chatId, seq, body, JSON.parse(existing.body) as RowBody);
     return { chatId, seq, updatedSeq: rev, kind: existing.kind, body, createdAt: existing.created_at } as Row;
   });
   const row = tx();

@@ -11,7 +11,7 @@ import { hostCapacity, localProvider } from '../computers/local.js';
 import { orgoProvider } from '../computers/orgo-provider.js';
 import { config, paths } from '../config.js';
 import { beginConnect, resumeConnectedCard, featuredApps, recheckToolkit, settleAttempt } from '../connect.js';
-import { catalog, connectedToolkits, disconnect, emailRoute, grantsFor, listConnections, readTestOutbox, setGrants, NotConfigured } from '../connections.js';
+import { activeToolkits, catalog, disconnect, emailRoute, grantsFor, listConnections, readTestOutbox, setGrants, NotConfigured } from '../connections.js';
 import { requestOrigin } from '../identity.js';
 import { db, getSetting, setSetting } from '../db.js';
 import { hermes, hermesInstalled, hermesPin, hermesVersion } from '../hermes/cli.js';
@@ -25,6 +25,7 @@ import { hub } from '../lib/hub.js';
 import { keychain } from '../lib/keychain.js';
 import { log } from '../lib/log.js';
 import { addFact, forgetFact, getFact, honchoHealth, listFacts, memoryStatus, reconcileAgentFiles, renderAllFiles, setHonchoEnabled, syncHoncho, updateFact, writeHonchoConfig } from '../memory.js';
+import { retainMemory } from '../memory/orchestrator.js';
 import { containsSecret } from '../memory/scrub.js';
 import {
   assignProviderModel,
@@ -104,6 +105,11 @@ settingsApi.post('/memory', async (c) => {
   const scope = b.scope === 'agent' || b.scope === 'project' ? b.scope : 'shared';
   if (scope !== 'shared' && !getAgent(str(b.agentId, 40))) return bad(c, 'A private fact needs the agent it belongs to.');
   const fact = addFact({ text, scope, agentId: scope === 'shared' ? null : b.agentId, projectId: b.projectId ? str(b.projectId, 40) : null, basis: 'stated', source: { kind: 'owner' } }, OWNER);
+  // Also in the Second Brain, where recall and the memory list look.
+  await retainMemory({
+    content: fact.text, scope: scope === 'shared' ? 'global' : scope === 'project' && fact.projectId ? 'project' : 'agent',
+    agentId: fact.agentId, projectId: fact.projectId, epistemicType: 'user_explicit', source: { kind: 'owner' },
+  }, { kind: 'owner' }).catch((e: any) => log.warn('memory', `Second Brain copy: ${e?.message ?? e}`));
   renderAllFiles(); // the agents' memory files reflect the owner's change before this request returns
   return c.json(getFact(fact.id) ?? fact, 201);
 });
@@ -212,10 +218,12 @@ settingsApi.get('/apps', async (c) => {
   const configured = await integrationConfigured('composio');
   if (!configured) return c.json({ configured: false, connections: [], catalog: [], featured: [], error: null, emailRoute: await emailRoute() });
   try {
-    const [connections, cat, connected] = [await listConnections(), await catalog(), await connectedToolkits()];
+    const cat = await catalog();
+    const connections = await listConnections();
+    const connected = activeToolkits(connections);
     const q = (c.req.query('q') ?? '').toLowerCase();
     const list = cat.filter((t) => !q || t.name.toLowerCase().includes(q) || t.slug.includes(q)).slice(0, 120).map((t) => ({ ...t, connected: connected.has(t.slug) }));
-    return c.json({ configured: true, connections, catalog: list, featured: await featuredApps(connected), error: null, emailRoute: await emailRoute() });
+    return c.json({ configured: true, connections, catalog: list, featured: await featuredApps(connected), error: null, emailRoute: await emailRoute(connected) });
   } catch (e: any) { return c.json({ configured: true, connections: [], catalog: [], featured: [], error: String(e?.message ?? e), emailRoute: await emailRoute() }); }
 });
 /** Start connecting an app. From a chat card, `chatId` and `seq` say which card; the agent that asked is read from the card, not from the request. */
@@ -587,7 +595,10 @@ settingsApi.post('/runtime/existing-hermes/import', async (c) => {
       const norm = entry.replace(/\s+/g, ' ').trim().toLowerCase();
       if (existing.has(norm)) continue;
       existing.add(norm);
-      addFact({ text: entry.slice(0, 600), scope: 'shared', agentId: null, basis: 'inferred', source: { kind: 'import', quote: `~/.hermes/memories/${f}` } }, OWNER);
+      const fact = addFact({ text: entry.slice(0, 600), scope: 'shared', agentId: null, basis: 'inferred', source: { kind: 'import', quote: `~/.hermes/memories/${f}` } }, OWNER);
+      // Also in the Second Brain, where recall and the memory list look.
+      await retainMemory({ content: fact.text, scope: 'global', epistemicType: 'inferred', source: { kind: 'import' } }, { kind: 'owner' })
+        .catch((e: any) => log.warn('memory', `Second Brain copy: ${e?.message ?? e}`));
       imported++;
     }
   }
@@ -657,12 +668,14 @@ settingsApi.put('/curator/:id/config', async (c) => {
     ...(typeof b.backupEnabled === 'boolean' ? { backupEnabled: b.backupEnabled } : {}),
     ...(b.backupKeep !== undefined ? { backupKeep: Number(b.backupKeep) } : {}),
   };
-  if (b.applyToAll === true) {
-    const all = listAgents();
-    updateAllCuratorConfig(all, patch);
-    return c.json(getCuratorOverview(all, a.id));
-  }
-  return c.json(updateAgentCuratorConfig(a, patch));
+  try {
+    if (b.applyToAll === true) {
+      const all = listAgents();
+      updateAllCuratorConfig(all, patch);
+      return c.json(getCuratorOverview(all, a.id));
+    }
+    return c.json(updateAgentCuratorConfig(a, patch));
+  } catch (e) { return fail(c, e, 409); }
 });
 settingsApi.put('/curator/:id/paused', async (c) => {
   const a = agentOf(c);

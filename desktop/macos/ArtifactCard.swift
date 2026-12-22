@@ -1,12 +1,22 @@
-import AppKit
 import SwiftUI
-import WebKit
+import UniformTypeIdentifiers
+
+struct SavedFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.data]
+    let data: Data
+    init(_ data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadUnknown) }
+        self.data = data
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
 
 struct ArtifactCardView: View {
     let card: Line.Body
     var chatId: String? = nil
     var seq: Int? = nil
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var bridge = KanoBridgeHandler.inMemory()
     @State private var pinning = false
 
@@ -15,8 +25,11 @@ struct ArtifactCardView: View {
     @State private var sortColumn: Int? = nil
     @State private var sortAsc = true
     @State private var copied = false
+    @State private var saving = false
+    @State private var document: SavedFile?
 
     private var artifactKind: String { card.kind ?? "code" }
+    private var interactive: Bool { artifactKind == "html" || artifactKind == "svg" }
     private var title: String { card.title ?? "Artifact" }
     private var rawContent: String { card.content ?? "" }
 
@@ -36,17 +49,14 @@ struct ArtifactCardView: View {
 
     private var exportText: String {
         if artifactKind == "table", !tableColumns.isEmpty {
-            let header = tableColumns.joined(separator: ",")
-            let body = tableRows.map { row in
+            return ([tableColumns] + tableRows).map { row in
                 row.map { cell in
-                    cell.contains(",") || cell.contains("\"") ? "\"\(cell.replacingOccurrences(of: "\"", with: "\"\""))\"" : cell
+                    guard cell.rangeOfCharacter(from: CharacterSet(charactersIn: ",\"\n\r")) != nil else { return cell }
+                    return "\"" + cell.replacingOccurrences(of: "\"", with: "\"\"") + "\""
                 }.joined(separator: ",")
             }.joined(separator: "\n")
-            return header + "\n" + body
         }
-        if artifactKind == "chart", let chart = card.chart {
-            return chart.display
-        }
+        if artifactKind == "chart", let chart = card.chart { return chart.display }
         return rawContent
     }
 
@@ -56,37 +66,67 @@ struct ArtifactCardView: View {
         case "svg": return "svg"
         case "table": return "csv"
         case "chart": return "json"
-        default: return card.language?.isEmpty == false ? card.language! : "txt"
+        default:
+            let ext = (card.language ?? "").lowercased().filter { $0.isLetter || $0.isNumber }
+            return ext.isEmpty ? "txt" : String(ext.prefix(16))
         }
     }
 
+    private var exportName: String {
+        let name = title.components(separatedBy: .controlCharacters.union(CharacterSet(charactersIn: "/:\\")))
+            .joined(separator: "-").trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(name.isEmpty ? "Artifact" : String(name.prefix(100))).\(exportExtension)"
+    }
+
     private func openApp() {
-        if let appId = card.appId { model.requestedTab = "app:" + appId; return }
-        guard let chatId, let seq else { return }
+        guard let chatId, let seq, !pinning else { return }
+        if let appId = card.appId { model.openChatTab("app:" + appId, from: chatId); return }
         pinning = true
         Task {
             defer { pinning = false }
-            do { let app: Value = try await model.request("chats/\(chatId)/rows/\(seq)/pin", [:]); model.requestedTab = "app:" + app.identifier }
-            catch { model.report(error) }
+            do {
+                let app: Value = try await model.request("chats/\(chatId)/rows/\(seq)/pin", [:])
+                guard !app.identifier.isEmpty else { throw URLError(.cannotParseResponse) }
+                model.openChatTab("app:" + app.identifier, from: chatId)
+            } catch { model.report(error) }
         }
     }
 
     private func copyExport() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(exportText, forType: .string)
+        copyChatText(exportText)
         copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
     }
 
-    private func saveExport() {
-        let panel = NSSavePanel()
-        let safeName = title.lowercased().replacingOccurrences(of: " ", with: "-")
-        panel.nameFieldStringValue = "\(safeName).\(exportExtension)"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? Data(exportText.utf8).write(to: url, options: .atomic)
+    private var actions: some View {
+        FlowLayout(spacing: 6) {
+            if interactive, chatId != nil, seq != nil {
+                Button(pinning ? "Pinning…" : card.appId == nil ? "Pin as app" : "Open app", action: openApp)
+                    .disabled(pinning)
+            }
+            if interactive {
+                Button(showSource ? "Preview" : "Source") { showSource.toggle() }
+            }
+            Button(copied ? "Copied" : "Copy", action: copyExport)
+                .task(id: copied) {
+                    if copied {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        if !Task.isCancelled { copied = false }
+                    }
+                }
+            Button("Save") {
+                document = SavedFile(Data(exportText.utf8))
+                saving = true
+            }
+        }.buttonStyle(RoomControlStyle())
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("# ARTIFACT · \(artifactKind.uppercased())")
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
+            Text(title).font(.system(size: 15, weight: .semibold, design: .monospaced))
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func filterAndSort(_ allRows: [[String]]) -> [[String]] {
@@ -110,29 +150,14 @@ struct ArtifactCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("# ARTIFACT · \(artifactKind.uppercased())")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                    Text(title).font(.system(size: 14.5, weight: .semibold))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    heading.fixedSize()
+                    Spacer(minLength: 0)
+                    actions.fixedSize()
                 }
-                Spacer()
-                if (artifactKind == "html" || artifactKind == "svg"), chatId != nil, seq != nil {
-                    Button(card.appId == nil ? "Pin as app" : "Open app") { openApp() }
-                        .buttonStyle(RoomControlStyle()).disabled(pinning)
-                        .help(card.appId == nil ? "Keep this as an app in the workspace" : "Open the pinned app")
-                }
-                if artifactKind == "html" || artifactKind == "svg" {
-                    Button(showSource ? "Preview" : "Source") { showSource.toggle() }
-                        .buttonStyle(RoomControlStyle())
-                }
-                Button(copied ? "Copied" : "Copy") { copyExport() }
-                    .buttonStyle(RoomControlStyle())
-                Button("Save") { saveExport() }
-                    .buttonStyle(RoomControlStyle())
+                VStack(alignment: .leading, spacing: 10) { heading; actions }
             }
-
             if let summary = card.summary, !summary.isEmpty {
                 Text(summary).font(.caption).foregroundStyle(.secondary)
             }
@@ -147,16 +172,22 @@ struct ArtifactCardView: View {
                     codeBlock(rawContent, lang: artifactKind)
                 } else {
                     KanoAppWebView(html: KanoAppDocument.build(kind: artifactKind, content: rawContent), pinned: false, handler: bridge)
-                        .frame(minHeight: 240, maxHeight: 380)
+                        .frame(maxWidth: .infinity).frame(height: 360)
                         .border(Color.primary.opacity(0.22))
                 }
             default:
                 codeBlock(rawContent, lang: card.language ?? "")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.canvas)
-        .border(Color.primary.opacity(0.24))
+        .background(Color.surface(0xFBFBFA, 0x1D1D1D))
+        .border(Color.primary.opacity(0.16))
+        .fileExporter(isPresented: $saving, document: document,
+                      contentType: UTType(filenameExtension: exportExtension) ?? .plainText, defaultFilename: exportName) { result in
+            document = nil
+            if case .failure(let error) = result { model.report(error) }
+        }
     }
 
     @ViewBuilder
@@ -184,7 +215,7 @@ struct ArtifactCardView: View {
                                     }
                                 }
                                 .padding(.horizontal, 10).padding(.vertical, 6)
-                                .frame(minWidth: 110, alignment: .leading)
+                                .frame(width: 150, alignment: .leading)
                                 .background(Color.floating)
                                 .border(Color.primary.opacity(0.18))
                                 .contentShape(Rectangle())
@@ -197,7 +228,7 @@ struct ArtifactCardView: View {
                                 Text(idx < row.count ? row[idx] : "")
                                     .font(.system(size: 12, design: .monospaced))
                                     .padding(.horizontal, 10).padding(.vertical, 6)
-                                    .frame(minWidth: 110, alignment: .leading)
+                                    .frame(width: 150, alignment: .leading)
                                     .border(Color.primary.opacity(0.12))
                                     .textSelection(.enabled)
                             }
@@ -205,7 +236,7 @@ struct ArtifactCardView: View {
                     }
                 }
             }
-            Text("\(rows.count) of \(allRows.count) rows")
+            Text(rows.count > 200 ? "First 200 of \(rows.count) rows · Save has them all" : "\(rows.count) of \(allRows.count) rows")
                 .font(.caption.monospaced()).foregroundStyle(.secondary)
         }
     }
@@ -319,7 +350,7 @@ struct ArtifactCardView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
             }
-            .frame(maxHeight: 320)
+            .frame(maxWidth: .infinity).frame(height: min(320, max(68, CGFloat(text.prefix(4096).split(separator: "\n", omittingEmptySubsequences: false).count) * 18 + 24)))
             .background(Color.floating)
             .border(Color.primary.opacity(0.18))
         }

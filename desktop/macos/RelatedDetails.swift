@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RelatedDetails: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     let data: Value
     let reload: () async -> Void
     @State private var focus = ""
@@ -79,7 +79,7 @@ struct RelatedDetails: View {
                             Spacer()
                             HStack(spacing:6) {
                                 if row.string("status") == "suggested" { Button("Confirm") { save("links/" + row.identifier,["status":"confirmed"],"PATCH") } }
-                                if !row["source"].string("chatId").isEmpty { Button("Source") { model.destination = row["source"].string("chatId") } }
+                                if !row["source"].string("chatId").isEmpty { Button("Source") { model.openConversation(row["source"].string("chatId")) } }
                                 Button("Remove") { removing = "links/" + row.identifier }
                             }
                         }

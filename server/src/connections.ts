@@ -113,8 +113,9 @@ export async function listConnections(): Promise<Connection[]> {
     } satisfies Connection;
   });
 }
+export const activeToolkits = (connections: Connection[]) => new Set(connections.filter((c) => c.status === 'active').map((c) => c.toolkit));
 export async function connectedToolkits(): Promise<Set<string>> {
-  return new Set((await listConnections()).filter((c) => c.status === 'active').map((c) => c.toolkit));
+  return activeToolkits(await listConnections());
 }
 
 let session: any = null;
@@ -184,9 +185,10 @@ const outboxFile = path.join(paths.data, 'test-outbox.jsonl');
 export const readTestOutbox = (): any[] => { try { return fs.readFileSync(outboxFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
 /** Which route an email would take right now, without sending anything. */
-export async function emailRoute(): Promise<{ via: 'gmail' | 'test-outbox' | 'none'; detail: string }> {
+/** How a draft would be sent. `connected` saves asking the platform again when the caller has just done so. */
+export async function emailRoute(connected?: Set<string>): Promise<{ via: 'gmail' | 'test-outbox' | 'none'; detail: string }> {
   if (await integrationKey('composio')) {
-    try { if ((await connectedToolkits()).has('gmail')) return { via: 'gmail', detail: 'your connected Gmail account' }; } catch (e: any) { return { via: 'none', detail: String(e?.message ?? e) }; }
+    try { if ((connected ?? await connectedToolkits()).has('gmail')) return { via: 'gmail', detail: 'your connected Gmail account' }; } catch (e: any) { return { via: 'none', detail: String(e?.message ?? e) }; }
     return { via: 'none', detail: 'Gmail is not connected yet. Connect it under Settings → Connected apps.' };
   }
   if (config.testMode) return { via: 'test-outbox', detail: 'a local test outbox (test mode: nothing is really sent)' };

@@ -134,10 +134,12 @@ export function evaluateWatcherCondition(
     if (!val) return { matched: false, reason: 'Empty regex' };
     try {
       const re = new RegExp(val, 'i');
-      const hit = re.test(nextText);
-      return hit
+      const hit = nextText.match(re)?.[0];
+      if (hit === undefined) return { matched: false, reason: `Did not match /${val}/i` };
+      // The same match as before is old news, however much the rest of the page has changed.
+      return hit !== prevText.match(re)?.[0]
         ? { matched: true, reason: `Matched /${val}/i` }
-        : { matched: false, reason: `Did not match /${val}/i` };
+        : { matched: false, reason: 'Already matched previously' };
     } catch {
       return { matched: false, reason: 'Invalid regex' };
     }
@@ -150,9 +152,11 @@ export function evaluateWatcherCondition(
     const prices = extractPrices(nextText);
     if (!prices.length) return { matched: false, reason: 'No price detected on page' };
     const lowest = Math.min(...prices);
-    return lowest <= threshold
+    if (lowest > threshold) return { matched: false, reason: `Lowest price ${lowest} > ${threshold}` };
+    const before = Math.min(...extractPrices(prevText)); // Infinity when there was none
+    return lowest < before || before > threshold
       ? { matched: true, reason: `Detected price ${lowest} ≤ ${threshold}` }
-      : { matched: false, reason: `Lowest price ${lowest} > ${threshold}` };
+      : { matched: false, reason: `Already at or below ${threshold}` };
   }
   return { matched: false, reason: 'Unknown condition' };
 }
@@ -341,6 +345,11 @@ export function updateWatcher(id: string, patch: Partial<{
     id,
   );
 
+  // What was read from another page, or another part of it, says nothing about this one: start from a new baseline.
+  if (next.target !== cur.target || next.selector !== cur.selector) {
+    db.prepare("UPDATE watchers SET last_hash='', last_snapshot='', last_checked_at=NULL, last_error=NULL WHERE id=?").run(id);
+  }
+
   syncFolderWatchers();
   emitWatchers();
   return getWatcher(id);
@@ -437,6 +446,10 @@ export async function checkWatcherNow(id: string): Promise<{
   checkingIds.add(id);
   try {
     const snap = await fetchWebSnapshot(watcher.target, watcher.selector);
+    const latest = getWatcher(id);
+    if (!latest || latest.target !== watcher.target || latest.selector !== watcher.selector) {
+      return { ok: true, changed: false, summary: 'This watcher was changed during the check.', watcher: latest };
+    }
     const hash = sha256(snap.text);
     const ts = now();
 
@@ -444,6 +457,15 @@ export async function checkWatcherNow(id: string): Promise<{
     if (!watcher.lastHash) {
       db.prepare('UPDATE watchers SET last_hash=?, last_snapshot=?, last_checked_at=?, last_status=?, last_error=NULL, updated_at=? WHERE id=?')
         .run(hash, snap.text, ts, 'ok', ts, watcher.id);
+      // Changes need something to compare with, but a price that is already low enough is what was asked for.
+      const already = watcher.conditionType === 'price_below'
+        ? evaluateWatcherCondition('price_below', watcher.conditionValue, '', snap.text)
+        : null;
+      if (already?.matched) {
+        const summary = `${already.reason} on ${snap.title || watcher.target}`;
+        fireWatcherTrigger(watcher, summary, '', { url: watcher.target, title: snap.title, reason: already.reason });
+        return { ok: true, changed: true, seeded: true, summary, watcher: getWatcher(id) };
+      }
       emitWatchers();
       return {
         ok: true,
@@ -495,7 +517,7 @@ export async function checkWatcherNow(id: string): Promise<{
 
 // ---------- Background engine (web poller + chokidar folder watchers) ----------
 let pollTimer: NodeJS.Timeout | null = null;
-const folderWatchers = new Map<string, FSWatcher>();
+const folderWatchers = new Map<string, { target: string; fw: FSWatcher }>();
 const recentFolderFiles = new Map<string, number>();
 
 function matchesFolderFilter(filePath: string, selector: string): boolean {
@@ -519,8 +541,8 @@ function syncFolderWatchers() {
     if (w.enabled && w.kind === 'folder' && fs.existsSync(w.target)) wanted.set(w.id, w);
   }
 
-  for (const [id, fw] of folderWatchers.entries()) {
-    if (!wanted.has(id)) {
+  for (const [id, { target, fw }] of folderWatchers.entries()) {
+    if (wanted.get(id)?.target !== target) {
       void fw.close();
       folderWatchers.delete(id);
     }
@@ -553,7 +575,7 @@ function syncFolderWatchers() {
       fw.on('error', (err: any) => {
         log.warn('watchers', `folder watcher ${w.name} error: ${err?.message ?? err}`);
       });
-      folderWatchers.set(id, fw);
+      folderWatchers.set(id, { target: w.target, fw });
     } catch (e: any) {
       log.warn('watchers', `could not watch folder ${w.target}: ${e?.message ?? e}`);
     }
@@ -577,7 +599,7 @@ export function startWatcherEngine() {
 
 export function stopWatcherEngine() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-  for (const fw of folderWatchers.values()) {
+  for (const { fw } of folderWatchers.values()) {
     void fw.close();
   }
   folderWatchers.clear();

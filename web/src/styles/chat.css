@@ -255,9 +255,9 @@
 .card:has(.card__actions) { box-shadow: var(--shadow-raised); }
 .card.is-attention { box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--agent-fill, var(--color-warn)) 62%, transparent), var(--cast-raised-hover); }
 .card.is-muted { opacity: 0.78; }
-.card__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card__head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .card__icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--agent-text, var(--color-text-secondary)); flex-shrink: 0; }
-.card__title { flex: 1 1 0; min-width: 0; font-size: 15px; font-weight: 600; line-height: 21px; overflow-wrap: anywhere; color: var(--color-ink); }
+.card__title { flex: 1 1 160px; min-width: 0; font-size: 15px; font-weight: 600; line-height: 21px; overflow-wrap: break-word; color: var(--color-ink); }
 .card__meta { font-size: 12px; color: var(--color-text-tertiary); flex-shrink: 0; }
 .card__text { font-size: 14px; line-height: 20px; color: var(--color-text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
 .card__excerpt { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

@@ -4,6 +4,7 @@ struct Notice: Decodable, Identifiable {
     let id, text:String
     let title, priority:String?
     let agentId, chatId:String?
+    let metadata:Value?
     var read:Bool
     let createdAt:Double
 }

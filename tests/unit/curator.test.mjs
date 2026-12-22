@@ -84,6 +84,16 @@ test('readCuratorConfig & writeCuratorConfig preserve unrelated YAML keys and cl
   assert.equal(parsed.curator.backup.keep, 5);
 });
 
+test('curator settings are not written over a config file that cannot be read', () => {
+  const dir = path.join(tmp, 'hermes', 'profiles', 'kano_broken');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'config.yaml');
+  const text = 'model:\n  default: gpt-6\n  provider: "openai\ncurator: [\n';
+  fs.writeFileSync(file, text);
+  assert.throws(() => curator.writeCuratorConfig('kano_broken', { enabled: false }), /cannot be read, so nothing was changed/);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+});
+
 test('getAgentCuratorSnapshot reads skills, provenance, archives, backups, ledger, and guards report path', () => {
   const profile = 'kanobeta';
   const pDir = path.join(tmp, 'hermes', 'profiles', profile);

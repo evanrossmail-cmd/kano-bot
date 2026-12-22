@@ -1,19 +1,19 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { getAgentCore, listAgentsCore } from '../agents.js';
 import { db, now } from '../db.js';
-import { memoryDir, MEMORY_CHAR_LIMIT, USER_CHAR_LIMIT } from '../hermes/profiles.js';
 import { getHindsightSettings, hindsightService } from '../hindsight/service.js';
-import { recordChange, type Actor } from '../history.js';
+import { recordChange, registerRestorer, type Actor } from '../history.js';
 import { hub } from '../lib/hub.js';
 import { newId } from '../lib/ids.js';
 import { log } from '../lib/log.js';
+import { forgetFact, listFacts, onFactChanged, renderAllFiles, updateFact } from '../memory.js';
+import type { Fact } from '../types.js';
 import { hindsightProvider } from './hindsight-provider.js';
 import {
   authorizedProjectIdsForAgent,
   bankIdForScope,
   canReadScope,
   canWriteScope,
+  closedProjectIdsForAgent,
   getChatMemoryMeta,
   getMemoryPolicy,
   isChatPrivate,
@@ -31,8 +31,6 @@ import type {
   MemoryStatus,
   MemorySyncState,
 } from './types.js';
-
-const CORE_DELIM = '\n§\n';
 
 type AuthActor =
   | { kind: 'owner'; label?: string }
@@ -221,83 +219,32 @@ export function listMemoryActivity(f: { kind?: string; agentId?: string; project
   }));
 }
 
-// ---------- Core Memory (Hermes USER.md / MEMORY.md) ----------
+// ---------- Core Memory (Hermes USER.md / MEMORY.md, written by memory.ts) ----------
 
 let coreSyncTimer: NodeJS.Timeout | null = null;
 function scheduleCoreSync() {
   if (coreSyncTimer) return;
   coreSyncTimer = setTimeout(() => {
     coreSyncTimer = null;
-    try { syncCoreMemoryFiles(); } catch (e: any) { log.warn('memory', `core sync: ${e?.message ?? e}`); }
+    try { renderAllFiles(); } catch (e: any) { log.warn('memory', `core sync: ${e?.message ?? e}`); }
   }, 200);
   coreSyncTimer.unref();
 }
 
-function renderLinesWithinBudget(entries: string[], limit: number): string {
-  const out: string[] = [];
-  let used = 0;
-  for (const e of entries) {
-    const clean = e.replace(/\s+/g, ' ').trim();
-    if (!clean) continue;
-    const extra = out.length ? CORE_DELIM.length + clean.length : clean.length;
-    if (used + extra > limit) break;
-    out.push(clean);
-    used += extra;
-  }
-  return out.join(CORE_DELIM);
-}
-
-/**
- * Render ONLY curated Core Memory (pinned_core=1 or scope='core') to Hermes's
- * native USER.md (global core) and MEMORY.md (agent core) files.
- * Keeps Hermes's system-prompt memory compact and conflict-free with Hindsight.
- */
-export function syncCoreMemoryFiles() {
-  const globalCore = (db.prepare(`
-    SELECT content FROM memory_records
-    WHERE deleted_at IS NULL AND status='active'
-      AND (scope='core' OR pinned_core=1)
-      AND (scope IN ('global','core') AND agent_id IS NULL)
-    ORDER BY importance DESC, updated_at DESC
-    LIMIT 40
-  `).all() as { content: string }[]).map((r) => r.content);
-
-  const userText = renderLinesWithinBudget(globalCore, USER_CHAR_LIMIT);
-
-  for (const agent of listAgentsCore()) {
-    const dir = memoryDir(agent.profile);
-    if (!fs.existsSync(dir)) continue;
-    const policy = getMemoryPolicy('agent', agent.id);
-    const agentCore = (db.prepare(`
-      SELECT content FROM memory_records
-      WHERE deleted_at IS NULL AND status='active'
-        AND (scope='core' OR pinned_core=1)
-        AND agent_id=?
-      ORDER BY importance DESC, updated_at DESC
-      LIMIT 40
-    `).all(agent.id) as { content: string }[]).map((r) => r.content);
-
-    const memText = renderLinesWithinBudget(agentCore, MEMORY_CHAR_LIMIT);
-    const userPath = path.join(dir, 'USER.md');
-    const memPath = path.join(dir, 'MEMORY.md');
-
-    const desiredUser = policy.readGlobal ? userText : '';
-    try {
-      const curUser = fs.existsSync(userPath) ? fs.readFileSync(userPath, 'utf8') : '';
-      if (curUser !== desiredUser) fs.writeFileSync(userPath, desiredUser, { mode: 0o600 });
-      const curMem = fs.existsSync(memPath) ? fs.readFileSync(memPath, 'utf8') : '';
-      if (curMem !== memText) fs.writeFileSync(memPath, memText, { mode: 0o600 });
-    } catch (e: any) {
-      log.warn('memory', `core file write for ${agent.profile}: ${e?.message ?? e}`);
-    }
-  }
-}
-
 // ---------- Durable Outbox Queue ----------
+
+/** Forget what is still waiting to be sent for a document (it is about to be replaced or sent directly). */
+export function dropQueuedDocument(bankId: string, documentId: string) {
+  db.prepare("DELETE FROM memory_queue WHERE bank_id=? AND op IN ('retain','delete_document') AND json_extract(payload_json,'$.documentId')=?")
+    .run(bankId, documentId);
+}
 
 function enqueueOutbox(op: 'retain' | 'delete' | 'delete_document', bankId: string, payload: Record<string, unknown>) {
   const id = newId('mq');
   const ts = now();
+  // The newest instruction for a document replaces whatever is still waiting for it. Otherwise an older
+  // one that failed and is retried later would bring back deleted text, or undo a correction.
+  if (typeof payload.documentId === 'string' && payload.updateMode !== 'append') dropQueuedDocument(bankId, payload.documentId);
   db.prepare(`
     INSERT INTO memory_queue(id, op, bank_id, payload_json, attempts, next_attempt_at, created_at)
     VALUES (?,?,?,?,0,?,?)
@@ -317,12 +264,21 @@ function scheduleQueueFlush(delayMs = 500) {
   queueTimer.unref();
 }
 
-export async function flushMemoryQueue(): Promise<{ processed: number; remaining: number }> {
+/** Delete a document from Hindsight, now or as soon as it can be reached. */
+export function queueDocumentDeletion(bankId: string, documentId: string) {
+  enqueueOutbox('delete_document', bankId, { documentId });
+}
+
+/** `retryAll` also tries what is waiting out a delay or was given up on. */
+export async function flushMemoryQueue(opts: { retryAll?: boolean } = {}): Promise<{ processed: number; remaining: number }> {
+  if (opts.retryAll) db.prepare('UPDATE memory_queue SET attempts=0, next_attempt_at=? WHERE attempts > 0').run(now());
   if (flushing) return { processed: 0, remaining: pendingQueueCount() };
   flushing = true;
   let processed = 0;
+  let retryMs = 10_000;
   try {
     const avail = await hindsightProvider.isAvailable();
+    if (!avail) retryMs = 30_000;
     if (!avail) return { processed: 0, remaining: pendingQueueCount() };
 
     const items = db.prepare(`
@@ -348,13 +304,18 @@ export async function flushMemoryQueue(): Promise<{ processed: number; remaining
             async: true,
           });
           if (payload.recordId) {
-            db.prepare("UPDATE memory_records SET sync_state='synced', sync_error=NULL, updated_at=? WHERE id=?")
-              .run(now(), String(payload.recordId));
+            // Syncing is not an edit, so the memory keeps its own date.
+            db.prepare("UPDATE memory_records SET sync_state='synced', sync_error=NULL WHERE id=?").run(String(payload.recordId));
+            // Forgotten or replaced while it was being sent: take it out again.
+            const live = db.prepare('SELECT status, bank_id FROM memory_records WHERE id=?').get(String(payload.recordId)) as { status: string; bank_id: string } | undefined;
+            if (payload.documentId && live && (live.bank_id !== item.bank_id || !SEARCHABLE_STATUSES.has(live.status))) {
+              enqueueOutbox('delete_document', item.bank_id, { documentId: payload.documentId });
+            }
           }
         } else if (item.op === 'delete_document') {
-          await hindsightProvider.deleteDocument(item.bank_id, String(payload.documentId ?? ''));
+          if (!(await hindsightProvider.deleteDocument(item.bank_id, String(payload.documentId ?? '')))) throw new Error('Hindsight did not delete the document.');
         } else if (item.op === 'delete') {
-          await hindsightProvider.deleteMemory(item.bank_id, String(payload.providerId ?? ''));
+          if (!(await hindsightProvider.deleteMemory(item.bank_id, String(payload.providerId ?? '')))) throw new Error('Hindsight did not delete the memory.');
         }
         db.prepare('DELETE FROM memory_queue WHERE id=?').run(item.id);
         processed += 1;
@@ -371,8 +332,8 @@ export async function flushMemoryQueue(): Promise<{ processed: number; remaining
     }
   } finally {
     flushing = false;
-    const rem = pendingQueueCount();
-    if (rem > 0) scheduleQueueFlush(10_000);
+    // A full batch usually means there is more ready to go.
+    if (pendingQueueCount() > 0) scheduleQueueFlush(processed >= 25 ? 500 : retryMs);
   }
   return { processed, remaining: pendingQueueCount() };
 }
@@ -380,6 +341,76 @@ export async function flushMemoryQueue(): Promise<{ processed: number; remaining
 export function pendingQueueCount(): number {
   const r = db.prepare('SELECT COUNT(*) AS n FROM memory_queue WHERE attempts < 10').get() as { n: number };
   return Number(r?.n ?? 0);
+}
+
+// ---------- One memory, two stores ----------
+// The older fact ledger (memory.ts) still fills the agents' memory files, voice calls and the memory map, and most
+// memories are written to both. Correcting or forgetting either one does the same to the other, so a forgotten
+// memory is really gone.
+
+const sameText = (record: string, fact: string) => normContent(record.replace(/\s+/g, ' ').trim().slice(0, 600)) === normContent(fact);
+
+/** Facts that say the same as this memory, to the same audience. */
+function factsSaying(m: MemoryRecord): Fact[] {
+  const shared = m.scope === 'global' || (m.scope === 'core' && !m.agentId);
+  return listFacts().filter((f) => sameText(m.content, f.text) && (
+    m.scope === 'project' ? f.projectId === m.projectId
+      : shared ? f.scope === 'shared' || f.source.kind === 'agent-memory' // the copy an agent's own file once made of it
+        : f.scope !== 'shared' && f.agentId === m.agentId));
+}
+
+function mirrorToFacts(before: MemoryRecord, after: MemoryRecord | null) {
+  try {
+    const actor: Actor = { kind: 'system', id: 'memory', name: 'Second Brain' };
+    for (const f of factsSaying(before)) {
+      const shared = !!after && (after.scope === 'global' || (after.scope === 'core' && !after.agentId));
+      const sameAudience = !!after && after.scope === before.scope && after.agentId === before.agentId && after.projectId === before.projectId;
+      const to = !after ? null
+        : sameAudience ? {}
+          : shared ? { scope: 'shared' as const, agentId: null }
+            : (after.scope === 'agent' || after.scope === 'core') && after.agentId ? { scope: 'agent' as const, agentId: after.agentId } : null;
+      if (!after || !to) { forgetFact(f.id, actor); continue; }
+      const basis = after.epistemicType === 'user_explicit' ? 'stated' as const : f.basis;
+      if (sameAudience && sameText(after.content, f.text) && after.content.slice(0, 600) === f.text && basis === f.basis) continue;
+      updateFact(f.id, { text: after.content, basis, ...to }, actor);
+    }
+  } catch (e: any) { log.warn('memory', `mirror to facts: ${e?.message ?? e}`); }
+}
+
+onFactChanged(({ before, after }) => {
+  const rows = db.prepare(`
+    SELECT * FROM memory_records WHERE deleted_at IS NULL AND status IN ('active','conflicted','stale')
+      AND (document_id=? OR (CASE ?
+        WHEN 'shared' THEN (scope IN ('global','core') AND agent_id IS NULL) OR (scope='project' AND project_id=?)
+        WHEN 'project' THEN (scope='project' AND project_id=?) OR (scope='agent' AND agent_id=?)
+        ELSE scope IN ('agent','core') AND agent_id=? END))
+  `).all(`legacy-fact:${before.id}`, before.scope, before.projectId, before.projectId, before.agentId, before.agentId) as any[];
+  const owner: AuthActor = { kind: 'owner', label: 'You' };
+  for (const rec of rows.map(rowToRecord).filter((r) => sameText(r.content, before.text))) {
+    const work = !after ? forgetMemory(rec.id, owner) : updateMemory(rec.id, {
+      ...(normContent(after.text) !== normContent(before.text) ? { content: after.text } : {}),
+      ...(after.basis === 'stated' ? { epistemicType: 'user_explicit' as const } : {}),
+      ...(after.scope === before.scope && after.agentId === before.agentId ? {}
+        : after.scope === 'shared' ? { scope: 'global' as const, agentId: null, projectId: null }
+          : after.scope === 'project' && after.projectId ? { scope: 'project' as const, agentId: after.agentId, projectId: after.projectId }
+            : { scope: 'agent' as const, agentId: after.agentId, projectId: null }),
+    }, owner);
+    work.catch((e: any) => log.warn('memory', `mirror fact ${before.id}: ${e?.message ?? e}`));
+  }
+});
+
+registerRestorer('memory', (c, opts) => {
+  if (c.action !== 'create' || !getMemoryRecord(c.target_id)) return { ok: false, conflict: false, message: 'That memory is already gone.' };
+  // The local copy goes at once; Hindsight's follows.
+  forgetMemory(c.target_id, { kind: 'owner', label: opts.actor.name }).catch((e: any) => log.warn('memory', `undo: ${e?.message ?? e}`));
+  return { ok: true, note: 'Memory forgotten.' };
+});
+
+/** A deleted agent's private memories go with it. */
+export async function forgetAgentMemories(agentId: string): Promise<number> {
+  const rows = db.prepare("SELECT id FROM memory_records WHERE deleted_at IS NULL AND agent_id=? AND scope IN ('agent','core')").all(agentId) as { id: string }[];
+  for (const r of rows) await forgetMemory(r.id, { kind: 'owner', label: 'You' });
+  return rows.length;
 }
 
 // ---------- Retain / Update / Supersede / Forget ----------
@@ -407,6 +438,7 @@ export interface RetainMemoryInput {
   syncNow?: boolean;
 }
 
+const SEARCHABLE_STATUSES = new Set<string>(['active', 'conflicted', 'stale']);
 const normContent = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export async function retainMemory(input: RetainMemoryInput, actor: AuthActor): Promise<MemoryRecord> {
@@ -600,15 +632,24 @@ export async function updateMemory(
     throw new Error(`Permission denied: cannot move memory to ${nextScope} scope.`);
   }
 
-  const nextContent = patch.content !== undefined ? patch.content.replace(/\s+/g, ' ').trim().slice(0, 4000) : cur.content;
-  if (!nextContent) throw new Error('Memory content cannot be empty.');
-  const secretHit = containsSecret(nextContent);
-  if (secretHit) throw new Error(`Refused to store potential secret (${secretHit}).`);
+  let nextContent = cur.content;
+  if (patch.content !== undefined) {
+    const raw = patch.content.replace(/\s+/g, ' ').trim().slice(0, 4000);
+    if (!raw) throw new Error('Memory content cannot be empty.');
+    const secretHit = containsSecret(raw);
+    if (secretHit) throw new Error(`Refused to store potential secret (${secretHit}).`);
+    // The same privacy exclusions as when a memory is first saved.
+    const scrubbed = scrubForMemory(raw, getHindsightSettings().exclusions);
+    if (scrubbed.blocked) throw new Error(scrubbed.blockReason ?? 'Memory blocked by privacy exclusion rule.');
+    nextContent = scrubbed.text.trim();
+    if (!nextContent) throw new Error('Memory content cannot be empty.');
+  }
 
   const nextBankId = bankIdForScope(nextScope, { agentId: nextAgentId, projectId: nextProjectId });
 
   // If supersedeOld is requested and text changed, preserve historical record as superseded and create new active record.
-  if (patch.supersedeOld && nextContent !== cur.content) {
+  // (A change of only capitals or spaces is the same memory, so it is edited in place below.)
+  if (patch.supersedeOld && normContent(nextContent) !== normContent(cur.content)) {
     const replacement = await retainMemory({
       content: nextContent,
       scope: nextScope,
@@ -628,6 +669,7 @@ export async function updateMemory(
       .run(replacement.id, now(), cur.id);
     syncMemoryRecordFts({ id: cur.id, bankId: cur.bankId, content: '', tags: [], entities: [], deleted: true });
     if (cur.documentId) enqueueOutbox('delete_document', cur.bankId, { documentId: cur.documentId });
+    mirrorToFacts(cur, replacement);
     scheduleCoreSync();
     invalidateRecallCache();
     logMemoryActivity({
@@ -652,42 +694,56 @@ export async function updateMemory(
     : cur.tags.filter((t) => !t.startsWith('scope:') && !t.startsWith('epistemic:'));
   const nextTags = [...new Set([...baseTags, `scope:${nextScope}`, `epistemic:${nextEpistemic}`].map((t) => t.replace(/^#/, '').trim().toLowerCase()).filter(Boolean))].slice(0, 24);
   const ts = now();
+  const docId = cur.documentId ?? `kano-mem:${id}`;
+  const searchable = SEARCHABLE_STATUSES.has(nextStatus);
 
   db.prepare(`
     UPDATE memory_records
     SET bank_id=?, scope=?, agent_id=?, project_id=?, content=?, epistemic_type=?,
-        importance=?, pinned_core=?, tags=?, status=?, sync_state='pending', sync_error=NULL, updated_at=?
+        importance=?, pinned_core=?, tags=?, status=?, document_id=?, sync_state='pending', sync_error=NULL, updated_at=?
     WHERE id=?
   `).run(
     nextBankId, nextScope, nextAgentId, nextProjectId, nextContent, nextEpistemic,
-    nextImportance, nextPinned ? 1 : 0, JSON.stringify(nextTags), nextStatus, ts, id,
+    nextImportance, nextPinned ? 1 : 0, JSON.stringify(nextTags), nextStatus, docId, ts, id,
   );
 
   syncMemoryRecordFts({
     id,
     bankId: nextBankId,
-    content: nextStatus === 'active' || nextStatus === 'conflicted' || nextStatus === 'stale' ? nextContent : '',
+    content: searchable ? nextContent : '',
     tags: nextTags,
     entities: cur.entities,
-    deleted: nextStatus === 'deleted' || nextStatus === 'superseded',
+    deleted: !searchable,
   });
 
   // If bank changed, delete old document from old bank first
   if (cur.bankId !== nextBankId && cur.documentId) {
     enqueueOutbox('delete_document', cur.bankId, { documentId: cur.documentId });
   }
-  const docId = cur.documentId ?? `kano-mem:${id}`;
-  enqueueOutbox('retain', nextBankId, {
-    recordId: id,
-    content: nextContent,
-    documentId: docId,
-    tags: nextTags,
-    context: `Kano ${nextScope} memory (${nextEpistemic})`,
-    metadata: { kano_memory_id: id, scope: nextScope, epistemic_type: nextEpistemic },
-    timestamp: new Date(ts).toISOString(),
-    updateMode: 'replace',
-  });
+  if (searchable) {
+    enqueueOutbox('retain', nextBankId, {
+      recordId: id,
+      content: nextContent,
+      documentId: docId,
+      tags: nextTags,
+      context: `Kano ${nextScope} memory (${nextEpistemic})${nextProjectId ? ` project=${nextProjectId}` : ''}`,
+      metadata: {
+        kano_memory_id: id,
+        scope: nextScope,
+        epistemic_type: nextEpistemic,
+        ...(nextAgentId ? { agent_id: nextAgentId } : {}),
+        ...(nextProjectId ? { project_id: nextProjectId } : {}),
+        ...(cur.chatId ? { chat_id: cur.chatId } : {}),
+      },
+      timestamp: new Date(ts).toISOString(),
+      updateMode: 'replace',
+    });
+  } else {
+    // A superseded memory must not keep turning up in Hindsight's own search and reflection.
+    enqueueOutbox('delete_document', nextBankId, { documentId: docId });
+  }
 
+  mirrorToFacts(cur, searchable ? getMemoryRecord(id) : null);
   scheduleCoreSync();
   invalidateRecallCache();
 
@@ -725,15 +781,21 @@ export async function forgetMemory(id: string, actor: AuthActor): Promise<{ dele
   syncMemoryRecordFts({ id, bankId: cur.bankId, content: '', tags: [], entities: [], deleted: true });
   db.prepare('DELETE FROM memory_attributions WHERE memory_id=?').run(id);
   invalidateRecallCache();
+  mirrorToFacts(cur, null);
   if (cur.pinnedCore || cur.scope === 'core') scheduleCoreSync();
+
+  // Nothing still waiting to be sent may bring it back.
+  if (cur.documentId) {
+    db.prepare("DELETE FROM memory_queue WHERE op='retain' AND json_extract(payload_json,'$.documentId')=?").run(cur.documentId);
+  }
 
   // Delete from Hindsight immediately if online, else queue guaranteed deletion
   let remoteCleared = false;
   if (await hindsightProvider.isAvailable()) {
     try {
-      if (cur.documentId) remoteCleared = await hindsightProvider.deleteDocument(cur.bankId, cur.documentId);
-      if (cur.providerId) await hindsightProvider.deleteMemory(cur.bankId, cur.providerId);
-      db.prepare("UPDATE memory_records SET sync_state='synced' WHERE id=?").run(id);
+      remoteCleared = (!cur.documentId || await hindsightProvider.deleteDocument(cur.bankId, cur.documentId))
+        && (!cur.providerId || await hindsightProvider.deleteMemory(cur.bankId, cur.providerId));
+      if (remoteCleared) db.prepare("UPDATE memory_records SET sync_state='synced' WHERE id=?").run(id);
     } catch {
       remoteCleared = false;
     }
@@ -758,7 +820,7 @@ export async function forgetMemory(id: string, actor: AuthActor): Promise<{ dele
 
   return {
     deleted: true,
-    disclosure: 'Removed from active memory store, search index, caches, and Hindsight bank. Original chat transcripts and pre-existing backups are unaffected unless separately deleted.',
+    disclosure: `Removed from active memory store, search index, caches${remoteCleared ? ', and Hindsight bank' : '. Its copy in Hindsight is deleted as soon as Hindsight can be reached'}. Original chat transcripts and pre-existing backups are unaffected unless separately deleted.`,
   };
 }
 
@@ -881,11 +943,21 @@ export async function recallMemories(opts: RecallOptions): Promise<{ items: Memo
     }
   }
 
+  const useVault = opts.includeVault !== false
+    && (opts.actor.kind !== 'agent' || getMemoryPolicy('agent', opts.actor.agentId).vaultRead);
+  const vaultReader = useVault && opts.actor.kind === 'agent'
+    ? { agentId: opts.actor.agentId, closedProjects: closedProjectIdsForAgent(opts.actor.agentId) }
+    : null;
+  // Everything that changes the answer, including what this caller may read.
   const cacheKey = JSON.stringify({
     q: query.toLowerCase(),
-    banks: banks.map((b) => b.bankId),
+    banks: banks.map((b) => [b.bankId, b.scopeBoost]),
     limit,
-    includeVault: opts.includeVault !== false,
+    vault: useVault,
+    vaultReader,
+    project: opts.projectId ?? null,
+    budget: opts.budget ?? 'mid',
+    maxTokens: opts.maxTokens ?? 1200,
   });
   if (!opts.skipCache) {
     const cached = recallCache.get(cacheKey);
@@ -984,14 +1056,12 @@ export async function recallMemories(opts: RecallOptions): Promise<{ items: Memo
   );
 
   // Also blend direct vault_fts hits (ensures immediate recall of newly edited Obsidian notes even before async Hindsight extraction finishes)
-  if (opts.includeVault !== false && query) {
-    const canVault = opts.actor.kind !== 'agent' || getMemoryPolicy('agent', opts.actor.agentId).vaultRead;
-    if (canVault) {
-      const vaultHits = recallVaultFts(query, opts.projectId, Math.min(6, limit));
-      for (const vh of vaultHits) {
-        if (results.some((r) => r.vaultPath === vh.vaultPath)) continue;
-        results.push(vh);
-      }
+  if (useVault && query) {
+    const mayRead = (r: { project_id?: string | null; agent_id?: string | null; scope?: string | null }) => !vaultReader
+      || ((!r.project_id || !vaultReader.closedProjects.includes(r.project_id)) && (r.scope !== 'agent' || !r.agent_id || r.agent_id === vaultReader.agentId));
+    for (const vh of recallVaultFts(query, opts.projectId, Math.min(6, limit), mayRead)) {
+      if (results.some((r) => r.vaultPath === vh.vaultPath)) continue;
+      results.push(vh);
     }
   }
 
@@ -1036,7 +1106,7 @@ function buildSourceLabel(rec: MemoryRecord | null, vaultPath: string | null, fa
   return `${fallbackScope} memory`;
 }
 
-function recallVaultFts(query: string, projectId: string | null | undefined, limit: number): MemoryRecallItem[] {
+function recallVaultFts(query: string, projectId: string | null | undefined, limit: number, mayRead: (row: any) => boolean): MemoryRecallItem[] {
   const tokens = query.trim().split(/\s+/).map((t) => t.replace(/[^\p{L}\p{N}_-]+/gu, '')).filter((t) => t.length >= 2).slice(0, 8);
   if (!tokens.length) return [];
   const ftsQ = tokens.map((t) => `"${t}"`).join(' OR ');
@@ -1050,10 +1120,11 @@ function recallVaultFts(query: string, projectId: string | null | undefined, lim
       LIMIT ?
     `).all(ftsQ, limit * 2) as any[];
     return rows
-      .filter((r) => !projectId || !r.project_id || r.project_id === projectId)
+      .filter((r) => (!projectId || !r.project_id || r.project_id === projectId) && mayRead(r))
       .slice(0, limit)
       .map((r) => {
-        const base = 1 / (1 + Math.max(0, -Number(r.rank ?? 0) * 0.1 + 0.25));
+        const strength = Math.max(0, -Number(r.rank ?? 0)) * 0.1; // bm25 is negative, and lower is better
+        const base = 0.5 + 0.45 * (strength / (1 + strength));
         const boost = projectId && r.project_id === projectId ? 1.2 : 1.0;
         return {
           id: `vault:${r.path}`,
@@ -1088,6 +1159,10 @@ export async function reflectMemories(opts: {
   context?: string;
   budget?: 'low' | 'mid' | 'high';
 }): Promise<{ text: string; basedOn: MemoryRecallItem[]; provider: string; degraded: boolean }> {
+  const policyActor = toPolicyActor(opts.actor);
+  if (opts.projectId && !canReadScope(policyActor, 'project', { projectId: opts.projectId })) {
+    throw new Error('Permission denied: no access to that project.');
+  }
   const recalled = await recallMemories({
     query: opts.query,
     actor: opts.actor,
@@ -1097,12 +1172,11 @@ export async function reflectMemories(opts: {
     budget: opts.budget ?? 'mid',
   });
 
-  if (await hindsightProvider.isAvailable()) {
-    const primaryBank = opts.projectId
-      ? bankIdForScope('project', { projectId: opts.projectId })
-      : opts.agentId
-        ? bankIdForScope('agent', { agentId: opts.agentId })
-        : 'kano-global';
+  const primary: { scope: MemoryScope; agentId?: string; projectId?: string } = opts.projectId
+    ? { scope: 'project', projectId: opts.projectId }
+    : opts.agentId ? { scope: 'agent', agentId: opts.agentId } : { scope: 'global' };
+  if (canReadScope(policyActor, primary.scope, primary) && await hindsightProvider.isAvailable()) {
+    const primaryBank = bankIdForScope(primary.scope, primary);
     try {
       const res = await hindsightProvider.reflect(primaryBank, opts.query, {
         context: opts.context,
@@ -1277,7 +1351,9 @@ export function flagAttribution(id: string, reason: string): MemoryAttribution |
   const r = db.prepare('SELECT * FROM memory_attributions WHERE id=?').get(id) as any;
   if (!r) return null;
   if (r.memory_id) {
-    db.prepare("UPDATE memory_records SET status='conflicted', updated_at=? WHERE id=?").run(now(), r.memory_id);
+    db.prepare("UPDATE memory_records SET status='conflicted', updated_at=? WHERE id=? AND status IN ('active','stale')").run(now(), r.memory_id);
+    invalidateRecallCache();
+    scheduleCoreSync(); // a disputed memory leaves the agents' core files
   }
   logMemoryActivity({
     kind: 'flag',

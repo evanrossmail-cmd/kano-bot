@@ -227,8 +227,8 @@ function controlVerb(verb: string, params?: Record<string, unknown>, timeoutMs =
     const sock = net.createConnection(sockPath);
     const t = setTimeout(() => finish(null), timeoutMs);
     sock.on('connect', () => sock.write(JSON.stringify({ verb, id: 1, protocol: 1, ...(params ? { params } : {}) }) + '\n'));
-    sock.on('data', (d) => {
-      buf += d.toString('utf8');
+    sock.setEncoding('utf8').on('data', (d) => {
+      buf += d;
       const nl = buf.indexOf('\n');
       if (nl < 0) return;
       try { const j = JSON.parse(buf.slice(0, nl)); finish(j?.ok === true && j.result && typeof j.result === 'object' ? j.result : null); } catch { finish(null); }

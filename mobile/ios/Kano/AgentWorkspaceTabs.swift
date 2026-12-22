@@ -4,44 +4,6 @@ import CoreGraphics
 import WebKit
 #endif
 
-extension Value {
-    subscript(_ key: String) -> Value {
-        if case .object(let fields) = self { return fields[key] ?? .null }
-        return .null
-    }
-    var elements: [Value] {
-        if case .array(let values) = self { return values }
-        return []
-    }
-    func string(_ key: String) -> String {
-        if case .string(let value) = self[key] { return value }
-        return ""
-    }
-    var identifier: String { string("id") }
-    var foundation: Any {
-        switch self {
-        case .string(let s): return s
-        case .number(let n): return n
-        case .bool(let b): return b
-        case .null: return NSNull()
-        case .array(let a): return a.map(\.foundation)
-        case .object(let o): return o.mapValues(\.foundation)
-        }
-    }
-    init(foundation: Any?) {
-        switch foundation {
-        case nil, is NSNull: self = .null
-        case let n as NSNumber:
-            if CFGetTypeID(n) == CFBooleanGetTypeID() { self = .bool(n.boolValue) }
-            else { self = .number(n.doubleValue) }
-        case let s as String: self = .string(s)
-        case let a as [Any]: self = .array(a.map { Value(foundation: $0) })
-        case let d as [String: Any]: self = .object(d.mapValues { Value(foundation: $0) })
-        default: self = .string(String(describing: foundation!))
-        }
-    }
-}
-
 private struct WorkspaceBadge: View {
     let text: String
     let color: Color
@@ -296,6 +258,9 @@ struct WorkspaceDocumentTab: View {
     @State private var busy = false
     @State private var remove = false
     @State private var revision = 0
+    @State private var conflict = false
+
+    private var draft: DocumentDraft? { mode == "Edit" ? DocumentDraft(title: title, content: content, base: base) : nil }
 
     private func action(_ perform: @escaping (WorkspaceAPI) async throws -> Void) {
         guard let api = store.api else { return }
@@ -305,7 +270,30 @@ struct WorkspaceDocumentTab: View {
             do {
                 try await perform(api)
                 error = ""
-            } catch { self.error = error.localizedDescription }
+                conflict = false
+            } catch {
+                self.error = error.localizedDescription
+                conflict = (error as? ServerError)?.status == 409
+            }
+        }
+    }
+
+    /// `overNewer` puts this text on top of a version somebody else saved in the meantime; both stay in the history.
+    private func save(overNewer: Bool = false) {
+        action { api in
+            var onto = base
+            if overNewer {
+                let latest: Value = try await api.get(["documents", id])
+                onto = Int(latest["version"].display) ?? base
+            }
+            try await api.post(["documents", id], [
+                "title": .string(title),
+                "content": .string(content),
+                "baseVersion": .number(Double(onto))
+            ], method: "PUT")
+            mode = "Read"
+            version = nil
+            revision += 1
         }
     }
 
@@ -326,11 +314,8 @@ struct WorkspaceDocumentTab: View {
                 if source.isEmpty {
                     Text("This note is empty.").foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                } else if let styled = try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-                    Text(styled).font(.system(size: 14)).lineSpacing(4).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Text(source).font(.system(size: 14)).lineSpacing(4).textSelection(.enabled)
+                    RichMessage(source: source, accent: MessageColor(Color.controlFocus))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -376,20 +361,9 @@ struct WorkspaceDocumentTab: View {
                         .scrollContentBackground(.hidden).padding(8)
                         .background(Color.floating).border(Color.primary.opacity(0.22))
                     HStack {
-                        Button("Cancel") { mode = "Read" }.buttonStyle(RoomControlStyle())
+                        Button("Cancel") { mode = "Read"; error = ""; conflict = false }.buttonStyle(RoomControlStyle())
                         Spacer()
-                        Button("Save as a new version") {
-                            action { api in
-                                try await api.post(["documents", id], [
-                                    "title": .string(title),
-                                    "content": .string(content),
-                                    "baseVersion": .number(Double(base))
-                                ], method: "PUT")
-                                mode = "Read"
-                                version = nil
-                                revision += 1
-                            }
-                        }
+                        Button("Save as a new version") { save() }
                         .buttonStyle(RoomControlStyle(primary: true))
                         .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -414,6 +388,8 @@ struct WorkspaceDocumentTab: View {
                             title = document.string("title")
                             content = document.string("content")
                             base = Int(document["version"].display) ?? 0
+                            error = ""
+                            conflict = false
                             mode = "Edit"
                         }.buttonStyle(RoomControlStyle())
                     }
@@ -424,9 +400,19 @@ struct WorkspaceDocumentTab: View {
             }
             if !error.isEmpty {
                 Text(error).foregroundStyle(.red).textSelection(.enabled)
-                HStack(spacing: 8) {
-                    Button("Reload document") { mode = "Read"; version = nil; revision += 1 }.buttonStyle(RoomControlStyle())
-                    Button("Close") { onClose() }.buttonStyle(RoomControlStyle())
+                if mode != "Edit" {
+                    HStack(spacing: 8) {
+                        Button("Reload document") { mode = "Read"; version = nil; revision += 1 }.buttonStyle(RoomControlStyle())
+                        Button("Close") { onClose() }.buttonStyle(RoomControlStyle())
+                    }
+                } else if conflict {
+                    Text("Your text is still here. Both versions stay in the history, whichever you choose.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Button("Keep mine as the newest") { save(overNewer: true) }.buttonStyle(RoomControlStyle(primary: true))
+                        Button("Load the newer one") { mode = "Read"; version = nil; conflict = false; revision += 1 }
+                            .buttonStyle(RoomControlStyle())
+                    }
                 }
             }
         }
@@ -441,6 +427,7 @@ struct WorkspaceDocumentTab: View {
                 }
             }
         } message: { Text("You can restore it in Settings → History.") }
+        .onChange(of: draft) { _, now in DocumentDraft.unsaved[id] = now }
         .task(id: "\(id)-\(version ?? 0)-\(revision)") {
             guard let api = store.api else { return }
             do {
@@ -450,6 +437,12 @@ struct WorkspaceDocumentTab: View {
                 document = data
                 error = ""
                 if version == nil { onTitle(data.string("title")) }
+                if mode != "Edit", version == nil, let kept = DocumentDraft.unsaved[id] {
+                    title = kept.title
+                    content = kept.content
+                    base = kept.base
+                    mode = "Edit"
+                }
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }
@@ -885,107 +878,6 @@ struct WorkspaceContextTab: View {
 
 // MARK: - Pinned App Tab
 
-private enum MobileAppDocument {
-    static let csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none';"
-
-    static func build(kind: String, content: String) -> String {
-        let meta = "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(csp)\">"
-        let style = """
-        <style>
-          html, body { margin: 0; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: transparent; color: #181818; }
-          @media (prefers-color-scheme: dark) { html, body { color: #e8e8e8; } }
-          svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
-        </style>
-        """
-        if kind != "svg", content.range(of: "<html[\\s>]", options: [.regularExpression, .caseInsensitive]) != nil {
-            if let head = content.range(of: "<head[^>]*>", options: [.regularExpression, .caseInsensitive]) {
-                return content.replacingCharacters(in: head, with: content[head] + meta)
-            }
-            if let html = content.range(of: "<html[^>]*>", options: [.regularExpression, .caseInsensitive]) {
-                return content.replacingCharacters(in: html, with: content[html] + "<head>" + meta + "</head>")
-            }
-        }
-        return "<!doctype html><html><head>\(meta)\(style)</head><body>\(content)</body></html>"
-    }
-
-    static func bootstrap() -> String {
-        """
-        (function(){
-          var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kano;
-          function call(op, args) { return h ? h.postMessage({ op: op, args: args }) : Promise.reject(new Error('Unavailable')); }
-          var kano = { pinned: true,
-            state: {
-              get: function (k) { return call('state.get', { key: k == null ? '' : String(k) }); },
-              set: function (k, v) { return call('state.set', { key: String(k), value: v === undefined ? null : JSON.parse(JSON.stringify(v)) }); },
-              remove: function (k) { return call('state.set', { key: String(k), value: null }); }
-            },
-            ask: function (t) { return call('ask', { text: String(t == null ? '' : t) }); }
-          };
-          try { Object.defineProperty(window, 'kano', { value: Object.freeze(kano), writable: false, configurable: false }); } catch (_) { window.kano = kano; }
-        })();
-        """
-    }
-}
-
-#if os(iOS)
-@MainActor private final class MobileAppBridge: NSObject, WKScriptMessageHandlerWithReply {
-    let perform: (String, [String: Any]) async throws -> Any?
-    init(perform: @escaping (String, [String: Any]) async throws -> Any?) { self.perform = perform }
-
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
-                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
-        guard let body = message.body as? [String: Any], let op = body["op"] as? String else {
-            replyHandler(nil, "Bad call")
-            return
-        }
-        let args = body["args"] as? [String: Any] ?? [:]
-        let perform = self.perform
-        Task { @MainActor in
-            do { replyHandler(try await perform(op, args) ?? NSNull(), nil) }
-            catch { replyHandler(nil, error.localizedDescription) }
-        }
-    }
-}
-
-private struct SandboxedAppWebView: UIViewRepresentable {
-    let html: String
-    let handler: MobileAppBridge
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        var displayed: String?
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            decisionHandler(navigationAction.navigationType == .other && navigationAction.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let content = WKUserContentController()
-        content.addUserScript(WKUserScript(source: MobileAppDocument.bootstrap(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        content.addScriptMessageHandler(handler, contentWorld: .page, name: "kano")
-        config.userContentController = content
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator
-        view.isOpaque = false
-        return view
-    }
-
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        guard context.coordinator.displayed != html else { return }
-        context.coordinator.displayed = html
-        webView.loadHTMLString(html, baseURL: nil)
-    }
-
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
-        webView.stopLoading()
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "kano", contentWorld: .page)
-    }
-}
-#endif
-
 struct WorkspacePinnedAppTab: View {
     @Environment(WorkspaceStore.self) private var store
     let appId: String
@@ -997,7 +889,7 @@ struct WorkspacePinnedAppTab: View {
     @State private var busy = false
     @State private var confirmUnpin = false
     #if os(iOS)
-    @State private var handler: MobileAppBridge?
+    @State private var handler: KanoBridgeHandler?
     #endif
 
     private var agentName: String {
@@ -1041,10 +933,10 @@ struct WorkspacePinnedAppTab: View {
     }
 
     #if os(iOS)
-    private func makeBridge() -> MobileAppBridge {
+    private func makeBridge() -> KanoBridgeHandler {
         let store = self.store
         let appId = self.appId
-        return MobileAppBridge { op, args in
+        return KanoBridgeHandler { op, args in
             guard let api = store.api else { throw URLError(.notConnectedToInternet) }
             let key = args["key"] as? String ?? ""
             switch op {
@@ -1064,9 +956,17 @@ struct WorkspacePinnedAppTab: View {
                 ])
                 let runId = started.string("runId")
                 let until = Date().addingTimeInterval(600)
+                var missed = 0
                 while Date() < until {
                     try await Task.sleep(for: .milliseconds(1500))
-                    let r: Value = try await api.get(["pinned-apps", appId, "ask", runId])
+                    let r: Value
+                    // The agent works on while the connection is briefly gone.
+                    do { r = try await api.get(["pinned-apps", appId, "ask", runId]); missed = 0 }
+                    catch let error as URLError {
+                        missed += 1
+                        if Task.isCancelled || missed > 5 { throw error }
+                        continue
+                    }
                     switch r.string("status") {
                     case "completed": return r.string("output")
                     case "failed", "cancelled", "interrupted":
@@ -1120,7 +1020,7 @@ struct WorkspacePinnedAppTab: View {
 
                 #if os(iOS)
                 if let handler {
-                    SandboxedAppWebView(html: MobileAppDocument.build(kind: app.string("kind"), content: app.string("content")), handler: handler)
+                    KanoAppWebView(html: KanoAppDocument.build(kind: app.string("kind"), content: app.string("content")), pinned: true, handler: handler)
                         .id(app["version"].display)
                         .frame(maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
                         .background(Color.floating).border(Color.primary.opacity(0.22))
@@ -1318,7 +1218,7 @@ struct WorkspaceComputerTab: View {
     @State private var fullScreen = false
 
     private var hasDesktop: Bool {
-        ["remote", "host"].contains(agent.execTarget ?? "")
+        ["remote", "host"].contains(agent.execTarget)
     }
 
     private func applyControl(_ state: ComputerSnapshot.State) {
@@ -1626,9 +1526,15 @@ struct WorkspaceChatTab: View {
     let agent: Workspace.Agent
     let openInMain: () -> Void
     @State private var rows: [Row] = []
+    @State private var chat: Chat?
+    @State private var memory = ChatMemory()
     @State private var error = ""
 
     private var entries: [TranscriptEntry] { TranscriptEntry.entries(rows) }
+    private var memoryReloadKey: String {
+        let lastAssistant = rows.last(where: { $0.body.role == "assistant" && $0.body.streaming != true })?.seq ?? 0
+        return "\(chatID):\(store.brainTick):\(lastAssistant)"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1640,28 +1546,40 @@ struct WorkspaceChatTab: View {
                 }.padding(10)
                 Divider()
             }
+            if memory.isPrivate || (chat ?? store.workspace?.chat(chatID))?.isPrivate == true {
+                PrivateChatNotice()
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    if !error.isEmpty {
-                        Text(error).foregroundStyle(.red)
-                    } else if rows.isEmpty {
-                        ProgressView("Loading…")
+                    if rows.isEmpty {
+                        if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                        else if chat == nil { ProgressView("Loading…") }
+                        else { Text("No messages yet.").foregroundStyle(.secondary) }
                     } else {
                         ForEach(entries) { item in
                             TranscriptBlock(item: item, focus: nil) {
-                                TranscriptRow(row: item.first, agent: agent, chatID: chatID)
+                                if let chat = chat ?? store.workspace?.chat(chatID) {
+                                    TranscriptBubble(line: item.first, chat: chat, sources: memory.sources[item.id] ?? [])
+                                }
                             }
                         }
                     }
                 }.padding(12)
             }.defaultScrollAnchor(.bottom)
         }
+        .task(id: memoryReloadKey) {
+            if let loaded = await ChatMemory.load(chatID, model: store) {
+                memory = loaded
+            }
+        }
         .task(id: chatID) {
+            memory = ChatMemory()
             while !Task.isCancelled {
                 if let api = store.api {
                     do {
                         let snap: Snapshot = try await api.get(["chats", chatID])
                         try Task.checkCancellation()
+                        chat = snap.chat
                         rows = snap.rows
                         error = ""
                     } catch {

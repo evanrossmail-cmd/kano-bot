@@ -52,6 +52,22 @@ async function seed() {
         seq++;
       });
       db.prepare('UPDATE chats SET next_seq=?, rev=? WHERE id=?').run(seq, seq - 1, chat.id);
+      const atlas = db.prepare("SELECT c.id, c.next_seq FROM chats c JOIN agents a ON a.id = c.agent_id WHERE a.name = 'Atlas' AND c.kind = 'main'").get();
+      if (atlas) {
+        let aseq = atlas.next_seq;
+        const insertAny = db.prepare('INSERT INTO rows(chat_id,seq,updated_seq,kind,body,created_at) VALUES (?,?,?,?,?,?)');
+        insertAny.run(atlas.id, aseq, aseq, 'message', JSON.stringify({
+          type: 'message', role: 'assistant',
+          text: '### Controls\n\n1. **THRUST** — boost forward\n2. `SPACE` — stabilize\n\n```swift\nlet speed = 42\n```'
+        }), Date.now() - 120000);
+        aseq++;
+        insertAny.run(atlas.id, aseq, aseq, 'card', JSON.stringify({
+          type: 'card', card: 'artifact', kind: 'html', title: 'FPV Gate Runner', height: 220,
+          content: '<!doctype html><html><body style="margin:0;background:#111;color:#8f8;font:15px monospace;padding:16px"><h1>FPV GATE RUNNER READY</h1><p>Tap thrust to fly through gates.</p></body></html>'
+        }), Date.now() - 60000);
+        aseq++;
+        db.prepare('UPDATE chats SET next_seq=?, rev=? WHERE id=?').run(aseq, aseq - 1, atlas.id);
+      }
     })();
   } finally { db.close(); }
 }

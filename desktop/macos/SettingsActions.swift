@@ -3,7 +3,7 @@ import SwiftUI
 struct AgentLimits:View {
     var showApprovals = true
     var showLimits = true
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var changes:[String:Int] = [:]
     @State private var approvals:[Value] = []
     @State private var saving = false
@@ -38,7 +38,7 @@ struct AgentLimits:View {
                     HStack {
                         Button("Save limits") { saving = true; Task {
                             defer { saving = false }
-                            do { let _:Receipt = try await model.request("limits",changes,method:"PUT"); await model.connect(); changes.removeAll() }
+                            do { let _:Receipt = try await model.request("limits",changes,method:"PUT"); await model.syncWorkspace(); changes.removeAll() }
                             catch { model.report(error) }
                         } }.buttonStyle(RoomControlStyle(primary:true)).disabled(saving || changes.isEmpty)
                         if !changes.isEmpty {
@@ -57,7 +57,7 @@ struct AgentLimits:View {
 struct VaultSecretComposer:View {
     let onSaved:() async -> Void
     let onClose:() -> Void
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var name = ""
     @State private var service = ""
     @State private var kind = "password"
@@ -128,7 +128,7 @@ struct VaultSecretComposer:View {
 struct OwnerProfilePanel:View {
     let data:Value
     let reload:() async -> Void
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var profileLoaded = false
     @State private var fullName = ""
     @State private var preferredName = ""
@@ -281,7 +281,7 @@ struct OwnerProfilePanel:View {
 struct ProviderKeysPanel:View {
     let data:Value
     let reload:() async -> Void
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var addOpen = false
     @State private var keyName = ""
     @State private var keyValue = ""

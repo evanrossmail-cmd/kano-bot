@@ -3,7 +3,8 @@ import { getAgent } from './agents.js';
 import { appendRow, patchRow, teamChat } from './chats.js';
 import { db, now } from './db.js';
 import { newId } from './lib/ids.js';
-import { limits, startRun, whenDone } from './runs.js';
+import { addChatNote } from './notes.js';
+import { limits, onRunFinished, startRun, whenDone } from './runs.js';
 import type { Agent, CardBody, Chat } from './types.js';
 import { budgetStop } from './usage.js';
 
@@ -52,17 +53,42 @@ export async function askAgent(from: Agent, to: Agent, request: string, ctx: { r
   db.prepare('INSERT INTO agent_requests(id,from_agent_id,to_agent_id,team_chat_id,from_run_id,to_run_id,root_run_id,depth,request,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
     .run(id, from.id, to.id, team.id, ctx.run?.id ?? null, run.id, rootId ?? run.id, depth, request, now());
 
+  cards.set(id, { chatId: ctx.chat.id, seq: cardRow.seq });
+
   const done = await whenDone(run.id, lim.requestTimeoutSec * 1000);
-  const finished = done && !['queued', 'running', 'waiting'].includes(done.status);
-  const ok = finished && done.status === 'completed';
-  const answer = ok ? String(done.output ?? '') : '';
-  const status = ok ? 'answered' : 'failed';
-  db.prepare('UPDATE agent_requests SET status=?, answer=?, ended_at=? WHERE id=?').run(status, answer || null, now(), id);
-  patchRow<Extract<CardBody, { card: 'request' }>>(ctx.chat.id, cardRow.seq, (b) => ({ ...b, status, answer: answer ? clip(answer, 400) : undefined }));
-  if (!finished) return { ok: false, teamChatId: team.id, requestId: id, refused: `${to.name} has not answered within ${lim.requestTimeoutSec} seconds. They are still working; the owner can see the conversation. Do not ask again.` };
-  if (!ok) return { ok: false, teamChatId: team.id, requestId: id, refused: `${to.name} could not complete the request (${done.status}${done.error ? `: ${clip(done.error, 200)}` : ''}).` };
-  return { ok: true, answer: clip(answer, 12_000), teamChatId: team.id, requestId: id };
+  // settleRequest() has recorded the outcome by now, or will when the answer comes.
+  if (!done || ['queued', 'running', 'waiting'].includes(done.status)) return { ok: false, teamChatId: team.id, requestId: id, refused: `${to.name} has not answered within ${lim.requestTimeoutSec} seconds. They are still working; the owner can see the conversation. Do not ask again.` };
+  if (done.status !== 'completed') return { ok: false, teamChatId: team.id, requestId: id, refused: `${to.name} could not complete the request (${done.status}${done.error ? `: ${clip(done.error, 200)}` : ''}).` };
+  return { ok: true, answer: clip(String(done.output ?? ''), 12_000), teamChatId: team.id, requestId: id };
 }
+
+/** Where each open request is shown. After a restart it is looked up instead. */
+const cards = new Map<string, { chatId: string; seq: number }>();
+function findCard(req: any): { chatId: string; seq: number } | undefined {
+  const known = cards.get(req.id);
+  if (known || !req.from_run_id) return known;
+  return db.prepare("SELECT chat_id AS chatId, seq FROM rows WHERE chat_id=(SELECT chat_id FROM runs WHERE id=?) AND kind='card' AND json_extract(body,'$.requestId')=? ORDER BY seq DESC LIMIT 1").get(req.from_run_id, req.id) as any;
+}
+
+/** Records how a request ended whenever that is: long after the asker stopped waiting, or after a restart. */
+function settleRequest(run: any) {
+  if (run.origin !== 'agent') return;
+  const req = db.prepare("SELECT * FROM agent_requests WHERE to_run_id=? AND status='running'").get(run.id) as any;
+  if (!req) return;
+  const ok = run.status === 'completed';
+  const answer = ok ? String(run.output ?? '') : '';
+  const status = ok ? 'answered' : 'failed';
+  db.prepare('UPDATE agent_requests SET status=?, answer=?, ended_at=? WHERE id=?').run(status, answer || null, now(), req.id);
+  const at = findCard(req);
+  cards.delete(req.id);
+  if (!at) return;
+  patchRow<Extract<CardBody, { card: 'request' }>>(at.chatId, at.seq, (b) => ({ ...b, status, answer: answer ? clip(answer, 400) : undefined }));
+  // The asker went on without it: tell them at the start of their next turn.
+  if (answer && now() - req.created_at > limits().requestTimeoutSec * 1000) {
+    addChatNote(at.chatId, req.from_agent_id, `${getAgent(run.agent_id)?.name ?? 'The other agent'} has now answered your earlier request "${clip(req.request.replace(/\s+/g, ' '), 80)}": ${clip(answer.replace(/\s+/g, ' '), 260)}`);
+  }
+}
+onRunFinished.push(settleRequest);
 
 export const listRequests = (agentId?: string) => {
   const rows = db.prepare(`SELECT * FROM agent_requests ${agentId ? 'WHERE from_agent_id=? OR to_agent_id=?' : ''} ORDER BY created_at DESC LIMIT 100`).all(...(agentId ? [agentId, agentId] : [])) as any[];

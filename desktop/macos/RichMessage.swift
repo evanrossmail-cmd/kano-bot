@@ -1,17 +1,26 @@
 import SwiftUI
 import WebKit
 
+#if os(iOS)
+typealias MessageColor = UIColor
+private typealias MessageRepresentable = UIViewRepresentable
+#else
+typealias MessageColor = NSColor
+private typealias MessageRepresentable = NSViewRepresentable
+#endif
+
 // Complex Markdown uses an isolated typesetting view inside the native bubble.
 struct RichMessage:View {
     let source:String
-    let accent:NSColor
+    let accent:MessageColor
     var obsidian:Bool = false
     var attachmentBase:URL? = nil
+    var attachmentSession:URLSession = .shared
     var onWikilink:((String) -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
     @State private var height:CGFloat
-    init(source:String,accent:NSColor,obsidian:Bool = false,attachmentBase:URL? = nil,onWikilink:((String) -> Void)? = nil) {
-        self.source = source; self.accent = accent; self.obsidian = obsidian; self.attachmentBase = attachmentBase; self.onWikilink = onWikilink
+    init(source:String,accent:MessageColor,obsidian:Bool = false,attachmentBase:URL? = nil,attachmentSession:URLSession = .shared,onWikilink:((String) -> Void)? = nil) {
+        self.source = source; self.accent = accent; self.obsidian = obsidian; self.attachmentBase = attachmentBase; self.attachmentSession = attachmentSession; self.onWikilink = onWikilink
         // The transcript is lazy, so scrolling recreates bubbles. Starting from the last measured height keeps
         // the list from jumping while the view renders again.
         _height = State(initialValue:RichMessageRuntime.height(for:source) ?? 28)
@@ -23,6 +32,7 @@ struct RichMessage:View {
             dark:colorScheme == .dark,
             obsidian:obsidian,
             attachmentBase:attachmentBase,
+            attachmentSession:attachmentSession,
             onWikilink:onWikilink,
             height:$height
         ).frame(height:height)
@@ -33,11 +43,13 @@ struct RichMessage:View {
 /// process each (about 90 MB apiece), and the 5 MB diagram renderer is only injected into a view that
 /// actually shows a diagram.
 enum RichMessageRuntime {
+    #if os(macOS)
     // Required for related views: WebKit refuses (and throws) when two related views use different pools.
     static let processPool = WKProcessPool()
     static let dataStore = WKWebsiteDataStore.nonPersistent()
     static let live = NSHashTable<WKWebView>.weakObjects()
     private static let relate = NSSelectorFromString("_setRelatedWebView:")
+    #endif
     static let mermaidScript:String = Bundle.main.url(forResource:"message-mermaid",withExtension:"js").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? ""
     private static var heights:[Int:CGFloat] = [:]
 
@@ -50,6 +62,7 @@ enum RichMessageRuntime {
 
     static func configuration() -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
+        #if os(macOS)
         config.processPool = processPool
         config.websiteDataStore = dataStore
         // Join the process of a message view that is already open. If WebKit drops this hook, each
@@ -57,6 +70,9 @@ enum RichMessageRuntime {
         if config.responds(to:relate), let peer = live.allObjects.first(where:{ $0.configuration.processPool === processPool }) {
             config.perform(relate, with:peer)
         }
+        #else
+        config.websiteDataStore = .nonPersistent()
+        #endif
         return config
     }
     static func height(for source:String) -> CGFloat? { heights[heightKey(for:source)] }
@@ -68,8 +84,9 @@ enum RichMessageRuntime {
 
 private final class VaultAttachmentSchemeHandler:NSObject, WKURLSchemeHandler {
     let base:URL
+    let session:URLSession
     private var tasks:[ObjectIdentifier:URLSessionDataTask] = [:]
-    init(base:URL) { self.base = base }
+    init(base:URL,session:URLSession) { self.base = base; self.session = session }
 
     func webView(_ webView:WKWebView, start urlSchemeTask:any WKURLSchemeTask) {
         guard let origUrl = urlSchemeTask.request.url,
@@ -86,7 +103,7 @@ private final class VaultAttachmentSchemeHandler:NSObject, WKURLSchemeHandler {
         var req = URLRequest(url:remoteUrl)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         let key = ObjectIdentifier(urlSchemeTask as AnyObject)
-        let dataTask = URLSession.shared.dataTask(with:req) { [weak self] data, response, error in
+        let dataTask = session.dataTask(with:req) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self, self.tasks.removeValue(forKey:key) != nil else { return }
                 if let error {
@@ -114,12 +131,13 @@ private final class VaultAttachmentSchemeHandler:NSObject, WKURLSchemeHandler {
     }
 }
 
-private struct RichMessageSurface:NSViewRepresentable {
+private struct RichMessageSurface:MessageRepresentable {
     let source:String
-    let accent:NSColor
+    let accent:MessageColor
     let dark:Bool
     let obsidian:Bool
     let attachmentBase:URL?
+    let attachmentSession:URLSession
     let onWikilink:((String) -> Void)?
     @Binding var height:CGFloat
     static let script = resource("js")
@@ -135,8 +153,14 @@ private struct RichMessageSurface:NSViewRepresentable {
         init(_ parent:RichMessageSurface) { self.parent = parent }
         func render(_ view:WKWebView) {
             guard ready else { return }
+            #if os(iOS)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            parent.accent.getRed(&r, green: &g, blue: &b, alpha: &a)
+            let rgb = String(format: "#%02x%02x%02x", Int(r*255), Int(g*255), Int(b*255))
+            #else
             let color = parent.accent.usingColorSpace(.sRGB) ?? .gray
             let rgb = String(format:"#%02x%02x%02x",Int(color.redComponent*255),Int(color.greenComponent*255),Int(color.blueComponent*255))
+            #endif
             let theme = parent.dark ? "dark" : "light"
             let attachBase = parent.attachmentBase != nil ? "kano-vault://attachments" : ""
             let key = "\(theme)|\(rgb)|\(parent.obsidian ? 1 : 0)|\(attachBase)|\(parent.source)"
@@ -153,11 +177,16 @@ private struct RichMessageSurface:NSViewRepresentable {
         var mermaidInjected = false
         func webView(_ view:WKWebView,didFinish navigation:WKNavigation!) { ready = true; render(view) }
         func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
+            guard message.frameInfo.isMainFrame else { return }
             if message.name == "copy" {
                 // The copy button on a code block or diagram: the page cannot reach the clipboard itself.
                 guard let text = message.body as? String else { return }
+                #if os(iOS)
+                UIPasteboard.general.string = text
+                #else
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType:.string)
+                #endif
                 return
             }
             if message.name == "mermaid" {
@@ -171,9 +200,11 @@ private struct RichMessageSurface:NSViewRepresentable {
                 RichMessageRuntime.remember(measured, for:parent.source)
                 if parent.height != measured {
                     parent.height = measured
+                    #if os(macOS)
                     if let view = message.webView {
                         TranscriptScrollAnchor.notifyContentHeightChanged(from: view)
                     }
+                    #endif
                 }
             }
         }
@@ -195,36 +226,48 @@ private struct RichMessageSurface:NSViewRepresentable {
                     decisionHandler(.cancel)
                     return
                 }
-                if ["https","http","mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
+                if ["https","http","mailto"].contains(scheme) {
+                    #if os(iOS)
+                    UIApplication.shared.open(url)
+                    #else
+                    NSWorkspace.shared.open(url)
+                    #endif
+                }
             }
             decisionHandler(action.navigationType == .other && action.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
         }
     }
     func makeCoordinator()->Coordinator { Coordinator(self) }
-    func makeNSView(context:Context)->WKWebView {
+    private func makeView(_ context:Context)->WKWebView {
         let config = RichMessageRuntime.configuration()
         if let base = attachmentBase {
-            config.setURLSchemeHandler(VaultAttachmentSchemeHandler(base:base), forURLScheme:"kano-vault")
+            config.setURLSchemeHandler(VaultAttachmentSchemeHandler(base:base,session:attachmentSession), forURLScheme:"kano-vault")
         }
         config.userContentController.add(context.coordinator,name:"height")
         config.userContentController.add(context.coordinator,name:"mermaid")
         config.userContentController.add(context.coordinator,name:"copy")
         config.userContentController.addUserScript(Self.userScript)
         let view = WKWebView(frame:.zero,configuration:config)
+        #if os(iOS)
+        view.isOpaque = false
+        view.scrollView.isScrollEnabled = false
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        #else
         view.setValue(false,forKey:"drawsBackground")
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        view.navigationDelegate = context.coordinator
         RichMessageRuntime.live.add(view)
+        #endif
+        view.navigationDelegate = context.coordinator
         view.loadHTMLString(Self.document,baseURL:nil)
         return view
     }
-    static let document = "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src blob: data: kano-vault:; font-src data:; base-uri 'none'; form-action 'none'\"><style>"+style+css+"</style><div id='message'></div>"
+    static let document = "<meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src blob: data: kano-vault:; font-src data:; base-uri 'none'; form-action 'none'\"><style>"+style+css+"</style><div id='message'></div>"
     static let css = """
         *,*::before,*::after{box-sizing:border-box}
         :root{color-scheme:light dark;--edge-soft:rgba(50,51,53,0.18);--edge:rgba(50,51,53,0.28);--edge-strong:rgba(50,51,53,0.42);--surface-code:rgba(50,51,53,0.08);--surface-pre:rgba(50,51,53,0.05);--text-muted:rgba(36,34,30,0.72)}
         :root[data-theme='dark']{color-scheme:dark;--edge-soft:rgba(244,241,234,0.14);--edge:rgba(244,241,234,0.24);--edge-strong:rgba(244,241,234,0.38);--surface-code:rgba(255,255,255,0.10);--surface-pre:rgba(255,255,255,0.05);--text-muted:rgba(244,241,234,0.72)}
         :root[data-theme='light']{color-scheme:light}
-        html,body{overflow-y:clip;margin:0;padding:0}
+        html,body{-webkit-text-size-adjust:100%;overflow-y:clip;margin:0;padding:0}
         body{font:400 14px/1.6 "SF Mono",ui-monospace,Menlo,monospace;color:CanvasText;overflow-wrap:anywhere;font-synthesis:weight style;-webkit-font-smoothing:antialiased}
         #message{display:flow-root}
         .md>*{margin:0}
@@ -271,6 +314,15 @@ private struct RichMessageSurface:NSViewRepresentable {
         img{max-width:100%;height:auto}
         hr{border:0;border-top:1px solid color-mix(in srgb, var(--accent, var(--edge-strong)) 26%, var(--edge-strong));margin:12px 0}
         """
+    #if os(iOS)
+    func makeUIView(context: Context) -> WKWebView { makeView(context) }
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.render(view)
+    }
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) { tearDown(view) }
+    #else
+    func makeNSView(context: Context) -> WKWebView { makeView(context) }
     func updateNSView(_ view:WKWebView,context:Context) {
         let targetAppearanceName: NSAppearance.Name = dark ? .darkAqua : .aqua
         if view.appearance?.name != targetAppearanceName {
@@ -280,14 +332,20 @@ private struct RichMessageSurface:NSViewRepresentable {
         context.coordinator.render(view)
     }
     static func dismantleNSView(_ view:WKWebView,coordinator:Coordinator) {
+        RichMessageRuntime.live.remove(view)
+        tearDown(view)
+    }
+    #endif
+    private static func tearDown(_ view: WKWebView) {
+        view.navigationDelegate = nil
         view.stopLoading()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"height")
         view.configuration.userContentController.removeScriptMessageHandler(forName:"mermaid")
         view.configuration.userContentController.removeScriptMessageHandler(forName:"copy")
-        RichMessageRuntime.live.remove(view)
     }
 }
 
+#if os(macOS)
 // Keeps a conversation scroll view anchored to the live bottom sentinel view on
 // open, send, streaming, and async RichMessage / image height growth, while
 // immediately yielding control when the user scrolls upward.
@@ -311,6 +369,7 @@ final class TranscriptScrollController: ObservableObject {
     private var programmaticScroll = false
     private var pendingBottomSync = false
     private var lastOriginY: CGFloat = 0
+    private var savedReadingTopOffset: CGFloat?
 
     deinit {
         detachObservers()
@@ -376,8 +435,41 @@ final class TranscriptScrollController: ObservableObject {
         return scroll.contentView.isFlipped ? min(y, limit) : max(y, limit)
     }
 
+    private func topOffset(in scroll: NSScrollView) -> CGFloat {
+        let clip = scroll.contentView
+        guard let doc = scroll.documentView else { return clip.bounds.origin.y }
+        return clip.isFlipped
+            ? clip.bounds.origin.y
+            : max(0, doc.frame.height - clip.bounds.height - clip.bounds.origin.y)
+    }
+
+    private func originY(forTopOffset offset: CGFloat, in scroll: NSScrollView) -> CGFloat {
+        let clip = scroll.contentView
+        guard let doc = scroll.documentView else { return offset }
+        let rawY = clip.isFlipped
+            ? offset
+            : (doc.frame.height - clip.bounds.height - offset)
+        let proposed = NSRect(x: clip.bounds.origin.x, y: rawY, width: clip.bounds.width, height: clip.bounds.height)
+        return clip.constrainBoundsRect(proposed).origin.y
+    }
+
+    private func restoreReadingPosition(in scroll: NSScrollView) {
+        guard !pinned, let saved = savedReadingTopOffset else { return }
+        let clip = scroll.contentView
+        let targetY = originY(forTopOffset: saved, in: scroll)
+        if abs(clip.bounds.origin.y - targetY) > 1 {
+            programmaticScroll = true
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY))
+            scroll.reflectScrolledClipView(clip)
+            lastOriginY = clip.bounds.origin.y
+            programmaticScroll = false
+        }
+        syncAwayState()
+    }
+
     func resetForChat(pinned: Bool) {
         self.pinned = pinned
+        savedReadingTopOffset = nil
         if pinned {
             setAway(false)
             scheduleScrollToBottom()
@@ -388,6 +480,7 @@ final class TranscriptScrollController: ObservableObject {
 
     func pinToBottom() {
         pinned = true
+        savedReadingTopOffset = nil
         setAway(false)
         scrollToBottomNow()
         scheduleScrollToBottom()
@@ -395,6 +488,7 @@ final class TranscriptScrollController: ObservableObject {
 
     func unpin() {
         pinned = false
+        savedReadingTopOffset = nil
         syncAwayState()
     }
 
@@ -505,8 +599,12 @@ final class TranscriptScrollController: ObservableObject {
         let dist = distanceFromBottom(in: scroll)
         if movedUp && (dist > 4 || !hasLiveBottomSentinel) {
             pinned = false
+            savedReadingTopOffset = topOffset(in: scroll)
         } else if !movedUp && hasLiveBottomSentinel && dist <= 20 {
             pinned = true
+            savedReadingTopOffset = nil
+        } else if !pinned {
+            savedReadingTopOffset = topOffset(in: scroll)
         }
         syncAwayState()
     }
@@ -569,6 +667,8 @@ final class TranscriptScrollController: ObservableObject {
         if pinned {
             scrollToBottomNow()
             scheduleScrollToBottom()
+        } else if let scroll = scrollView, savedReadingTopOffset != nil, hasLiveBottomSentinel, distanceFromBottom(in: scroll) <= 20 {
+            restoreReadingPosition(in: scroll)
         } else {
             syncAwayState()
         }
@@ -584,23 +684,34 @@ final class TranscriptScrollController: ObservableObject {
         let targetY = bottomOriginY(in: scroll)
         let dist = distanceFromBottom(in: scroll)
 
+        let userDriven = isUserScrollInteraction(in: scroll)
         if !pinned {
-            if movedDown && hasLiveBottomSentinel && dist <= 20 {
-                pinned = true
-                setAway(false)
-                if abs(currentY - targetY) > 1 {
-                    scheduleScrollToBottom()
+            if userDriven {
+                if movedDown && hasLiveBottomSentinel && dist <= 20 {
+                    pinned = true
+                    savedReadingTopOffset = nil
+                    setAway(false)
+                    if abs(currentY - targetY) > 1 {
+                        scheduleScrollToBottom()
+                    }
+                } else {
+                    savedReadingTopOffset = topOffset(in: scroll)
+                    syncAwayState()
                 }
+            } else if movedDown && hasLiveBottomSentinel && dist <= 20 && savedReadingTopOffset != nil {
+                // SwiftUI's .defaultScrollAnchor(.bottom) can yank the scroll view back to the
+                // bottom when new messages arrive while the user is scrolled up reading.
+                restoreReadingPosition(in: scroll)
             } else {
                 syncAwayState()
             }
             return
         }
 
-        let userDriven = isUserScrollInteraction(in: scroll)
         if movedUp && userDriven {
             if dist > 4 || !hasLiveBottomSentinel {
                 pinned = false
+                savedReadingTopOffset = topOffset(in: scroll)
                 syncAwayState()
             }
         } else if !userDriven && abs(currentY - targetY) > 1 {
@@ -797,4 +908,8 @@ struct TranscriptScrollAnchor:NSViewRepresentable {
         if view.window != nil { controller?.attach(anchor: view) }
     }
 }
-
+#else
+struct TranscriptScrollAnchor: View {
+    var body: some View { EmptyView() }
+}
+#endif

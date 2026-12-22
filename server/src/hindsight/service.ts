@@ -186,6 +186,7 @@ class HindsightService {
         this.setState('degraded', `Hindsight returned HTTP ${res.status}`);
         return { ok: false, detail: this.detail };
       }
+      await res.body?.cancel();
       let version: string | null = this.version;
       try {
         const vRes = await fetch(`${base}/version`, { headers, signal: AbortSignal.timeout(2_000) });
@@ -281,6 +282,7 @@ class HindsightService {
 
     const logFile = path.join(paths.logs, 'hindsight.log');
     const out = fs.createWriteStream(logFile, { flags: 'a', mode: 0o600 });
+    out.on('error', (e) => log.warn('hindsight', `log file: ${e.message}`)); // e.g. a full disk must not take Kano down
 
     const child = spawn(
       hindsightBin,
@@ -313,6 +315,8 @@ class HindsightService {
       }
       log.warn('hindsight', `exited (code=${code}, signal=${signal})`);
       this.setState('unavailable', `Hindsight stopped unexpectedly (exit ${code ?? signal ?? 'unknown'}).`);
+      // Only crashes close together count towards giving up.
+      if (this.startedAt && now() - this.startedAt > 10 * 60_000) this.restarts = 0;
       this.restarts += 1;
       const delayMs = Math.min(30_000, 1_500 * Math.pow(2, Math.min(this.restarts - 1, 4)));
       if (!this.restartTimer && this.restarts <= 8) {
@@ -365,8 +369,8 @@ class HindsightService {
       const out = await new Promise<{ code: number; text: string }>((resolve) => {
         const p = spawn('bash', [script], { cwd: paths.repo, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
         let buf = '';
-        p.stdout?.on('data', (d) => { buf += String(d); });
-        p.stderr?.on('data', (d) => { buf += String(d); });
+        p.stdout?.setEncoding('utf8').on('data', (d) => { buf += d; });
+        p.stderr?.setEncoding('utf8').on('data', (d) => { buf += d; });
         p.on('close', (code) => resolve({ code: code ?? 1, text: buf.slice(-4000) }));
         p.on('error', (err) => resolve({ code: 1, text: err.message }));
       });

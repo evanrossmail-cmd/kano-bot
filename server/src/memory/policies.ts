@@ -160,6 +160,12 @@ export function authorizedProjectIdsForAgent(agentId: string): string[] {
   return projects.map((p) => p.id).filter((pid) => agentProjectRole(agentId, pid) !== 'none');
 }
 
+/** Projects this agent has been kept out of. */
+export function closedProjectIdsForAgent(agentId: string): string[] {
+  const projects = db.prepare('SELECT DISTINCT project_id AS id FROM project_agent_access').all() as { id: string }[];
+  return projects.map((p) => p.id).filter((pid) => agentProjectRole(agentId, pid) === 'none');
+}
+
 /**
  * Backend-enforced access check before reading a memory scope.
  */

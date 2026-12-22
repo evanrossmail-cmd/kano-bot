@@ -112,12 +112,14 @@ struct PhoneWorkspace: View {
                     }
                 }
                 .interfaceMotion(store.workspaceOpen, duration: 0.18)
+                .accessibilityElement(children: store.page != nil ? .ignore : .contain)
+                .accessibilityHidden(store.page != nil)
                 .onAppear { sidebarOpen = false }
             } else {
-                ConversationDrawer(isOpen: $sidebarOpen, ready: $sidebarReady, searching: searching, enabled: !workspaceShowing.wrappedValue) {
+                ConversationDrawer(isOpen: $sidebarOpen, ready: $sidebarReady, searching: searching, enabled: !workspaceShowing.wrappedValue, covered: store.page != nil) {
                     sidebar(fixed: false)
                 } content: {
-                    RightWorkspaceContainer(isOpen: workspaceShowing) {
+                    RightWorkspaceContainer(isOpen: workspaceShowing, covered: sidebarOpen || store.page != nil) {
                         detail(fixed: false)
                     } panel: {
                         if let chat = selectedChat, let agent = selectedAgent {
@@ -137,23 +139,13 @@ struct PhoneWorkspace: View {
             if store.destination != id { store.destination = id }
         }
         .overlay(alignment: .top) { if store.page == nil { notice } }
-        // Keep sheet visibility from overriding the drawer's own accessibility state.
-        .accessibilityElement(children: .contain)
-        .accessibilityHidden(store.page != nil)
         .onChange(of: store.page?.id) { _, page in if page != nil { sidebarOpen = false } }
         .onChange(of: store.workspaceOpen) { _, open in if open { sidebarOpen = false } }
         .onChange(of: store.sidebarRequests) { _, _ in sidebarOpen = true }
         .sheet(item: $store.page, onDismiss: { Task { await store.sync() } }) { page in
-            VStack(spacing: 0) {
-                HStack {
-                    Text(store.api?.base.host ?? "Kano").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    Spacer()
-                    Button("Done") { store.page = nil }.frame(minWidth: 54, minHeight: 44)
-                        .accessibilityLabel("Close workspace page")
-                }.padding(.horizontal, 14)
-                Divider()
-                WorkspacePage(page: page).id(page.id)
-            }.kanoStyle()
+            NativeSheetPage(page: page)
+                .id(page.id)
+                .kanoStyle()
                 .overlay(alignment: .top) { notice }
         }
     }
@@ -185,9 +177,9 @@ struct PhoneWorkspace: View {
     }
 
     private func sidebar(fixed: Bool) -> some View {
-        WorkspaceView(workspace: workspace, searching: $searching, visible: fixed || sidebarOpen) { id in
+        WorkspaceView(workspace: workspace, searching: $searching, visible: fixed || sidebarOpen) { id, sequence in
             guard fixed || (sidebarOpen && sidebarReady) else { return }
-            store.showChat(id)
+            store.showChat(id, sequence: sequence)
             sidebarOpen = false
         } selectRoom: { room in
             guard fixed || (sidebarOpen && sidebarReady) else { return }
@@ -200,7 +192,7 @@ struct PhoneWorkspace: View {
         VStack(alignment: .leading, spacing: 0) {
             if let room = store.room {
                 if !fixed { SidebarButton { sidebarOpen = true } }
-                WorkspacePage(page: PhonePage(room.id)).id(room.id)
+                NativeRoomPage(room: room).id(room.id)
             } else if let selection {
                 ConversationView(
                     id: selection,
@@ -222,6 +214,7 @@ private struct ConversationDrawer<Panel: View, Content: View>: View {
     @Binding var ready: Bool
     let searching: Bool
     var enabled = true
+    var covered = false
     @ViewBuilder let panel: Panel
     @ViewBuilder let content: Content
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -233,10 +226,9 @@ private struct ConversationDrawer<Panel: View, Content: View>: View {
         GeometryReader { proxy in
             let width = max(1, min(296, proxy.size.width - 24))
             ZStack(alignment: .leading) {
+                let drawerVisible = isOpen && ready && !covered
                 content
                     .allowsHitTesting(!isOpen && tracking != true)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityHidden(isOpen)
                 Color.black.opacity(0.18 * progress).ignoresSafeArea()
                     .allowsHitTesting(isOpen)
                     .onTapGesture { isOpen = false }
@@ -244,14 +236,12 @@ private struct ConversationDrawer<Panel: View, Content: View>: View {
                 // Lay out the drawer before the first edge swipe. Mounting the
                 // grid mid-drag can drop the opening frames and misplace tiles.
                 panel
-                    .frame(width: width, height: proxy.size.height)
+                    .accessibilityRegion(hidden: !drawerVisible, identifier: "conversation-drawer") { isOpen = false }
+                    .frame(width: width)
+                    .ignoresSafeArea(edges: .vertical)
                     .offset(x: reducedMotion ? 0 : (progress - 1) * width)
                     .opacity(reducedMotion ? progress : 1)
-                    .allowsHitTesting(isOpen && ready)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("conversation-drawer")
-                    .accessibilityAction(.escape) { isOpen = false }
-                    .accessibilityHidden(!isOpen || !ready)
+                    .allowsHitTesting(drawerVisible)
             }
             .contentShape(Rectangle())
             .simultaneousGesture(pan(width: width))

@@ -385,8 +385,9 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
                 proc.standardError = Pipe()
                 do {
                     try proc.run()
-                    proc.waitUntilExit()
+                    // Read first: a long address fills the pipe, and the script would never exit.
                     let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    proc.waitUntilExit()
                     let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     guard !raw.isEmpty else { return nil }
                     let parts = raw.components(separatedBy: " || ")
@@ -445,7 +446,12 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
 
         // 2. Safe fallback: temporarily activate previous app, send Cmd+C, read & restore clipboard
         let pb = NSPasteboard.general
-        let priorString = pb.string(forType: .string)
+        // Everything on it: a copied picture or file must still be there afterwards.
+        let prior: [NSPasteboardItem] = (pb.pasteboardItems ?? []).map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+            return copy
+        }
         let priorCount = pb.changeCount
         suppressAutoHide = true
         defer { suppressAutoHide = false }
@@ -453,7 +459,7 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
         target.activate()
         try? await Task.sleep(for: .milliseconds(120))
 
-        let copied: String? = await Task.detached(priority: .userInitiated) {
+        await Task.detached(priority: .userInitiated) {
             let script = """
             tell application "System Events"
                 keystroke "c" using command down
@@ -464,18 +470,16 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
             proc.arguments = ["-e", script]
             proc.standardOutput = Pipe()
             proc.standardError = Pipe()
-            try? proc.run()
+            do { try proc.run() } catch { return }
             proc.waitUntilExit()
-            return nil
         }.value
-        _ = copied
 
         try? await Task.sleep(for: .milliseconds(140))
         let newCount = pb.changeCount
         let grabbed = newCount != priorCount ? pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-        if newCount != priorCount, let priorString {
+        if newCount != priorCount, !prior.isEmpty {
             pb.clearContents()
-            pb.setString(priorString, forType: .string)
+            pb.writeObjects(prior)
         }
         if isVisible {
             NSApp.activate(ignoringOtherApps: true)
@@ -676,9 +680,9 @@ private struct QuickBarView: View {
                     proc.standardError = Pipe()
                     do {
                         try proc.run()
+                        let data = pipe.fileHandleForReading.readDataToEndOfFile()
                         proc.waitUntilExit()
                         guard proc.terminationStatus == 0 else { continue }
-                        let data = pipe.fileHandleForReading.readDataToEndOfFile()
                         let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                         if !text.isEmpty { return text }
                     } catch {
@@ -749,8 +753,6 @@ private struct QuickBarView: View {
                 if let file = screenshotURL {
                     let uploaded: [FileAttachment] = try await model.upload("chats/\(mainChat.id)/attachments", file: file, limit: 20 * 1024 * 1024)
                     attachmentIds = uploaded.map(\.id)
-                    try? FileManager.default.removeItem(at: file)
-                    screenshotURL = nil
                 }
 
                 var pieces: [String] = []
@@ -765,7 +767,7 @@ private struct QuickBarView: View {
 
                 prompt = ""
                 contextItems = []
-                screenshotURL = nil
+                clearScreenshot()
                 if openAfterSend {
                     openMainWindow(mainChat.id)
                 } else {

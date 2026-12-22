@@ -7,7 +7,7 @@ import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { notify } from './notifications.js';
 import { routineOutcome } from './routine-output.js';
-import { startRun, whenDone } from './runs.js';
+import { startRun, stopRun, whenFinished } from './runs.js';
 import type { Playbook, PlaybookRun, PlaybookStep, PlaybookStepKind, PlaybookStepResult } from './types.js';
 import { writeVaultNote } from './vault-notes.js';
 
@@ -304,26 +304,30 @@ export function evaluateCondition(
 }
 
 // ---------- Execution engine ----------
-export type PlaybookAgentRunner = (opts: { agentId: string; chatId: string; prompt: string; step: PlaybookStep }) => Promise<string>;
+export type PlaybookAgentRunner = (opts: { playbookRunId: string; agentId: string; chatId: string; prompt: string; step: PlaybookStep }) => Promise<string>;
 
 const customRunners = new Map<string, PlaybookAgentRunner>();
+/** The agent turn each playbook run is waiting for, so that cancelling ends it too. */
+const activeTurns = new Map<string, string>();
 
-async function defaultAgentRunner(opts: { agentId: string; chatId: string; prompt: string; step: PlaybookStep }): Promise<string> {
+const defaultAgentRunner: PlaybookAgentRunner = async (opts) => {
   const run = startRun({
     agentId: opts.agentId,
     chatId: opts.chatId,
     origin: 'routine',
     input: opts.prompt,
-    from: { kind: 'routine', id: opts.step.id, name: opts.step.title },
+    from: { kind: 'routine', id: `playbook:${opts.step.id}`, name: opts.step.title },
     showInput: false,
   });
-  const done = await whenDone(run.id, 20 * 60_000);
-  if (!done) throw new Error(`Agent step "${opts.step.title}" timed out.`);
-  if (done.status !== 'completed') {
-    throw new Error(done.error || `Agent step "${opts.step.title}" ended with status "${done.status}".`);
-  }
-  return String(done.output ?? '').trim();
-}
+  activeTurns.set(opts.playbookRunId, run.id);
+  try {
+    const done = await whenFinished(run.id);
+    if (done?.status !== 'completed') {
+      throw new Error(done?.error || `Agent step "${opts.step.title}" ended with status "${done?.status ?? 'unknown'}".`);
+    }
+    return String(done.output ?? '').trim();
+  } finally { activeTurns.delete(opts.playbookRunId); }
+};
 
 function saveRunState(run: PlaybookRun) {
   db.prepare(
@@ -393,6 +397,7 @@ export async function drivePlaybookRun(runId: string): Promise<PlaybookRun | nul
     return run;
   }
 
+  const cancelled = () => getPlaybookRun(runId)?.status !== 'running';
   const runner = customRunners.get(runId) ?? defaultAgentRunner;
   const outputs: Record<string, string> = {};
   let prev = '';
@@ -404,6 +409,10 @@ export async function drivePlaybookRun(runId: string): Promise<PlaybookRun | nul
   }
 
   try {
+    // It may have waited days for an approval, and its steps are found by their place in the list.
+    if (pb.steps.length !== run.stepResults.length || pb.steps.some((s, i) => s.id !== run.stepResults[i].stepId)) {
+      throw new Error('This playbook was changed while the run was waiting. Start it again.');
+    }
     for (let i = run.currentStepIndex; i < pb.steps.length; i++) {
       // Re-check DB in case owner cancelled while previous step ran.
       const fresh = getPlaybookRun(runId);
@@ -428,7 +437,8 @@ export async function drivePlaybookRun(runId: string): Promise<PlaybookRun | nul
         if (!agent) throw new Error('The playbook agent is no longer available.');
         // Deliver results directly to the step's agent Main chat (routine runs isolate their Hermes session and suppress tool-call clutter).
         const chatId = ensureMainChat(agent.id).id;
-        const out = routineOutcome(await runner({ agentId: agent.id, chatId, prompt, step }));
+        const out = routineOutcome(await runner({ playbookRunId: runId, agentId: agent.id, chatId, prompt, step }));
+        if (cancelled()) { customRunners.delete(runId); return getPlaybookRun(runId); }
         sr.output = out;
         sr.status = 'completed';
         sr.endedAt = now();
@@ -515,6 +525,7 @@ export async function drivePlaybookRun(runId: string): Promise<PlaybookRun | nul
     // Completion itself is recorded in run history.
     return run;
   } catch (e: any) {
+    if (cancelled()) { customRunners.delete(runId); return getPlaybookRun(runId); } // its turn was ended with it
     const err = String(e?.message ?? e).slice(0, 500);
     const sr = run.stepResults[run.currentStepIndex];
     if (sr && sr.status === 'running') {
@@ -573,6 +584,20 @@ export function cancelPlaybookRun(runId: string): PlaybookRun | null {
   run.endedAt = now();
   saveRunState(run);
   customRunners.delete(runId);
+  const turn = activeTurns.get(runId);
+  if (turn) void stopRun(turn, 'playbook cancelled by owner').catch(() => { /* already done */ });
   finalizePlaybookStats(run.playbookId, 'cancelled');
   return getPlaybookRun(runId);
+}
+
+/** Nothing drives a run that was under way when Kano last stopped. One waiting for approval can still go on. */
+export function recoverPlaybookRuns() {
+  for (const run of (db.prepare("SELECT * FROM playbook_runs WHERE status='running'").all() as any[]).map(toRun)) {
+    const sr = run.stepResults[run.currentStepIndex];
+    const error = 'Kano restarted before this playbook had finished. Start it again.';
+    if (sr?.status === 'running') Object.assign(sr, { status: 'failed', error, endedAt: now() });
+    Object.assign(run, { status: 'failed', error, endedAt: now() });
+    saveRunState(run);
+    finalizePlaybookStats(run.playbookId, 'failed');
+  }
 }

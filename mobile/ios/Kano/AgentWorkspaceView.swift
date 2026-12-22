@@ -4,6 +4,7 @@ import SwiftUI
 /// supports an interactive left-edge swipe to slide back to the conversation.
 struct RightWorkspaceContainer<Content: View, Panel: View>: View {
     @Binding var isOpen: Bool
+    var covered = false
     @ViewBuilder let content: Content
     @ViewBuilder let panel: Panel
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -15,23 +16,24 @@ struct RightWorkspaceContainer<Content: View, Panel: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let width = max(1, proxy.size.width)
+            let contentHidden = isOpen || covered
+            let panelVisible = isOpen && !covered
             ZStack(alignment: .leading) {
                 content
+                    .accessibilityRegion(hidden: contentHidden)
                     .offset(x: reducedMotion ? 0 : -width * 0.22 * progress)
                     .allowsHitTesting(!isOpen && progress == 0)
-                    .accessibilityHidden(isOpen)
                 if mounted {
                     Color.black.opacity(0.14 * progress).ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     panel
-                        .frame(width: width, height: proxy.size.height)
+                        .accessibilityRegion(hidden: !panelVisible) { isOpen = false }
+                        .frame(width: width)
+                        .ignoresSafeArea(edges: .vertical)
                         .offset(x: reducedMotion ? 0 : (1 - progress) * width)
                         .opacity(reducedMotion ? progress : 1)
                         .allowsHitTesting(isOpen && tracking != true)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityAction(.escape) { isOpen = false }
-                        .accessibilityHidden(!isOpen)
                 }
             }
             .contentShape(Rectangle())
@@ -120,6 +122,7 @@ struct GroupDetailsPanel: View {
     let agent: Workspace.Agent
     let wide: Bool
     let close: () -> Void
+    @State private var showingDetails = false
 
     private var members: [Workspace.Agent] {
         let ids = Set(chat.memberIds + [chat.agentId] + [chat.peerAgentId].compactMap { $0 })
@@ -141,7 +144,7 @@ struct GroupDetailsPanel: View {
                     }.accessibilityLabel("Close workspace")
                 }
                 Spacer()
-                Button { store.page = PhonePage("chat-options", chat: chat.id) } label: {
+                Button { showingDetails = true } label: {
                     Image(systemName: "slider.horizontal.3")
                         .frame(width: 34, height: 34).background(Color.floating).border(Color.primary.opacity(0.22))
                         .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -195,6 +198,9 @@ struct GroupDetailsPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.sidebar.ignoresSafeArea())
+        .sheet(isPresented: $showingDetails) {
+            ChatDetails(chat: chat).kanoStyle()
+        }
     }
 }
 
@@ -208,11 +214,12 @@ struct AgentWorkspacePanel: View {
 
     @State private var tab = "Overview"
     @State private var tabs = ["Overview", "Documents"]
+    @State private var restored = false
     @State private var documentTitles: [String: String] = [:]
     @State private var composingChat = false
     @State private var newChat = ""
     @State private var creatingChat = false
-    @State private var schedule: [RoutineItem] = []
+    @State private var schedule: [Item] = []
     @State private var showAllRoutines = false
     @State private var scheduleLoaded = false
     @State private var scheduleError = ""
@@ -241,6 +248,12 @@ struct AgentWorkspacePanel: View {
     private func select(_ id: String) {
         if !tabs.contains(id) { tabs.append(id) }
         tab = id
+    }
+
+    private func selectRequestedTab() {
+        guard let requested = store.requestedTab else { return }
+        select(requested)
+        store.requestedTab = nil
     }
 
     private func closeTab(_ id: String) {
@@ -337,17 +350,21 @@ struct AgentWorkspacePanel: View {
         .background(Color.detailPanel.ignoresSafeArea())
         .task(id: agent.id) {
             restore()
-            await loadSchedule()
+            restored = true
+            selectRequestedTab()
         }
+        .task(id: "\(agent.id):\(store.workTick)") { await loadSchedule() }
         .task(id: "\(agent.id)-apps-\(store.appsTick)") {
             await loadApps()
         }
+        .onChange(of: store.requestedTab) { _, _ in selectRequestedTab() }
         .onChange(of: tab, initial: true) { _, id in
             onDocumentChange(id.hasPrefix("doc:") || id.hasPrefix("app:"))
-            UserDefaults.standard.set(id, forKey: key + ".active")
+            // Before the saved tabs are back, this is only the starting tab: storing it would forget the one that was open.
+            if restored { UserDefaults.standard.set(id, forKey: key + ".active") }
         }
         .onChange(of: tabs) { _, value in
-            UserDefaults.standard.set(value, forKey: key)
+            if restored { UserDefaults.standard.set(value, forKey: key) }
         }
         .onChange(of: chats.map(\.id)) { old, new in
             for removed in old where !new.contains(removed) && tabs.contains(removed) {
@@ -581,7 +598,7 @@ struct AgentWorkspacePanel: View {
     }
 
     private var computerSection: some View {
-        let target = agent.execTarget ?? ""
+        let target = agent.execTarget
         let hasDesktop = ["remote", "host"].contains(target)
         let title = hasDesktop ? "\(agent.name)’s desktop" : target == "local" ? "Folder on this Mac" : "No workspace"
         let subtitle = hasDesktop ? "Open the agent’s computer" : "No desktop to show"
@@ -593,9 +610,9 @@ struct AgentWorkspacePanel: View {
     }
 
     private var voiceSection: some View {
-        let voice = agent.voice ?? ""
-        let lang = agent.voiceLanguage ?? "auto"
-        let speed = agent.voiceSpeed ?? 1.0
+        let voice = agent.voice
+        let lang = agent.voiceLanguage.isEmpty ? "auto" : agent.voiceLanguage
+        let speed = agent.voiceSpeed
         let speedText = speed == floor(speed) ? String(format: "%.1f", speed) : String(speed)
         return InspectorSection(name: "Voice") {
             Button { store.page = PhonePage("agent-settings", chat: chat.id, tab: "voice") } label: {
@@ -610,9 +627,9 @@ struct AgentWorkspacePanel: View {
         let runningText = store.workspace?.live.first(where: { $0.agentId == agent.id && $0.state == "running" })?.activity?.text
         let mood = store.mood(agent)
         let statusTitle = runningText ?? (agent.status == "needs_model" ? "Needs a model before it can answer" : mood == "idle" ? "Ready" : mood.capitalized)
-        let modelName = agent.model ?? ""
-        let providerName = agent.provider ?? ""
-        let effort = agent.effort ?? ""
+        let modelName = agent.model
+        let providerName = agent.provider
+        let effort = agent.effort
         let modelTitle = modelName.isEmpty ? "Choose a model" : (providerName.isEmpty ? modelName : "\(providerName) · \(modelName)")
         let effortSuffix = effort.isEmpty ? "" : " · " + (effort == "xhigh" ? "extra high" : effort) + " effort"
         return InspectorSection(name: "Main chat") {

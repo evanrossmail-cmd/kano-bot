@@ -1,6 +1,7 @@
 import { appendRow, ensureMainChat } from './chats.js';
 import { db, now } from './db.js';
 import { addChatNote } from './notes.js';
+import { notify } from './notifications.js';
 
 // Follow Hermes' autonomous delivery contract. A marker quoted in a real
 // sentence (for example, instructions explaining NO_REPLY) is ordinary content.
@@ -42,8 +43,18 @@ export function archivedOutcome(raw: string): string | null {
   return routineOutcome(doc);
 }
 
+/** Playbook steps report as `playbook:<step>`: the playbook sends its own notifications. */
+export function deliverRoutine(agentId: string, jobId: string, name: string, key: string, raw: string): boolean {
+  if (!record(agentId, jobId, name, key, raw)) return false;
+  const text = routineOutcome(raw);
+  if (text && !jobId.startsWith('playbook:')) {
+    notify({ kind: 'routine', title: name, text: text.replace(/\s+/g, ' ').slice(0, 220), agentId, chatId: ensureMainChat(agentId).id });
+  }
+  return true;
+}
+
 // Commit the receipt and result together. Quiet runs also need receipts.
-export const deliverRoutine = db.transaction((agentId: string, jobId: string, name: string, key: string, raw: string) => {
+const record = db.transaction((agentId: string, jobId: string, name: string, key: string, raw: string): boolean => {
   const seen = db.prepare('INSERT OR IGNORE INTO routine_runs_seen(agent_id,job_id,run_key,seen_at) VALUES (?,?,?,?)')
     .run(agentId, jobId, key, now());
   if (!seen.changes) return false;

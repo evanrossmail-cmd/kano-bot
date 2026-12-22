@@ -185,8 +185,10 @@ export async function listModelProviders(refresh = false): Promise<ModelProvider
   const entries: ModelProviderEntry[] = [];
   const seen = new Set<string>();
 
-  const agyStatus = await antigravityStatus(refresh);
-  const agyModels = agyStatus.authenticated ? await antigravityModels(refresh) : [];
+  // providerOptions() above has just asked Antigravity afresh; ask again only if it could not.
+  const agyRefresh = refresh && !rawOptions.length;
+  const agyStatus = await antigravityStatus(agyRefresh);
+  const agyModels = agyStatus.authenticated ? await antigravityModels(agyRefresh) : [];
 
   for (const opt of rawOptions) {
     seen.add(opt.slug);
@@ -376,8 +378,8 @@ export async function startProviderOAuth(slug: string, profile?: string): Promis
   });
   rec.child = child;
 
-  const onChunk = (chunk: Buffer) => {
-    rec.output = (rec.output + chunk.toString('utf8')).slice(-16_000);
+  const onChunk = (chunk: string) => {
+    rec.output = (rec.output + chunk).slice(-16_000);
     const parsed = parseOAuthOutput(rec.output);
     let updated = false;
     if (parsed.verificationUrl && !rec.flow.verificationUrl) {
@@ -398,8 +400,8 @@ export async function startProviderOAuth(slug: string, profile?: string): Promis
     if (updated) notifyWaiters(rec);
   };
 
-  child.stdout?.on('data', onChunk);
-  child.stderr?.on('data', onChunk);
+  child.stdout?.setEncoding('utf8').on('data', onChunk);
+  child.stderr?.setEncoding('utf8').on('data', onChunk);
 
   child.on('error', (err) => {
     if (rec.flow.status === 'cancelled') return;

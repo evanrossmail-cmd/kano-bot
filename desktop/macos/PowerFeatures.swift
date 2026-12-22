@@ -40,7 +40,7 @@ private struct WatcherCheckResponseDTO: Decodable {
 }
 
 struct WatchersPanelView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @Binding var showCreateForm: Bool
 
     @State private var watchers: [WatcherDTO] = []
@@ -255,7 +255,7 @@ struct WatchersPanelView: View {
                 .detailSurface()
             }
         }
-        .task { await load() }
+        .task(id: model.workTick) { await load() }
     }
 }
 
@@ -288,7 +288,7 @@ private struct CustomToolRunRespDTO: Decodable {
 }
 
 struct CustomToolsPanelView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
 
     @State private var tools: [CustomToolDTO] = []
     @State private var loaded = false

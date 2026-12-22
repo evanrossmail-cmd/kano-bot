@@ -183,6 +183,9 @@ function run(argv) {
 }
 
 // ---------- Reminders ----------
+/** The most one listing returns. A listing this long may leave some out. */
+export const MAX_REMINDERS = 80;
+
 export async function macRemindersList(opts: { listName?: string; includeCompleted?: boolean } = {}): Promise<any[]> {
   assertCapability('reminders');
   const script = `
@@ -200,7 +203,7 @@ function run(argv) {
     try {
       items = showDone ? l.reminders() : l.reminders.whose({ completed: false })();
     } catch (e) { continue; }
-    for (let j = 0; j < items.length && out.length < 80; j++) {
+    for (let j = 0; j < items.length && out.length < ${MAX_REMINDERS}; j++) {
       const r = items[j];
       try {
         const due = r.dueDate();

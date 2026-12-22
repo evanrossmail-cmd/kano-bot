@@ -465,7 +465,10 @@ import WebKit
         try await Task.sleep(for:.milliseconds(500))
         let undoTitles = ["Review the outline", "Review the appendix"]
         for title in undoTitles { let _:Value = try await model.request("documents",["agentId":owner.id,"kind":"note","title":title,"content":"First draft"]) }
-        for section in ["Computer","Permissions","Secrets","Usage","History","Related","Platform","Runtime","Account"] {
+        // Settings are grouped: a group is opened first, then the page inside it.
+        let pages = [("Advanced","Computer & macOS"),("Autonomy & Usage","Permissions & Autonomy"),("Connections & Browser","Secrets Vault"),("Autonomy & Usage","Usage"),("Autonomy & Usage","History"),("Autonomy & Usage","Related"),("Models & AI","Platform & Keys"),("Advanced","Runtime")]
+        for (group,section) in pages {
+            try await press(group,in:window)
             try await press(section,in:window)
             if section == "History" {
                 for title in undoTitles { try await press("Select " + title,in:window) }
@@ -477,12 +480,15 @@ import WebKit
                 print("PASS native multi-select undo, review sheet and persisted changes")
             }
             if section == "Related" {
-                try await press("Link two items",in:window)
+                try await press("+ New link",in:window)
                 precondition(find(label:"Create link",in:window) != nil)
+                try await press("+ Record decision",in:window)
                 precondition(find(label:"Record decision",in:window) != nil)
             }
             precondition(model.error.isEmpty,"Native settings raised an error: " + model.error)
         }
+        try await press("Account & Alerts",in:window)
+        precondition(find(label:"Change passphrase",in:window) != nil && model.error.isEmpty)
         print("PASS native settings section navigation")
         let another:Chat = try await model.request("agents/" + owner.id + "/chats",["title":"Second pinned chat"])
         let _:Receipt = try await model.request("chats/" + another.id + "/pin",["action":"pin"]); await model.connect()
@@ -502,13 +508,15 @@ import WebKit
         try await Task.sleep(for:.milliseconds(500))
         try await press("Agents and conversations",in:window)
         try await press("Goals",in:window)
-        precondition(find(label:"What’s your next step?",in:window) != nil)
+        precondition(find(label:"Small steps towards something that matters",in:window) != nil)
         try capture(compactHost,name:"Goals-dark-compact")
         let settingsCompact = NSHostingView(rootView:Root(model:model,selection:"Settings"))
         window.contentView = settingsCompact; try await Task.sleep(for:.milliseconds(400))
         try capture(settingsCompact,name:"Settings-dark-compact")
-        try await press("Secrets",in:window)
-        precondition(find(label:"Store a password or token",in:window) != nil)
+        try await press("Connections & Browser",in:window)
+        try await press("Secrets Vault",in:window)
+        try await press("+ Add secret",in:window)
+        precondition(find(label:"Store in Keychain",in:window) != nil)
 
         let _:Receipt = try await model.request("ui",["theme":"light","workspaces":[owner.id:["tabs":savedTabs,"active":"main","open":false]]],method:"PUT")
         print("PASS compact dark appearance, sidebar and section selection")

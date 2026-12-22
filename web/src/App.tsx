@@ -189,9 +189,9 @@ export function Shell({ phone = false }: { phone?: boolean }) {
             </div>
           )}
           <div className={`main__view${!panelOpen && panelPresent ? ' is-panel-closing' : ''}`}>
-            {background === 'agent' && <div style={{display: mode === 'full' && panel ? 'none' : 'contents'}}><Conversation onBack={back} /></div>}
-            {background === 'agent' && panel && mode === 'drawer' && <button type="button" className="drawer-scrim" aria-label="Close workspace" onClick={() => useStore.getState().togglePanel(panelKey, false)} />}
-            {panel}
+            {!phone && background === 'agent' && <div style={{display: mode === 'full' && panel ? 'none' : 'contents'}}><Conversation onBack={back} /></div>}
+            {!phone && background === 'agent' && panel && mode === 'drawer' && <button type="button" className="drawer-scrim" aria-label="Close workspace" onClick={() => useStore.getState().togglePanel(panelKey, false)} />}
+            {!phone && panel}
             <Suspense fallback={<div className="loading loading--center"><Spinner /> Loading…</div>}>
               {background === 'feed' && <Feed onBack={back} />}
               {background === 'goals' && <Goals onBack={back} />}

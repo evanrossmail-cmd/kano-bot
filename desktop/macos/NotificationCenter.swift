@@ -21,19 +21,6 @@ struct NotificationEventDTO: Decodable {
     let notification: LiveNotificationPayload
 }
 
-struct NotificationPreferencesDTO: Codable {
-    var desktopEnabled: Bool
-    var soundEnabled: Bool
-    var quietHoursEnabled: Bool
-    var quietStart: String
-    var quietEnd: String
-    var onApproval: Bool
-    var onRunComplete: Bool
-    var onRoutine: Bool
-    var onPlaybook: Bool
-    var onAgentNotice: Bool
-}
-
 @MainActor
 final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = KanoNotificationCenter()
@@ -143,9 +130,10 @@ final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
             app.dockTile.badgeLabel = nil
             return
         }
-        let unreadNotices = workspace.notifications.filter { !$0.read }.count
-        let pendingApprovals = workspace.pendingApprovals.count
-        let total = unreadNotices + pendingApprovals
+        // A pending approval also has its own notice; count the pair once.
+        let pending = Set(workspace.pendingApprovals.map(\.id))
+        let notices = workspace.notifications.filter { !$0.read && !pending.contains($0.metadata?.string("approvalId") ?? "") }
+        let total = notices.count + pending.count
         app.dockTile.badgeLabel = total > 0 ? String(total) : nil
     }
 
@@ -189,6 +177,14 @@ final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
         } else {
             deliverViaOsascript(title: title, body: body)
         }
+    }
+
+    /// These buttons are pressed without opening Kano, so a failure has to say so outside it too.
+    private func deliverFailure(_ title: String, _ error: Error) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = (error is AuthExpiredError ? "Sign in to Kano Bot and try again." : model?.friendlyError(error)) ?? error.localizedDescription
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "kano-failure-" + UUID().uuidString, content: content, trigger: nil))
     }
 
     private func deliverViaOsascript(title: String, body: String) {
@@ -239,34 +235,40 @@ final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
             }
 
             @MainActor
-            func postAction(_ action: String, extra: [String: Any] = [:]) async {
+            func postAction(_ action: String, extra: [String: Any] = [:], failure: String? = nil) async {
                 guard let model = self.model else { return }
                 var body: [String: Any] = ["action": action]
                 for (k, v) in payload { body[k] = v }
                 for (k, v) in extra { body[k] = v }
-                let _: Receipt? = try? await model.request("proactive/notification-action", body)
+                do { let _: Receipt = try await model.request("proactive/notification-action", body) }
+                catch { if let failure { self.deliverFailure(failure, error) } }
                 KanoQuickBar.shared.refreshReadyStatus()
+            }
+            @MainActor
+            func answer(_ approvalId: String, _ choice: String, failure: String) async {
+                do { try await self.model?.submitApproval(approvalId, choice: choice) }
+                catch { self.deliverFailure(failure, error) }
             }
 
             switch actionId {
             case ActionID.approve:
-                if let approvalId = payload["approvalId"], !approvalId.isEmpty, let model = self.model {
-                    let _: Receipt? = try? await model.request("approvals/" + approvalId, ["choice": "once"])
+                if let approvalId = payload["approvalId"] {
+                    await answer(approvalId, "once", failure: "Not approved")
                 } else {
-                    await postAction("approve")
+                    await postAction("approve", failure: "Not approved")
                 }
             case ActionID.snooze2h:
-                await postAction("snooze", extra: ["snoozeMinutes": 120])
+                await postAction("snooze", extra: ["snoozeMinutes": 120], failure: "Not snoozed")
             case ActionID.dismiss, UNNotificationDismissActionIdentifier:
-                if actionId == ActionID.dismiss, let approvalId = payload["approvalId"], !approvalId.isEmpty, let model = self.model {
-                    let _: Receipt? = try? await model.request("approvals/" + approvalId, ["choice": "deny"])
+                if actionId == ActionID.dismiss, let approvalId = payload["approvalId"] {
+                    await answer(approvalId, "deny", failure: "Not dismissed")
                 } else {
                     await postAction("dismiss")
                 }
             case ActionID.saveNote:
                 let note = replyText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 if !note.isEmpty {
-                    await postAction("capture_note", extra: ["noteText": note])
+                    await postAction("capture_note", extra: ["noteText": note], failure: "Note not saved")
                 }
             case ActionID.reviewSend, ActionID.openChat, UNNotificationDefaultActionIdentifier:
                 openMain()
@@ -275,159 +277,5 @@ final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
                 openMain()
             }
         }
-    }
-}
-
-struct NotificationPreferencesSection: View {
-    @EnvironmentObject private var model: Model
-    @State private var prefs: NotificationPreferencesDTO?
-    @State private var permissionStatus = ""
-    @State private var feedback = ""
-    @State private var busy = false
-
-    private func load() async {
-        permissionStatus = await KanoNotificationCenter.shared.authorizationLabel()
-        do {
-            let loaded: NotificationPreferencesDTO = try await model.request("notifications/preferences")
-            prefs = loaded
-            KanoNotificationCenter.shared.setSoundEnabled(loaded.soundEnabled)
-        } catch {
-            if !Task.isCancelled { feedback = error.localizedDescription }
-        }
-    }
-
-    private func save(_ next: NotificationPreferencesDTO) {
-        prefs = next
-        KanoNotificationCenter.shared.setSoundEnabled(next.soundEnabled)
-        Task {
-            do {
-                let body: [String: Any] = [
-                    "desktopEnabled": next.desktopEnabled,
-                    "soundEnabled": next.soundEnabled,
-                    "quietHoursEnabled": next.quietHoursEnabled,
-                    "quietStart": next.quietStart,
-                    "quietEnd": next.quietEnd,
-                    "onApproval": next.onApproval,
-                    "onRunComplete": next.onRunComplete,
-                    "onRoutine": next.onRoutine,
-                    "onPlaybook": next.onPlaybook,
-                    "onAgentNotice": next.onAgentNotice
-                ]
-                let updated: NotificationPreferencesDTO = try await model.request("notifications/preferences", body, method: "PUT")
-                prefs = updated
-                KanoNotificationCenter.shared.setSoundEnabled(updated.soundEnabled)
-            } catch {
-                model.report(error)
-            }
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("# Notifications").font(.systemLabel).foregroundStyle(.secondary)
-                    Text("Native macOS alerts and dock badge counts for approvals, completed runs, routines, and playbooks.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if !permissionStatus.isEmpty {
-                    Text(permissionStatus).font(.caption.monospaced()).foregroundStyle(.secondary)
-                }
-            }
-
-            if let p = prefs {
-                HStack(spacing: 10) {
-                    Toggle("Enable desktop notifications", isOn: Binding(
-                        get: { p.desktopEnabled },
-                        set: { var n = p; n.desktopEnabled = $0; save(n) }
-                    ))
-                    Spacer()
-                    if permissionStatus != "Allowed" {
-                        Button("Request permission") {
-                            Task {
-                                feedback = await KanoNotificationCenter.shared.requestPermission()
-                                permissionStatus = await KanoNotificationCenter.shared.authorizationLabel()
-                            }
-                        }
-                    }
-                    Button("Send test") {
-                        busy = true
-                        Task {
-                            defer { busy = false }
-                            do {
-                                let _: Receipt = try await model.request("notifications/test", [
-                                    "title": "Kano Bot",
-                                    "text": "Notifications are working on this Mac."
-                                ])
-                                feedback = "Test notification sent."
-                            } catch {
-                                model.report(error)
-                            }
-                        }
-                    }.disabled(busy)
-                }
-
-                DisclosureGroup("Triggers & quiet hours") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Approval requests", isOn: Binding(
-                            get: { p.onApproval },
-                            set: { var n = p; n.onApproval = $0; save(n) }
-                        ))
-                        Toggle("Completed long runs & failures", isOn: Binding(
-                            get: { p.onRunComplete },
-                            set: { var n = p; n.onRunComplete = $0; save(n) }
-                        ))
-                        Toggle("Routine updates", isOn: Binding(
-                            get: { p.onRoutine },
-                            set: { var n = p; n.onRoutine = $0; save(n) }
-                        ))
-                        Toggle("Playbook approvals & completions", isOn: Binding(
-                            get: { p.onPlaybook },
-                            set: { var n = p; n.onPlaybook = $0; save(n) }
-                        ))
-                        Toggle("Direct agent notifications", isOn: Binding(
-                            get: { p.onAgentNotice },
-                            set: { var n = p; n.onAgentNotice = $0; save(n) }
-                        ))
-                        Toggle("Play notification sound", isOn: Binding(
-                            get: { p.soundEnabled },
-                            set: { var n = p; n.soundEnabled = $0; save(n) }
-                        ))
-                        Divider()
-                        Toggle("Quiet hours", isOn: Binding(
-                            get: { p.quietHoursEnabled },
-                            set: { var n = p; n.quietHoursEnabled = $0; save(n) }
-                        ))
-                        if p.quietHoursEnabled {
-                            HStack(spacing: 10) {
-                                Text("From").font(.caption).foregroundStyle(.secondary)
-                                TextField("22:00", text: Binding(
-                                    get: { p.quietStart },
-                                    set: { var n = p; n.quietStart = $0; prefs = n }
-                                )).frame(width: 72)
-                                Text("to").font(.caption).foregroundStyle(.secondary)
-                                TextField("08:00", text: Binding(
-                                    get: { p.quietEnd },
-                                    set: { var n = p; n.quietEnd = $0; prefs = n }
-                                )).frame(width: 72)
-                                Button("Save hours") {
-                                    if let cur = prefs { save(cur); feedback = "Quiet hours saved." }
-                                }
-                            }
-                        }
-                    }.padding(.top, 6)
-                }
-            } else {
-                ProgressView()
-            }
-
-            if !feedback.isEmpty {
-                Text(feedback).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(14)
-        .detailSurface()
-        .task { await load() }
     }
 }

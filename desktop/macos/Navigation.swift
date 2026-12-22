@@ -89,7 +89,8 @@ struct SearchMatches: View {
             do {
                 try await Task.sleep(for:.milliseconds(180)); var c = URLComponents(); c.queryItems = [URLQueryItem(name:"q",value:query)]
                 let hits:[Hit] = try await model.request("search?" + (c.percentEncodedQuery ?? ""))
-                if !Task.isCancelled { results = hits; searched = true }
+                let allowed = Set((model.workspace?.chats.values.joined().filter { !$0.archived && ["main","chat","group"].contains($0.kind) }.map(\.id)) ?? [])
+                if !Task.isCancelled { results = hits.filter { allowed.contains($0.chatId) }; searched = true }
             } catch { if !Task.isCancelled { model.report(error) } }
         }
     }
@@ -140,75 +141,6 @@ struct PinReorder:ViewModifier {
                 } isTargeted:{ targeted = $0 }
                 .overlay { if targeted { RoundedRectangle(cornerRadius:0).strokeBorder(Color.controlFocus,lineWidth:1.5).allowsHitTesting(false) } }
         } else { content }
-    }
-}
-
-struct ChatDetails:View {
-    let chat:Chat
-    @EnvironmentObject private var model:Model
-    @Environment(\.dismiss) private var dismiss
-    @State private var title:String
-    @State private var provider:String
-    @State private var chosenModel:String
-    @State private var effort:String
-    @State private var providers:[Value] = []
-    @State private var busy = false
-    @State private var trace:Value?
-    @State private var showTrace = false
-    init(chat:Chat) {
-        self.chat = chat; _title = State(initialValue:chat.title)
-        _provider = State(initialValue:chat.modelOverride?.string("provider") ?? "")
-        _chosenModel = State(initialValue:chat.modelOverride?.string("model") ?? "")
-        _effort = State(initialValue:chat.modelOverride?.string("effort") ?? "")
-    }
-    var single:Bool { ["main","chat"].contains(chat.kind) }
-    func save() async {
-        busy = true; defer { busy = false }
-        var fields:[String:Any] = [:]
-        if chat.kind != "main" { fields["title"] = title.trimmingCharacters(in:.whitespacesAndNewlines) }
-        if single {
-            var override:[String:String] = [:]
-            if !provider.isEmpty { override["provider"] = provider; if !chosenModel.isEmpty { override["model"] = chosenModel } }
-            if !effort.isEmpty { override["effort"] = effort }
-            if let existingMode = chat.modelOverride?["mode"].display, !existingMode.isEmpty, existingMode != "null" {
-                override["mode"] = existingMode
-            }
-            fields["modelOverride"] = override.isEmpty ? NSNull() as Any : override
-        }
-        do { let _:Receipt = try await model.request("chats/" + chat.id,fields,method:"PATCH"); await model.connect(); dismiss() }
-        catch { model.report(error) }
-    }
-    var body:some View {
-        VStack(alignment:.leading,spacing:14) {
-            Text("Conversation options").font(.title2.bold())
-            if chat.kind != "main" { TextField("Name",text:$title) } else { Text(chat.title) }
-            if single {
-                Text("Model for this chat only").font(.headline)
-                SquareChoices(label:"Provider",selection:$provider,options:[(value:"",title:"Use agent’s provider")] + providers.map { (value:$0.string("slug"),title:$0.string("name")) },unavailable:Set(providers.filter { $0.string("access") == "unsupported" }.map { $0.string("slug") }))
-                if !provider.isEmpty {
-                    TextField("Model",text:$chosenModel)
-                    SquareChoices(label:"Available models",selection:$chosenModel,options:(providers.first(where:{$0.string("slug") == provider})?["models"].elements ?? []).map { ($0.display,$0.display) })
-                }
-                SquareChoices(label:"Reasoning effort",selection:$effort,options:[(value:"",title:"Use agent’s effort"),(value:"none",title:"None"),(value:"minimal",title:"Minimal"),(value:"low",title:"Low"),(value:"medium",title:"Medium"),(value:"high",title:"High"),(value:"xhigh",title:"Extra high")])
-            } else {
-                let members = Set(chat.memberIds + [chat.agentId] + [chat.peerAgentId].compactMap{$0})
-                Text((model.workspace?.agents.filter { members.contains($0.id) }.map(\.name) ?? []).joined(separator:", "))
-            }
-            DisclosureGroup("Runtime trace",isExpanded:$showTrace) {
-                if let trace {
-                    ScrollView { VStack(alignment:.leading,spacing:8) {
-                        Text(trace.string("sessionId")).font(.caption.monospaced()); if !trace.string("error").isEmpty { Text(trace.string("error")) }
-                        ForEach(Array(trace["runs"].elements.enumerated()),id:\.offset) { _,run in Text(run.string("status") + " · " + run.identifier) }
-                        ForEach(Array(trace["messages"].elements.enumerated()),id:\.offset) { _,msg in Text(msg.string("role")).bold(); Text(msg["content"].display) }
-                    }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }.frame(maxHeight:180)
-                } else { ProgressView() }
-            }.task(id:showTrace) { if showTrace { do { trace = try await model.request("chats/" + chat.id + "/trace?agentId=" + chat.agentId) } catch { if !Task.isCancelled { model.report(error) } } } }
-            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Save") { Task { await save() } }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction).disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
-        }.settingsTypography().padding(24).background(Color.detailBody).frame(width:580).task {
-            guard single else { return }
-            do { let p:Value = try await model.request("agents/" + chat.agentId + "/models"); providers = p["providers"].elements }
-            catch { if !Task.isCancelled { model.report(error) } }
-        }
     }
 }
 

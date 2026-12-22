@@ -542,6 +542,10 @@ try {
     assert(hitsK.length === 1 && hitsK[0].endsWith('test-secrets.tsv'), `provider key found in: ${hitsK.join(', ')}`);
     await k.del(`/vault/secrets/${s.id}`);
     eq(filesContaining(k.home, value).length, 0, 'revoked secret is gone from the store');
+    // The OpenAI key also switches on voice calls, so the made-up one must be gone, at once, before those are tested.
+    assert((await k.get('/voice/options')).configured, 'a key added for agents also counts for voice');
+    await k.del('/vault/env?name=OPENAI_API_KEY&scope=shared');
+    eq((await k.get('/voice/options')).configured, false, 'a removed key stops counting straight away');
     return `values exist only in the secret store (test file standing in for the Keychain); absent from kano.db, Hermes state, sessions, memory files and logs; revoke removed it`;
   });
 
@@ -565,9 +569,9 @@ try {
   });
 
   // ------------------------------------------------------------------ voice path
-  await check('voice: a spoken request runs through the same Hermes path as chat (xAI itself not configured)', async () => {
+  await check('voice: a spoken request runs through the same Hermes path as chat (no voice provider configured)', async () => {
     const opts = await k.api('POST', '/voice/session', { agentId: S.main.id });
-    assert(opts.status === 424 && opts.json?.need === 'xai', `starting a call without an xAI key reports setup needed (got ${opts.status})`);
+    assert(opts.status === 424 && opts.json?.need === 'xai', `starting a call without a voice key reports setup needed (got ${opts.status})`);
     const call = await k.post('/voice/test-call', { agentId: S.main.id });
     const r = await k.post('/voice/tool', { callId: call.callId, name: 'send_task', args: { request: `${tool('list_tasks', {})} [[say:You have one task.]]` } });
     assert(r.runId, `voice tool started a run: ${JSON.stringify(r).slice(0, 200)}`);

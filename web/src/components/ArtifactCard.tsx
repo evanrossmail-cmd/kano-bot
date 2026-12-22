@@ -236,7 +236,7 @@ export function ArtifactCard({ body, row, chatId, agentId }: { body: ArtifactBod
         <span className="card__icon">{icon}</span>
         <span className="card__title">{body.title}</span>
         <Badge tone="neutral">{body.language || body.kind}</Badge>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {pinnable && (
             <Button size="sm" variant="ghost" busy={pin.busy} onClick={() => void openApp()} title={body.appId ? 'Open the pinned app' : 'Keep this as an app in the workspace'}>
               {body.appId ? <AppWindow size={13} /> : <Pin size={13} />} {body.appId ? 'Open app' : 'Pin as app'}

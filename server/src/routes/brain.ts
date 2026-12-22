@@ -274,10 +274,14 @@ brainApi.get('/brain/projects', (c) => {
 
 brainApi.post('/brain/projects', async (c) => {
   const b = await body(c);
-  const name = str(b.name, 120);
+  const name = str(b.name, 120).replace(/\s+/g, ' ').trim();
   if (!name) return bad(c, 'Give the project a name.');
-  const slug = (str(b.slug, 64) || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || newId('proj');
   const id = newId('proj');
+  const wanted = (str(b.slug, 64) || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || id;
+  // Two projects of the same name must not share a folder: the second would overwrite the first one's overview.
+  const taken = db.prepare('SELECT 1 FROM projects WHERE lower(slug)=? OR vault_folder=?');
+  let slug = wanted;
+  for (let n = 2; taken.get(slug, `Projects/${slug}`); n++) slug = `${wanted}-${n}`;
   const ts = now();
   const vaultFolder = `Projects/${slug}`;
   const summary = str(b.summary, 1200);
@@ -286,9 +290,9 @@ brainApi.post('/brain/projects', async (c) => {
 
   // Create starter Obsidian project brief in Projects/<slug>/Overview.md
   try {
-    writeVaultNote(
+    if (!readVaultNote(`${vaultFolder}/Overview.md`)) writeVaultNote(
       `${vaultFolder}/Overview.md`,
-      `---\ntitle: ${name}\ntype: project\nproject_id: ${id}\nscope: project\ntags: [project, ${slug}]\nepistemic: user_explicit\n---\n\n# ${name}\n\n${summary || 'Project requirements, decisions, and accumulated knowledge.'}\n\n## Decisions\n\n## Milestones\n`,
+      `---\ntitle: ${JSON.stringify(name)}\ntype: project\nproject_id: ${id}\nscope: project\ntags: [project, ${slug}]\nepistemic: user_explicit\n---\n\n# ${name}\n\n${summary || 'Project requirements, decisions, and accumulated knowledge.'}\n\n## Decisions\n\n## Milestones\n`,
       OWNER,
       { reason: `Initialized project ${name}` },
     );
@@ -365,11 +369,15 @@ brainApi.get('/brain/connections', async (c) => {
   const edges = [...base.edges];
   const nodeIds = new Set(nodes.map((n) => n.id));
   const edgeKeys = new Set(edges.map((e) => `${e.from}|${e.to}|${e.relation}`));
+  const linked = new Set(edges.map((e) => `${e.from}|${e.to}`));
+  // A memory is usually kept as a fact too: one node for both, not two saying the same.
+  const sameText = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 600).toLowerCase();
+  const factNodes = new Map(nodes.filter((n) => n.entityType === 'fact').map((n) => [sameText(n.detail), n.id]));
 
   // Add real v2 memory_records & their real project/agent/vault links
   const mems = listMemoryRecords({ projectId, q, limit: 120 });
   for (const m of mems) {
-    const nid = `mem:${m.id}`;
+    const nid = factNodes.get(sameText(m.content)) ?? `mem:${m.id}`;
     if (!nodeIds.has(nid)) {
       nodeIds.add(nid);
       nodes.push({
@@ -390,7 +398,7 @@ brainApi.get('/brain/connections', async (c) => {
     if (m.projectId) {
       const pid = `project:${m.projectId}`;
       const ek = `${nid}|${pid}|project_memory`;
-      if (nodeIds.has(pid) && !edgeKeys.has(ek)) {
+      if (nodeIds.has(pid) && !edgeKeys.has(ek) && !linked.has(`${nid}|${pid}`)) {
         edgeKeys.add(ek);
         edges.push({ id: `e:${ek}`, from: nid, to: pid, relation: 'project_memory', kind: 'structural', status: 'confirmed' });
       }
@@ -687,6 +695,8 @@ brainApi.put('/brain/vault/note', async (c) => {
   if (!rel) return bad(c, 'Provide a note path, e.g. Knowledge/Architecture.md.');
   const content = typeof b.content === 'string' ? b.content : '';
   try {
+    // A new note must not replace one that is already there.
+    if (b.create === true && readVaultNote(/\.md$/i.test(rel) ? rel : `${rel}.md`)) return bad(c, `There is already a note at ${rel}.`, 409);
     const note = writeVaultNote(rel, content, OWNER, { reason: str(b.reason, 160) || undefined });
     markIndexDirty();
     return c.json(vaultNotePayload(note));
@@ -890,7 +900,8 @@ brainApi.patch('/brain/settings', async (c) => {
     prev.llmModel !== next.llmModel ||
     prev.llmBaseUrl !== next.llmBaseUrl ||
     prev.remoteUrl !== next.remoteUrl ||
-    typeof b.llmApiKey === 'string'
+    typeof b.llmApiKey === 'string' ||
+    typeof b.remoteApiKey === 'string'
   ) {
     void hindsightService.restart();
   }
@@ -919,6 +930,7 @@ brainApi.put('/brain/policies/:entityType/:entityId', async (c) => {
     ...(typeof b.tokenBudget === 'number' ? { tokenBudget: b.tokenBudget } : {}),
     ...(typeof b.retentionDays === 'number' ? { retentionDays: b.retentionDays } : {}),
   });
+  renderAllFiles(); // whether an agent reads shared memory also decides what its memory files hold
   return c.json(updated);
 });
 
@@ -929,12 +941,12 @@ brainApi.post('/brain/hindsight/install', async (c) => {
 
 brainApi.post('/brain/hindsight/restart', async (c) => {
   const health = await hindsightService.restart();
-  if (health.state === 'running' || health.state === 'external') void flushMemoryQueue();
+  if (health.state === 'running' || health.state === 'external') void flushMemoryQueue({ retryAll: true });
   return c.json({ ok: true, health });
 });
 
 brainApi.post('/brain/hindsight/flush', async (c) => {
-  const res = await flushMemoryQueue();
+  const res = await flushMemoryQueue({ retryAll: true });
   return c.json({ ok: true, ...res, flushed: res.processed });
 });
 

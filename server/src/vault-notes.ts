@@ -11,7 +11,7 @@ import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { hindsightProvider } from './memory/hindsight-provider.js';
-import { invalidateRecallCache, logMemoryActivity } from './memory/orchestrator.js';
+import { invalidateRecallCache, logMemoryActivity, dropQueuedDocument, queueDocumentDeletion } from './memory/orchestrator.js';
 import { bankIdForScope } from './memory/policies.js';
 import { scrubForMemory } from './memory/scrub.js';
 import { buildUnicodeFtsQuery } from './memory/sqlite-fallback.js';
@@ -249,7 +249,9 @@ function extractLinks(body: string): { wikilinks: string[]; embeds: string[]; ma
 
   const mdRe = /(?<!!)\[[^\]]+\]\(([^)#]+\.md)(?:#[^)]+)?\)/gi;
   while ((m = mdRe.exec(cleaned)) !== null) {
-    const target = decodeURIComponent(m[1]).trim().replace(/^\.\//, '');
+    let target = m[1];
+    try { target = decodeURIComponent(target); } catch { /* a plain % in the file name */ }
+    target = target.trim().replace(/^\.\//, '');
     if (target && !/^https?:/i.test(target)) markdownLinks.add(target);
   }
 
@@ -459,6 +461,8 @@ export async function indexSingleVaultFile(relPath: string, opts: { syncHindsigh
   if (existing && existing.content_sha256 === hash && existing.last_indexed_sha256 === hash) {
     return false; // Already indexed with identical content (loop prevention!)
   }
+  // Only the Hindsight copy is missing, and it cannot be made now: indexing the same text again would change nothing.
+  if (existing?.content_sha256 === hash && (opts.syncHindsight === false || !(await hindsightProvider.isAvailable()))) return false;
 
   const note = parseNote(rel, content, stat);
   const fm = note.frontmatter;
@@ -544,13 +548,16 @@ export async function indexSingleVaultFile(relPath: string, opts: { syncHindsigh
   if (opts.syncHindsight !== false && (!existing || existing.last_indexed_sha256 !== hash)) {
     const settings = getHindsightSettings();
     const scrubbed = scrubForMemory(content, settings.exclusions);
-    if (!scrubbed.blocked && scrubbed.text.trim()) {
-      const prevBank = existing?.hindsight_bank;
-      if (prevBank && prevBank !== bankId && (await hindsightProvider.isAvailable())) {
-        await hindsightProvider.deleteDocument(prevBank, hindsightDocId);
-      }
+    const prevBank = existing?.last_indexed_sha256 ? existing.hindsight_bank : null;
+    if (scrubbed.blocked || !scrubbed.text.trim()) {
+      // Nothing of this note may be kept, including what was sent before it was excluded or emptied.
+      if (prevBank) queueDocumentDeletion(prevBank, hindsightDocId);
+      db.prepare('UPDATE vault_index SET last_indexed_sha256=? WHERE path=?').run(hash, rel);
+    } else {
+      if (prevBank && prevBank !== bankId) queueDocumentDeletion(prevBank, hindsightDocId);
       if (await hindsightProvider.isAvailable()) {
         try {
+          dropQueuedDocument(bankId, hindsightDocId); // e.g. the note was deleted and put back
           await hindsightProvider.retain({
             bankId,
             content: `# ${note.title}\nPath: ${rel}\n\n${scrubbed.text.slice(0, 12_000)}`,
@@ -588,17 +595,16 @@ export async function indexSingleVaultFile(relPath: string, opts: { syncHindsigh
 }
 
 export async function removeVaultFileFromIndex(rel: string): Promise<void> {
-  const existing = db.prepare('SELECT hindsight_doc_id, hindsight_bank FROM vault_index WHERE path=?').get(rel) as any;
+  const existing = db.prepare('SELECT hindsight_doc_id, hindsight_bank, last_indexed_sha256 FROM vault_index WHERE path=?').get(rel) as any;
   db.prepare('DELETE FROM vault_index WHERE path=?').run(rel);
   db.prepare('DELETE FROM vault_fts WHERE path=?').run(rel);
   db.prepare('DELETE FROM vault_links WHERE from_path=?').run(rel);
   db.prepare('UPDATE vault_links SET resolved_path=NULL WHERE resolved_path=?').run(rel);
   invalidateRecallCache();
 
-  if (existing?.hindsight_doc_id && existing?.hindsight_bank && (await hindsightProvider.isAvailable())) {
-    try {
-      await hindsightProvider.deleteDocument(existing.hindsight_bank, existing.hindsight_doc_id);
-    } catch { /* ignore */ }
+  // Queued, so it also happens when Hindsight is down right now.
+  if (existing?.hindsight_doc_id && existing.hindsight_bank && existing.last_indexed_sha256) {
+    queueDocumentDeletion(existing.hindsight_bank, existing.hindsight_doc_id);
   }
 }
 
@@ -664,7 +670,15 @@ export function startVaultWatcher(): void {
       noteCache.delete(`${root}\0${rel}`);
       try {
         if (removed) await removeVaultFileFromIndex(rel);
-        else await indexSingleVaultFile(rel, { syncHindsight: true });
+        else {
+          // Kano indexes its own edits as it writes them, so a different text here was written in Obsidian or by another program.
+          const known = db.prepare('SELECT content_sha256 FROM vault_index WHERE path=?');
+          const before = (known.get(rel) as { content_sha256: string } | undefined)?.content_sha256;
+          await indexSingleVaultFile(rel, { syncHindsight: true });
+          const after = (known.get(rel) as { content_sha256: string } | undefined)?.content_sha256;
+          const note = after && after !== before ? readVaultNote(rel) : null;
+          if (note) announceVaultChange(note, !!before);
+        }
         hub.emit({ type: 'changed', what: 'brain' });
       } catch (e: any) {
         log.warn('vault', `watcher sync(${rel}): ${e?.message ?? e}`);
@@ -844,7 +858,7 @@ export function writeVaultNote(
   // Update SQLite index synchronously & Hindsight async (marking written hash for loop prevention)
   void indexSingleVaultFile(rel, { syncHindsight: true }).then(() => {
     db.prepare('UPDATE vault_index SET last_written_by_kano_sha256=? WHERE path=?').run(writtenHash, rel);
-  });
+  }).catch((e: any) => log.warn('vault', `index ${rel}: ${e?.message ?? e}`));
 
   recordChange({
     actor,
@@ -870,14 +884,19 @@ export function writeVaultNote(
 
   hub.emit({ type: 'changed', what: 'brain' });
   const saved = readVaultNote(rel)!;
+  announceVaultChange(saved, existed);
+  return saved;
+}
+
+/** Tells the routines that start when a vault note changes. */
+function announceVaultChange(note: VaultNote, existed: boolean) {
   void import('./event-routines.js').then(({ emitRoutineEvent }) => {
     emitRoutineEvent('vault_change', {
-      summary: `${existed ? 'Updated' : 'Created'} vault note: ${rel}`,
-      fields: { path: rel, pathPrefix: rel, title: saved.title, tags: saved.tags.join(',') },
-      payload: { path: rel, title: saved.title, action: existed ? 'update' : 'create', summary: saved.summary, tags: saved.tags },
+      summary: `${existed ? 'Updated' : 'Created'} vault note: ${note.path}`,
+      fields: { path: note.path, pathPrefix: note.path, title: note.title, tags: note.tags.join(',') },
+      payload: { path: note.path, title: note.title, action: existed ? 'update' : 'create', summary: note.summary, tags: note.tags },
     });
   }).catch(() => {});
-  return saved;
 }
 
 export function deleteVaultNote(relPath: string, actor: Actor, opts: { runId?: string | null; chatId?: string | null } = {}): boolean {
@@ -1072,7 +1091,7 @@ export function searchVaultNotes(query: string, limit = 15): { path: string; tit
           summary: r.excerpt ?? '',
           tags,
           excerpt: String(r.snip || r.excerpt || '').replace(/\s+/g, ' ').trim(),
-          score: Number((10 / (1 + Math.max(0, -Number(r.rank ?? 0) * 0.1 + 0.2))).toFixed(2)),
+          score: Number((10 * (1 - 1 / (1.2 + Math.max(0, -Number(r.rank ?? 0)) * 0.1))).toFixed(2)), // bm25 is negative, and lower is better
         };
       });
     } catch { /* fallback below */ }

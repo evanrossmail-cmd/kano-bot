@@ -1,5 +1,10 @@
+import AuthenticationServices
+import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
+
+typealias ChatStore = Model
+typealias ChatModel = EnvironmentObject<Model>
 
 struct Agent: Decodable, Identifiable, KanoAgentAppearance {
     let id, name, avatarShape, avatarColor, role, execTarget, description, provider, model, effort, voice, voiceLanguage: String
@@ -18,6 +23,7 @@ struct Chat: Decodable, Identifiable {
     let memberIds:[String]; let peerAgentId:String?
     let archived: Bool
     let hermesSessionId,lastPreview:String?
+    let isPrivate: Bool?
     let modelOverride:Value?
     let pinPosition: Int?
 }
@@ -30,58 +36,57 @@ struct Workspace: Decodable {
     var chats: [String: [Chat]]
 }
 struct Session: Decodable { let authenticated, setupNeeded: Bool; struct Methods: Decodable { let google: Bool }; let methods: Methods }
-struct Receipt: Decodable { init(from decoder: Decoder) throws {} }
-struct AuthExpiredError: LocalizedError { var errorDescription: String? { "Session expired" } }
-struct Line: Decodable, Identifiable {
-    struct Body: Decodable { let text, title, label, role, detail, card, status, approvalId, toolkit, reason: String?
-        let messages:[Value]?; let draft:EmailDraft?; let draftId,payloadHash,location,excerpt,answer,summary,preview:String?; let version:Int?
-        let fromAgentId,toAgentId:String?
-        let taskId,documentId,teamChatId,experimentId,need,toolkitName,resumeError,resumeRunId:String?
-        let granted:Bool?; let from,call,origin:Value?
-        let current:Value?; let days:[Value]?
-        struct Reaction:Decodable { let emoji:String }
-        let reactions:[Reaction]?
-        let interim:Bool?; let streaming:Bool?; let payload: Value?; let choices: [String]?; let attachments: [FileAttachment]?
-        let question:String?; let multiSelect,skippable,voice:Bool?; let recommended:Int?; let kind:String?; let items:[Value]?
-        let artifactId,content,language:String?; let table,chart:Value?
-        let actionId,followupId,conditionText,actionText,outcomeText,resultText,error:String?
-        let checkAt,expiresAt:Double?; let details:[Value]?
-        let elicitationId,serverId,server,tool,message,mode,url,appId,revises,statusMessage,resultPreview,agentId,baseHash:String?
-        let fields:[Value]?; let startedAt,updatedAt:Double?
-        let lines:[Value]?; let elevates:Bool?; let tab:String?
-        let runId:String?
-    }
-    let createdAt:Double
-    let updatedSeq: Int
-    let seq: Int
-    let kind: String
-    let body: Body
-    var id: Int { seq }
-}
 struct ChatSnapshot: Decodable {
     struct Live: Decodable { let state: String? }
     let rows: [Line]; let live: [Live]
     let queue: [QueuedPromptItem]?
 }
-struct Item: Decodable, Identifiable {
-    let id: String
-    let title, name, detail, prompt, summary, goal, status, scheduleDisplay, agentId, url, source, schedule: String?
-    let limits:Value?; let checkCommand,baseBranch,baseCommit,mergeNote:String?
-    let kind:String?
-    let saved, enabled, continuity: Bool?
-    let nextRunAt:Double?; let lastError:String?; let execution:Value?; let pollingHint:Value?
-    struct Step: Decodable, Identifiable { let id, text: String; let done: Bool; let evidence, suggestedBy:String? }
-    struct Variant: Decodable, Identifiable {
-        let id, label, approach, status: String
-        let branch,chatId:String?; let tokens:Int?
-        let measurements:[Value]; let diffStat:Value?; let checkExitCode:Int?; let checkOutputTail,error:String?
-    }
-    let nextSteps: [Step]?
-    let variants: [Variant]?
-}
-struct RoutinesSnapshot: Decodable { struct Issue:Decodable { let agentId,error:String }; let routines:[Item]; let errors:[Issue] }
-struct Feed: Decodable { let items:[Item]; let topics:[Value] }
 struct Failure: Decodable { let error: String }
+
+@MainActor
+final class GoogleSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var session: ASWebAuthenticationSession?
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first ?? ASPresentationAnchor()
+    }
+    func run(model: Model) async throws {
+        let verifier = SymmetricKey(size: .bits256).withUnsafeBytes { $0.map { String(format:"%02x", $0) }.joined() }
+        let challenge = SHA256.hash(data: Data(verifier.utf8)).map { String(format:"%02x", $0) }.joined()
+        let result = try await authorize(model.endpoint("auth/google/start?desktop=" + challenge))
+        if let reason = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "error"})?.value { throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:"Google sign-in could not finish (" + reason + ")."]) }
+        guard result.host == "signin", let code = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where: { $0.name == "code" })?.value else { throw URLError(.badServerResponse) }
+        let _: Receipt = try await model.request("auth/desktop/exchange",["code":code,"verifier":verifier])
+        await model.connect()
+    }
+    func link(model:Model,passphrase:String) async throws {
+        struct Start:Decodable { let url:URL }
+        let start:Start = try await model.request("signin/google/link",["passphrase":passphrase,"desktop":true])
+        let result = try await authorize(start.url)
+        guard result.host == "linked", let receipt = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "receipt"})?.value else { throw URLError(.badServerResponse) }
+        let _:Receipt = try await model.request("auth/desktop/finish-link",["receipt":receipt])
+    }
+    private func authorize(_ url:URL) async throws -> URL {
+        defer { session = nil }
+        return try await withCheckedThrowingContinuation { continuation in
+            let lock = NSLock()
+            var resumed = false
+            func finish(_ result: Result<URL, Error>) {
+                lock.lock()
+                guard !resumed else { lock.unlock(); return }
+                resumed = true
+                lock.unlock()
+                continuation.resume(with: result)
+            }
+            let auth = ASWebAuthenticationSession(url:url, callbackURLScheme:"kanobot-auth") { url, error in
+                if let url { finish(.success(url)) }
+                else { finish(.failure(error ?? URLError(.cancelled))) }
+            }
+            auth.presentationContextProvider = self
+            session = auth
+            if !auth.start() { finish(.failure(URLError(.cannotConnectToHost))) }
+        }
+    }
+}
 
 @MainActor
 final class Model: ObservableObject {
@@ -99,17 +104,81 @@ final class Model: ObservableObject {
         self.base = URL(string:"http://localhost:\(port)/api/")!
     }
     func endpoint(_ path:String) -> URL {
+        // URLQueryItem leaves "+" alone, but the server reads it as a space.
+        let path = path.firstIndex(of:"?").map { path[..<$0] + path[$0...].replacingOccurrences(of:"+",with:"%2B") } ?? path
         if let url = URL(string:path,relativeTo:base)?.absoluteURL { return url }
         let allowed = CharacterSet.urlPathAllowed.union(CharacterSet(charactersIn:"?&=%"))
         let encoded = path.addingPercentEncoding(withAllowedCharacters:allowed) ?? path
         return URL(string:encoded,relativeTo:base)?.absoluteURL ?? base
     }
-    var timezoneIdentifier: String { workspace?.config.timezone ?? "Europe/London" }
-    var timezone: TimeZone { TimeZone(identifier:timezoneIdentifier) ?? TimeZone(identifier:"Europe/London") ?? .current }
     @Published var activeWorkspaceChat:String?
     var drafts:[String:String] = [:]
+    var draftFiles:[String:[FileAttachment]] = [:]
     @Published var requestedWorkspace:String?
     @Published var requestedTab:String?
+    func openChatTab(_ tab: String, from chatId: String) {
+        requestedTab = tab
+    }
+    func openChatRoom(_ section: String, item: String? = nil) {
+        requestedItem = item
+        destination = section.capitalized
+    }
+    func openConversation(_ chatId: String, sequence: Int? = nil) {
+        searchChat = sequence == nil ? nil : chatId
+        searchSequence = sequence
+        destination = chatId
+    }
+    func openChatSettings(_ tab: String) {
+        settingsSection = [
+            "permissions": "Permissions", "models": "Model Providers", "apps": "Connected apps",
+            "mcp": "MCP Hub", "usage": "Usage", "account": "Account",
+            "computer": "Computer", "platform": "Platform", "browser": "Browser Sign-In",
+            "memory": "Permissions", "honcho": "Platform", "secrets": "Secrets",
+            "vault": "Secrets", "orchestrator": "Orchestrator", "devices": "Devices",
+            "runtime": "Runtime", "curator": "Curator", "history": "History",
+            "custom_tools": "Custom Tools", "related": "Related"
+        ][tab] ?? "Permissions"
+    }
+    func submitApproval(_ id: String, choice: String) async throws {
+        let _: Receipt = try await request("approvals/" + id, ["choice": choice])
+        scheduleBootstrapRefresh()
+    }
+    func syncWorkspace() async {
+        await connect()
+    }
+    var uiTheme: String { workspace?.ui.string("theme") ?? "" }
+    func signOutAccount() async {
+        do {
+            let _: Receipt = try await request("auth/logout", [:])
+            workspace = nil
+            await connect()
+        } catch { report(error) }
+    }
+    func linkGoogleAccount(passphrase: String) async throws {
+        try await googleAuth.link(model: self, passphrase: passphrase)
+    }
+    func requestData(_ path: String, _ body: [String: Any]) async throws -> Data {
+        var req = URLRequest(url: endpoint(path))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        try check(data, response)
+        return data
+    }
+    var useVoiceProcessing: Bool { !MicDevices.headphonesOut }
+    nonisolated static let supportsLocalMacSettings = true
+    var localMacSettingsView: AnyView? { AnyView(YourMacSettingsView()) }
+    func openQuickBar() { KanoQuickBar.shared.show() }
+    func notificationAuthorizationLabel() async -> String { await KanoNotificationCenter.shared.authorizationLabel() }
+    func requestNotificationPermission() async -> String { await KanoNotificationCenter.shared.requestPermission() }
+    func setNotificationSoundEnabled(_ enabled: Bool) { KanoNotificationCenter.shared.setSoundEnabled(enabled) }
+    func refreshChatActions() { KanoQuickBar.shared.refreshReadyStatus() }
+    func downloadChatFile(_ file: FileAttachment) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(from: endpoint("attachments/" + file.id))
+        try check(data, response)
+        return data
+    }
     @Published var searchChat:String?
     @Published var searchSequence:Int?
     @Published var requestedItem:String?
@@ -135,6 +204,10 @@ final class Model: ObservableObject {
     @Published var appsTick = 0
     @Published var contextTick = 0
     @Published var playbookTick = 0
+    /// Goals, routines, watchers, experiments, tasks or the feed changed, perhaps by an agent.
+    @Published var workTick = 0
+    /// Signed in to the server, for files a shared view loads itself.
+    var fileSession: URLSession { .shared }
     @Published var queues: [String: [QueuedPromptItem]] = [:]
     @Published var handoffNotice: DeviceActionPayload?
 
@@ -218,18 +291,21 @@ final class Model: ObservableObject {
     }
     func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
         let (data, response) = try await URLSession.shared.data(for: req)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            if status == 401 {
-                workspace = nil; login = true; live = []; voiceActivity = [:]
-                KanoNotificationCenter.shared.updateDockBadge(from: nil)
-                KanoQuickBar.shared.resetReadyStatus()
-                throw AuthExpiredError()
-            }
-            throw NSError(domain: "Kano", code: status, userInfo: [NSLocalizedDescriptionKey:
-                (try? Self.jsonDecoder.decode(Failure.self, from: data))?.error ?? "Request failed (\(status))"])
-        }
+        try check(data, response)
         return try Self.jsonDecoder.decode(T.self, from: data)
+    }
+    private func check(_ data: Data, _ response: URLResponse) throws {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard !(200..<300).contains(status) else { return }
+        // A wrong passphrase also answers 401, but there is no session to expire.
+        if status == 401, response.url?.path.hasSuffix("/auth/login") != true {
+            workspace = nil; login = true; live = []; voiceActivity = [:]
+            KanoNotificationCenter.shared.updateDockBadge(from: nil)
+            KanoQuickBar.shared.resetReadyStatus()
+            throw AuthExpiredError()
+        }
+        throw NSError(domain: "Kano", code: status, userInfo: [NSLocalizedDescriptionKey:
+            (try? Self.jsonDecoder.decode(Failure.self, from: data))?.error ?? "Request failed (\(status))"])
     }
     func connect() async {
         do {
@@ -247,7 +323,7 @@ final class Model: ObservableObject {
                 KanoNotificationCenter.shared.syncPreferences()
                 KanoQuickBar.shared.refreshReadyStatus()
             } else {
-                workspace = nil; drafts = [:]; live = []; voiceActivity = [:]; paused = false
+                workspace = nil; drafts = [:]; draftFiles = [:]; live = []; voiceActivity = [:]; paused = false
                 KanoNotificationCenter.shared.updateDockBadge(from: nil)
                 KanoQuickBar.shared.resetReadyStatus()
             }
@@ -317,6 +393,11 @@ struct ChatView: View {
     @StateObject private var scrollController = TranscriptScrollController()
     @State private var scrollToBottomNonce = 0
     @State private var focusedSequence:Int?
+    @State private var memory = ChatMemory()
+    private var memoryReloadKey: String {
+        let lastAssistant = lines.last(where: { $0.body.role == "assistant" && $0.body.streaming != true })?.seq ?? 0
+        return "\(chat.id):\(model.brainTick):\(lastAssistant)"
+    }
     private var away: Bool { scrollController.away }
     private struct TranscriptTail: Equatable {
         let loaded: Bool
@@ -385,7 +466,7 @@ struct ChatView: View {
             if let nextMode { override["mode"] = nextMode }
             let payload: Any = override.isEmpty ? NSNull() : override
             let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": payload], method: "PATCH")
-            draft = ""; attachments = []; slashDismissed = false
+            clearDraft()
             focusedSequence = nil
             scrollController.pinToBottom()
             scrollToBottomNonce += 1
@@ -419,8 +500,11 @@ struct ChatView: View {
         entries = TranscriptEntry.entries(next)
     }
     private func applySnapshot(_ current: ChatSnapshot) {
-        let first = current.rows.first?.seq ?? 0
-        var merged = Dictionary(lines.filter { $0.seq < first }.map { ($0.seq, $0) }, uniquingKeysWith: { _, new in new })
+        // Live updates can overtake this answer, so the newer copy of each row wins. After a long absence the
+        // newest page may not reach back to what is loaded: start again from it instead of hiding the gap.
+        let gap = (lines.last?.seq ?? Int.max - 1) + 1 < (current.rows.first?.seq ?? 0)
+        if gap { earlier = true }
+        var merged = Dictionary((gap ? [] : lines).map { ($0.seq, $0) }, uniquingKeysWith: { _, new in new })
         for row in current.rows {
             if let existing = merged[row.seq], existing.updatedSeq > row.updatedSeq { continue }
             merged[row.seq] = row
@@ -502,13 +586,23 @@ struct ChatView: View {
         scrollController.pinToBottom()
         scrollToBottomNonce += 1
         busy = true
-        defer { busy = false; composing = true }
         do {
             let _: Receipt = try await model.request("chats/\(chat.id)/messages", ["text":draft,"attachmentIds":attachments.map(\.id)])
-            draft = ""; attachments = []; slashDismissed = false
-            await fetchSnapshot()
-            if scrollController.pinned { scrollToBottomNonce += 1 }
-        } catch { model.report(error) }
+        } catch {
+            busy = false; composing = true
+            model.report(error)
+            return
+        }
+        // The message is in: free the editor before the transcript catches up.
+        clearDraft()
+        busy = false; composing = true
+        await fetchSnapshot()
+        if scrollController.pinned { scrollToBottomNonce += 1 }
+    }
+    /// Also clears the stored draft directly: a view that has left the screen no longer observes its own state.
+    private func clearDraft() {
+        draft = ""; attachments = []; slashDismissed = false
+        model.drafts[chat.id] = nil; model.draftFiles[chat.id] = nil
     }
     func queuePrompt() async {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -516,14 +610,15 @@ struct ChatView: View {
         let savedDraft = draft
         let savedAttachments = attachments
         busy = true
-        draft = ""; attachments = []; slashDismissed = false
+        clearDraft()
         defer { busy = false; composing = true }
         do {
             let res: QueueListResponse = try await model.request("chats/\(chat.id)/queue", ["text": savedDraft, "attachmentIds": savedAttachments.map(\.id)])
             model.queues[chat.id] = res.items
         } catch {
-            if draft.isEmpty { draft = savedDraft }
-            if attachments.isEmpty { attachments = savedAttachments }
+            draft = draft.isEmpty ? savedDraft : savedDraft + "\n" + draft
+            attachments = savedAttachments + attachments.filter { file in !savedAttachments.contains { $0.id == file.id } }
+            model.drafts[chat.id] = draft; model.draftFiles[chat.id] = attachments
             model.report(error)
         }
     }
@@ -733,7 +828,7 @@ struct ChatView: View {
                     }
                     ForEach(entries) { item in
                         TranscriptBlock(item: item, focus: focusedSequence) {
-                            TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat)
+                            TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat,sources:memory.sources[item.id] ?? [])
                         }
                     }
                     Color.clear.frame(height:12)
@@ -930,6 +1025,9 @@ struct ChatView: View {
     var body:some View {
         VStack(spacing:0) {
             header
+            if memory.isPrivate || chat.isPrivate == true {
+                PrivateChatNotice()
+            }
             transcript
             if chat.kind != "team" && !missing {
                 mentions
@@ -988,6 +1086,7 @@ struct ChatView: View {
         }
         .onAppear {
             draft = model.drafts[chat.id] ?? ""
+            attachments = model.draftFiles[chat.id] ?? []
             if !compact {
                 composing = true
                 if chat.kind == "main" {
@@ -1002,6 +1101,9 @@ struct ChatView: View {
             model.drafts[chat.id] = text.isEmpty ? nil : text
             if slashDismissed && !text.trimmingCharacters(in: .whitespaces).hasPrefix("/") { slashDismissed = false }
             slashSelectedIndex = 0
+        }
+        .onChange(of:attachments.map(\.id)) { _,_ in
+            model.draftFiles[chat.id] = attachments.isEmpty ? nil : attachments
         }
         .task {
             struct SlashResp: Decodable { let commands: [SlashCommandDTO] }
@@ -1027,7 +1129,7 @@ struct ChatView: View {
             if !compact, id == chat.id { profile = true; model.requestedWorkspace = nil }
         }
         .onChange(of:model.requestedTab,initial:true) { _,key in
-            if !compact, let key, key == "Context" || key.hasPrefix("app:") || model.workspace?.chats[chat.agentId]?.contains(where:{$0.id == key}) == true { profile = true }
+            if !compact, let key, key == "Context" || key.hasPrefix("app:") || key.hasPrefix("doc:") || model.workspace?.chats[chat.agentId]?.contains(where:{$0.id == key}) == true { profile = true }
         }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.data],allowsMultipleSelection:true) { result in
             guard case .success(let urls) = result else { return }
@@ -1052,8 +1154,14 @@ struct ChatView: View {
                 model.markChatRead(chat.id)
             } catch {}
         }
+        .task(id: memoryReloadKey) {
+            if let loaded = await ChatMemory.load(chat.id, model: model) {
+                memory = loaded
+            }
+        }
         .task(id: chat.id) {
             setLines([])
+            memory = ChatMemory()
             loaded = false
             missing = false
             earlier = true
@@ -1068,339 +1176,6 @@ struct ChatView: View {
             await fetchSnapshot()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3600))
-            }
-        }
-    }
-}
-struct WorkList: View {
-    let section: String
-    @EnvironmentObject var model: Model
-    @State private var items: [Item]?
-    @State private var operating = false
-    @State private var focusedItem:Item?
-    @State private var scheduleIssues = ""
-    @State private var loadError = ""
-    private struct WorkEditTarget: Identifiable {
-        let id = UUID()
-        let item: Item?
-    }
-    private struct AdoptTarget: Identifiable {
-        let id = UUID()
-        let experiment: String
-        let variant: Item.Variant
-    }
-    private struct MilestoneReviewTarget: Identifiable {
-        let id = UUID()
-        let item: Item
-        let step: Item.Step
-    }
-    @State private var editorTarget: WorkEditTarget?
-    @State private var adoptTarget: AdoptTarget?
-    @State private var reviewTarget: MilestoneReviewTarget?
-    @State private var evidence = ""
-    @State private var addingStep:Item?
-    @State private var stepText = ""
-    @State private var routineMode = "scheduled"
-    @State private var addingEventTrigger = false
-    @State private var addingWatcher = false
-    @State private var addingPlaybook = false
-    @State private var convertingRoutine: Item?
-    @State private var routineMenuId: String?
-    @State private var deletingRoutine: Item?
-
-    private func isPollingRoutine(_ item: Item) -> Bool {
-        if let hint = item.pollingHint {
-            if case .object = hint { return true }
-        }
-        let sched = ((item.schedule ?? "") + " " + (item.scheduleDisplay ?? "")).lowercased()
-        let text = ((item.name ?? "") + " " + (item.prompt ?? "")).lowercased()
-        let frequent = sched.contains("*/") || sched.contains("every minute") || sched.contains("every 2") || sched.contains("every 5") || sched.contains("every 10") || sched.contains("every 15") || sched.contains("every 30")
-        let looksLikeWatch = text.contains("check ") || text.contains("watch ") || text.contains("poll") || text.contains("inbox") || text.contains("gmail") || text.contains("github") || text.contains("slack") || text.contains("linear") || text.contains("stripe") || text.contains("sentry")
-        return frequent && looksLikeWatch
-    }
-
-    func saveSteps(_ item:Item, toggle:String? = nil, append:String? = nil) {
-        var steps:[[String:Any]] = (item.nextSteps ?? []).map { ["id":$0.id,"text":$0.text,"done":$0.id == toggle ? !$0.done : $0.done,"evidence":$0.id == toggle ? evidence : ($0.evidence ?? ""),"suggestedBy":$0.suggestedBy ?? "owner"] }
-        if let append { steps.append(["text":append,"done":false]) }
-        operating = true
-        Task { defer { operating = false }; do { let _:Receipt = try await model.request("goals/" + item.id,["nextSteps":steps],method:"PATCH"); _ = await load() } catch { model.report(error) } }
-    }
-    func runRequest(_ path: String, _ body: [String:Any] = [:], method: String = "POST") {
-        operating = true
-        Task {
-            defer { operating = false }
-            do { let _: Receipt = try await model.request(path, body, method: method); _ = await load() }
-            catch { model.report(error) }
-        }
-    }
-    func action(_ label: String, _ path: String, _ body: [String:Any] = [:], method: String = "POST") -> some View {
-        Button(label) { runRequest(path, body, method: method) }.disabled(operating)
-    }
-    @ViewBuilder func controls(_ item: Item) -> some View {
-        if section == "Goals" {
-            ForEach(item.nextSteps ?? []) { step in VStack(alignment:.leading) {
-                Button { evidence = step.evidence ?? ""; reviewTarget = MilestoneReviewTarget(item: item, step: step) } label: { Label(step.text,systemImage:step.done ? "checkmark.circle.fill" : "circle") }.disabled(operating)
-                if let evidence = step.evidence, !evidence.isEmpty { DisclosureGroup("Evidence") { Text(evidence).textSelection(.enabled) } }
-            } }
-            HStack { Button("Add milestone") { addingStep = item; stepText = "" }.disabled(operating); Button("Edit goal") { editorTarget = WorkEditTarget(item: item) }.disabled(operating) }
-            HStack {
-                action(item.status == "done" ? "Reopen goal" : "Complete goal","goals/\(item.id)",["status":item.status == "done" ? "active" : "done"],method:"PATCH")
-                action("Suggest next step","goals/\(item.id)/suggest")
-                action(item.status == "paused" ? "Resume" : "Pause","goals/\(item.id)",["status":item.status == "paused" ? "active" : "paused"],method:"PATCH")
-            }
-        } else if section == "Routines", let agent = item.agentId {
-            HStack(spacing: 12) {
-                if let at = item.nextRunAt {
-                    let tz = model.timezone
-                    let tzLabel = model.timezoneIdentifier.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? model.timezoneIdentifier
-                    Text("Next · " + Date(timeIntervalSince1970:at/1000).formatted(Date.FormatStyle(date:.abbreviated,time:.shortened,locale:Locale(identifier:"en_GB"),timeZone:tz)) + " " + tzLabel)
-                        .font(.caption.monospaced()).foregroundStyle(.secondary)
-                }
-                if item.continuity == true {
-                    Text("Continuity on").font(.caption.monospaced()).foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.sidebar, in: RoundedRectangle(cornerRadius: 0))
-                }
-                if let execution = item.execution {
-                    Label(execution.string("status"),systemImage:"clock").font(.caption)
-                }
-            }
-            if let error = item.lastError { Text(error).font(.caption).foregroundStyle(.red) }
-
-            if isPollingRoutine(item) {
-                HStack(spacing: 10) {
-                    Text("Looks like a frequent polling loop — an event trigger runs instantly without idle checks.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Convert →") { convertingRoutine = item }.disabled(operating)
-                }
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(Color.canvas)
-                .border(Color.primary.opacity(0.18))
-            }
-
-            HStack(spacing: 8) {
-                action("Run now","routines/\(item.id)/run?agentId=\(agent)")
-                action(item.enabled == true ? "Pause" : "Resume","routines/\(item.id)?agentId=\(agent)",["enabled": item.enabled != true],method:"PATCH")
-                Spacer()
-                Button("⋯") {
-                    routineMenuId = (routineMenuId == item.id) ? nil : item.id
-                }
-                .accessibilityLabel("More actions for \(item.name ?? "routine")")
-                .actionPanel("Routine actions", isPresented: Binding(
-                    get: { routineMenuId == item.id },
-                    set: { if !$0 && routineMenuId == item.id { routineMenuId = nil } }
-                ), alignTrailing: true) {
-                    PanelAction("Edit schedule") { editorTarget = WorkEditTarget(item: item) }
-                    PanelAction(item.continuity == true ? "Turn continuity off" : "Turn continuity on") {
-                        runRequest("routines/\(item.id)?agentId=\(agent)", ["continuity": item.continuity != true], method: "PATCH")
-                    }
-                    PanelAction("Switch to event trigger") { convertingRoutine = item }
-                    PanelAction.divider
-                    PanelAction("Delete routine", role: .destructive) { deletingRoutine = item }
-                }
-                .disabled(operating)
-            }
-        } else if section == "Feed" {
-            HStack {
-                if let text = item.url, let url = URL(string:text), ["https","http"].contains(url.scheme) { Link(item.source ?? "Original source", destination:url) }
-                action(item.saved == true ? "Unsave" : "Save","feed/items/\(item.id)",["saved":item.saved != true],method:"PATCH")
-            }
-        } else if section == "Experiments" {
-            ExperimentComparison(item:item,onApply:{ variant in adoptTarget = AdoptTarget(experiment: item.id, variant: variant) },reload:{ _ = await load() })
-            if item.status == "draft" { action("Start experiment","experiments/\(item.id)/start") }
-            if item.status == "running" { action("Cancel experiment","experiments/\(item.id)/cancel") }
-        }
-    }
-    @discardableResult
-    func load() async -> Bool {
-        do {
-            if section == "Feed" {
-                let feed: Feed = try await model.request("feed")
-                items = feed.items
-            } else if section == "Routines" {
-                let snapshot:RoutinesSnapshot = try await model.request("routines")
-                scheduleIssues = snapshot.errors.map(\.error).joined(separator:"\n")
-                items = snapshot.routines.sorted { ($0.nextRunAt ?? .infinity) < ($1.nextRunAt ?? .infinity) }
-            } else { items = try await model.request(section.lowercased()) }
-            loadError = ""
-            if let id = model.requestedItem {
-                model.requestedItem = nil
-                focusedItem = items?.first { $0.id == id }
-                if focusedItem == nil { loadError = "This item is no longer available." }
-            }
-            return true
-        } catch {
-            if !Task.isCancelled && !(error is CancellationError) && !(error is AuthExpiredError) {
-                loadError = error.localizedDescription
-            }
-            return false
-        }
-    }
-    var singular:String { section == "Goals" ? "goal" : section == "Routines" ? "routine" : "experiment" }
-    func create() { editorTarget = WorkEditTarget(item: nil) }
-    @ViewBuilder func entry(_ item:Item) -> some View {
-        let companionName = section == "Goals" ? model.workspace?.agents.first(where:{$0.id == item.agentId})?.name : nil
-        VStack(alignment:.leading,spacing:10) {
-            HStack(spacing:8) {
-                RoomEyebrow(text:section == "Goals" ? (item.kind ?? "personal") + " goal" : (item.scheduleDisplay ?? singular))
-                Spacer()
-                Text(item.status == "active" ? "In progress" : (item.status ?? (item.enabled == false ? "Paused" : "Scheduled")).capitalized)
-                    .font(.caption.monospaced()).foregroundStyle(.secondary)
-            }
-            Text(item.title ?? item.name ?? section).font(.system(size:19,weight:.semibold))
-            if let detail = item.detail ?? item.goal ?? item.prompt, !detail.isEmpty {
-                Text(detail).font(.system(size:13.5)).foregroundStyle(.secondary).lineLimit(3)
-            }
-            if section == "Goals" {
-                HStack(spacing:14) {
-                    if let agent = model.workspace?.agents.first(where:{$0.id == item.agentId}) { CharacterPortrait(agent:agent,size:52,still:true) }
-                    VStack(alignment:.leading,spacing:4) {
-                        RoomEyebrow(text:item.status == "paused" ? "Ready when you are" : "Next step")
-                        Text(item.nextSteps?.first(where:{!$0.done})?.text ?? "Choose a first milestone, or ask your companion for a suggestion.")
-                            .font(.system(size:13.5))
-                        if let name = companionName { DiscussItem(section:"goals",id:item.id,agent:item.agentId,title:"Plan with " + name) }
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth:.infinity,alignment:.leading)
-                .background(Color.canvas)
-                .border(Color.primary.opacity(0.1))
-
-                if let steps = item.nextSteps, !steps.isEmpty {
-                    Text("\(steps.filter(\.done).count) of \(steps.count) milestones complete").font(.caption).foregroundStyle(.secondary)
-                }
-                DisclosureGroup("Plan & evidence") { controls(item) }
-            } else { controls(item) }
-            if section == "Routines" { RoutineHistory(item:item) }
-            if companionName == nil {
-                DiscussItem(section:section.lowercased(),id:item.id,agent:item.agentId)
-            }
-        }.roomCard(compact:true)
-    }
-    var body: some View {
-        let goals = section == "Goals", routines = section == "Routines"
-        let tzDisplay = model.timezoneIdentifier.replacingOccurrences(of: "/", with: " / ").replacingOccurrences(of: "_", with: " ")
-        RoomPage(title:section,
-            subtitle:goals ? "Small steps towards something that matters" : routines ? "Scheduled work, event triggers, watchers, and multi-step playbooks" : "Compare approaches on real evidence before choosing one",
-            eyebrow:goals ? "" : routines ? (routineMode == "events" ? "EVENT-DRIVEN AUTOMATION" : routineMode == "watchers" ? "STATEFUL WATCHERS" : routineMode == "playbooks" ? "MULTI-STEP WORKFLOWS" : tzDisplay) : "",
-            heading:goals ? "" : routines ? "" : "",
-            introduction:"") {
-                HStack(spacing: 8) {
-                    if routines {
-                        SquareSegments(label: "Routine mode", selection: $routineMode, options: [("scheduled", "Scheduled"), ("events", "Events"), ("watchers", "Watchers"), ("playbooks", "Playbooks")])
-                    }
-                    Button {
-                        if routines && routineMode == "events" { addingEventTrigger.toggle() }
-                        else if routines && routineMode == "watchers" { addingWatcher.toggle() }
-                        else if routines && routineMode == "playbooks" { addingPlaybook.toggle() }
-                        else { create() }
-                    } label: {
-                        Label(
-                            routines && routineMode == "events" ? (addingEventTrigger ? "Close" : "New trigger") :
-                            routines && routineMode == "watchers" ? (addingWatcher ? "Close" : "New watcher") :
-                            routines && routineMode == "playbooks" ? (addingPlaybook ? "Close" : "New playbook") :
-                            "New " + singular,
-                            systemImage: "plus"
-                        )
-                    }.buttonStyle(RoomControlStyle(primary:true))
-                }
-            } content: {
-                if routines {
-                    QuickAutomationBarView { kind in
-                        if kind == "watcher" { routineMode = "watchers" }
-                        else if kind == "goal" { model.destination = "Goals" }
-                        else { routineMode = "scheduled"; Task { _ = await load() } }
-                    }
-                }
-                if routines && routineMode == "events" {
-                    EventRoutinesPanel(showCreateForm: $addingEventTrigger)
-                } else if routines && routineMode == "watchers" {
-                    WatchersPanelView(showCreateForm: $addingWatcher)
-                } else if routines && routineMode == "playbooks" {
-                    PlaybooksView(showCreateForm: $addingPlaybook)
-                } else {
-                    if !loadError.isEmpty {
-                        HStack {
-                            Text(loadError).foregroundStyle(.red)
-                            Spacer()
-                            Button("Retry") { Task { _ = await load() } }
-                        }.roomCard(compact:true)
-                    }
-                    if !scheduleIssues.isEmpty { Text(scheduleIssues); Button("Retry") { Task { _ = await load() } } }
-                    if let items {
-                        if let focusedItem, let latest = items.first(where:{$0.id == focusedItem.id}) {
-                            Button("Back to all " + section.lowercased()) { self.focusedItem = nil }
-                            entry(latest)
-                        } else if items.isEmpty {
-                            VStack(spacing:10) {
-                                Image(systemName:goals ? "target" : routines ? "clock" : "flask").font(.system(size:26))
-                                Text(goals ? "Start with something you care about" : "No " + section.lowercased() + " yet").font(.headline)
-                                Text(goals ? "Choose an outcome. Your agent can help you find a manageable first step." : routines ? "Turn a regular request into a schedule. Your agent keeps the same permissions and asks when approval is needed." : "Describe a change to a project and two or more ways of doing it. An agent builds each in its own branch, your check command is run against each, and you pick the winner.").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:460)
-                                if goals || routines { Button(goals ? "Create your first goal" : "Plan a routine",action:create).buttonStyle(RoomControlStyle(primary:true)) }
-                            }.frame(maxWidth:.infinity).padding(24).detailSurface()
-                        } else if routines {
-                            let upcomingLabel = "Coming up · " + model.timezoneIdentifier
-                            ForEach(["Right now", upcomingLabel, "On hold"],id:\.self) { group in
-                                let entries = items.filter { group == "Right now" ? $0.execution != nil : $0.execution == nil && ($0.enabled == true) == (group != "On hold") }
-                                if !entries.isEmpty {
-                                    RoomEyebrow(text:group)
-                                    ForEach(entries) { entry($0) }
-                                }
-                            }
-                        } else { ForEach(items) { entry($0) } }
-                    } else if loadError.isEmpty { ProgressView() }
-                }
-            }.task(id: "\(section):\(routineMode)") {
-                if routines && routineMode != "scheduled" { return }
-                var interval: Double = 5.0
-                repeat {
-                    let ok = await load()
-                    if !routines && section != "Experiments" { break }
-                    let hasActive = routines
-                        ? (items?.contains { $0.execution != nil } == true)
-                        : (items?.contains { $0.status == "running" } == true)
-                    let baseInterval = hasActive ? 5.0 : 30.0
-                    interval = ok ? baseInterval : min(30.0, max(5.0, interval * 2))
-                    try? await Task.sleep(for:.seconds(interval))
-                } while !Task.isCancelled
-            }
-        .sheet(item:$editorTarget) { target in WorkEditor(section:section,existing:target.item,owner:model.workspace?.agents.first?.id ?? "",saved:{ _ = await load() }) }
-        .sheet(item:$reviewTarget) { target in
-            VStack(alignment:.leading,spacing:14) {
-                Text(target.step.done ? "Milestone evidence" : "Complete a milestone").font(.title2.bold()); Text(target.step.text)
-                TextField("Evidence or a note",text:$evidence,axis:.vertical)
-                HStack {
-                    Button("Cancel") { reviewTarget = nil }.keyboardShortcut(.cancelAction)
-                    Button(target.step.done ? "Reopen milestone" : "Confirm completion") { saveSteps(target.item,toggle:target.step.id); reviewTarget = nil }.keyboardShortcut(.defaultAction)
-                }
-            }.padding(24).frame(width:540)
-        }
-        .sheet(item:$addingStep) { item in
-            VStack(alignment:.leading,spacing:12) {
-                Text("Add milestone").font(.headline)
-                TextField("Milestone",text:$stepText)
-                HStack {
-                    Button("Cancel") { addingStep = nil }.keyboardShortcut(.cancelAction)
-                    Button("Add") { saveSteps(item,append:stepText); addingStep = nil }.keyboardShortcut(.defaultAction).disabled(stepText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                }
-            }.padding(20).frame(width:460)
-        }
-        .sheet(item:$adoptTarget) { target in AdoptReview(experiment:target.experiment,variant:target.variant,saved:{ _ = await load() }) }
-        .alert("Delete \(deletingRoutine?.name ?? "this routine")?", isPresented: Binding(get: { deletingRoutine != nil }, set: { if !$0 { deletingRoutine = nil } }), presenting: deletingRoutine) { item in
-            Button("Cancel", role: .cancel) { deletingRoutine = nil }
-            Button("Delete", role: .destructive) {
-                deletingRoutine = nil
-                if focusedItem?.id == item.id { focusedItem = nil }
-                if let agent = item.agentId { runRequest("routines/\(item.id)?agentId=\(agent)", method: "DELETE") }
-            }
-        } message: { _ in Text("Its schedule stops and it won't run again. Past results stay in the agent's Main chat.") }
-        .sheet(item:$convertingRoutine) { item in
-            if let agentId = item.agentId {
-                ConvertRoutineSheet(item: item, agentId: agentId) {
-                    _ = await load()
-                    routineMode = "events"
-                }
             }
         }
     }
@@ -1829,7 +1604,8 @@ struct Root: View {
                    let mainChat = model.workspace?.chats[mainAgent.id]?.first(where: { $0.kind == "main" }) {
                     model.destination = mainChat.id
                     Task {
-                        let _: Receipt? = try? await model.request("chats/\(mainChat.id)/messages", ["text": text])
+                        do { let _: Receipt = try await model.request("chats/\(mainChat.id)/messages", ["text": text]) }
+                        catch { model.report(error) }
                     }
                 } else {
                     #if !NATIVE_TEST

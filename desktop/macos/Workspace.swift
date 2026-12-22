@@ -67,7 +67,7 @@ struct AgentWorkspace: View {
         tab = tabs.contains(prev) ? prev : "Overview"
         if let requested = model.requestedTab, accepts(requested) { select(requested); model.requestedTab = nil }
     }
-    func accepts(_ id:String) -> Bool { id == "Context" || id.hasPrefix("app:") || chats.contains(where:{$0.id == id}) }
+    func accepts(_ id:String) -> Bool { id == "Context" || id.hasPrefix("app:") || id.hasPrefix("doc:") || chats.contains(where:{$0.id == id}) }
     func reorderTab(_ tokens:[String], onto target:String) -> Bool {
         let prefix = "kano.tab." + agent.id + "."
         guard let token = tokens.first, token.hasPrefix(prefix), target != "Overview" else { return false }
@@ -230,7 +230,7 @@ struct AgentWorkspace: View {
         }
         .coordinateSpace(name: "agentWorkspace")
         }
-        .task(id:agent.id) { await loadSchedule() }
+        .task(id:"\(agent.id):\(model.workTick)") { await loadSchedule() }
         .task(id:agent.id) { await loadApps() }
         .onChange(of:model.appsTick) { _,_ in Task { await loadApps() } }
         .onAppear { restore(); model.activeWorkspaceChat = chats.first(where:{$0.id == tab})?.id }.onDisappear { if chats.contains(where:{$0.id == model.activeWorkspaceChat}) { model.activeWorkspaceChat = nil } }.onChange(of:tab,initial:true) { _,id in onDocumentChange(id.hasPrefix("doc:") || id.hasPrefix("app:")) }.onChange(of:tabs) { _,value in UserDefaults.standard.set(value,forKey:key) }

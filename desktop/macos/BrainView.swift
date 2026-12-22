@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 private extension Value {
@@ -176,7 +175,7 @@ private struct BrainGraphCanvas: View {
 }
 
 struct BrainView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var tab = "overview"
     @State private var busy = false
     @State private var notice = ""
@@ -387,6 +386,30 @@ struct BrainView: View {
         res["note"].isNullValue ? res : res["note"]
     }
 
+    /// Edits not saved yet, by note: opening another note or another page must not throw them away.
+    @MainActor private enum VaultDrafts { static var unsaved: [String: String] = [:] }
+
+    private func editDraft(_ text: String, of path: String) {
+        guard text != draftContent else { return }
+        VaultDrafts.unsaved[path] = text
+        draftContent = text
+        vaultDirty = true
+    }
+
+    private func saveVaultNote(_ path: String) {
+        let sent = draftContent
+        runAction("Saved \(path)") {
+            let saved: Value = try await model.request("brain/vault/note", ["path": path, "content": sent, "reason": "Edited in macOS app"], method: "PUT")
+            // Anything typed while it was being saved stays, still unsaved.
+            if VaultDrafts.unsaved[path] == sent { VaultDrafts.unsaved[path] = nil }
+            if selectedVaultPath == path {
+                vaultNoteData = saved
+                vaultDirty = VaultDrafts.unsaved[path] != nil
+            }
+            await loadActiveTab()
+        }
+    }
+
     private func openVaultNote(_ path: String, resolve: Bool = false, silent: Bool = false) async {
         let rawTarget = resolve ? (path.split(separator: "|").first.map(String.init) ?? path).split(separator: "#").first.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? path : path
         guard !rawTarget.isEmpty else { return }
@@ -409,7 +432,11 @@ struct BrainView: View {
             let canonicalPath = note.string("path").isEmpty ? rawTarget : note.string("path")
             selectedVaultPath = canonicalPath
             vaultNoteData = res
-            if !silent || !vaultDirty {
+            if let unsaved = VaultDrafts.unsaved[canonicalPath] {
+                draftContent = unsaved
+                vaultDirty = true
+                if !silent { vaultMode = "edit" }
+            } else {
                 draftContent = note.string("content")
                 vaultDirty = false
             }
@@ -424,7 +451,8 @@ struct BrainView: View {
                 notice = "Note \"\(rawTarget)\" not found yet — create it with + New note"
             } else if !silent {
                 vaultNoteData = nil
-                vaultNoteError = formatError(error)
+                vaultNoteError = error.localizedDescription.localizedCaseInsensitiveContains("not found")
+                    ? "This note was not found. It may have been moved or deleted." : formatError(error)
             }
         }
     }
@@ -438,7 +466,7 @@ struct BrainView: View {
             .replacingOccurrences(of: "_", with: " ")
         let tpl = "---\ntitle: \(title)\ntype: note\ntags: []\nepistemic: user_explicit\n---\n\n# \(title)\n\n"
         runAction("Created \(finalPath)") {
-            let _: Value = try await model.request("brain/vault/note", ["path": finalPath, "content": tpl, "reason": "Created note"], method: "PUT")
+            let _: Value = try await model.request("brain/vault/note", ["path": finalPath, "content": tpl, "reason": "Created note", "create": true], method: "PUT")
             creatingNote = false
             vaultMode = "edit"
             selectedVaultPath = finalPath
@@ -526,16 +554,20 @@ struct BrainView: View {
                     }
 
                     if primaryTab == "memories" {
-                        SquareSegments(label: "Memories view", selection: $tab, options: [
-                            ("memories", "All Memories"),
-                            ("projects", "Projects"),
-                        ])
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SquareSegments(label: "Memories view", selection: $tab, options: [
+                                ("memories", "All Memories"),
+                                ("projects", "Projects"),
+                            ])
+                        }
                     } else if primaryTab == "setup" {
-                        SquareSegments(label: "Setup tools", selection: $tab, options: [
-                            ("settings", "Engine & MCP"),
-                            ("connections", "Graph Explorer"),
-                            ("activity", "Activity Log"),
-                        ])
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SquareSegments(label: "Setup tools", selection: $tab, options: [
+                                ("settings", "Engine & MCP"),
+                                ("connections", "Graph Explorer"),
+                                ("activity", "Activity Log"),
+                            ])
+                        }
                     }
                 }
 
@@ -617,6 +649,7 @@ struct BrainView: View {
                 runAction("Deleted \(selPath)") {
                     var c = URLComponents(); c.queryItems = [URLQueryItem(name: "path", value: selPath)]
                     let _: Value = try await model.request("brain/vault/note?" + (c.percentEncodedQuery ?? ""), method: "DELETE")
+                    VaultDrafts.unsaved[selPath] = nil
                     selectedVaultPath = nil
                     vaultNoteData = nil
                     draftContent = ""
@@ -657,7 +690,7 @@ struct BrainView: View {
             let engineUrl = health.string("baseUrl").isEmpty ? health.string("url") : health.string("baseUrl")
             let queuePending = health["queuePending"].isNullValue ? health.intValue("queueDepth") : health.intValue("queuePending")
 
-            HStack(spacing: 10) {
+            let statusBadges = FlowLayout(spacing: 8) {
                 Text("HINDSIGHT: \(stateStr.uppercased())")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .padding(.horizontal, 8).padding(.vertical, 4)
@@ -672,7 +705,8 @@ struct BrainView: View {
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Color.primary.opacity(0.08))
                 }
-                Spacer()
+            }
+            let engineButtons = FlowLayout(spacing: 8) {
                 if !health.boolValue("installed") && health.string("mode") == "local" {
                     Button("Install Hindsight") {
                         runAction("Local Hindsight installed") {
@@ -695,31 +729,66 @@ struct BrainView: View {
                         await loadActiveTab()
                     }
                 }.buttonStyle(RoomControlStyle()).disabled(busy)
+            }
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 10) {
+                statusBadges
+                engineButtons
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(12).detailSurface()
+            #else
+            HStack(spacing: 10) {
+                statusBadges
+                Spacer()
+                engineButtons
             }.padding(12).detailSurface()
+            #endif
 
+            #if os(iOS)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                statBox("Memories", "\(counts.intValue("memories"))", "Hindsight + SQLite")
+                statBox("Vault Notes", "\(counts.intValue("documents"))", ov["vault"].boolValue("external") ? "External Obsidian" : "Managed Markdown")
+                statBox("Projects", "\(counts.intValue("projects"))", "Isolated banks")
+                statBox("Librarian Queue", "\(counts.intValue("pendingProposals"))", "Needs review")
+            }
+            #else
             HStack(spacing: 10) {
                 statBox("Memories", "\(counts.intValue("memories"))", "Hindsight + SQLite")
                 statBox("Vault Notes", "\(counts.intValue("documents"))", ov["vault"].boolValue("external") ? "External Obsidian" : "Managed Markdown")
                 statBox("Projects", "\(counts.intValue("projects"))", "Isolated banks")
                 statBox("Librarian Queue", "\(counts.intValue("pendingProposals"))", "Needs review")
             }
+            #endif
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Quick remember").font(.system(size: 12, weight: .semibold, design: .monospaced))
-                HStack(spacing: 8) {
-                    TextField("Durable fact, preference, decision, or core instruction…", text: $quickText)
-                        .textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
-                    SquareSegments(label: "Scope", selection: $quickScope, options: [("global", "Global"), ("core", "Core")])
-                    Button("Save") {
-                        let txt = quickText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !txt.isEmpty else { return }
-                        runAction("Saved to Second Brain") {
-                            let _: Value = try await model.request("brain/memories", ["content": txt, "scope": quickScope, "epistemicType": "user_explicit", "importance": 3])
-                            quickText = ""
-                            await loadActiveTab()
-                        }
-                    }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || quickText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                let quickField = TextField("Durable fact, preference, decision, or core instruction…", text: $quickText)
+                    .textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                let quickScopePicker = SquareSegments(label: "Scope", selection: $quickScope, options: [("global", "Global"), ("core", "Core")])
+                let quickSave = Button("Save") {
+                    let txt = quickText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !txt.isEmpty else { return }
+                    runAction("Saved to Second Brain") {
+                        let _: Value = try await model.request("brain/memories", ["content": txt, "scope": quickScope, "epistemicType": "user_explicit", "importance": 3])
+                        quickText = ""
+                        await loadActiveTab()
+                    }
+                }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || quickText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                #if os(iOS)
+                VStack(alignment: .leading, spacing: 8) {
+                    quickField
+                    HStack(spacing: 8) {
+                        quickScopePicker
+                        Spacer()
+                        quickSave
+                    }
                 }
+                #else
+                HStack(spacing: 8) {
+                    quickField
+                    quickScopePicker
+                    quickSave
+                }
+                #endif
             }.padding(12).detailSurface()
 
             let proposals = ov["pendingProposals"].elements
@@ -755,31 +824,41 @@ struct BrainView: View {
                 }
             }
 
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("RECENT MEMORIES").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
-                    ForEach(ov["recentMemories"].elements, id: \.brainKey) { m in
-                        Button { tab = "memories" } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(friendlyScope(m.string("scope"))) · \(friendlyEpistemic(m.string("epistemicType")))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                                Text(m.string("content")).font(.system(size: 12)).lineLimit(2)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+            let recentMemories = VStack(alignment: .leading, spacing: 6) {
+                Text("RECENT MEMORIES").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                ForEach(ov["recentMemories"].elements, id: \.brainKey) { m in
+                    Button { tab = "memories" } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(friendlyScope(m.string("scope"))) · \(friendlyEpistemic(m.string("epistemicType")))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            Text(m.string("content")).font(.system(size: 12)).lineLimit(2)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("RECENT VAULT NOTES").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
-                    ForEach(ov["recentDocs"].elements, id: \.brainKey) { d in
-                        Button { jumpToVault(d.string("path")) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(d.string("title")).font(.system(size: 12, weight: .semibold))
-                                Text(d.string("path")).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+            let recentNotes = VStack(alignment: .leading, spacing: 6) {
+                Text("RECENT VAULT NOTES").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                ForEach(ov["recentDocs"].elements, id: \.brainKey) { d in
+                    Button { jumpToVault(d.string("path")) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(d.string("title")).font(.system(size: 12, weight: .semibold))
+                            Text(d.string("path")).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(8).background(Color.floating).border(softEdge).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 14) {
+                recentMemories
+                recentNotes
             }
+            #else
+            HStack(alignment: .top, spacing: 14) {
+                recentMemories
+                recentNotes
+            }
+            #endif
         } else {
             Text("Loading Second Brain overview…").font(.caption).foregroundStyle(.secondary)
         }
@@ -854,7 +933,7 @@ struct BrainView: View {
                     Spacer()
                     Button("Clear") { reflectAnswer = "" }.buttonStyle(RoomControlStyle())
                 }
-                RichMessage(source: reflectAnswer, accent: .controlAccentColor)
+                RichMessage(source: reflectAnswer, accent: MessageColor(Color.accentColor))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10).background(Color.canvas).border(softEdge)
             }.padding(12).detailSurface()
@@ -1016,8 +1095,7 @@ struct BrainView: View {
             }.padding(10).detailSurface()
         }
 
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
+        let vaultSidebar = VStack(alignment: .leading, spacing: 8) {
                 TextField("Search vault notes…", text: $vaultSearch).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
                 SquareChoices(label: "Folder", selection: $vaultFolder, options: [("", "All folders")] + folders.map { ($0, $0) })
                 LazyVStack(alignment: .leading, spacing: 8) {
@@ -1039,9 +1117,9 @@ struct BrainView: View {
                 if filteredNotes.isEmpty {
                     Text("No notes found.").font(.caption).foregroundStyle(.secondary).padding(6)
                 }
-            }.frame(width: 240).padding(10).detailSurface()
+            }
 
-            VStack(alignment: .leading, spacing: 10) {
+        let vaultEditor = VStack(alignment: .leading, spacing: 10) {
                 if vaultNoteLoading && vaultNoteData == nil {
                     Text("Loading note…").font(.caption).foregroundStyle(.secondary).padding(20)
                 } else if !vaultNoteError.isEmpty, let selPath = selectedVaultPath {
@@ -1057,8 +1135,10 @@ struct BrainView: View {
                                 .buttonStyle(RoomControlStyle()).disabled(busy)
                         }
                     }.padding(12)
-                } else if let nd = vaultNoteData, let selPath = selectedVaultPath {
+                } else if let nd = vaultNoteData, let openPath = selectedVaultPath {
                     let note = unwrapVaultNote(nd)
+                    // The note on screen: another one may be selected and still loading.
+                    let selPath = note.string("path").isEmpty ? openPath : note.string("path")
                     let versions = nd["versions"].elements
                     let related = nd["related"].elements
                     let tags = note["tags"].elements.map(\.display).filter { !$0.isEmpty }
@@ -1079,14 +1159,7 @@ struct BrainView: View {
                         SquareSegments(label: "View mode", selection: $vaultMode, options: [("preview", "Preview"), ("edit", "Edit")])
                         Button("Versions (\(versions.count))") { showVersions.toggle() }.buttonStyle(RoomControlStyle())
                         if vaultDirty {
-                            Button("Save") {
-                                runAction("Saved \(selPath)") {
-                                    let _: Value = try await model.request("brain/vault/note", ["path": selPath, "content": draftContent, "reason": "Edited in macOS app"], method: "PUT")
-                                    vaultDirty = false
-                                    await loadActiveTab()
-                                    await openVaultNote(selPath)
-                                }
-                            }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                            Button("Save") { saveVaultNote(selPath) }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
                         }
                         Button("Delete") {
                             confirmDeleteVaultPath = selPath
@@ -1119,6 +1192,7 @@ struct BrainView: View {
                                         Button("Restore") {
                                             runAction("Restored version") {
                                                 let _: Value = try await model.request("brain/vault/restore", ["path": selPath, "versionId": ver.string("id")])
+                                                VaultDrafts.unsaved[selPath] = nil
                                                 vaultDirty = false
                                                 await loadActiveTab()
                                                 await openVaultNote(selPath)
@@ -1138,9 +1212,10 @@ struct BrainView: View {
                             } else {
                                 RichMessage(
                                     source: draftContent,
-                                    accent: .controlAccentColor,
+                                    accent: MessageColor(Color.accentColor),
                                     obsidian: true,
                                     attachmentBase: model.base,
+                                    attachmentSession: model.fileSession,
                                     onWikilink: { target in
                                         Task { await openVaultNote(target, resolve: true) }
                                     }
@@ -1150,21 +1225,15 @@ struct BrainView: View {
                         .frame(maxWidth: .infinity, minHeight: 340, alignment: .topLeading)
                         .padding(14).background(Color.canvas).border(softEdge)
                     } else {
-                        TextEditor(text: Binding(get: { draftContent }, set: { draftContent = $0; vaultDirty = true }))
+                        TextEditor(text: Binding(get: { draftContent }, set: { editDraft($0, of: selPath) }))
                             .font(.system(size: 12, design: .monospaced))
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: 380).padding(6).background(Color.canvas).border(softEdge)
                         HStack(spacing: 8) {
-                            Button("Save changes") {
-                                runAction("Saved \(selPath)") {
-                                    let _: Value = try await model.request("brain/vault/note", ["path": selPath, "content": draftContent, "reason": "Edited in macOS app"], method: "PUT")
-                                    vaultDirty = false
-                                    await loadActiveTab()
-                                    await openVaultNote(selPath)
-                                }
-                            }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || !vaultDirty)
+                            Button("Save changes") { saveVaultNote(selPath) }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || !vaultDirty)
                             if vaultDirty {
                                 Button("Discard") {
+                                    VaultDrafts.unsaved[selPath] = nil
                                     draftContent = note.string("content")
                                     vaultDirty = false
                                 }.buttonStyle(RoomControlStyle())
@@ -1213,10 +1282,21 @@ struct BrainView: View {
                         }
                     }
                 } else {
-                    Text("Select a Markdown note on the left or create a new one.").font(.caption).foregroundStyle(.secondary).padding(20)
+                    Text("Select a Markdown note or create a new one.").font(.caption).foregroundStyle(.secondary).padding(20)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(12).detailSurface()
+
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 12) {
+            vaultSidebar.frame(maxWidth: .infinity, alignment: .leading).padding(10).detailSurface()
+            vaultEditor
         }
+        #else
+        HStack(alignment: .top, spacing: 14) {
+            vaultSidebar.frame(width: 240).padding(10).detailSurface()
+            vaultEditor
+        }
+        #endif
     }
 
     // MARK: - 4. Projects
@@ -1250,8 +1330,7 @@ struct BrainView: View {
             Text("No projects yet. Create one above to scope memories and vault docs across agents.")
                 .font(.caption).foregroundStyle(.secondary).padding(12)
         } else {
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
+            let projectList = VStack(alignment: .leading, spacing: 6) {
                     ForEach(projects, id: \.brainKey) { p in
                         let pid = p.string("id")
                         let sel = selectedProjectId == pid
@@ -1269,8 +1348,8 @@ struct BrainView: View {
                                 .border(softEdge)
                         }.buttonStyle(.plain)
                     }
-                }.frame(width: 230).padding(10).detailSurface()
-
+                }
+            let projectBody = Group {
                 if let d = projectDetail {
                     let proj = d["project"]
                     let pid = proj.string("id")
@@ -1341,6 +1420,17 @@ struct BrainView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(12).detailSurface()
                 }
             }
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 12) {
+                projectList.frame(maxWidth: .infinity, alignment: .leading).padding(10).detailSurface()
+                projectBody
+            }
+            #else
+            HStack(alignment: .top, spacing: 14) {
+                projectList.frame(width: 230).padding(10).detailSurface()
+                projectBody
+            }
+            #endif
         }
     }
 
@@ -1368,9 +1458,9 @@ struct BrainView: View {
             }
         }
 
-        HStack(alignment: .top, spacing: 14) {
-            BrainGraphCanvas(nodes: visibleNodes, edges: visibleEdges, loadError: loadError, softEdge: softEdge, selectedNodeId: $selectedNodeId)
-                .frame(maxWidth: .infinity)
+        let graphCanvas = BrainGraphCanvas(nodes: visibleNodes, edges: visibleEdges, loadError: loadError, softEdge: softEdge, selectedNodeId: $selectedNodeId)
+            .frame(maxWidth: .infinity)
+        let nodeInspector = Group {
             if let node = selected {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -1383,9 +1473,24 @@ struct BrainView: View {
                     if !node.string("path").isEmpty {
                         Button("Open in Knowledge Vault") { jumpToVault(node.string("path")) }.buttonStyle(RoomControlStyle(primary: true))
                     }
-                }.frame(width: 280).padding(12).detailSurface()
+                }
             }
         }
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 12) {
+            graphCanvas
+            if selected != nil {
+                nodeInspector.frame(maxWidth: .infinity, alignment: .leading).padding(12).detailSurface()
+            }
+        }
+        #else
+        HStack(alignment: .top, spacing: 14) {
+            graphCanvas
+            if selected != nil {
+                nodeInspector.frame(width: 280).padding(12).detailSurface()
+            }
+        }
+        #endif
     }
 
     // MARK: - 6. Activity
@@ -1516,8 +1621,7 @@ struct BrainView: View {
                         Text(m.string("endpoint")).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                         Spacer()
                         Button("Copy URL") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(m.string("endpoint"), forType: .string)
+                            copyChatText(m.string("endpoint"))
                             notice = "Copied MCP endpoint"
                         }.buttonStyle(RoomControlStyle())
                     }
@@ -1526,8 +1630,7 @@ struct BrainView: View {
                             Text("New token (shown once): \(freshSecret)").font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                             Spacer()
                             Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(freshSecret, forType: .string)
+                                copyChatText(freshSecret)
                                 notice = "Copied MCP token"
                             }.buttonStyle(RoomControlStyle())
                         }.padding(8).background(Color.canvas).border(softEdge)

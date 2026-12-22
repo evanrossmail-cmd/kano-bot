@@ -83,6 +83,7 @@ export function shouldDeliverDesktop(
   if (priority !== 'high' && isInQuietHours(prefs, date)) return false;
   if (kind === 'approval' || kind === 'question') return prefs.onApproval;
   if (kind === 'done' || kind === 'failed') return prefs.onRunComplete;
+  if (kind === 'routine') return prefs.onRoutine;
   if (kind === 'playbook') return prefs.onPlaybook;
   if (kind === 'agent') return prefs.onAgentNotice;
   return true;
@@ -154,12 +155,23 @@ function rowToNotification(r: any): Notification {
 export const listNotifications = (): Notification[] =>
   (db.prepare('SELECT * FROM notifications ORDER BY created_at DESC LIMIT 60').all() as any[]).map(rowToNotification);
 
+/** What the app badge counts: unread notices plus pending approvals, whose own notices are not counted again. */
+function attention(): { unreadCount: number; pendingApprovals: number } {
+  return db.prepare(`SELECT
+    (SELECT COUNT(*) FROM notifications n WHERE n.read=0 AND NOT EXISTS
+      (SELECT 1 FROM approvals a WHERE a.status='pending' AND a.id=json_extract(n.metadata_json,'$.approvalId'))) AS unreadCount,
+    (SELECT COUNT(*) FROM approvals WHERE status='pending') AS pendingApprovals`).get() as any;
+}
+
+/** An answered or expired approval needs no attention: retire the notice that announced it. */
+export function clearApprovalNotice(approvalId: string) {
+  db.prepare("UPDATE notifications SET read=1 WHERE read=0 AND kind='approval' AND json_extract(metadata_json,'$.approvalId')=?").run(approvalId);
+}
+
 /** Lightweight delta query for iOS background refresh & reconnect catch-up. */
 export function listNotificationsSince(afterMs: number): { notifications: Notification[]; unreadCount: number; pendingApprovals: number; serverTime: number } {
   const rows = (db.prepare('SELECT * FROM notifications WHERE read=0 AND created_at > ? ORDER BY created_at ASC LIMIT 30').all(Math.max(0, Math.floor(afterMs))) as any[]).map(rowToNotification);
-  const unreadCount = Number((db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE read=0').get() as any)?.n ?? 0);
-  const pendingApprovals = Number((db.prepare("SELECT COUNT(*) AS n FROM approvals WHERE status='pending'").get() as any)?.n ?? 0);
-  return { notifications: rows, unreadCount, pendingApprovals, serverTime: now() };
+  return { notifications: rows, ...attention(), serverTime: now() };
 }
 
 export function markNotificationsRead(ids?: string[]) {
@@ -240,6 +252,7 @@ export async function saveApnsConfig(input: { teamId: string; keyId: string; bun
     const pem = input.p8Key.trim();
     if (!pem.includes('BEGIN PRIVATE KEY')) throw new Error('Paste the full .p8 AuthKey PEM file contents.');
     await keychain.set(APNS_SECRET_KEY, pem);
+    cachedJwt = null; // signed with the previous key
   }
   setSetting(APNS_META_KEY, { teamId, keyId, bundleId, sandbox: input.sandbox ?? true });
   return getApnsStatus();
@@ -267,7 +280,7 @@ function buildApnsJwt(teamId: string, keyId: string, pem: string): string {
   return jwt;
 }
 
-async function sendSingleApns(device: PushDeviceRecord, jwt: string, bodyJson: string): Promise<{ status: number; reason?: string }> {
+async function sendSingleApns(device: PushDeviceRecord, jwt: string, collapseId: string, bodyJson: string): Promise<{ status: number; reason?: string }> {
   const host = device.sandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
   return new Promise((resolve) => {
     const client = http2.connect(host);
@@ -286,6 +299,8 @@ async function sendSingleApns(device: PushDeviceRecord, jwt: string, bodyJson: s
       'apns-topic': device.bundleId,
       'apns-push-type': 'alert',
       'apns-priority': '10',
+      // The phone's own copy of a notice uses the same identifier, so one replaces the other.
+      'apns-collapse-id': collapseId,
       'content-type': 'application/json',
     });
     let status = 0;
@@ -312,7 +327,7 @@ async function dispatchApnsPush(item: Notification): Promise<void> {
   if (!pem) return;
 
   const jwt = buildApnsJwt(meta.teamId, meta.keyId, pem);
-  const unreadCount = Number((db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE read=0').get() as any)?.n ?? 1);
+  const { unreadCount, pendingApprovals } = attention();
   const approvalId = typeof item.metadata?.approvalId === 'string' ? item.metadata.approvalId : undefined;
   const payload = JSON.stringify({
     aps: {
@@ -320,8 +335,8 @@ async function dispatchApnsPush(item: Notification): Promise<void> {
         title: item.title || 'Kano Bot',
         body: item.text,
       },
-      sound: 'default',
-      badge: Math.max(1, unreadCount),
+      ...(getNotificationPreferences().soundEnabled ? { sound: 'default' } : {}),
+      badge: Math.max(1, unreadCount + pendingApprovals),
       category: item.kind === 'approval' ? 'KANO_APPROVAL' : 'KANO_CHAT',
       'interruption-level': item.priority === 'high' ? 'time-sensitive' : 'active',
     },
@@ -333,7 +348,7 @@ async function dispatchApnsPush(item: Notification): Promise<void> {
   });
 
   for (const dev of devices) {
-    const res = await sendSingleApns(dev, jwt, payload);
+    const res = await sendSingleApns(dev, jwt, `kano-${item.id}`, payload);
     if (res.status === 410 || res.reason === 'BadDeviceToken' || res.reason === 'Unregistered') {
       unregisterPushDevice(dev.token);
     } else if (res.status !== 200) {

@@ -73,7 +73,7 @@ export const MCP_PRESETS: McpPreset[] = [
     name: 'Linear',
     description: 'Projects, issues, cycles, and team workflows',
     transport: 'http',
-    url: 'https://mcp.linear.app/sse',
+    url: 'https://mcp.linear.app/mcp',
     headers: { Authorization: 'Bearer vault:linear_api_key' },
   },
   {
@@ -397,6 +397,9 @@ class RpcError extends Error {
   constructor(public readonly code: number, message: string, public readonly data?: unknown) { super(message); }
 }
 
+/** The server has forgotten our session (it restarted, or let it expire), so it did not run the request. */
+class SessionGone extends Error {}
+
 const RPC_TIMEOUT_MS = 30_000;
 /** Kano's bridge waits up to 930s for a tool; a call stays well inside that. */
 const CALL_MAX_MS = 14 * 60_000;
@@ -424,11 +427,14 @@ const relatedTaskId = (params: any): string | null => {
 
 abstract class BaseConnection {
   serverCaps: Record<string, any> = {};
+  /** What the server agreed to speak, which can be older than what Kano offered. */
+  protected protocolVersion: string | null = null;
   lastUsed = Date.now();
   protected initialized = false;
   protected nextId = 1;
   /** Calls in flight, newest last: a request from the server without its own context belongs to one of these. */
   protected inFlight = new Map<number, { ctx: McpCallContext | null; deadline: Deadline }>();
+  get busy() { return this.inFlight.size > 0; }
   private elicitationsOpen = 0;
 
   constructor(readonly server: McpServerRecord) {}
@@ -439,9 +445,14 @@ abstract class BaseConnection {
 
   async request(method: string, params?: Record<string, unknown>, opts: RequestOptions = {}): Promise<any> {
     this.lastUsed = Date.now();
-    if (method !== 'initialize') await this.initialize();
-    const id = this.nextId++;
-    return await this.call(id, method, params, { ctx: opts.ctx ?? null, timeoutMs: opts.timeoutMs ?? RPC_TIMEOUT_MS, maxMs: opts.maxMs ?? opts.timeoutMs ?? RPC_TIMEOUT_MS });
+    const attempt = async () => {
+      if (method !== 'initialize') await this.initialize();
+      return await this.call(this.nextId++, method, params, { ctx: opts.ctx ?? null, timeoutMs: opts.timeoutMs ?? RPC_TIMEOUT_MS, maxMs: opts.maxMs ?? opts.timeoutMs ?? RPC_TIMEOUT_MS });
+    };
+    try { return await attempt(); } catch (e) {
+      if (!(e instanceof SessionGone)) throw e;
+      return await attempt(); // with a new session
+    }
   }
 
   private initializing: Promise<void> | null = null;
@@ -451,6 +462,7 @@ abstract class BaseConnection {
     this.initializing ??= (async () => {
       const res = await this.request('initialize', { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: CLIENT_CAPABILITIES, clientInfo: CLIENT_INFO });
       this.serverCaps = res?.capabilities && typeof res.capabilities === 'object' ? res.capabilities : {};
+      this.protocolVersion = typeof res?.protocolVersion === 'string' ? res.protocolVersion : MCP_PROTOCOL_VERSION;
       await this.send({ jsonrpc: '2.0', method: 'notifications/initialized' }).catch(() => {});
       this.initialized = true;
     })().finally(() => { this.initializing = null; });
@@ -588,6 +600,8 @@ class StdioMcpConnection extends BaseConnection {
       this.proc = null;
     };
 
+    // A server that quits while we write to it: its exit is handled below, but the broken pipe must not bring Kano down.
+    child.stdin.on('error', () => {});
     child.on('error', (err) => failAll(`MCP server "${this.server.name}" failed to start: ${err.message}`));
     child.on('exit', (code, sig) => {
       const tail = this.stderrTail.join(' | ');
@@ -660,7 +674,7 @@ class HttpMcpConnection extends BaseConnection {
       ...(await resolveVaultMap(this.server.headers)),
     };
     if (this.sessionId) h['mcp-session-id'] = this.sessionId;
-    if (this.initialized) h['mcp-protocol-version'] = MCP_PROTOCOL_VERSION;
+    if (this.protocolVersion) h['mcp-protocol-version'] = this.protocolVersion;
     return h;
   }
 
@@ -694,7 +708,12 @@ class HttpMcpConnection extends BaseConnection {
       if (sid) this.sessionId = sid;
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
-        if (res.status === 404 && this.sessionId && method !== 'initialize') { this.sessionId = null; this.initialized = false; }
+        if (res.status === 404 && this.sessionId && method !== 'initialize') {
+          this.sessionId = null;
+          this.protocolVersion = null;
+          this.initialized = false;
+          throw new SessionGone(`The session with MCP server "${this.server.name}" ended.`);
+        }
         throw new Error(`HTTP ${res.status} from MCP server "${this.server.name}": ${errText.slice(0, 240)}`);
       }
       const ct = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -721,6 +740,7 @@ class HttpMcpConnection extends BaseConnection {
   close() {
     this.initialized = false;
     this.sessionId = null;
+    this.protocolVersion = null;
     for (const a of this.aborts) a.abort();
     this.aborts.clear();
   }
@@ -868,7 +888,7 @@ function ensureReaper() {
   reapTimer = setInterval(() => {
     const cutoff = Date.now() - IDLE_TTL_MS;
     for (const [id, conn] of pool.entries()) {
-      if (conn.lastUsed < cutoff && !(conn as any).inFlight?.size) {
+      if (conn.lastUsed < cutoff && !conn.busy) {
         conn.close();
         pool.delete(id);
       }
@@ -1044,12 +1064,22 @@ export async function cancelMcpTask(serverId: string, taskId: string): Promise<a
 export async function followMcpTask(serverId: string, tool: string, taskId: string, ctx: McpCallContext, startedAt = Date.now()) {
   rememberTaskContext(taskId, ctx);
   let server = getMcpServer(serverId);
+  let missed = 0;
   try {
     for (;;) {
       server = getMcpServer(serverId);
       if (!server || !server.enabled) throw new Error('The MCP server was removed or switched off while the task ran.');
       if (Date.now() - startedAt > TASK_TTL_MS) throw new Error('The task ran for over an hour without finishing.');
-      const t = await connectionFor(server).request('tasks/get', { taskId }, { ctx });
+      let t: any;
+      try {
+        t = await connectionFor(server).request('tasks/get', { taskId }, { ctx });
+        missed = 0;
+      } catch (e) {
+        // The server's own answer is final; a dropped connection may pass, and the task goes on meanwhile.
+        if (e instanceof RpcError || ++missed > 5) throw e;
+        await sleep(2_000 * missed);
+        continue;
+      }
       taskHooks?.update(serverId, t);
       if (isTerminalTaskStatus(t?.status) || t?.status === 'input_required') {
         if (t?.status === 'cancelled') { taskHooks?.finish(ctx, server, tool, taskId, { ok: false, error: 'Cancelled', cancelled: true }, true); return; }
@@ -1129,7 +1159,8 @@ export async function callMcpTool(
     db.prepare('UPDATE mcp_servers SET last_status=?, last_error=NULL, last_checked_at=? WHERE id=?').run('ok', now(), server.id);
     return out;
   } catch (e: any) {
-    if (!(e instanceof RpcError)) closeMcpConnection(server.id);
+    // Start afresh next time, unless other calls are still running over this connection.
+    if (!(e instanceof RpcError) && pool.get(server.id) === conn && !conn.busy) closeMcpConnection(server.id);
     throw e;
   }
 }

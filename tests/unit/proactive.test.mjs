@@ -709,3 +709,48 @@ test('regression: SSRF blocking, token filtering, specialist whole-word routing,
 });
 
 
+
+test('reminders: ticking one off, moving it or repeating it in Apple Reminders carries over', () => {
+  const at = Date.now();
+  const iso = (hours) => new Date(at + hours * 3600_000).toISOString();
+  const loop = (title) => loopsMod.listOpenLoops({ status: 'all', limit: 200 }).find((l) => l.title === title);
+  const sync = (reminders, whole = true) => loopsMod.syncReminderLoops(reminders, { whole, nowMs: at });
+  const bins = { list: 'Home', title: 'Put the bins out', due: iso(-1) };
+  const rent = { list: 'Home', title: 'Pay the rent', due: iso(5) };
+
+  assert.equal(sync([bins, rent, { list: 'Home', title: 'Some day', due: null }]), 2);
+  assert.equal(loop('Some day'), undefined);
+
+  assert.equal(sync([{ ...rent, due: iso(24 * 9) }], false), 0);
+  assert.equal(loop('Put the bins out').status, 'open', 'a listing that may be cut short proves nothing');
+  assert.equal(loop('Pay the rent').dueAt, Date.parse(iso(24 * 9)), 'a moved deadline moves');
+
+  sync([{ ...rent, due: iso(24 * 9) }]);
+  assert.equal(loop('Put the bins out').status, 'done');
+  sync([bins]);
+  assert.equal(loop('Put the bins out').status, 'open', 'ticked off by mistake');
+
+  loopsMod.resolveOpenLoop(loop('Put the bins out').id, 'done');
+  sync([bins]);
+  assert.equal(loop('Put the bins out').status, 'done', 'finished in Kano stays finished');
+  sync([{ ...bins, due: iso(24) }]);
+  assert.equal(loop('Put the bins out').status, 'open', 'until it comes round again');
+  sync([]);
+});
+
+test('open loops: one word in common does not finish something else', () => {
+  const say = (userText) => loopsMod.extractOpenLoopsFromTurn({ agentId: mainAgent.id, chatId: mainChat.id, runId: 'r', userText });
+  const contract = loopsMod.upsertOpenLoop({ kind: 'waiting_on', title: 'Waiting on the contract from Priya', counterparty: 'Priya' });
+  const offsite = loopsMod.upsertOpenLoop({ title: 'Book the team offsite', sourceKind: 'manual' });
+  assert.deepEqual(say('I finished lunch with the team.').resolved, []);
+  assert.deepEqual(say('I sent Priya the new logo.').resolved, []);
+  assert.ok(say('Priya sent over the signed contract.').resolved.some((l) => l.id === contract.id));
+  assert.deepEqual(say('I booked the team offsite.').resolved.map((l) => l.id), [offsite.id]);
+});
+
+test('natural deadlines: 24-hour times and the end of this week', () => {
+  const friday = new Date(2026, 11, 11, 9, 0).getTime();
+  assert.equal(loopsMod.parseDueHint('call Tom at 14:30', friday), new Date(2026, 11, 11, 14, 30).getTime());
+  assert.equal(loopsMod.parseDueHint('done by end of week', friday), new Date(2026, 11, 11, 17, 0).getTime());
+  assert.equal(loopsMod.parseDueHint('done by end of week', friday + 9 * 3600_000), new Date(2026, 11, 18, 17, 0).getTime());
+});

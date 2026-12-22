@@ -3,6 +3,7 @@ import { clip, describeTool } from './activity.js';
 import { getAgent, listAgents } from './agents.js';
 import {
   ANTIGRAVITY_SLUG,
+  finalAgyAnswer,
   getAntigravityConversationId,
   getAntigravityMcpNoted,
   normalizeAgyToolName,
@@ -24,7 +25,6 @@ import { log } from './lib/log.js';
 import { isQuotaOrRateLimitError, pickFallbackFor, shouldTryFallbackModel } from './model-providers.js';
 import { mcpSkillsIndexFor } from './mcp-client.js';
 import { takeChatNotes } from './notes.js';
-import { notify } from './notifications.js';
 import { resolveRunOrchestrator, runPlannerPass, runReviewerPass } from './orchestrator.js';
 import { autoDecisionForHermesApproval, expireApprovalsForRun, openApproval, pauseState, recordAutoApproval } from './policy.js';
 import { expireQuestionsForRun, openQuestion, settleQuestion } from './questions.js';
@@ -123,6 +123,14 @@ export function whenDone(runId: string, timeoutMs: number): Promise<any> {
     list.push(cb);
     waiters.set(runId, list);
   });
+}
+
+/** A turn can outlast any one wait, so keep waiting while it is still going. */
+export async function whenFinished(runId: string): Promise<any> {
+  for (;;) {
+    const row = await whenDone(runId, 30 * 60_000);
+    if (!row || !['queued', 'running', 'waiting'].includes(row.status)) return row;
+  }
 }
 
 const isRoutineRun = (origin: string) => origin === 'routine' || origin === 'feed';
@@ -267,24 +275,35 @@ async function execute(runId: string, fallbackOverride?: FallbackOverride) {
   }, limits().maxRunMinutes * 60_000));
   let requeued = false;
   let handingOffFallback = false;
-  const effectiveProvider = fallbackOverride?.provider || chat.modelOverride?.provider || agent.provider;
-  const effectiveModel = fallbackOverride?.model || chat.modelOverride?.model || agent.model;
+  // Two-Model Orchestrator Mode: frontier Planner creates plan -> fast Executor executes. The executor's model does the work here.
+  const orch = resolveRunOrchestrator(agent, chat, run.origin);
+  const work = orch.active ? orch.executor : { provider: chat.modelOverride?.provider || agent.provider, model: chat.modelOverride?.model || agent.model };
+  const effectiveProvider = fallbackOverride?.provider || work.provider;
+  const effectiveModel = fallbackOverride?.model || work.model;
+  const planPass = async () => {
+    if (!orch.active || fallbackOverride || String(run.instructions ?? '').includes('[ORCHESTRATOR_NO_RECURSE]')) return '';
+    setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'thinking', text: `Orchestrator planning (${orch.planner.model})`, since: now() } });
+    const plan = await runPlannerPass({ agent, chatId: chat.id, runId, userInput: String(run.input ?? ''), planner: orch.planner, signal: ctrl.signal });
+    if (ctrl.signal.aborted) return '';
+    if (plan && !routine) appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Orchestrator: Planner (${orch.planner.model}) → Executor (${orch.executor.model})` });
+    setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'working', text: `Executing (${orch.executor.model})`, since: now() } });
+    return plan ? `<orchestrator_plan planner="${orch.planner.model}">\n${plan}\n</orchestrator_plan>\nFollow this plan concisely with your tools. Verify the result before concluding.` : '';
+  };
   try {
-    if (agent.status === 'needs_model' || (!agent.model && !fallbackOverride)) throw new SetupNeeded('model', `${agent.name} has no model yet`, 'Choose a provider and model for this agent in its settings. Nothing was sent anywhere.');
+    if (!effectiveModel) throw new SetupNeeded('model', `${agent.name} has no model yet`, 'Choose a provider and model for this agent in its settings. Nothing was sent anywhere.');
     if (agent.status === 'error' && effectiveProvider !== ANTIGRAVITY_SLUG) throw new Error(agent.statusDetail ?? 'This agent could not be set up in Hermes.');
     const stop = budgetStop(agent.id);
     if (stop) throw new Error(stop);
 
     if (effectiveProvider === ANTIGRAVITY_SLUG) {
-      await executeAntigravity(run, agent, chat, ctrl.signal, fallbackOverride);
+      await executeAntigravity(run, agent, chat, ctrl.signal, { model: effectiveModel, effort: fallbackOverride?.effort ?? (orch.active ? orch.executor.effort : chat.modelOverride?.effort ?? agent.effort) }, planPass);
       return;
     }
 
     // If this agent's Hermes profile was just changed, wait until the gateway is serving the new settings.
     await profileSettled(agent.profile);
     // The usage snapshot is fetched alongside the preparation below; it is awaited before the run starts.
-    const beforeP: Promise<HermesSession | null> = client.session(run.session_id).catch(() => null);
-    let before: HermesSession | null = null;
+    const beforeP = sessionBefore(client, run.session_id);
     if (!run.hermes_run_id) {
       const o = chat.modelOverride;
       // Things that happened since the agent's last turn here (a draft was sent, the owner used its screen, ...).
@@ -306,18 +325,7 @@ async function execute(runId: string, fallbackOverride?: FallbackOverride) {
         new Promise<string>((resolve) => { recallTimer = setTimeout(() => resolve(''), 2_500); }),
       ]).catch((e: any) => { log.warn('memory', `pre-turn recall skipped: ${e?.message ?? e}`); return ''; })
         .finally(() => clearTimeout(recallTimer));
-      // Two-Model Orchestrator Mode: frontier Planner creates plan -> fast Executor executes
-      const orch = resolveRunOrchestrator(agent, chat, run.origin);
-      let orchInstructions = '';
-      if (orch.active && !fallbackOverride && !String(run.instructions ?? '').includes('[ORCHESTRATOR_NO_RECURSE]')) {
-        setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'thinking', text: `Orchestrator planning (${orch.planner.model})`, since: now() } });
-        const plan = await runPlannerPass({ agent, chatId: chat.id, runId, userInput: String(run.input ?? ''), planner: orch.planner });
-        if (plan) {
-          orchInstructions = `\n<orchestrator_plan planner="${orch.planner.model}">\n${plan}\n</orchestrator_plan>\nFollow this plan concisely with your tools. Verify the result before concluding.`;
-          if (!routine) appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Orchestrator: Planner (${orch.planner.model}) → Executor (${orch.executor.model})` });
-        }
-        setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'working', text: `Executing (${orch.executor.model})`, since: now() } });
-      }
+      const orchInstructions = await planPass();
       const memoryBlock = await memoryP;
       const proactiveBlock = (run.origin === 'chat' || run.origin === 'voice')
         ? buildPreTurnProactiveContext(agent.id, chat.id)
@@ -330,13 +338,15 @@ async function execute(runId: string, fallbackOverride?: FallbackOverride) {
       let { instructions, turn } = instructionsFor(agent, chat, run, combinedPerTurn, splitTurn);
       let turnBlock = '';
       if (splitTurn) {
-        const block = `<kano_turn> (context from Kano Bot for this message; not written by the owner)\n${[turn, orchInstructions.trim()].filter(Boolean).join('\n')}\n</kano_turn>`;
+        const block = `<kano_turn> (context from Kano Bot for this message; not written by the owner)\n${[turn, orchInstructions].filter(Boolean).join('\n')}\n</kano_turn>`;
         if (block.length <= TURN_CONTEXT_LIMIT) turnBlock = block;
         else ({ instructions } = instructionsFor(agent, chat, run, combinedPerTurn)); // too long for the hook: all in the instructions, as before
       }
       if (!turnBlock && orchInstructions) instructions = `${instructions}\n${orchInstructions}`;
+      await beforeP;
+      // Stop was pressed while this was still being prepared (or Kano is closing): nothing has reached Hermes, and nothing should.
+      if (ctrl.signal.aborted) return;
       if (turnBlock) stageTurnContext(run.session_id, runId, agent.profile, turnBlock);
-      before = await beforeP;
       const started = await client.startRun(
         {
           input: run.input_parts ? JSON.parse(run.input_parts) : run.input, session_id: run.session_id, instructions,
@@ -345,18 +355,25 @@ async function execute(runId: string, fallbackOverride?: FallbackOverride) {
         { idempotencyKey: fallbackOverride ? `${runId}:fb` : runId, sessionKey: routine ? `kano:${agent.profile}:routine:${runId}` : `kano:${agent.profile}:${chat.id}` },
       );
       db.prepare('UPDATE runs SET hermes_run_id=? WHERE id=?').run(started.run_id, runId);
+      if (ctrl.signal.aborted && !shuttingDown) {
+        // Stopped in the moment Hermes was accepting it.
+        await client.stopRun(started.run_id).catch((e: any) => log.warn('runs', `stop ${runId} just after it started: ${e?.message ?? e}`));
+        return;
+      }
       run = getRunRow(runId);
       log.info('runs', `run ${runId} -> hermes ${started.run_id} profile=${agent.profile} session=${run.session_id} origin=${run.origin}${fallbackOverride ? ` fallback=${fallbackOverride.provider}/${fallbackOverride.model}` : ''}${orch.active && !fallbackOverride ? ` orchestrator=${orch.planner.model}->${orch.executor.model}` : ''}`);
     }
-    if (!before) before = await beforeP;
-    await consume(run, agent, chat, ctrl.signal, before, !fallbackOverride);
+    await consume(run, agent, chat, ctrl.signal, await beforeP, !fallbackOverride);
   } catch (e: any) {
-    if (ctrl.signal.aborted && shuttingDown) return; // left running in Hermes; resumed on next start
+    // Closing: left running in Hermes and resumed on the next start. Stopped: stopRun() has already recorded how it ended.
+    if (ctrl.signal.aborted) return;
     const errMsg = String(e?.message ?? e);
     const hermesDown = e instanceof HermesError && e.code === 'unreachable'; // another model can't help when Hermes itself is down
     if (!fallbackOverride && !hermesDown && (e instanceof QuotaFallbackError || shouldTryFallbackModel(errMsg))) {
       const fb = await pickFallbackFor(effectiveProvider, effectiveModel).catch(() => null);
+      if (ctrl.signal.aborted) return;
       if (fb) {
+        closeOpenRows(run, 'error');
         log.warn('runs', `run ${runId} failed on ${effectiveProvider}/${effectiveModel} (${clip(errMsg, 160)}); falling back to ${fb.provider}/${fb.model}`);
         if (!routine) {
           appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `${isQuotaOrRateLimitError(errMsg) ? 'Quota limit on' : 'No answer from'} ${effectiveModel || effectiveProvider} — switched to fallback ${fb.provider} / ${fb.model}.` });
@@ -380,6 +397,7 @@ async function execute(runId: string, fallbackOverride?: FallbackOverride) {
         requeued = true;
         const waitMs = Math.min(Math.max((e.retryAfterSec ?? 5) * 1000, 1000) * tries, 30_000);
         db.prepare("UPDATE runs SET status='queued', started_at=NULL WHERE id=?").run(runId);
+        refreshQueueState(liveChatId, agent.id, run.session_id);
         const rt = setTimeout(() => { retryTimers.delete(rt); if (!shuttingDown) pump(); }, waitMs);
         rt.unref?.();
         retryTimers.add(rt);
@@ -404,6 +422,25 @@ async function execute(runId: string, fallbackOverride?: FallbackOverride) {
   }
 }
 
+/**
+ * What Hermes had counted for a session before this run, so the run is booked for the difference only.
+ * null: a new session, nothing counted yet. undefined: not known, so the session's totals cannot be used.
+ */
+const sessionBefore = (client: ReturnType<typeof hermesClient>, sessionId: string): Promise<HermesSession | null | undefined> =>
+  client.session(sessionId).catch((e: any) => (e instanceof HermesError && e.status === 404 ? null : undefined));
+
+/** Rows a run left open when it ended early: tools still shown as running, and text still shown as being written. */
+function closeOpenRows(run: any, toolStatus: 'done' | 'error') {
+  const open = db.prepare(
+    `SELECT seq, body FROM rows WHERE chat_id=? AND created_at>=? AND kind IN ('tool','message') AND json_extract(body,'$.runId')=?
+     AND (json_extract(body,'$.status') IN ('running','awaiting-approval') OR json_extract(body,'$.streaming')=1)`,
+  ).all(run.chat_id, run.queued_at, run.id) as { seq: number; body: string }[];
+  for (const row of open) {
+    const body = JSON.parse(row.body) as MessageBody | ToolBody;
+    updateRow(run.chat_id, row.seq, body.type === 'tool' ? { ...body, status: toolStatus } : { ...body, streaming: false });
+  }
+}
+
 class SetupNeeded extends Error {
   constructor(public need: 'model' | 'orgo' | 'composio' | 'xai' | 'honcho', public title: string, public detail: string) { super(title); }
 }
@@ -412,14 +449,10 @@ class SetupNeeded extends Error {
  * Executes a Kano run through the official Google Antigravity CLI (`agy --output-format stream-json`),
  * preserving per-chat conversation continuity, streaming text/tools to the timeline, and recording usage.
  */
-async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: AbortSignal, fallbackOverride?: FallbackOverride) {
+async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: AbortSignal, use: { model: string; effort?: string }, planPass: () => Promise<string>) {
   const routine = isRoutineRun(run.origin);
   const liveChatId = liveChatIdFor(run);
   const from: MessageBody['from'] | undefined = chat.kind === 'team' || chat.kind === 'group' ? { kind: 'agent', id: agent.id, name: agent.name } : undefined;
-  const o = chat.modelOverride;
-  const effModel = fallbackOverride?.model || o?.model || agent.model || 'gemini-4-neon-high';
-  const effEffort = fallbackOverride?.effort || o?.effort || agent.effort;
-
   const notes = routine ? [] : takeChatNotes(chat.id, agent.id);
   let userText = String(run.input ?? '');
   if (notes.length) {
@@ -428,11 +461,14 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
   }
 
   let recallTimer: NodeJS.Timeout | undefined;
-  const memoryBlock = await Promise.race([
+  const memoryP = Promise.race([
     buildPreTurnMemoryContext({ agentId: agent.id, chatId: chat.id, runId: run.id, userText }).then((pre) => pre.block),
     new Promise<string>((resolve) => { recallTimer = setTimeout(() => resolve(''), 2_500); }),
   ]).catch((e: any) => { log.warn('memory', `pre-turn recall skipped: ${e?.message ?? e}`); return ''; })
     .finally(() => clearTimeout(recallTimer));
+  const plan = await planPass();
+  const memoryBlock = await memoryP;
+  if (signal.aborted) return; // stopped while preparing; nothing was started
 
   const proactiveBlock = (run.origin === 'chat' || run.origin === 'voice')
     ? buildPreTurnProactiveContext(agent.id, chat.id)
@@ -469,10 +505,15 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
   if (run.instructions) promptParts.push(`<kano_instructions>\n${run.instructions}\n</kano_instructions>`);
   if (memoryBlock) promptParts.push(memoryBlock);
   if (proactiveBlock) promptParts.push(proactiveBlock);
+  if (plan) promptParts.push(plan);
   promptParts.push(userText);
   const fullPrompt = promptParts.join('\n\n');
 
   const s: Stream = { textSeq: null, text: '', lastFlush: 0, flushTimer: null, toolRows: new Map(), anonTools: [] };
+  /** Text already closed off as commentary because a tool followed it, and the row of the latest piece. */
+  let sealed = '';
+  let lastSealed: { seq: number; text: string } | null = null;
+  const startedSteps = new Set<string>();
   const flush = (final = false) => {
     if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
     if (routine) return;
@@ -484,13 +525,26 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
     }
     s.lastFlush = Date.now();
   };
+  /** As with Hermes: text written before a tool call was commentary, so the answer comes after the tools it is based on. */
+  const sealInterim = () => {
+    flush();
+    if (s.textSeq !== null && s.text.trim()) {
+      updateRow(chat.id, s.textSeq, { type: 'message', role: 'assistant', text: s.text.trim(), interim: true, runId: run.id, ...(from ? { from } : {}) });
+      lastSealed = { seq: s.textSeq, text: s.text.trim() };
+    }
+    sealed += s.text;
+    s.textSeq = null;
+    s.text = '';
+  };
   const setActivity = (kind: any, text: string) => setLive(liveChatId, agent.id, { state: 'running', activity: { kind, text, since: now() } });
 
-  log.info('runs', `run ${run.id} -> antigravity model=${effModel} conv=${existingConvId ?? 'new'} mcp=${mcpServerName ?? 'none'} origin=${run.origin}`);
+  // From here on a restart must not send this turn a second time (see recoverRuns).
+  db.prepare('UPDATE runs SET last_event_seq=0 WHERE id=?').run(run.id);
+  log.info('runs', `run ${run.id} -> antigravity model=${use.model} conv=${existingConvId ?? 'new'} mcp=${mcpServerName ?? 'none'} origin=${run.origin}`);
   try {
     const res = await runAntigravityTurn({
-      model: effModel,
-      effort: effEffort,
+      model: use.model,
+      effort: use.effort,
       prompt: fullPrompt,
       cwd,
       conversationId: existingConvId,
@@ -498,6 +552,7 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
       execTarget: agent.execTarget,
       signal,
       onEvent: (ev) => {
+        if (signal.aborted) return; // stopped: what the CLI still says while it shuts down must not show the agent as working again
         if (ev.type === 'init') {
           if (!routine && ev.conversationId) setAntigravityConversationId(chat.id, agent.id, ev.conversationId);
         } else if (ev.type === 'thinking') {
@@ -510,11 +565,13 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
             if (getLive(liveChatId, agent.id).activity?.kind !== 'writing') setActivity('writing', 'Writing a reply');
           }
         } else if (ev.type === 'tool_started') {
-          flush();
+          const callId = `agy-${ev.stepIndex}`;
+          if (startedSteps.has(callId)) return; // the CLI reports a step as pending and then as active
+          startedSteps.add(callId);
+          sealInterim();
           const toolName = normalizeAgyToolName(ev.name, mcpServerName);
           const act = describeTool(toolName);
           if (!routine) {
-            const callId = `agy-${ev.stepIndex}`;
             const body: ToolBody = { type: 'tool', callId, name: toolName, label: act.text, status: 'running', preview: ev.preview ? clip(ev.preview, 300) : undefined, runId: run.id };
             const row = appendRow(chat.id, 'tool', body);
             s.toolRows.set(callId, row.seq);
@@ -523,6 +580,7 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
           setActivity(act.kind, act.text);
         } else if (ev.type === 'tool_completed') {
           const callId = `agy-${ev.stepIndex}`;
+          startedSteps.delete(callId);
           const seq = s.toolRows.get(callId);
           if (seq != null) {
             const row = getRow(chat.id, seq);
@@ -555,12 +613,15 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
 
     if (res.cancelled) {
       flush(true);
-      if (!routine) appendRow(chat.id, 'event', { type: 'event', event: 'run', text: 'Stopped.' });
-      await settle(run, agent, chat, null, 'cancelled', { output: res.output, usage, runtime });
+      // Kano closing is not the owner pressing Stop.
+      if (!routine) appendRow(chat.id, 'event', { type: 'event', event: 'run', text: shuttingDown ? 'Interrupted: Kano Bot restarted while this was running.' : 'Stopped.' });
+      await settle(run, agent, chat, undefined, shuttingDown ? 'interrupted' : 'cancelled', { output: res.output, error: shuttingDown ? 'Kano Bot restarted while this was running.' : undefined, usage, runtime });
       return;
     }
 
-    s.text = res.output || s.text;
+    s.text = routine ? res.output || sealed + s.text : finalAgyAnswer(res.output, sealed, s.text);
+    const answered = lastSealed as { seq: number; text: string } | null;
+    if (!s.text.trim() && answered) { s.textSeq = answered.seq; s.text = answered.text; } // it said its answer before its last tool call
     if (routine) {
       s.text = routineOutcome(s.text);
       const source = run.from_json ? JSON.parse(run.from_json) : null;
@@ -577,7 +638,7 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
     } else {
       appendRow(chat.id, 'notice', { type: 'notice', text: 'Finished without a written reply.' });
     }
-    await settle(run, agent, chat, null, 'completed', { output: s.text, usage, runtime });
+    await settle(run, agent, chat, undefined, 'completed', { output: s.text, usage, runtime });
   } finally {
     if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
   }
@@ -595,7 +656,7 @@ function rebuildStream(run: any): Stream {
   return s;
 }
 
-async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, before: HermesSession | null, allowQuotaFallback = false) {
+async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, before: HermesSession | null | undefined, allowQuotaFallback = false) {
   const client = hermesClient(agent.profile);
   const s = rebuildStream(run);
   const routine = isRoutineRun(run.origin);
@@ -847,43 +908,41 @@ function explainFailure(error: string, agent: Agent): string {
   return clip(error, 500);
 }
 
-async function settle(run: any, agent: Agent, chat: Chat, before: HermesSession | null, status: 'completed' | 'failed' | 'cancelled' | 'interrupted', r: { output?: string; error?: string; usage?: HermesUsage; runtime?: HermesRuntime }) {
+async function settle(run: any, agent: Agent, chat: Chat, before: HermesSession | null | undefined, status: 'completed' | 'failed' | 'cancelled' | 'interrupted', r: { output?: string; error?: string; usage?: HermesUsage; runtime?: HermesRuntime }) {
   let after: HermesSession | null = null;
-  try { after = await hermesClient(agent.profile).session(run.session_id); } catch { after = null; }
+  // Without a known starting point the session's running total would be booked to this one run; the run's own count is used instead.
+  if (before !== undefined) { try { after = await hermesClient(agent.profile).session(run.session_id); } catch { after = null; } }
   const orch = resolveRunOrchestrator(agent, chat, run.origin);
   const orchMeta = orch.active && !String(run.instructions ?? '').includes('[ORCHESTRATOR_NO_RECURSE]')
     ? { role: 'executor' as const, plannerProvider: orch.planner.provider, plannerModel: orch.planner.model }
     : null;
-  const used = recordModelUsage({ run, agent, before, after, eventUsage: r.usage, runtime: r.runtime, orchestrator: orchMeta });
+  const used = recordModelUsage({ run, agent, before: before ?? null, after, eventUsage: r.usage, runtime: r.runtime, orchestrator: orchMeta });
   db.prepare('UPDATE runs SET provider=?, model=?, input_tokens=?, output_tokens=?, cache_read_tokens=?, cache_write_tokens=? WHERE id=?')
     .run(used.provider, used.model, used.inputTokens, used.outputTokens, used.cacheReadTokens, used.cacheWriteTokens, run.id);
-  finish(run.id, status, { output: r.output, error: r.error });
-  // Background delivery already accounts for unread messages in the Main chat.
-  if (status === 'completed' && (run.origin === 'routine' || run.origin === 'feed')) return;
-  if (status === 'completed' && run.origin !== 'agent' && run.origin !== 'experiment') {
+  if (!finish(run.id, status, { output: r.output, error: r.error })) return;
+  // Background delivery already accounts for unread messages in the Main chat. Notifications come from the finish hook in index.ts.
+  if (status === 'completed' && !isRoutineRun(run.origin) && run.origin !== 'agent' && run.origin !== 'experiment') {
     db.prepare('UPDATE chats SET unread = unread + 1 WHERE id=?').run(chat.id);
     emitChat(chat.id);
-    const durationMs = run.started_at ? now() - Number(run.started_at) : 0;
-    const summary = `${agent.name} finished: ${clip((r.output ?? '').replace(/\s+/g, ' '), 120)}`;
-    if (!hub.online || durationMs >= 25_000) {
-      notify({ kind: 'done', text: summary, agentId: agent.id, chatId: chat.id });
-    }
   }
-  if (status === 'failed') notify({ kind: 'failed', text: `${agent.name}: ${clip(r.error ?? 'a run failed', 160)}`, agentId: agent.id, chatId: chat.id });
 }
 
-function finish(runId: string, status: string, r: { output?: string; error?: string }) {
+/** Records how a run ended, once. False when it had already ended (stopped by the owner while its last events were still arriving). */
+function finish(runId: string, status: string, r: { output?: string; error?: string }): boolean {
   retryCounts.delete(runId);
   const run = getRunRow(runId);
-  if (!run) return;
+  if (!run) return false;
+  if (run.status !== 'queued' && !ACTIVE.includes(run.status)) {
+    if (r.output) db.prepare('UPDATE runs SET output=COALESCE(output, ?) WHERE id=?').run(r.output, runId);
+    closeOpenRows(run, run.status === 'completed' ? 'done' : 'error');
+    return false;
+  }
   for (const key of pendingActivity.keys()) if (key.startsWith(`${run.session_id}:`)) pendingActivity.delete(key);
   db.prepare('UPDATE runs SET status=?, ended_at=?, output=COALESCE(?, output), error=? WHERE id=?').run(status, now(), r.output ?? null, r.error ?? null, runId);
   expireApprovalsForRun(runId);
   expireQuestionsForRun(run.chat_id, runId);
   settleTurnContext(run.session_id, runId, !!run.hermes_run_id);
-  for (const row of db.prepare("SELECT seq, body FROM rows WHERE chat_id=? AND kind='tool' AND json_extract(body,'$.runId')=? AND json_extract(body,'$.status') IN ('running','awaiting-approval')").all(run.chat_id, runId) as any[]) {
-    updateRow(run.chat_id, row.seq, { ...JSON.parse(row.body), status: status === 'completed' ? 'done' : 'error' });
-  }
+  closeOpenRows(run, status === 'completed' ? 'done' : 'error');
   const queued = (db.prepare("SELECT COUNT(*) n FROM runs WHERE session_id=? AND status='queued'").get(run.session_id) as any).n as number;
   setLive(liveChatIdFor(run), run.agent_id, { runId: null, state: queued ? 'queued' : (status as any), activity: null, queued, startedAt: null });
   hub.emit({ type: 'changed', what: 'usage' });
@@ -892,6 +951,7 @@ function finish(runId: string, status: string, r: { output?: string; error?: str
   const list = waiters.get(runId);
   if (list) { waiters.delete(runId); for (const fn of list) fn(finalRun); }
   if (!shuttingDown && queued > 0) queueMicrotask(pump);
+  return true;
 }
 
 /** Other modules (tasks, experiments, voice) observe finished runs here. */
@@ -943,6 +1003,13 @@ export async function stopTree(rootRunId: string) {
 export function recoverRuns() {
   const open = db.prepare("SELECT * FROM runs WHERE status IN ('running','waiting')").all() as any[];
   for (const r of open) {
+    if (!r.hermes_run_id && r.last_event_seq >= 0) {
+      // An Antigravity turn lived inside the old process and cannot be picked up again. Sending it afresh could repeat what it already did.
+      const text = 'Kano Bot restarted while this was running, so it did not finish. Check what was done before sending it again.';
+      appendRow(r.chat_id, 'notice', { type: 'notice', tone: 'warn', text }, { unread: true });
+      finish(r.id, 'interrupted', { error: text });
+      continue;
+    }
     log.info('runs', `resuming run ${r.id} (hermes ${r.hermes_run_id ?? 'not yet submitted'}) after restart`);
     void execute(r.id);
   }

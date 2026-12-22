@@ -61,7 +61,7 @@ private struct McpHubSnapshotDTO: Decodable {
 }
 
 struct McpHubView: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
 
     @State private var servers: [McpServerDTO] = []
     @State private var presets: [McpPresetDTO] = []
@@ -363,7 +363,7 @@ struct McpHubView: View {
 /// Skills (SKILL.md workflows) and prompts a server ships. Third-party instructions, so off until the owner allows them.
 private struct McpSkillsSection: View {
     let server: McpServerDTO
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var arming = false
     @State private var busy = false
     @State private var preview: (name: String, text: String)?

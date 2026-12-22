@@ -2,7 +2,7 @@ import SwiftUI
 
 struct Administration:View {
     let section:String
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var data:Value?
     @State private var days = 30
     @State private var name = ""
@@ -160,7 +160,7 @@ struct Administration:View {
                                 if !fact["source"].string("chatId").isEmpty {
                                     Button("Source") {
                                         let chat = fact["source"].string("chatId"); let seq = Int(fact["source"]["seq"].display)
-                                        model.searchChat = seq == nil ? nil : chat; model.searchSequence = seq; model.destination = chat
+                                        model.openConversation(chat, sequence: seq)
                                     }
                                 }
                                 Button(editing ? "Done" : "Edit") {
@@ -393,10 +393,4 @@ struct Administration:View {
         }
 
     }
-}
-extension Value {
-    subscript(_ key:String) -> Value { if case .object(let fields) = self { return fields[key] ?? .null }; return .null }
-    var elements:[Value] { if case .array(let values) = self { return values }; return [] }
-    func string(_ key:String) -> String { if case .string(let value) = self[key] { return value }; return "" }
-    var identifier:String { string("id") }
 }

@@ -169,7 +169,7 @@ private enum CuratorConfirm: Identifiable {
 }
 
 struct CuratorSettingsView: View {
-    @EnvironmentObject var model: Model
+    @ChatModel var model: ChatStore
     @State private var overview: CuratorOverviewDTO?
     @State private var selectedAgentId: String?
     @State private var loadError = ""
@@ -195,6 +195,13 @@ struct CuratorSettingsView: View {
     @State private var cfgStaleAfterDays = "14"
     @State private var cfgArchiveAfterDays = "30"
     @State private var cfgBackupKeep = "2"
+    @State private var syncedAgentId: String?
+    @State private var syncedConfig: [String] = []
+
+    private var configFields: [String] {
+        [String(cfgEnabled), String(cfgConsolidate), String(cfgPruneBuiltins), String(cfgBackupEnabled),
+         cfgIntervalHours, cfgMinIdleHours, cfgStaleAfterDays, cfgArchiveAfterDays, cfgBackupKeep]
+    }
 
     private func syncConfig(_ cfg: CuratorConfigDTO) {
         cfgEnabled = cfg.enabled
@@ -218,7 +225,12 @@ struct CuratorSettingsView: View {
             overview = res
             if let sel = res.selected {
                 selectedAgentId = sel.agentId
-                syncConfig(sel.config)
+                // Pinning a skill or taking a snapshot reloads the page; settings being edited stay.
+                if sel.agentId != syncedAgentId || configFields == syncedConfig {
+                    syncConfig(sel.config)
+                    syncedAgentId = sel.agentId
+                    syncedConfig = configFields
+                }
             }
             loadError = ""
         } catch {
@@ -249,6 +261,7 @@ struct CuratorSettingsView: View {
             do {
                 let _: Receipt = try await model.request("curator/\(snap.agentId)/config", configPayload(applyToAll: applyToAll), method: "PUT")
                 statusMessage = applyToAll ? "Applied Curator settings to all agents." : "Saved Curator settings for \(snap.name)."
+                syncedAgentId = nil
                 await load(agentId: snap.agentId)
             } catch {
                 model.report(error)

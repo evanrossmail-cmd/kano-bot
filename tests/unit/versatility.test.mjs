@@ -315,3 +315,49 @@ test('a silent playbook step finishes in history without owner messages or notif
   assert.deepEqual(chatsMod.listRows(mainChat.id), before);
   assert.deepEqual(notifications.listNotifications(), notices);
 });
+
+test('cancelling a playbook while a step is working keeps it cancelled', async () => {
+  const pb = playbooksMod.createPlaybook({
+    name: 'Cancel me', agentId: mainAgent.id,
+    steps: [
+      { id: 'one', title: 'First', kind: 'agent', prompt: 'Work' },
+      { id: 'two', title: 'Second', kind: 'agent', prompt: 'More work' },
+    ],
+  });
+  const asked = [];
+  let finish;
+  const start = () => playbooksMod.startPlaybookRun(pb.id, {
+    sync: true, chatId: mainChat.id,
+    agentRunner: ({ step }) => { asked.push(step.id); return new Promise((resolve, reject) => { finish = { resolve, reject }; }); },
+  });
+  for (const end of ['resolve', 'reject']) {
+    asked.length = 0;
+    const run = start();
+    const driving = playbooksMod.drivePlaybookRun(run.id);
+    playbooksMod.cancelPlaybookRun(run.id);
+    finish[end](end === 'resolve' ? 'Done anyway' : new Error('stopped by you'));
+    assert.equal((await driving).status, 'cancelled');
+    assert.equal(playbooksMod.getPlaybookRun(run.id).status, 'cancelled');
+    assert.deepEqual(asked, ['one']);
+  }
+  assert.equal(playbooksMod.getPlaybook(pb.id).runCount, 2, 'each run is counted once');
+});
+
+test('a playbook run cut off by a restart is settled, and one whose steps were changed says so', async () => {
+  const pb = playbooksMod.createPlaybook({
+    name: 'Interrupted', agentId: mainAgent.id,
+    steps: [{ id: 'gate', title: 'Sign-off', kind: 'approval' }, { id: 'ship', title: 'Ship', kind: 'agent', prompt: 'Ship' }],
+  });
+  const left = playbooksMod.startPlaybookRun(pb.id, { sync: true, chatId: mainChat.id });
+  const waiting = playbooksMod.startPlaybookRun(pb.id, { sync: true, chatId: mainChat.id, agentRunner: async () => 'ok' });
+  await playbooksMod.drivePlaybookRun(waiting.id);
+  playbooksMod.recoverPlaybookRuns();
+  assert.equal(playbooksMod.getPlaybookRun(left.id).status, 'failed');
+  assert.match(playbooksMod.getPlaybookRun(left.id).error, /restarted/);
+  assert.equal(playbooksMod.getPlaybookRun(waiting.id).status, 'awaiting_approval', 'an approval can still be given');
+
+  playbooksMod.updatePlaybook(pb.id, { steps: [{ id: 'only', title: 'Other', kind: 'notify', message: 'Hi' }] });
+  const done = await playbooksMod.approvePlaybookRun(waiting.id, { sync: true });
+  assert.equal(done.status, 'failed');
+  assert.match(done.error, /was changed while the run was waiting/);
+});

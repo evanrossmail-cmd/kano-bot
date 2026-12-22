@@ -7,12 +7,13 @@ import { createDraft } from '../drafts.js';
 import { gateway } from '../hermes/gateway.js';
 import { hub } from '../lib/hub.js';
 import { log } from '../lib/log.js';
-import { isMacosCapabilityEnabled, macCalendarList, macMailRead, macMailSearch, macRemindersList } from '../macos-native.js';
+import { isMacosCapabilityEnabled, macCalendarList, macMailRead, macMailSearch, macRemindersList, MAX_REMINDERS } from '../macos-native.js';
 import { recallMemories } from '../memory/orchestrator.js';
 import { notify } from '../notifications.js';
 import { effectiveOrchestrator, runEphemeralHermesTurn } from '../orchestrator.js';
 import { pauseState } from '../policy.js';
 import { listGoals, listTasks } from '../tasks.js';
+import { budgetStop } from '../usage.js';
 import { writeVaultNote } from '../vault-notes.js';
 import {
   assessAttentionState,
@@ -31,7 +32,7 @@ import {
   type MailHeader,
 } from './correlate.js';
 import { evaluateDueFollowups } from './followups.js';
-import { dueOpenLoops, listOpenLoops, markLoopNudged, upsertOpenLoop } from './open-loops.js';
+import { dueOpenLoops, listOpenLoops, markLoopNudged, syncReminderLoops } from './open-loops.js';
 import { listWorkflowPatterns } from './patterns.js';
 import { selectSpecialistAgent } from './router.js';
 import type {
@@ -219,7 +220,7 @@ async function optionalFastTakeaway(
   const g = gateway.status();
   if (g.state !== 'running' && g.state !== 'external') return null;
   const agent = mainAgent();
-  if (!agent || !agent.model) return null;
+  if (!agent || !agent.model || budgetStop(agent.id)) return null;
   try {
     const orch = effectiveOrchestrator(agent.id);
     const provider = orch.executorProvider || agent.provider;
@@ -233,6 +234,7 @@ async function optionalFastTakeaway(
       effort: 'minimal',
       timeoutMs: 14_000,
       sessionPrefix: 'pulse',
+      usage: { label: 'Proactive checks', agentId: agent.id },
     });
     const out = res.output.trim();
     return out ? out.slice(0, maxChars) : null;
@@ -915,31 +917,15 @@ export async function runProactivePulse(reason = 'scheduled', deps: PulseDeps = 
     }
 
     // Stage 1B: Apple Reminders scan -> sync due/overdue reminders as Open Loops
-    let rawReminders: Array<{ list?: string; title: string; completed?: boolean; due?: string | null; notes?: string }> = [];
     if (deps.reminders) {
-      rawReminders = deps.reminders;
+      remindersSynced = syncReminderLoops(deps.reminders, { whole: true, nowMs: ts });
     } else if (!config.testMode && isMacosCapabilityEnabled('reminders')) {
       try {
-        rawReminders = await macRemindersList({ includeCompleted: false });
+        const open = await macRemindersList({ includeCompleted: false });
+        remindersSynced = syncReminderLoops(open, { whole: open.length < MAX_REMINDERS, nowMs: ts });
       } catch (e: any) {
         log.warn('proactive', `reminders scan skipped: ${e?.message ?? e}`);
       }
-    }
-    const horizon48h = ts + 48 * 3600_000;
-    for (const r of rawReminders) {
-      if (r.completed || !r.title?.trim() || !r.due) continue;
-      const dueMs = Date.parse(r.due);
-      if (!Number.isFinite(dueMs) || dueMs > horizon48h) continue;
-      upsertOpenLoop({
-        kind: 'deadline',
-        title: r.title.trim(),
-        detail: r.notes ? `[Reminders/${r.list || 'Default'}] ${r.notes}` : `[Reminders/${r.list || 'Default'}]`,
-        sourceKind: 'reminder',
-        sourceRef: `${r.list || ''}:${r.title.trim()}`,
-        dueAt: dueMs,
-        dedupeKey: `rem:${(r.list || '').toLowerCase()}:${r.title.trim().toLowerCase().slice(0, 80)}`,
-      });
-      remindersSynced++;
     }
 
     // Stage 1C: Apple Mail unread scan (lightweight metadata only)

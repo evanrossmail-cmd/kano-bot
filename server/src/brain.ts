@@ -6,6 +6,7 @@ import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { addLink, listDecisions, listLinks, listProjects } from './links.js';
 import { addFact, listFacts } from './memory.js';
+import { buildUnicodeFtsQuery } from './memory/sqlite-fallback.js';
 import { listGoals } from './tasks.js';
 import type {
   BrainEntity,
@@ -155,6 +156,7 @@ export function brainRetain(input: RetainInput, actor: Actor, runId?: string | n
   if (CREDENTIAL_RE.test(input.text)) {
     throw new Error('That looks like a credential. Credentials belong in the Vault under Settings, not in shared memory.');
   }
+  const known = new Set(db.prepare('SELECT id FROM facts WHERE deleted_at IS NULL').pluck().all());
   const fact = addFact({
     text: input.text,
     scope: input.scope ?? 'shared',
@@ -164,9 +166,12 @@ export function brainRetain(input: RetainInput, actor: Actor, runId?: string | n
     source: input.source ?? { kind: actor.kind === 'agent' ? 'agent-memory' : 'owner', agentId: actor.id ?? undefined, runId: runId ?? undefined },
   }, actor, runId);
 
-  const category = (input.category ?? 'fact').trim().toLowerCase().slice(0, 32) || 'fact';
-  const entityNames = [...new Set((input.entities ?? []).map((e) => e.trim()).filter(Boolean))].slice(0, 12);
-  const importance = Math.max(1, Math.min(3, Math.round(input.importance ?? (input.basis === 'stated' ? 2 : 1))));
+  // Saving something already known adds to it: what was noted about it before is not reset to defaults.
+  const before = known.has(fact.id) ? db.prepare('SELECT category, entities, importance FROM facts WHERE id=?').get(fact.id) as any : null;
+  const given = (input.category ?? '').trim().toLowerCase().slice(0, 32);
+  const category = (given && given !== 'fact' ? given : before?.category || given) || 'fact';
+  const entityNames = [...new Set([...parseJsonArr(before?.entities), ...(input.entities ?? []).map((e) => e.trim()).filter(Boolean)])].slice(0, 12);
+  const importance = Math.max(1, Math.min(3, Math.round(input.importance ?? before?.importance ?? (fact.basis === 'stated' ? 2 : 1)) || 1));
   db.prepare('UPDATE facts SET category=?, entities=?, importance=? WHERE id=?')
     .run(category, JSON.stringify(entityNames), importance, fact.id);
 
@@ -429,7 +434,8 @@ export function getBrainGraph(opts: { visibleTo?: string; sharedOnly?: boolean; 
   ].filter((t) => t.terms.length > 0);
   const targetMatchers = mentionTargets.map((t) => ({
     id: t.id,
-    re: new RegExp(`\\b(?:${t.terms.map(escapeRegex).join('|')})\\b`, 'i'),
+    // Whole words in any alphabet: \b only knows a to z, so it misses "Zoë" and "C++".
+    re: new RegExp(`(?<![\\p{L}\\p{N}_])(?:${t.terms.map(escapeRegex).join('|')})(?![\\p{L}\\p{N}_])`, 'iu'),
   }));
   for (const n of nodesMap.values()) {
     if (n.type !== 'fact' && n.type !== 'decision' && n.type !== 'goal') continue;
@@ -564,18 +570,6 @@ function hydrateMissingFactNodes(
   return rows.map((r) => ({ ...factRowToGraphNode(r), degree: 0 }));
 }
 
-function buildFtsQuery(raw: string): string | null {
-  const terms = raw
-    .toLowerCase()
-    .replace(/[^a-z0-9_\s-]+/g, ' ')
-    .split(/\s+/)
-    .map((t) => t.replace(/^-+|-+$/g, ''))
-    .filter((t) => t.length >= 2)
-    .slice(0, 8);
-  if (!terms.length) return null;
-  return terms.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
-}
-
 function recallWithGraph(
   query: string,
   graph: BrainGraph,
@@ -612,7 +606,7 @@ function recallWithGraph(
   const directScores = new Map<string, { score: number; snippet: string }>();
 
   // 1. SQLite FTS5 BM25 search (hydrating older facts beyond the 300-node graph cap)
-  const ftsQuery = buildFtsQuery(q);
+  const ftsQuery = buildUnicodeFtsQuery(q, { prefix: true });
   if (ftsQuery) {
     try {
       const ftsRows = db

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Activity as ActivityIcon,
   BookOpen,
@@ -980,6 +980,9 @@ function unwrapVaultNote(payload: VaultNotePayload | null | undefined): VaultNot
   return null;
 }
 
+/** Edits not saved yet, by note: opening another note or another page must not throw them away. */
+const unsavedNotes = new Map<string, string>();
+
 function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | null; onConsumedPath: () => void }) {
   const [folder, setFolder] = useState('');
   const [search, setSearch] = useState('');
@@ -1046,9 +1049,11 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
   useEffect(() => {
     if (!activeNote) return;
     if (activeNote.path !== draftPath) {
-      setDraft(activeNote.content);
+      const unsaved = unsavedNotes.get(activeNote.path);
+      setDraft(unsaved ?? activeNote.content);
       setDraftPath(activeNote.path);
-      setDirty(false);
+      setDirty(unsaved !== undefined);
+      if (unsaved !== undefined) setMode('edit');
     } else if (!dirty) {
       setDraft(activeNote.content);
     }
@@ -1090,15 +1095,39 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
   }, [vaultNotes, notify]);
   const onWikilink = useCallback((target: string) => { void resolveWikilink(target); }, [resolveWikilink]);
 
+  const openPath = useRef(selectedPath);
+  openPath.current = selectedPath;
+
+  const editDraft = (text: string) => {
+    if (!draftPath) return;
+    unsavedNotes.set(draftPath, text);
+    setDraft(text);
+    setDirty(true);
+  };
+
+  const discardDraft = () => {
+    if (!activeNote) return;
+    unsavedNotes.delete(activeNote.path);
+    setDraft(activeNote.content);
+    setDirty(false);
+  };
+
   const saveNote = () => {
-    if (!selectedPath) return;
+    // The note the draft belongs to: another one may be selected and still loading.
+    if (!draftPath) return;
+    const path = draftPath;
+    const sent = draft;
     void act.run(async () => {
       setError(null);
-      await api.put('/brain/vault/note', { path: selectedPath, content: draft, reason: 'Edited in Second Brain' });
-      setDirty(false);
-      notify(`Saved ${selectedPath}`, 'info');
+      const saved = await api.put<VaultNotePayload>('/brain/vault/note', { path, content: sent, reason: 'Edited in Second Brain' });
+      const typedSince = unsavedNotes.get(path) !== sent;
+      if (!typedSince) unsavedNotes.delete(path);
+      if (openPath.current === path) {
+        noteState.setData(saved);
+        if (!typedSince) setDirty(false);
+      }
+      notify(`Saved ${path}`, 'info');
       vault.reload();
-      noteState.reload();
     }, (m) => setError(m));
   };
 
@@ -1110,7 +1139,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
     const template = `---\ntitle: ${title}\ntype: note\ntags: []\nepistemic: user_explicit\n---\n\n# ${title}\n\n`;
     void act.run(async () => {
       setError(null);
-      await api.put('/brain/vault/note', { path: finalPath, content: template, reason: 'Created note' });
+      await api.put('/brain/vault/note', { path: finalPath, content: template, reason: 'Created note', create: true });
       setCreating(false);
       setSelectedPath(finalPath);
       setShowVersions(false);
@@ -1131,6 +1160,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
       setError(null);
       await api.del(`/brain/vault/note${qs({ path: selectedPath })}`);
       notify(`Deleted ${selectedPath}`, 'info');
+      unsavedNotes.delete(selectedPath);
       setSelectedPath(null);
       setDraftPath(null);
       setDraft('');
@@ -1144,6 +1174,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
       if (!selectedPath) return;
       await api.post('/brain/vault/restore', { path: selectedPath, versionId });
       notify('Version restored', 'info');
+      unsavedNotes.delete(selectedPath);
       setShowVersions(false);
       setDirty(false);
       noteState.reload();
@@ -1375,12 +1406,12 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
                       <textarea
                         className="brain-textarea"
                         value={draft}
-                        onChange={(e) => { setDraft(e.target.value); setDirty(true); }}
+                        onChange={(e) => editDraft(e.target.value)}
                         spellCheck={false}
                       />
                       <div className="brain-composer__row">
                         <Button variant="primary" busy={act.busy} disabled={!dirty} onClick={saveNote}>Save changes</Button>
-                        {dirty && <Button variant="ghost" onClick={() => { setDraft(activeNote.content); setDirty(false); }}>Discard</Button>}
+                        {dirty && <Button variant="ghost" onClick={discardDraft}>Discard</Button>}
                       </div>
                     </>
                   )}

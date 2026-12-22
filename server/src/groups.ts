@@ -21,17 +21,26 @@ export function membersOf(chat: Chat): Agent[] {
   return [...new Set(ids)].map((id) => getAgent(id)).filter((a): a is Agent => !!a);
 }
 
-/** Agents named with @ in the text. Longest names first so "@Ada Lovelace" is not read as "@Ada". */
+const WORD = /[\p{L}\p{N}_]/u;
+
+/**
+ * Agents named with @ in the text, by full or first name. The longest name that fits wins, so "@Ada Lovelace" is not
+ * also read as "@Ada". An @ inside a word (an email address) or a name that runs on ("@Kanobot") is not a mention.
+ */
 export function mentioned(text: string, members: Agent[]): Agent[] {
   const lower = text.toLowerCase();
-  const hit: Agent[] = [];
-  for (const a of [...members].sort((x, y) => y.name.length - x.name.length)) {
-    const at = lower.indexOf(`@${a.name.toLowerCase()}`);
-    const first = lower.indexOf(`@${a.name.toLowerCase().split(/\s+/)[0]}`);
-    if (at >= 0 || first >= 0) hit.push(a);
+  const full = members.map((m) => ({ name: m.name.toLowerCase(), who: [m] }));
+  const first = members.map((m) => m.name.toLowerCase().split(/\s+/)[0]).map((name) => ({ name, who: members.filter((m) => m.name.toLowerCase().split(/\s+/)[0] === name) }));
+  const everyone = ['all', 'everyone'].map((name) => ({ name, who: members }));
+  // A full name comes before a first name of the same length: "@Ada" is the agent called Ada, not every Ada.
+  const names = [...full, ...first, ...everyone].filter((n) => n.name).sort((x, y) => y.name.length - x.name.length);
+  const hit = new Set<Agent>();
+  for (let at = lower.indexOf('@'); at >= 0; at = lower.indexOf('@', at + 1)) {
+    if (at > 0 && WORD.test(lower[at - 1])) continue;
+    const found = names.find((n) => lower.startsWith(n.name, at + 1) && !WORD.test(lower[at + 1 + n.name.length] ?? ''));
+    for (const agent of found?.who ?? []) hit.add(agent);
   }
-  if (/@(all|everyone)\b/i.test(text)) return members;
-  return members.filter((m) => hit.includes(m));
+  return members.filter((m) => hit.has(m));
 }
 
 export function sendMessage(chat: Chat, text: string, attachmentIds: string[], opts: { agentId?: string; originDevice?: string } = {}): RunRecord[] {

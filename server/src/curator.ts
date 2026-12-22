@@ -175,6 +175,10 @@ export function writeCuratorConfig(profile: string, patch: Partial<CuratorConfig
     backupEnabled: typeof patch.backupEnabled === 'boolean' ? patch.backupEnabled : current.backupEnabled,
     backupKeep: patch.backupKeep !== undefined ? clampInt(patch.backupKeep, current.backupKeep, 1, 50) : current.backupKeep,
   };
+  // The file also holds the agent's model and tools: one that cannot be read must not be replaced by these settings alone.
+  if (fs.existsSync(file)) {
+    try { YAML.parse(fs.readFileSync(file, 'utf8')); } catch (e: any) { throw new Error(`${file} cannot be read, so nothing was changed: ${String(e?.message ?? e).split('\n')[0]}`); }
+  }
   const doc = readYamlFile(file);
   const existingCurator = doc.curator && typeof doc.curator === 'object' && !Array.isArray(doc.curator) ? { ...doc.curator } : {};
   const existingBackup = existingCurator.backup && typeof existingCurator.backup === 'object' && !Array.isArray(existingCurator.backup)

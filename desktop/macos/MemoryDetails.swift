@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct HonchoDetails:View {
-    @EnvironmentObject var model:Model
+    @ChatModel var model: ChatStore
     @State private var settings:Value?
     @State private var workspace = ""
     @State private var address = ""

@@ -52,7 +52,8 @@ function VoiceCallBarInner({ floating }: { floating?: boolean }) {
   if (v.status === 'idle' || v.status === 'ending' || !agent) return null;
 
   const working = v.working.length > 0;
-  const needsKey = v.status === 'error' && /xAI key/i.test(v.error ?? '');
+  // Every message about a missing or refused voice key says where the keys are.
+  const needsKey = v.status === 'error' && (v.error ?? '').includes('Settings → Platform');
   const status =
     v.status === 'connecting' ? 'Connecting…'
     : v.status === 'error' ? v.error ?? 'Call ended'
@@ -83,7 +84,7 @@ function VoiceCallBarInner({ floating }: { floating?: boolean }) {
           </div>
         </div>
         <div className="vcall__actions">
-          {needsKey && <button type="button" className="vcall__link" onClick={() => setView('settings', 'platform')}>Add the key</button>}
+          {needsKey && <button type="button" className="vcall__link" onClick={() => setView('settings', 'platform')}>Open Platform settings</button>}
           {active && <button type="button" className={`vcall__btn${v.muted ? ' is-on' : ''}`} onClick={toggleMute} aria-pressed={v.muted} aria-label={v.muted ? 'Unmute' : 'Mute'} title={v.muted ? 'Unmute' : 'Mute'}>{v.muted ? <MicOff size={16} /> : <Mic size={16} />}</button>}
           {active
             ? <button type="button" className="vcall__btn vcall__btn--end" onClick={endCall} aria-label="End call" title="End call"><PhoneOff size={17} /></button>

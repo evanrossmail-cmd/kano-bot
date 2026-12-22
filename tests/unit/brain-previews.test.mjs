@@ -237,3 +237,46 @@ test('brain routes: memories search/reflect, overview cold-start fallback, activ
   const flushBody = await flushRes.json();
   assert.equal(flushBody.flushed, flushBody.processed);
 });
+
+test('brain routes: a new note never replaces one that is there, and projects of the same name keep apart', async () => {
+  const json = async (p, init) => { const r = await req(p, init); return { status: r.status, body: await r.json() }; };
+  const put = (b) => json('/vault/note', { method: 'PUT', body: JSON.stringify(b) });
+  assert.equal((await put({ path: 'Notes/Plan.md', content: '# Plan\n\nMine.\n', create: true })).status, 200);
+  const again = await put({ path: 'Notes/Plan', content: '# Plan\n\nTemplate.\n', create: true });
+  assert.equal(again.status, 409);
+  assert.match(again.body.error, /already a note/);
+  assert.match((await json('/vault/note?path=Notes%2FPlan.md')).body.note.content, /Mine\./);
+  assert.equal((await put({ path: 'Notes/Plan.md', content: '# Plan\n\nEdited.\n' })).status, 200, 'an edit still saves');
+
+  // The owner's own notes may already sit where a project's folder goes.
+  await put({ path: 'Projects/orbit-2/Overview.md', content: '# My own overview\n' });
+  const make = (name) => json('/projects', { method: 'POST', body: JSON.stringify({ name }) });
+  const [a, b] = [(await make('Orbit: 2')).body, (await make('Orbit: 2')).body];
+  assert.equal(a.vaultFolder, 'Projects/orbit-2');
+  assert.notEqual(b.vaultFolder, a.vaultFolder);
+  assert.equal(vault.readVaultNote('Projects/orbit-2/Overview.md').content, '# My own overview\n');
+  const second = vault.readVaultNote(`${b.vaultFolder}/Overview.md`);
+  assert.equal(second.title, 'Orbit: 2');
+  assert.equal(second.frontmatter?.project_id ?? second.projectId, b.id, 'a colon in the name keeps the note tied to its project');
+});
+
+test('brain: a fact and its memory are one node, names in any alphabet are found, and saving again resets nothing', async () => {
+  const brain = await import('../../server/src/brain.ts');
+  const owner = { kind: 'owner', id: 'owner', name: 'You' };
+  const text = 'Zoë keeps the spare keys at Café Größe';
+  brain.upsertEntity({ kind: 'person', name: 'Zoë' }, owner);
+  const res = await req('/retain', { method: 'POST', body: JSON.stringify({ text, category: 'home', entities: ['Zoë'], importance: 3 }) });
+  assert.equal(res.status, 201);
+  const fact = await res.json();
+  brain.brainRetain({ text }, owner);
+  const row = db.prepare('SELECT category, entities, importance FROM facts WHERE id=?').get(fact.id);
+  assert.deepEqual([row.category, JSON.parse(row.entities), row.importance], ['home', ['Zoë'], 3]);
+
+  brain.brainRetain({ text: 'The gate code is known only to Zoë, not to Zoëlle' }, owner);
+  const g = await (await req('/connections')).json();
+  assert.equal(g.nodes.filter((n) => n.detail === text).length, 1);
+  const zoe = g.nodes.find((n) => n.type === 'person' && n.label === 'Zoë');
+  const gate = g.nodes.find((n) => n.detail.startsWith('The gate code'));
+  assert.ok(g.edges.some((e) => e.from === gate.id && e.to === zoe.id), 'a name ending in ë is recognised');
+  assert.equal(brain.brainRecall('Größe', { includeGraph: false })[0]?.rawId, fact.id);
+});

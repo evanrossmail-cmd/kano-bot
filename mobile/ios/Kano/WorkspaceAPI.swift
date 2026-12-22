@@ -2,10 +2,11 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-struct ServerError: LocalizedError {
+struct ServerError: LocalizedError, CustomNSError {
     let status: Int
     let message: String
     var errorDescription: String? { message }
+    var errorCode: Int { status }
 }
 
 final class NoRedirects: NSObject, URLSessionTaskDelegate {
@@ -64,7 +65,13 @@ final class WorkspaceAPI {
             guard !part.isEmpty, part != ".", part != "..", !part.contains("/") else { throw URLError(.badURL) }
             return url.appendingPathComponent(part)
         }
-        return query.isEmpty ? target : target.appending(queryItems: query)
+        guard !query.isEmpty else { return target }
+        // URLQueryItem leaves "+" alone, but the server reads it as a space.
+        guard var parts = URLComponents(url: target.appending(queryItems: query), resolvingAgainstBaseURL: true) else { throw URLError(.badURL) }
+        let escaped = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        parts.percentEncodedQuery = escaped
+        guard let url = parts.url else { throw URLError(.badURL) }
+        return url
     }
 
     private func check(_ response: URLResponse, data: Data = Data()) throws {
@@ -197,7 +204,8 @@ final class WorkspaceAPI {
         let decoder = JSONDecoder()
         for try await line in bytes.lines where line.hasPrefix("data:") {
             try Task.checkCancellation()
-            let event = try decoder.decode(Event.self, from: Data(line.dropFirst(5).utf8))
+            // One event this version cannot read must not take the whole connection down.
+            guard let event = try? decoder.decode(Event.self, from: Data(line.dropFirst(5).utf8)) else { continue }
             try await receive(event)
         }
     }

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import type { IncomingMessage, Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { getAgent } from './agents.js';
-import { onPassphraseChange, ownerFromCookieHeader } from './auth.js';
+import { onSessionEnd, sessionFromCookieHeader } from './auth.js';
 import { SetupRequired, provider, screenFor } from './computer.js';
 import { workspaceDir } from './hermes/profiles.js';
 import { OWNER, recordChange } from './history.js';
@@ -57,17 +57,17 @@ export function stopAllTerminals() {
 
 export function attachTerminal(server: Server) {
   const wss = new WebSocketServer({ noServer: true });
-  const stopWatching = onPassphraseChange(() => {
-    for (const client of wss.clients) client.terminate();
-  });
-  server.once('close', stopWatching);
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     try {
       const m = new URL(req.url ?? '/', 'http://x').pathname.match(/^\/api\/agents\/([^/]+)\/terminal$/);
       if (!m) return;
-      const agent = ownerFromCookieHeader(req.headers.cookie) && sameOrigin(req) ? getAgent(m[1]) : null;
-      if (!agent) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
-      wss.handleUpgrade(req, socket, head, (ws) => session(ws, agent.id));
+      const signedIn = sessionFromCookieHeader(req.headers.cookie);
+      const agent = signedIn && sameOrigin(req) ? getAgent(m[1]) : null;
+      if (!signedIn || !agent) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.once('close', onSessionEnd(signedIn, () => ws.terminate()));
+        session(ws, agent.id);
+      });
     } catch {
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
       socket.destroy();
@@ -109,8 +109,8 @@ function session(ws: WebSocket, agentId: string) {
           child = proc;
           activeChildren.add(proc);
           const timer = setTimeout(() => killGroup(proc, 'SIGKILL'), 10 * 60_000);
-          const onData = (d: Buffer) => {
-            tail += d.toString();
+          const onData = (d: string) => {
+            tail += d;
             const markIdx = tail.lastIndexOf(`\n${MARK}`);
             const safeEnd = markIdx >= 0 ? markIdx : Math.max(0, tail.length - MARK.length - 2);
             if (safeEnd > 0) {
@@ -129,8 +129,10 @@ function session(ws: WebSocket, agentId: string) {
               }
             }
           };
-          proc.stdout?.on('data', onData);
-          proc.stderr?.on('data', onData);
+          proc.stdout?.setEncoding('utf8').on('data', onData);
+          proc.stderr?.setEncoding('utf8').on('data', onData);
+          // e.g. the workspace folder was deleted. Unhandled, this would take the whole server down.
+          proc.on('error', (e) => { tail = `\n${e.message}\n`; });
           proc.on('close', (code) => {
             clearTimeout(timer);
             activeChildren.delete(proc);

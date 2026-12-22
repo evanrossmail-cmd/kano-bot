@@ -1,38 +1,11 @@
 import SwiftUI
 
-struct ApprovalActions: View {
-    @EnvironmentObject var model: Model
-    let id: String, choices: [String]
-    let payload: Value?
-    @State private var busy = false
-    @State private var resolved = false
-    var body: some View {
-        VStack(alignment:.leading) {
-            if let payload {
-                DisclosureGroup("Exactly what will be done") { Text(payload.display).font(.system(.body,design:.monospaced)).textSelection(.enabled) }
-            }
-            if resolved { Text("Decision recorded") }
-            else { HStack {
-                ForEach(choices,id:\.self) { choice in
-                    Button(["once":"Allow once","session":"Allow for session","always":"Always allow","deny":"Deny"][choice] ?? choice) {
-                        busy = true
-                        Task {
-                            defer { busy = false }
-                            do { let _: Receipt = try await model.request("approvals/" + id,["choice":choice]); resolved = true }
-                            catch { model.report(error) }
-                        }
-                    }
-                }
-            }.disabled(busy) }
-        }
-    }
-}
 struct NativeComputer: View {
     struct Snapshot: Decodable {
         struct State: Decodable { struct Setup: Decodable { let title, detail: String; let command:String? }; let setup:Setup?; let provider,providerLabel,status,sleepVerb,sleepNote:String; let billed:Bool; let progress,error:String?; let screens,control:[Value] }
         let settings:Value; let state: State
     }
-    @EnvironmentObject var model: Model
+    @ChatModel var model: ChatStore
     var compact = false
     var onComputerState:(Snapshot.State) -> Void = { _ in }
     @State private var info: Snapshot.State?
@@ -127,81 +100,108 @@ private struct SettingsPillar: Identifiable {
     let items: [SettingsSubItem]
 }
 
-private let nativeSettingsPillars: [SettingsPillar] = [
-    SettingsPillar(
-        id: "general",
-        label: "Account & Alerts",
-        subtitle: "Sign-in, iPhone & Mac notifications, and appearance",
-        items: [
-            SettingsSubItem(tab: "Account", label: "Account & Alerts", subtitle: "Sign-in, notifications, and appearance", keywords: "account theme appearance dark light notifications apns push iphone passphrase password sign out logout"),
-        ]
-    ),
-    SettingsPillar(
-        id: "ai",
-        label: "Models & AI",
-        subtitle: "Link AI model providers, automatic quota fallback, and platform keys",
-        items: [
-            SettingsSubItem(tab: "Model Providers", label: "Model Providers & Fallback", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter and quota fallback", keywords: "models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
-            SettingsSubItem(tab: "Platform", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai openai voice speech dictation transcription tts realtime honcho orgo agentmail"),
-        ]
-    ),
-    SettingsPillar(
-        id: "yourmac",
-        label: "Your Mac",
-        subtitle: "Let agents see this Mac's screen and work in its apps",
-        items: [
-            SettingsSubItem(tab: "Your Mac", label: "Your Mac", subtitle: "Agents see this Mac's screen and work in its apps, with push to talk", keywords: "your mac this mac screen control click type accessibility screen recording push to talk voice freefall drive background companion"),
-        ]
-    ),
-    SettingsPillar(
-        id: "connections",
-        label: "Connections & Browser",
-        subtitle: "Sign in once to websites, connected apps, MCP servers, and secrets",
-        items: [
-            SettingsSubItem(tab: "Browser Sign-In", label: "Browser Sign-In", subtitle: "Sign into websites once so agents reuse persistent browser sessions", keywords: "browser sign in login cookies 2fa persistent session chrome live interactive sites"),
-            SettingsSubItem(tab: "Connected apps", label: "Connected Apps", subtitle: "Apps your agents can use on your behalf", keywords: "connected apps oauth google gmail calendar github slack linear integrations"),
-            SettingsSubItem(tab: "MCP Hub", label: "MCP Servers", subtitle: "Connect external stdio and HTTP MCP servers with Vault secret injection", keywords: "mcp servers stdio http presets model context protocol tools"),
-            SettingsSubItem(tab: "Secrets", label: "Secrets Vault", subtitle: "Passwords, API keys and Keychain credentials", keywords: "secrets vault passwords keychain tokens credentials"),
-        ]
-    ),
-    SettingsPillar(
-        id: "autonomy",
-        label: "Autonomy & Usage",
-        subtitle: "Permissions, always-allow presets, spending caps, and undo history",
-        items: [
-            SettingsSubItem(tab: "Permissions", label: "Permissions & Autonomy", subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules", keywords: "permissions autonomy presets yolo supervised standing rules approvals terminal shell"),
-            SettingsSubItem(tab: "Usage", label: "Usage", subtitle: "Tokens, time and cost", keywords: "usage tokens spend cost billing analytics"),
-            SettingsSubItem(tab: "History", label: "History", subtitle: "Every change and who made it", keywords: "history audit log events changes"),
-            SettingsSubItem(tab: "Related", label: "Related", subtitle: "How your projects, decisions, chats and documents connect", keywords: "related links graph connections projects decisions"),
-        ]
-    ),
-    SettingsPillar(
-        id: "advanced",
-        label: "Advanced",
-        subtitle: "Computer & macOS, paired devices, Orchestrator, Curator, Custom Tools, Runtime",
-        items: [
-            SettingsSubItem(tab: "Computer", label: "Computer & macOS", subtitle: "Where agents browse, automate the web, and integrate with macOS apps", keywords: "computer browser linux sandbox macos desktop accessibility"),
-            SettingsSubItem(tab: "Devices", label: "Devices & SSH", subtitle: "Cross-device clients, Tailscale mesh and paired SSH machines", keywords: "devices tailscale mesh ssh peers remote handoff"),
-            SettingsSubItem(tab: "Orchestrator", label: "Orchestrator", subtitle: "Two-model Planner + Executor pairing", keywords: "orchestrator two-model planner executor routing"),
-            SettingsSubItem(tab: "Curator", label: "Skill Curator", subtitle: "Background skill maintenance, pruning, consolidation and rollback", keywords: "curator skills maintenance prune consolidate rollback hermes"),
-            SettingsSubItem(tab: "Custom Tools", label: "Custom Tools", subtitle: "Build reusable Node/Python/Bash tools agents can invoke directly", keywords: "custom tools forge scripts node python bash"),
-            SettingsSubItem(tab: "Runtime", label: "Runtime", subtitle: "Hermes and diagnostics", keywords: "runtime hermes diagnostics logs version health"),
-        ]
-    ),
-]
+private let nativeSettingsPillars: [SettingsPillar] = {
+    var list: [SettingsPillar] = [
+        SettingsPillar(
+            id: "general",
+            label: "Account & Alerts",
+            subtitle: "Sign-in, iPhone & Mac notifications, and appearance",
+            items: [
+                SettingsSubItem(tab: "Account", label: "Account & Alerts", subtitle: "Sign-in, notifications, and appearance", keywords: "account theme appearance dark light notifications apns push iphone passphrase password sign out logout"),
+            ]
+        ),
+        SettingsPillar(
+            id: "ai",
+            label: "Models & AI",
+            subtitle: "Link AI model providers, automatic quota fallback, and platform keys",
+            items: [
+                SettingsSubItem(tab: "Model Providers", label: "Model Providers & Fallback", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter and quota fallback", keywords: "models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
+                SettingsSubItem(tab: "Platform", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai openai voice speech dictation transcription tts realtime honcho orgo agentmail"),
+            ]
+        ),
+        SettingsPillar(
+            id: "connections",
+            label: "Connections & Browser",
+            subtitle: "Sign in once to websites, connected apps, MCP servers, and secrets",
+            items: [
+                SettingsSubItem(tab: "Browser Sign-In", label: "Browser Sign-In", subtitle: "Sign into websites once so agents reuse persistent browser sessions", keywords: "browser sign in login cookies 2fa persistent session chrome live interactive sites"),
+                SettingsSubItem(tab: "Connected apps", label: "Connected Apps", subtitle: "Apps your agents can use on your behalf", keywords: "connected apps oauth google gmail calendar github slack linear integrations"),
+                SettingsSubItem(tab: "MCP Hub", label: "MCP Servers", subtitle: "Connect external stdio and HTTP MCP servers with Vault secret injection", keywords: "mcp servers stdio http presets model context protocol tools"),
+                SettingsSubItem(tab: "Secrets", label: "Secrets Vault", subtitle: "Passwords, API keys and Keychain credentials", keywords: "secrets vault passwords keychain tokens credentials"),
+            ]
+        ),
+        SettingsPillar(
+            id: "autonomy",
+            label: "Autonomy & Usage",
+            subtitle: "Permissions, always-allow presets, spending caps, and undo history",
+            items: [
+                SettingsSubItem(tab: "Permissions", label: "Permissions & Autonomy", subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules", keywords: "permissions autonomy presets yolo supervised standing rules approvals terminal shell"),
+                SettingsSubItem(tab: "Usage", label: "Usage", subtitle: "Tokens, time and cost", keywords: "usage tokens spend cost billing analytics"),
+                SettingsSubItem(tab: "History", label: "History", subtitle: "Every change and who made it", keywords: "history audit log events changes"),
+                SettingsSubItem(tab: "Related", label: "Related", subtitle: "How your projects, decisions, chats and documents connect", keywords: "related links graph connections projects decisions"),
+            ]
+        ),
+        SettingsPillar(
+            id: "advanced",
+            label: "Advanced",
+            subtitle: "Computer & macOS, paired devices, Orchestrator, Curator, Custom Tools, Runtime",
+            items: [
+                SettingsSubItem(tab: "Computer", label: "Computer & macOS", subtitle: "Where agents browse, automate the web, and integrate with macOS apps", keywords: "computer browser linux sandbox macos desktop accessibility"),
+                SettingsSubItem(tab: "Devices", label: "Devices & SSH", subtitle: "Cross-device clients, Tailscale mesh and paired SSH machines", keywords: "devices tailscale mesh ssh peers remote handoff"),
+                SettingsSubItem(tab: "Orchestrator", label: "Orchestrator", subtitle: "Two-model Planner + Executor pairing", keywords: "orchestrator two-model planner executor routing"),
+                SettingsSubItem(tab: "Curator", label: "Skill Curator", subtitle: "Background skill maintenance, pruning, consolidation and rollback", keywords: "curator skills maintenance prune consolidate rollback hermes"),
+                SettingsSubItem(tab: "Custom Tools", label: "Custom Tools", subtitle: "Build reusable Node/Python/Bash tools agents can invoke directly", keywords: "custom tools forge scripts node python bash"),
+                SettingsSubItem(tab: "Runtime", label: "Runtime", subtitle: "Hermes and diagnostics", keywords: "runtime hermes diagnostics logs version health"),
+            ]
+        ),
+    ]
+    if ChatStore.supportsLocalMacSettings {
+        list.insert(
+            SettingsPillar(
+                id: "yourmac",
+                label: "Your Mac",
+                subtitle: "Let agents see this Mac's screen and work in its apps",
+                items: [
+                    SettingsSubItem(tab: "Your Mac", label: "Your Mac", subtitle: "Agents see this Mac's screen and work in its apps, with push to talk", keywords: "your mac this mac screen control click type accessibility screen recording push to talk voice freefall drive background companion"),
+                ]
+            ),
+            at: 2
+        )
+    }
+    return list
+}()
 
 struct NativeSettings: View {
-    @EnvironmentObject private var model:Model
+    @ChatModel private var model: ChatStore
     @Environment(\.dismiss) private var dismiss
-    @State private var tab:String
+    var showClose = false
+    @State private var tab: String
     @State private var search = ""
-    init(initial:String = "Account") {
+    init(initial: String = "Account", showClose: Bool = false) {
+        self.showClose = showClose
+        let normalized = initial.trimmingCharacters(in: .whitespacesAndNewlines)
         let mapped: String
-        switch initial {
-        case "Memory": mapped = "Permissions"
-        case "General": mapped = "Account"
-        case "Autonomy": mapped = "Permissions"
-        default: mapped = initial
+        switch normalized.lowercased() {
+        case "", "general", "account": mapped = "Account"
+        case "models", "model providers": mapped = "Model Providers"
+        case "platform", "honcho": mapped = "Platform"
+        case "browser", "browser sign-in": mapped = "Browser Sign-In"
+        case "apps", "connected apps": mapped = "Connected apps"
+        case "mcp", "mcp hub": mapped = "MCP Hub"
+        case "secrets", "vault": mapped = "Secrets"
+        case "permissions", "memory", "autonomy": mapped = "Permissions"
+        case "usage": mapped = "Usage"
+        case "history": mapped = "History"
+        case "related": mapped = "Related"
+        case "computer", "orgo": mapped = "Computer"
+        case "devices": mapped = "Devices"
+        case "orchestrator": mapped = "Orchestrator"
+        case "curator": mapped = "Curator"
+        case "custom tools", "custom-tools", "tools": mapped = "Custom Tools"
+        case "runtime": mapped = "Runtime"
+        case "your mac":
+            mapped = ChatStore.supportsLocalMacSettings ? "Your Mac" : "Account"
+        default: mapped = normalized
         }
         _tab = State(initialValue: mapped)
     }
@@ -261,6 +261,8 @@ struct NativeSettings: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(pillar.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     var searchBox: some View {
@@ -269,6 +271,7 @@ struct NativeSettings: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             TextField("Search settings…", text: $search)
+                .accessibilityLabel("Search settings")
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5, design: .monospaced))
             if !search.isEmpty {
@@ -290,7 +293,7 @@ struct NativeSettings: View {
 
     var openBrainButton: some View {
         Button {
-            model.destination = "Brain"
+            model.openChatRoom("brain")
             dismiss()
         } label: {
             HStack(spacing: 6) {
@@ -325,7 +328,9 @@ struct NativeSettings: View {
             }.padding(2).padding(.bottom, 28)
         }
         case "Devices": DevicesSettingsView()
-        case "Your Mac": YourMacSettingsView()
+        case "Your Mac":
+            if let localMac = model.localMacSettingsView { localMac }
+            else { AccountPanel() }
         case "Account": AccountPanel()
         default: Administration(section:tab).id(tab)
         }
@@ -335,11 +340,20 @@ struct NativeSettings: View {
         GeometryReader { geo in
             let narrow = geo.size.width < 620
             VStack(alignment:.leading,spacing:0) {
-                VStack(alignment:.leading,spacing:3) {
-                    Text(activePillar.items.count > 1 ? "\(activePillar.label) · \(activeItem.label)" : activeItem.label)
-                        .font(.system(size:19,weight:.semibold))
-                    Text(activeItem.subtitle).font(.system(size:13)).foregroundStyle(.secondary)
-                }.padding(.leading,narrow ? 16 : 28).padding(.trailing,narrow ? 56 : 68).padding(.vertical,16)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(activePillar.items.count > 1 ? "\(activePillar.label) · \(activeItem.label)" : activeItem.label)
+                            .font(.system(size:19,weight:.semibold))
+                        Text(activeItem.subtitle).font(.system(size:13)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    if showClose {
+                        Button("Done") { dismiss() }
+                            .buttonStyle(RoomControlStyle())
+                            .frame(minWidth: 54, minHeight: 36)
+                            .accessibilityLabel("Close workspace page")
+                    }
+                }.padding(.leading,narrow ? 16 : 28).padding(.trailing, showClose ? 16 : (narrow ? 56 : 68)).padding(.vertical,16)
                 Divider()
                 if narrow {
                     VStack(alignment: .leading, spacing: 8) {
@@ -354,6 +368,18 @@ struct NativeSettings: View {
                             }
                             .scrollIndicators(.hidden)
                             .onAppear { reader.scrollTo(activePillar.id, anchor: .center) }
+                        }
+                        if !directMatches.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(directMatches) { item in
+                                        Button(item.label) {
+                                            tab = item.tab
+                                            search = ""
+                                        }.buttonStyle(RoomControlStyle())
+                                    }
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -416,7 +442,7 @@ struct NativeSettings: View {
 }
 
 struct AccountPanel:View {
-    @EnvironmentObject private var model:Model
+    @ChatModel private var model: ChatStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("nativeAppearance") private var appearance = "System"
     @State private var current = ""
@@ -432,10 +458,13 @@ struct AccountPanel:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 VStack(alignment:.leading,spacing:8) {
-                    Text("# Appearance").font(.systemLabel).foregroundStyle(.secondary)
-                    SquareSegments(label:"Theme",selection:Binding(get:{appearance},set:{ theme in
+                    Text("# Appearance").accessibilityLabel("Appearance").font(.systemLabel).foregroundStyle(.secondary)
+                    SquareSegments(label:"Theme",selection:Binding(get:{
+                        let serverTheme = model.uiTheme
+                        return serverTheme.isEmpty ? appearance : serverTheme.capitalized
+                    },set:{ theme in
                         Task {
-                            do { let _:Receipt = try await model.request("ui",["theme":theme.lowercased()],method:"PUT"); appearance = theme; await model.connect() }
+                            do { let _:Receipt = try await model.request("ui",["theme":theme.lowercased()],method:"PUT"); appearance = theme; await model.syncWorkspace() }
                             catch { model.report(error) }
                         }
                     }),options:[("System","Match this device"),("Light","Light"),("Dark","Dark")])
@@ -447,23 +476,25 @@ struct AccountPanel:View {
                 GoogleAccountPanel().padding(14).detailSurface()
 
                 VStack(alignment:.leading,spacing:10) {
-                    HStack {
+                    VStack(alignment:.leading,spacing:8) {
                         VStack(alignment:.leading,spacing:2) {
                             Text("# Sign-in & passphrase").font(.systemLabel).foregroundStyle(.secondary)
                             Text("Your passphrase works even when Google sign-in is unavailable.").font(.caption).foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        Button(changePassphraseOpen ? "Cancel" : "Change passphrase") {
-                            changePassphraseOpen.toggle()
-                            if !changePassphraseOpen { current = ""; next = ""; confirmation = "" }
-                        }
-                        Button("Sign out") {
-                            busy = true
-                            Task { defer { busy = false }
-                                do { let _:Receipt = try await model.request("auth/logout",[:]); dismiss(); model.workspace = nil; await model.connect() }
-                                catch { model.report(error) }
+                        FlowLayout(spacing: 8) {
+                            Button(changePassphraseOpen ? "Cancel" : "Change passphrase") {
+                                changePassphraseOpen.toggle()
+                                if !changePassphraseOpen { current = ""; next = ""; confirmation = "" }
                             }
-                        }.disabled(busy)
+                            Button("Sign out") {
+                                busy = true
+                                Task {
+                                    defer { busy = false }
+                                    await model.signOutAccount()
+                                    dismiss()
+                                }
+                            }.disabled(busy)
+                        }
                     }
                     if !result.isEmpty { Text(result).font(.caption).foregroundStyle(.secondary) }
                     if changePassphraseOpen {
@@ -487,10 +518,12 @@ struct AccountPanel:View {
                     }
                 }.padding(14).detailSurface()
 
-                DisclosureGroup("Using Kano Bot from your iPhone") {
-                    Text("With Tailscale configured, open this Mac’s private HTTPS address on your iPhone and sign in with the same passphrase.")
-                        .font(.caption).foregroundStyle(.secondary).padding(.top,6)
-                }.padding(14).detailSurface()
+                if ChatStore.supportsLocalMacSettings {
+                    DisclosureGroup("Using Kano Bot from your iPhone") {
+                        Text("With Tailscale configured, open this Mac’s private HTTPS address on your iPhone and sign in with the same passphrase.")
+                            .font(.caption).foregroundStyle(.secondary).padding(.top,6)
+                    }.padding(14).detailSurface()
+                }
 
                 HStack {
                     Text("Kano Bot " + (model.workspace?.config.version ?? "")).font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -498,7 +531,7 @@ struct AccountPanel:View {
                     Button("Show welcome guide") {
                         busy = true
                         Task { defer { busy = false }
-                            do { let _:Receipt = try await model.request("onboarding/reopen",[:]); dismiss(); await model.connect() }
+                            do { let _:Receipt = try await model.request("onboarding/reopen",[:]); dismiss(); await model.syncWorkspace() }
                             catch { model.report(error) }
                         }
                     }.disabled(busy)
@@ -510,7 +543,7 @@ struct AccountPanel:View {
 
 struct ComputerPreferences:View {
     let options:Value
-    @EnvironmentObject private var model:Model
+    @ChatModel private var model: ChatStore
     @Environment(\.dismiss) private var dismiss
     @State private var idle:Int
     @State private var wake:Bool
@@ -541,7 +574,10 @@ struct ComputerPreferences:View {
                     dismiss()
                 } catch { model.report(error) } }
             }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction).disabled(busy || !(0...1440).contains(idle)) }
-        }.formStyle(SquareForm()).settingsTypography().padding(22).background(Color.detailBody).frame(width:560)
+        }.formStyle(SquareForm()).settingsTypography().padding(22).background(Color.detailBody)
+        #if os(macOS)
+        .frame(width:560)
+        #endif
     }
 }
 
@@ -566,7 +602,7 @@ private struct MacosNativeSettingsDTO: Codable {
 }
 
 struct StructuredBrowserAndMacosPanel: View {
-    @EnvironmentObject private var model: Model
+    @ChatModel private var model: ChatStore
     @State private var browser: BrowserStatusDTO?
     @State private var cdpUrl = ""
     @State private var macos: MacosNativeSettingsDTO?
@@ -666,7 +702,9 @@ struct StructuredBrowserAndMacosPanel: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Open Quick-Bar") { KanoQuickBar.shared.show() }
+                    if ChatStore.supportsLocalMacSettings {
+                        Button("Open Quick-Bar") { model.openQuickBar() }
+                    }
                 }
 
                 if let m = macos {

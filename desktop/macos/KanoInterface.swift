@@ -302,16 +302,34 @@ struct RoomPage<Actions:View,Content:View>:View {
     @ViewBuilder let content:Content
 
     var body:some View {
-        VStack(spacing:0) {
-            HStack(spacing:12) {
-                VStack(alignment:.leading,spacing:2) {
-                    Text(title).font(.system(size:18,weight:.semibold))
-                    if !subtitle.isEmpty {
-                        Text(subtitle).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
+        #if os(iOS)
+        let horizontalPadding: CGFloat = 16
+        #else
+        let horizontalPadding: CGFloat = 24
+        #endif
+        return VStack(spacing:0) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing:12) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(title).font(.system(size:18,weight:.semibold))
+                        if !subtitle.isEmpty {
+                            Text(subtitle).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
+                    Spacer(minLength: 8)
+                    HStack(spacing: 8) { actions.buttonStyle(RoomControlStyle()) }.fixedSize()
                 }
-                Spacer(); actions.buttonStyle(RoomControlStyle())
-            }.padding(.horizontal,24).padding(.top,14).padding(.bottom,10)
+                VStack(alignment:.leading,spacing:8) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(title).font(.system(size:18,weight:.semibold))
+                        if !subtitle.isEmpty {
+                            Text(subtitle).font(.system(size:12)).foregroundStyle(.secondary)
+                        }
+                    }
+                    FlowLayout(spacing: 8) { actions.buttonStyle(RoomControlStyle()) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.horizontal,horizontalPadding).padding(.top,12).padding(.bottom,10)
             Divider()
             ScrollView {
                 VStack(alignment:.leading,spacing:18) {
@@ -323,7 +341,7 @@ struct RoomPage<Actions:View,Content:View>:View {
                         }
                     }
                     content
-                }.frame(maxWidth:1100,alignment:.leading).padding(.horizontal,24).padding(.top,16).padding(.bottom,40)
+                }.frame(maxWidth:1100,alignment:.leading).padding(.horizontal,horizontalPadding).padding(.top,16).padding(.bottom,40)
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.canvas)
     }
@@ -398,12 +416,26 @@ struct TranscriptBlock<Content: View>: View {
     let focus: Int?
     @ViewBuilder let content: () -> Content
 
+    private var highlighted: Bool {
+        guard let focus else { return false }
+        return item.id == focus || item.steps.contains { $0.seq == focus }
+    }
+
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
             if item.divider { Text(Date(timeIntervalSince1970:item.first.createdAt/1000).formatted(date:.abbreviated,time:.shortened)).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary).frame(maxWidth:.infinity) }
             if item.steps.isEmpty { content() }
             else { TranscriptSteps(rows:item.steps,focused:focus) }
-        }.frame(maxWidth:.infinity,alignment:.leading).id(item.id)
+        }
+        .padding(highlighted ? 6 : 0)
+        .background(highlighted ? Color.orange.opacity(0.12) : Color.clear)
+        .overlay {
+            if highlighted {
+                Rectangle().strokeBorder(Color.orange.opacity(0.55), lineWidth: 1).allowsHitTesting(false)
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .id(item.id)
     }
 }
 
