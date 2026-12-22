@@ -411,7 +411,11 @@ struct BrainView: View {
     }
 
     private func openVaultNote(_ path: String, resolve: Bool = false, silent: Bool = false) async {
-        let rawTarget = resolve ? (path.split(separator: "|").first.map(String.init) ?? path).split(separator: "#").first.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? path : path
+        var rawTarget = path
+        if resolve {
+            let name: Substring = path.split(separator: "|").first ?? Substring(path)
+            if let note = name.split(separator: "#").first { rawTarget = note.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
         guard !rawTarget.isEmpty else { return }
         noteLoadSeq += 1
         let seq = noteLoadSeq

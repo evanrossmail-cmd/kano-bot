@@ -237,9 +237,10 @@ struct TranscriptBubble: View {
         } else if body.card == "a2ui", let messages = body.messages, messages.count == 2 {
             briefing(messages)
         } else if body.card == "request", let team = body.teamChatId {
-            let recipient = model.workspace?.agents.first { $0.id == body.toAgentId }
+            let recipient: String = model.workspace?.agents.first { $0.id == body.toAgentId }?.name ?? "agent"
+            let status: String = (body.status ?? "").capitalized
             VStack(alignment: .leading, spacing: 8) {
-                Text("Messaged " + (recipient?.name ?? "agent") + " · " + (body.status ?? "").capitalized)
+                Text("Messaged \(recipient) · \(status)")
                     .font(.caption.bold()).foregroundStyle(.secondary)
                 if let summary = body.summary { Text(summary).textSelection(.enabled) }
                 if let answer = body.answer { Text(answer).textSelection(.enabled) }

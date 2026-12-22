@@ -40,7 +40,9 @@ pid_mermaid=$!
 ) &
 pid_icons=$!
 cp desktop/macos/Info.plist "$app/Contents/"
-wait "$pid_swift" "$pid_art" "$pid_msg" "$pid_mermaid" "$pid_icons"
+# One at a time: `wait` with several ids reports only the last, and a failed compile would replace a working app.
+for pid in "$pid_swift" "$pid_art" "$pid_msg" "$pid_mermaid" "$pid_icons"; do wait "$pid"; done
+test -x "$app/Contents/MacOS/KanoBot"
 # A stable local identity keeps macOS permissions (Screen Recording, Accessibility for Your Mac) across
 # reinstalls; an ad-hoc signature changes every build and macOS quietly drops them. KANO_ADHOC_SIGN=1 skips it.
 signed=""
