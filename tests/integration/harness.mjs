@@ -97,7 +97,12 @@ export class Kano {
   async stop() {
     const proc = this.server;
     if (!proc) return;
-    await new Promise((resolve) => { proc.once('exit', resolve); proc.kill('SIGTERM'); setTimeout(() => { try { proc.kill('SIGKILL'); } catch { /* gone */ } }, 30_000); });
+    await new Promise((resolve) => {
+      const force = setTimeout(() => { try { proc.kill('SIGKILL'); } catch { /* gone */ } }, 30_000);
+      // A timer left running keeps the finished test process alive for its full 30 seconds.
+      proc.once('exit', () => { clearTimeout(force); resolve(); });
+      proc.kill('SIGTERM');
+    });
     this.server = null;
     await sleep(500);
   }

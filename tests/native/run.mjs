@@ -23,7 +23,9 @@ try {
     for (const name of ['frames','streaming']) mkdirSync(join(process.env.KANO_NATIVE_SCREENSHOTS,name),{recursive:true});
   }
   await k.start();
-  await k.setup();
+  const space = await k.setup();
+  // New agents get a random body. Swaying is measured at its left edge, which a round body doesn't move.
+  await k.patch('/agents/' + space.agents[0].id,{avatarShape:'tile'});
   await k.post('/onboarding/done');
   await new Promise((resolve,reject)=>{
     const marker = join(directory,'complete');
