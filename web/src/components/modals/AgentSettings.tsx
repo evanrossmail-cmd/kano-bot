@@ -9,6 +9,7 @@ import { providerName, voiceApi, voiceLabel, type VoiceOptions } from '../../voi
 import { previewVoice } from '../../voice/call';
 import { ModelPicker, type ModelChoice } from '../ModelPicker';
 import { Async, Badge, Button, ConfirmButton, Field, Modal, Notice, Section, Segmented, Toggle } from '../ui';
+import { SpecialistSection } from '../Specialists';
 import { AvatarPicker } from './Small';
 
 type Tab = 'profile' | 'personality' | 'model' | 'voice' | 'skills' | 'access';
@@ -64,6 +65,8 @@ function ProfileTab({ agent, onClose }: { agent: Agent; onClose: () => void }) {
       <Field label="Role"><input className="text-input" value={role} onChange={(e) => setRole(e.target.value)} maxLength={80} /></Field>
       <Field label="What it is for" hint="Other agents read this when deciding whether to ask it for help."><textarea className="text-input text-area" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={600} /></Field>
       <div className="form__row"><Button variant="primary" busy={act.busy} disabled={!dirty} onClick={save}>Save</Button>{saved && <span className="saved">Saved</span>}</div>
+      {/* It may fill in an empty role or purpose; show that here too, or Save would put the old text back. */}
+      <SpecialistSection agent={agent} onApplied={(a) => { if (role === agent.role) setRole(a.role); if (description === agent.description) setDescription(a.description); }} />
       <Section title="In the list">
         <div className="setting"><div><b>Keep near the top</b><p>Pinned agents stay above the others.</p></div><Toggle label="Pinned" checked={agent.pinned} onChange={(v) => void act.run(() => patchAgent(agent.id, { pinned: v }))} /></div>
         <div className="setting"><div><b>Main agent</b><p>{agent.isMain ? 'This is your main agent: the default for new requests.' : 'There is always exactly one main agent.'}</p></div>{agent.isMain ? <Badge tone="agent"><Star size={11} /> Main</Badge> : <Button size="sm" busy={act.busy} onClick={makeMain}>Make main</Button>}</div>

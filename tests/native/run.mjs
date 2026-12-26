@@ -51,19 +51,18 @@ try {
       const page = await ctx.newPage();
       await page.goto(k.base);
       for (const section of ['Chat','Feed','Goals','Routines','Experiments']) {
-        if (section !== 'Chat') await page.getByRole('navigation',{name:'Sections'}).getByRole('button',{name:section,exact:true}).click();
+        if (section !== 'Chat') await page.getByRole('navigation',{name:'Sections'}).getByRole('button',{name:section === 'Routines' ? 'Automations' : section,exact:true}).click();
         await page.waitForTimeout(350);
         await page.screenshot({path:join(process.env.KANO_NATIVE_SCREENSHOTS,'Web-'+section+'.png')});
       }
       await page.getByTitle('Settings',{exact:true}).click();
-      await page.getByRole('button',{name:'General & Account',exact:true}).click();
-      await page.getByText('Ways to sign in',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Account & Alerts',exact:true}).click();
+      await page.locator('.settings__body').waitFor();
       await page.screenshot({path:join(process.env.KANO_NATIVE_SCREENSHOTS,'Web-Settings.png')});
       await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
       await page.locator('.atile__main').first().click();
-      if (!await page.locator('#workspace').isVisible()) await page.locator('button[aria-controls="workspace"]').click();
-      await page.getByRole('tab',{name:'Activity',exact:true}).click();
-      await page.locator('.ov-label',{hasText:/^Routines$/}).waitFor();
+      if (!await page.locator('.wpanel').isVisible()) await page.locator('.chat-topbar__id').click();
+      await page.locator('.ov-label').first().waitFor();
       await page.waitForTimeout(250);
       await page.screenshot({path:join(process.env.KANO_NATIVE_SCREENSHOTS,'Web-Workspace.png')});
     } finally { await browser.close(); }

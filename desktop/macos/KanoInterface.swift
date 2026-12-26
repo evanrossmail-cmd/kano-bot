@@ -382,9 +382,12 @@ enum ConversationIntro {
 }
 
 struct ChatStarters: View {
+    static let general = ["What can you help me with?","What do you remember about me?","Start my LifeOS review.", "Check the weather for today."]
+    /// A specialist's own first questions.
+    var questions: [String]?
     let start: (String) -> Void
     var body: some View {
-        ForEach(["What can you help me with?","What do you remember about me?","Start my LifeOS review.", "Check the weather for today."],id:\.self) { text in
+        ForEach(questions?.isEmpty == false ? questions! : Self.general,id:\.self) { text in
             Button { start(text) } label: {
                 Text(text).padding(7).background(Color.floating).border(Color.primary.opacity(0.22)).contentShape(Rectangle())
             }.buttonStyle(.plain)

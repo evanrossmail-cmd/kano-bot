@@ -347,7 +347,7 @@ struct TranscriptView: View {
                                 Text(ConversationIntro.description(kind: chat.kind, name: agent.name))
                                     .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 400)
                                 if !chat.isGroup && agent.status == "ready" {
-                                    VStack { ChatStarters(start: start) }
+                                    VStack { ChatStarters(questions: agent.starters, start: start) }
                                 }
                             }.padding(.horizontal, 18).padding(.vertical, 12)
                                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)

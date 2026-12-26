@@ -480,6 +480,10 @@ export const getAntigravityMcpNoted = (chatId: string, agentId: string): boolean
   getSetting<boolean>(mcpNotedKey(chatId, agentId), false);
 export const setAntigravityMcpNoted = (chatId: string, agentId: string, noted: boolean) =>
   setSetting(mcpNotedKey(chatId, agentId), noted);
+/** The persona and handbooks an open conversation was last given, as a hash: it is told again when they change. */
+const personaKey = (chatId: string, agentId: string) => `agyPersona:${chatId}:${agentId}`;
+export const getAntigravityPersona = (chatId: string, agentId: string): string => getSetting<string>(personaKey(chatId, agentId), '');
+export const setAntigravityPersona = (chatId: string, agentId: string, hash: string) => setSetting(personaKey(chatId, agentId), hash);
 
 export interface AgyUsage {
   input_tokens?: number;

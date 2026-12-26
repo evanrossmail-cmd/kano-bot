@@ -172,6 +172,66 @@ try {
     return 'Scout created from the sidebar and replied on its first message';
   });
 
+  await check('specialists: a new agent takes the specialist\'s name, character, tools and first questions; an existing one can hold several, be changed and be cleared', async () => {
+    const agentNamed = async (name) => (await (await desk.request.get(`${k.base}/api/agents`)).json()).find((a) => a.name === name);
+    const starters = () => page.locator('.starter').allTextContents();
+    await page.getByRole('button', { name: 'New agent' }).first().click();
+    let dlg = page.getByRole('dialog');
+    const toggle = (name) => dlg.getByRole('checkbox', { name }).click();
+    const role = () => dlg.getByLabel('Role', { exact: true }).inputValue();
+    await toggle(/^Teacher/);
+    assert(await role() === 'Teacher', 'the role follows the specialist');
+    const drawn = (l) => l.locator('.avatar__base').getAttribute('d');
+    const orb = await drawn(dlg.locator('.avatar-picker__preview'));
+    await toggle(/^3D printing/);
+    assert(await role() === 'Teacher, 3D printing expert', 'a second specialist joins the first');
+    assert(await dlg.locator('.avatar-picker__preview .avatar').getAttribute('data-shape') === 'orb', 'the first one chosen keeps the look');
+    await dlg.getByText('Its look and suggested name come from Teacher').waitFor();
+    await shot(page, '04b-new-specialist');
+    await toggle(/^Teacher/);
+    await page.waitForTimeout(200);
+    assert(await dlg.locator('.avatar-picker__preview .avatar').getAttribute('data-shape') === 'gem' && await drawn(dlg.locator('.avatar-picker__preview')) !== orb, 'the large preview is redrawn in the new shape');
+    await dlg.getByText('3D printing agents run commands on the Mac running Kano').waitFor();
+    await toggle(/^3D printing/);
+    assert(await role() === '', 'nothing chosen leaves nothing of theirs behind');
+    await toggle(/^Teacher/);
+    await dlg.getByRole('button', { name: 'Create agent' }).click();
+    await page.locator('.pill__name', { hasText: 'Teacher' }).waitFor({ timeout: 60_000 });
+    if (await page.getByRole('dialog').count()) await page.keyboard.press('Escape');
+    const made = await agentNamed('Teacher');
+    assert(made.specialists.join() === 'teacher' && made.avatarShape === 'orb' && made.avatarColor === 'amber' && made.execTarget === 'remote', `made as a teacher (${made.specialists} ${made.avatarShape} ${made.avatarColor} ${made.execTarget})`);
+    assert((await starters()).join() === made.starters.join() && made.starters.length === 4, `its own first questions are offered (${(await starters()).join(' / ')})`);
+
+    await tile(page, 'Teacher').click({ button: 'right' });
+    await page.locator('.action-panel').getByRole('button', { name: 'Settings' }).click();
+    dlg = page.getByRole('dialog');
+    await dlg.getByRole('button', { name: 'Change', exact: true }).click();
+    await toggle(/^Video editor/);
+    await shot(page, '04c-specialist-settings');
+    await dlg.getByRole('button', { name: 'Set up without' }).click();
+    await dlg.getByText('Teacher is set up.').waitFor();
+    assert(await role() === 'Teacher, Video editor', 'the form shows the new role, so saving it cannot put the old one back');
+    const changed = await agentNamed('Teacher');
+    assert(changed.specialists.join() === 'teacher,video-editor' && changed.execTarget === 'remote' && changed.avatarShape === 'orb', 'both at once, without commands on this Mac, and it keeps its look');
+    assert(changed.starters.length === 4 && changed.starters[0] === made.starters[0] && !made.starters.includes(changed.starters[1]), 'first questions from both');
+    await shot(page, '04d-several-specialists');
+    await dlg.getByRole('button', { name: 'Change', exact: true }).click();
+    await dlg.getByRole('button', { name: 'Set up and allow Mac commands' }).click();
+    await dlg.getByText('Teacher is set up.').waitFor();
+    assert((await agentNamed('Teacher')).execTarget === 'local', 'commands on this Mac come only with the button that says so');
+    await dlg.getByRole('button', { name: 'Change', exact: true }).click();
+    await toggle(/^Teacher/);
+    await toggle(/^Video editor/);
+    await dlg.getByRole('button', { name: 'Remove Teacher and Video editor' }).click();
+    await dlg.getByText('Teacher no longer has a specialist setup.').waitFor();
+    assert((await agentNamed('Teacher')).specialists.length === 0, 'cleared, even though its role still names them');
+    await page.keyboard.press('Escape');
+    await desk.request.delete(`${k.base}/api/agents/${made.id}`, { headers: { origin: k.base } });
+    await tile(page, 'Teacher').waitFor({ state: 'detached' });
+    await pick(page, 'Scout');
+    return 'Teacher made from the gallery without typing a name; given Video editor as well, with and without commands on this Mac; cleared';
+  });
+
   await check('layout: the agent button and the Workspace button each open and close the workspace; the name stays at the top left', async () => {
     const id = page.locator('.chat-topbar__id');
     const atLeft = async () => { const p = await id.boundingBox(); const c = await centre(page).boundingBox(); return p.x - c.x; };
@@ -760,6 +820,27 @@ try {
     assert(errors.length === before, `page errors: ${errors.slice(before, before + 3).join(' | ')}`);
     return 'Connected apps, Usage, History and Computer fit a 390px screen without sideways scrolling; no page errors';
   });
+  await check('iPhone: the specialist gallery and the new-agent form take turns, and both fit the screen', async () => {
+    await m.goto(k.base); // out of Settings, back to the agent list
+    const add = m.getByRole('button', { name: 'New agent' }).first();
+    await add.waitFor();
+    await add.click();
+    const dlg = m.getByRole('dialog');
+    assert(!(await dlg.getByLabel('Name', { exact: true }).isVisible()), 'the gallery comes first');
+    await dlg.getByRole('checkbox', { name: /^Chef/ }).click();
+    await dlg.getByRole('checkbox', { name: /^Fitness coach/ }).click();
+    assert(!(await dlg.getByRole('button', { name: 'Create agent' }).isVisible()), 'one way forward at a time');
+    await shot(m, '46-iphone-specialist-gallery');
+    await dlg.getByRole('button', { name: 'Continue with 2 specialists' }).click();
+    await dlg.getByLabel('Name', { exact: true }).waitFor();
+    assert(await noSideScroll(m), 'nothing runs off the side');
+    await shot(m, '47-iphone-new-specialist');
+    await dlg.getByRole('button', { name: 'Change specialists' }).click();
+    assert(await dlg.getByRole('checkbox', { name: /^Chef/ }).getAttribute('aria-checked') === 'true', 'what was chosen is still chosen');
+    await dlg.getByRole('button', { name: 'Cancel' }).click();
+    return 'chose Chef and Fitness coach, saw the form, went back to the gallery, cancelled';
+  });
+
   await phone.close();
 } finally {
   await browser?.close().catch(() => {});

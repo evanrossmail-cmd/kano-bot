@@ -795,6 +795,8 @@ CREATE INDEX IF NOT EXISTS memory_activity_created ON memory_activity(created_at
 CREATE INDEX IF NOT EXISTS memory_activity_kind ON memory_activity(kind, created_at);
 `);
 
+// The specialists (presets.ts) an agent is set up as: preset ids with commas between, main one first; 'none' when the owner removed them; '' to go by its role.
+if (!(db.prepare('PRAGMA table_info(agents)').all() as { name: string }[]).some((c) => c.name === 'specialists')) db.exec("ALTER TABLE agents ADD COLUMN specialists TEXT NOT NULL DEFAULT ''");
 if (!(db.prepare('PRAGMA table_info(owner)').all() as { name: string }[]).some((c) => c.name === 'uid')) db.exec('ALTER TABLE owner ADD COLUMN uid TEXT');
 const factCols = new Set((db.prepare('PRAGMA table_info(facts)').all() as { name: string }[]).map((c) => c.name));
 if (!factCols.has('category')) db.exec("ALTER TABLE facts ADD COLUMN category TEXT NOT NULL DEFAULT 'fact'");

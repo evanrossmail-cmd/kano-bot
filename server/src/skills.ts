@@ -3,7 +3,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { hermes } from './hermes/cli.js';
 import { hermesClient, profileDir } from './hermes/client.js';
-import { readProfileConfig } from './hermes/profiles.js';
+import { readProfileConfig, refreshPrompts } from './hermes/profiles.js';
 import { hub } from './lib/hub.js';
 import type { Agent, SkillInfo } from './types.js';
 
@@ -67,6 +67,7 @@ export async function setSkillEnabled(agent: Agent, name: string, enabled: boole
   if (enabled) disabled.delete(name); else disabled.add(name);
   const r = await hermes(['config', 'set', 'skills.disabled', JSON.stringify([...disabled].sort())], { profile: agent.profile, timeoutMs: 30_000 });
   if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().slice(-300) || 'Hermes refused the change.');
+  await refreshPrompts(agent.profile); // open chats list the skills they started with
   hub.emit({ type: 'changed', what: 'skills', agentId: agent.id });
 }
 
@@ -79,6 +80,7 @@ export async function searchHub(agent: Agent, query: string): Promise<string> {
 export async function installSkill(agent: Agent, ref: string): Promise<{ ok: boolean; output: string }> {
   if (!/^[A-Za-z0-9._/@:-]{1,160}$/.test(ref)) return { ok: false, output: 'That does not look like a skill reference.' };
   const r = await hermes(['skills', 'install', ref, '--yes'], { profile: agent.profile, timeoutMs: 180_000 });
+  if (r.code === 0) await refreshPrompts(agent.profile);
   hub.emit({ type: 'changed', what: 'skills', agentId: agent.id });
   return { ok: r.code === 0, output: (r.stdout || r.stderr).replace(/\x1b\[[0-9;]*m/g, '').trim().slice(-3000) };
 }

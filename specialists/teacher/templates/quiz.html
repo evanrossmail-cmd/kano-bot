@@ -1,0 +1,65 @@
+<title>Quiz</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 15px/1.5 -apple-system, "Segoe UI", sans-serif; background: #141414; color: #ececec; padding: 16px; }
+  .top { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: #a8a8a8; margin-bottom: 12px; }
+  h1 { font-size: 19px; line-height: 1.4; font-weight: 600; margin: 0 0 14px; white-space: pre-line; }
+  button, input { font: inherit; color: inherit; border: 1px solid #3a3a3a; background: #1f1f1f; min-height: 44px; padding: 9px 13px; }
+  button { cursor: pointer; text-align: left; } button:hover:not(:disabled) { background: #2a2a2a; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #7fb2ff; outline-offset: 2px; }
+  #options { display: grid; gap: 8px; } #options button.right { border-color: #55b887; background: #17301f; } #options button.wrong { border-color: #e0776b; background: #371c19; }
+  #typed { display: flex; gap: 8px; } #typed input { flex: 1; min-width: 0; }
+  #why { margin-top: 14px; padding: 12px 14px; border-left: 3px solid #7fb2ff; background: #1c1c1c; white-space: pre-line; } #why b { display: block; }
+  #next { margin-top: 12px; background: #dfe9ff; color: #101010; border-color: #dfe9ff; } #next:hover { background: #fff; }
+  ul { padding-left: 18px; } li { margin: 0 0 10px; } li span { color: #a8a8a8; } [hidden] { display: none !important; }
+</style>
+<div class="top"><span id="title"></span><span id="count"></span></div>
+<main id="main"><h1 id="q" tabindex="-1"></h1><div id="options"></div>
+  <div id="typed" hidden><input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your answer"><button id="check" type="button">Check</button></div>
+  <div id="why" role="status" hidden></div><button id="next" type="button" hidden>Next</button></main>
+<section id="end" hidden><h1 id="score"></h1><ul id="missed"></ul><button id="retry" type="button">Retry the ones I missed</button> <button id="send" type="button" hidden>Send my results</button></section>
+<script>
+// Replace QUIZ only. Multiple choice: options + answer (the exact right option). Typed: accept (every spelling that counts).
+// why explains the right answer. note (optional) maps a wrong option to the misunderstanding behind it. Plain text only.
+const QUIZ = {
+  title: "Example quiz",
+  questions: [
+    { q: "Which is bigger, 3/8 or 2/5?", options: ["3/8", "2/5", "They are equal"], answer: "2/5", why: "Over 40, they are 15/40 and 16/40.", note: { "3/8": "8 is bigger than 5, but eighths are smaller pieces." } },
+    { q: "Solve 2x + 6 = 14", accept: ["4", "x=4"], why: "Take 6 from both sides: 2x = 8. Halve: x = 4." },
+  ],
+};
+const $ = (id) => document.getElementById(id), K = window.kano;
+const norm = (s) => String(s).toLowerCase().replace(/\s+/g, "").replace(/−/g, "-").replace(/,(?=\d{3})/g, "");
+let list = [], i = 0, right = 0, missed = [], first = null;
+function start(questions) { list = questions; i = right = 0; missed = []; $("end").hidden = true; $("main").hidden = false; ask(); }
+function ask() {
+  const x = list[i];
+  $("title").textContent = QUIZ.title; $("count").textContent = i + 1 + " of " + list.length; $("q").textContent = x.q;
+  $("options").replaceChildren(); $("why").hidden = $("next").hidden = true; $("typed").hidden = !x.accept; $("answer").value = ""; $("answer").disabled = false; $("check").disabled = false;
+  if (x.accept) $("answer").focus();
+  else for (const o of [...x.options].sort(() => Math.random() - 0.5)) { const b = document.createElement("button"); b.type = "button"; b.textContent = o; b.onclick = () => mark(o, b); $("options").append(b); }
+}
+function mark(given, button) {
+  const x = list[i], want = x.accept ? x.accept[0] : x.answer, ok = x.accept ? x.accept.some((a) => norm(a) === norm(given)) : given === x.answer;
+  if (ok) right++; else missed.push({ x, given });
+  for (const b of $("options").children) { b.disabled = true; if (b.textContent === x.answer) b.classList.add("right"); }
+  if (button && !ok) button.classList.add("wrong");
+  $("answer").disabled = true; $("check").disabled = true;
+  const head = document.createElement("b"); head.textContent = ok ? "Right" : x.accept ? "Not quite: " + want : "Not quite";
+  $("why").replaceChildren(head, [!ok && x.note && x.note[given], x.why].filter(Boolean).join("\n")); $("why").hidden = false;
+  $("next").textContent = i + 1 < list.length ? "Next" : "See how it went"; $("next").hidden = false; $("next").focus();
+}
+function finish() {
+  $("main").hidden = true; $("end").hidden = false; $("count").textContent = "";
+  if (!first) first = { score: right + " of " + list.length, missed: missed.map((m) => m.x.q + " (answered: " + m.given + ")") };
+  $("score").textContent = right + " of " + list.length + " right";
+  $("missed").replaceChildren(...missed.map((m) => { const li = document.createElement("li"), s = document.createElement("span"); s.textContent = " " + (m.x.accept ? m.x.accept[0] : m.x.answer) + ". " + (m.x.why || ""); li.append(m.x.q, document.createElement("br"), s); return li; }));
+  $("retry").hidden = !missed.length; $("send").hidden = !(K && K.pinned); $("retry").onclick = ((again) => () => start(again))(missed.map((m) => m.x));
+  if (K && K.pinned) K.state.set("last", { at: new Date().toISOString(), ...first }).catch(() => {});
+}
+const check = () => { if ($("answer").value.trim() && !$("answer").disabled) mark($("answer").value); };   // not a <form>: the artifact sandbox blocks those
+$("check").onclick = check; $("answer").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); check(); } };
+$("next").onclick = () => { i++; if (i < list.length) { ask(); if (!list[i].accept) $("q").focus(); } else finish(); };
+$("send").onclick = async () => { $("send").disabled = true; $("send").textContent = "Sending…"; try { await K.ask("Quiz results for " + QUIZ.title + ": " + first.score + ". Missed: " + (first.missed.join("; ") || "nothing") + ". What should I work on next?"); $("send").textContent = "Sent. See the chat"; } catch { $("send").disabled = false; $("send").textContent = "Allow messages for this app first"; } };
+start(QUIZ.questions);
+</script>

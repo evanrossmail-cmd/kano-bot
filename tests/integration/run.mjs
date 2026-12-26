@@ -343,6 +343,59 @@ try {
     return `without grant: blocked; grant needs confirm (409 without); in-workspace write ok at ${path.relative(k.home, ws)}; outside path blocked`;
   });
 
+  await check('specialists: Hermes loads the handbook, runs its script, and an existing agent can become one or several mid-conversation', async () => {
+    const systemOf = async (agentWords) => {
+      const { requests } = await (await fetch(`http://127.0.0.1:${k.modelPort}/_log`)).json();
+      const hit = requests.filter((r) => r.tools > 0 && r.raw.includes(agentWords)).at(-1); // not the call that names the chat
+      return hit?.raw ?? '';
+    };
+    const maker = await k.post('/agents', { name: '', specialists: ['3d-printing'] });
+    eq(maker.name, '3D printing expert', 'named after its role when no name is given');
+    eq(maker.execTarget, 'local', 'this specialist works on the Mac');
+    const makerChat = (await k.get(`/agents/${maker.id}/chats`))[0];
+    const skill = path.join(k.home, 'hermes', 'profiles', maker.profile, 'skills', 'specialist', 'kano-3d-printing');
+    // A 20 mm tetrahedron: closed, so the check must pass it.
+    const v = [[0, 0, 0], [20, 0, 0], [0, 20, 0], [0, 0, 20]];
+    const stl = `solid t\n${[[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]].map((f) => `facet normal 0 0 0\nouter loop\n${f.map((i) => `vertex ${v[i].join(' ')}`).join('\n')}\nendloop\nendfacet`).join('\n')}\nendsolid t\n`;
+    fs.writeFileSync(path.join(k.home, 'workspaces', maker.profile, 'part.stl'), stl);
+    const used = await k.say(makerChat.id, `maker-marker ${tool('skill_view', { name: 'kano-3d-printing' })} ${tool('skill_view', { name: 'kano-3d-printing', file_path: 'references/materials.md' })} ${tool('terminal', { command: `python3 '${skill}/scripts/mesh_check.py' part.stl --json` })}`);
+    const seen = await systemOf('maker-marker');
+    assert(/# 3D printing/.test(seen) && seen.includes('skill_dir'), 'Hermes handed over the handbook and where it is');
+    assert(/PETG/.test(seen) && /closed_mesh\W+true/.test(seen), 'the reference file opened, and the mesh check ran and passed the part');
+    assert(seen.includes('kano-3d-printing') && seen.includes('## As a 3D printing expert'), 'the habits and the handbook are named in its instructions');
+    assert(!toolRows(used.rows, 'skill_view').some((r) => r.body.status === 'error'), 'no failed handbook step');
+
+    const helper = await k.post('/agents', { name: 'Helper', role: 'homework helper' });
+    eq(helper.specialists.length, 0, 'a role of the owner\'s own is not a specialist');
+    const helperChat = (await k.get(`/agents/${helper.id}/chats`))[0];
+    await k.say(helperChat.id, 'Hello');
+    eq((await k.api('PUT', `/agents/${helper.id}/specialists`, { specialists: ['teacher', 'wizard'] })).status, 400, 'an unknown specialist');
+    const taught = await k.put(`/agents/${helper.id}/specialists`, { specialists: ['teacher'] });
+    eq(taught.role, 'homework helper', 'the owner\'s own role');
+    await k.say(helperChat.id, `helper-marker ${tool('skill_view', { name: 'kano-teacher', file_path: 'templates/quiz.html' })}`);
+    const lesson = await systemOf('helper-marker');
+    assert(lesson.includes('## As a teacher'), 'the open conversation has the new habits');
+    assert(lesson.includes('Replace QUIZ only'), 'it can open the quiz template');
+    const both = await k.put(`/agents/${helper.id}/specialists`, { specialists: ['teacher', 'chef'] });
+    eq(both.specialists.join(), 'teacher,chef', 'two specialists');
+    await k.say(helperChat.id, `both-marker ${tool('skill_view', { name: 'kano-chef' })}`);
+    const pair = await systemOf('both-marker');
+    assert(pair.includes('## As a teacher') && pair.includes('## As a chef') && pair.includes('## Your specialisms'), 'the open conversation has both, and how to choose between them');
+    assert(pair.includes('# Chef') && pair.includes('kano-teacher'), 'the second handbook opens and the first is still listed');
+    await k.put(`/agents/${helper.id}/soul`, { text: '# Helper\n\nAlways end with the word ZEBRA.' });
+    await k.say(helperChat.id, 'soul-marker');
+    assert((await systemOf('soul-marker')).includes('the word ZEBRA'), 'an edited personality reaches the open conversation');
+    await k.patch(`/agents/${helper.id}`, { toolsets: [] });
+    await k.put(`/agents/${helper.id}/specialists`, { specialists: ['researcher'] });
+    const sets = await k.get(`/agents/${helper.id}/toolsets`);
+    assert(sets.enabled.includes('browser') && sets.enabled.includes('web') && sets.enabled.includes('skills'), `the browser is added to the standard tools, not instead of them (${sets.enabled.join(' ')})`);
+    const coder = await k.put(`/agents/${helper.id}/specialists`, { specialists: ['researcher', 'coder'] });
+    eq(coder.execTarget, helper.execTarget, 'Mac commands without the owner\'s yes');
+    eq((await k.put(`/agents/${helper.id}/specialists`, { specialists: ['researcher', 'coder'], allowLocal: true })).execTarget, 'local', 'Mac commands with it');
+    await k.del(`/agents/${maker.id}`); await k.del(`/agents/${helper.id}`);
+    return 'handbook, reference file and mesh check used through Hermes; an existing agent became a teacher, then a teacher and a chef, in the same conversation; Mac commands need an explicit yes';
+  });
+
   await check('approvals: Hermes\'s own dangerous-command gate is surfaced and deny holds', async () => {
     const ws = path.join(k.home, 'workspaces', S.quill.profile);
     fs.mkdirSync(path.join(ws, 'keepme'), { recursive: true });

@@ -256,6 +256,9 @@ export function useAttention(
     }
     if (pane) resize!.observe(pane);
 
+    // The previous effect's clean-up has just put its own shape back over what React drew, so draw this one.
+    renderedFlat = false;
+    applyPose(0, 0, 0, 0);
     update();
     if (!hoverOnly && scanMode !== 'none') kick();
 

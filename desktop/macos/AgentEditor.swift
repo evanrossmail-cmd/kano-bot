@@ -31,6 +31,9 @@ struct AgentEditor:View {
     @State private var busy = false
     @State private var loadedSoul = false
     @State private var loadedSkills = false
+    @State private var presets:[AgentPreset] = []
+    @State private var specialists:[String]
+    @State private var choosingSpecialists = false
     init(agent:Agent,initial:String = "Identity") {
         let mapped: String
         switch initial.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
@@ -43,7 +46,7 @@ struct AgentEditor:View {
         default: mapped = initial
         }
         _tab = State(initialValue: mapped)
-        self.agent = agent; _speed = State(initialValue:agent.voiceSpeed)
+        self.agent = agent; _specialists = State(initialValue:agent.specialists ?? []); _speed = State(initialValue:agent.voiceSpeed)
         let fields = ["name":agent.name,"role":agent.role,"description":agent.description,"avatarShape":agent.avatarShape,"avatarColor":agent.avatarColor,"provider":agent.provider,"model":agent.model,"execTarget":agent.execTarget,"effort":agent.effort,"voice":agent.voice,"voiceLanguage":agent.voiceLanguage]
         _fields = State(initialValue:fields); _original = State(initialValue:fields)
     }
@@ -149,6 +152,49 @@ struct AgentEditor:View {
             } }
         }
     }
+    var specialistRow:some View {
+        let current = presets.chosen(specialists)
+        return VStack(alignment:.leading,spacing:8) {
+            Text("Specialists").font(.system(size:13,weight:.medium))
+            // One sits beside its name. Several get a line of their own, so the names keep their width on a phone.
+            if current.count > 1 {
+                HStack(spacing:4) { ForEach(current.prefix(7)) { SpecialistPortrait(shape:$0.avatarShape,colour:$0.avatarColor) } }
+            }
+            HStack(spacing:12) {
+                if current.count < 2 { SpecialistPortrait(shape:current.first?.avatarShape,colour:current.first?.avatarColor) }
+                VStack(alignment:.leading,spacing:2) {
+                    Text(current.isEmpty ? "None yet" : current.names).font(.system(size:13,weight:.semibold)).fixedSize(horizontal:false,vertical:true)
+                    Text(current.count > 1 ? agent.name + " works out which one each message needs." : current.first?.summary ?? "Expert knowledge, working habits and the right tools for one or more kinds of work.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                Spacer(minLength:8)
+                Button(current.isEmpty ? "Choose" : "Change") { choosingSpecialists = true }.accessibilityLabel("Choose specialists").disabled(busy || soul != savedSoul)
+            }
+            if soul != savedSoul { Text("Save your changes under Personality first.").font(.caption).foregroundStyle(.secondary) }
+        }
+        .sheet(isPresented:$choosingSpecialists) {
+            #if os(iOS)
+            specialistChooser(compact:true)
+            #else
+            specialistChooser(compact:false)
+            #endif
+        }
+    }
+    func specialistChooser(compact:Bool) -> some View {
+        SpecialistChooser(name:agent.name,current:presets.chosen(specialists).map(\.id),hasMac:["local","host"].contains(original["execTarget"] ?? ""),presets:presets,compact:compact) { ids, allowMac in
+            var body:[String:Any] = ["specialists":ids]
+            if allowMac { body["allowLocal"] = true }
+            let next:Agent = try await model.request(path + "/specialists",body,method:"PUT")
+            specialists = next.specialists ?? []
+            // Show what it filled in, without touching anything edited here and not saved yet.
+            for (key,value) in ["role":next.role,"description":next.description,"effort":next.effort,"execTarget":next.execTarget] {
+                if fields[key] == original[key] { fields[key] = value }
+                original[key] = value
+            }
+            loadedSoul = false; loadedSkills = false
+            await model.syncWorkspace()
+        }
+    }
     func picker(_ title:String,_ key:String,_ choices:[String]) -> some View {
         SquareChoices(label:title,selection:binding(key),options:choices.map { ($0,$0) })
     }
@@ -169,6 +215,8 @@ struct AgentEditor:View {
                 switch tab {
                 case "Identity":
                     LabelledField(label:"Name",text:binding("name")); LabelledField(label:"Role",text:binding("role")); LabelledField(label:"Description",text:binding("description"),axis:.vertical)
+                    // A server older than the gallery sends no groups, and cannot set up an agent that exists.
+                    if presets.first?.group != nil { specialistRow }
                     #if os(iOS)
                     CharacterPicker(shape:binding("avatarShape"),colour:binding("avatarColor"),compact:true)
                     #else
@@ -304,6 +352,7 @@ struct AgentEditor:View {
         .task(id:tab) {
             do {
                 switch tab {
+                case "Identity" where presets.isEmpty: presets = (try? await model.request("agent-presets")) ?? []
                 case "Personality" where !loadedSoul: let data:Value = try await model.request(path + "/soul"); soul = data.string("text"); savedSoul = soul; loadedSoul = true
                 case "Model": try await loadModels()
                 case "Voice": voices = try await model.request("voice/options")

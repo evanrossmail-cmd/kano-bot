@@ -72,10 +72,12 @@ struct LabelledField:View {
     let label:String
     @Binding var text:String
     var axis:Axis = .horizontal
+    /// Shown while the field is empty: what is used if nothing is typed.
+    var prompt = ""
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
             Text(label).font(.system(size:13,weight:.medium)).accessibilityHidden(true)
-            TextField("",text:$text,axis:axis).accessibilityLabel(label)
+            TextField("",text:$text,prompt:Text(prompt).foregroundStyle(Color.primary.opacity(0.45)),axis:axis).accessibilityLabel(label)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
 }

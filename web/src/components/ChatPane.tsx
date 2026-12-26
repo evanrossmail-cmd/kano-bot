@@ -345,7 +345,7 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
                     : `A separate conversation with the same ${agent.name}. Nothing said here appears in Main.`}
                 </div>
                 {(chat.kind === 'main' || chat.kind === 'chat') && agent.status === 'ready' && (
-                  <div className="starters">{STARTERS.map((s) => <button key={s} type="button" className="starter" onClick={() => { useStore.getState().setDraft(chat.id, s); composerFocus.current?.(); }}>{s}</button>)}</div>
+                  <div className="starters">{(agent.starters?.length ? agent.starters : STARTERS).map((s) => <button key={s} type="button" className="starter" onClick={() => { useStore.getState().setDraft(chat.id, s); composerFocus.current?.(); }}>{s}</button>)}</div>
                 )}
               </div>
             )}

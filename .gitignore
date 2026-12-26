@@ -13,3 +13,4 @@ docs/screenshots/
 *.webm
 tests/out/
 .unslop-anything/
+__pycache__/

@@ -232,12 +232,12 @@ test('the context drawer shows instructions and facts, and saves with a conflict
   const snap = await ctxMod.agentContext(agent);
   assert.equal(snap.instructions.text, 'You are Ada.\n');
   assert.equal(snap.draft, null);
-  const saved = ctxMod.saveInstructions(agent, 'You are Ada, a careful researcher.', { baseHash: snap.instructions.hash });
+  const saved = await ctxMod.saveInstructions(agent, 'You are Ada, a careful researcher.', { baseHash: snap.instructions.hash });
   assert.equal(saved.ok, true);
-  const stale = ctxMod.saveInstructions(agent, 'Overwrite', { baseHash: snap.instructions.hash });
+  const stale = await ctxMod.saveInstructions(agent, 'Overwrite', { baseHash: snap.instructions.hash });
   assert.equal(stale.status, 409);
-  assert.equal(ctxMod.saveInstructions(agent, '   ').ok, false);
-  assert.match(ctxMod.saveInstructions(agent, 'key sk-ant-api03-' + 'a'.repeat(90)).error ?? '', /secret/);
+  assert.equal((await ctxMod.saveInstructions(agent, '   ')).ok, false);
+  assert.match((await ctxMod.saveInstructions(agent, 'key sk-ant-api03-' + 'a'.repeat(90))).error ?? '', /secret/);
 });
 
 test('a drafted proposal is a card only the owner can apply, and a newer one replaces it', async () => {
@@ -250,8 +250,8 @@ test('a drafted proposal is a card only the owner can apply, and a newer one rep
   const snap = await ctxMod.agentContext(agent);
   assert.equal(snap.draft.body.summary, 'v2');
   assert.equal(agentsMod.agentSoul.read(agent).includes('Second version'), false, 'proposing never changes the instructions');
-  assert.equal(ctxMod.applyDraft(chat.id, drafts[0].seq).status, 409);
-  assert.equal(ctxMod.applyDraft(chat.id, drafts[1].seq, 'You are Ada. Edited by the owner.').ok, true);
+  assert.equal((await ctxMod.applyDraft(chat.id, drafts[0].seq)).status, 409);
+  assert.equal((await ctxMod.applyDraft(chat.id, drafts[1].seq, 'You are Ada. Edited by the owner.')).ok, true);
   assert.equal(agentsMod.agentSoul.read(agent).trim(), 'You are Ada. Edited by the owner.');
   assert.equal(chatsMod.getRow(chat.id, drafts[1].seq).body.status, 'applied');
 });

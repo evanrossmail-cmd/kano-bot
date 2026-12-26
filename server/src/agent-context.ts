@@ -65,14 +65,14 @@ export async function agentContext(agent: Agent): Promise<AgentContextSnapshot> 
 }
 
 /** The owner saved the instructions from the drawer (optionally from an edited draft). */
-export function saveInstructions(agent: Agent, text: string, opts: { baseHash?: string; draft?: { chatId: string; seq: number } } = {}): { ok: true; hash: string } | { ok: false; error: string; status: 400 | 409 } {
+export async function saveInstructions(agent: Agent, text: string, opts: { baseHash?: string; draft?: { chatId: string; seq: number } } = {}): Promise<{ ok: true; hash: string } | { ok: false; error: string; status: 400 | 409 }> {
   const next = text.replace(/\r\n/g, '\n');
   if (!next.trim()) return { ok: false, error: 'The instructions cannot be empty.', status: 400 };
   if (next.length > INSTRUCTIONS_LIMIT) return { ok: false, error: `Instructions can be at most ${INSTRUCTIONS_LIMIT.toLocaleString('en-GB')} characters.`, status: 400 };
   if (containsSecret(next)) return { ok: false, error: 'This looks like it contains a secret or credential. Keep those in Settings → Secrets.', status: 400 };
   const before = agentSoul.read(agent);
   if (opts.baseHash && opts.baseHash !== sha256(before)) return { ok: false, error: 'The instructions changed since you opened them. Reload to see the current version before saving.', status: 409 };
-  agentSoul.write(agent, next);
+  await agentSoul.write(agent, next);
   recordChange({ actor: OWNER, targetType: 'agent', targetId: agent.id, targetLabel: `${agent.name}'s instructions`, action: 'update', reason: opts.draft ? 'Applied drafted instructions' : 'Edited instructions', before: before.slice(0, 20_000), after: next.slice(0, 20_000), restorable: false });
   if (opts.draft) settleDraft(opts.draft.chatId, opts.draft.seq, 'applied');
   changed(agent.id);
@@ -89,7 +89,7 @@ function draftAt(chatId: string, seq: number): DraftCard | null {
 }
 
 /** Applies a drafted proposal as written (from its card), or as the owner edited it. */
-export function applyDraft(chatId: string, seq: number, edited?: string): { ok: true; hash: string } | { ok: false; error: string; status: 400 | 404 | 409 } {
+export async function applyDraft(chatId: string, seq: number, edited?: string): Promise<{ ok: true; hash: string } | { ok: false; error: string; status: 400 | 404 | 409 }> {
   const card = draftAt(chatId, seq);
   if (!card) return { ok: false, error: 'not a drafted proposal', status: 404 };
   if (card.status !== 'pending') return { ok: false, error: `already ${card.status}`, status: 409 };

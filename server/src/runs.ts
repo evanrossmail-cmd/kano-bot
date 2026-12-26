@@ -6,10 +6,12 @@ import {
   finalAgyAnswer,
   getAntigravityConversationId,
   getAntigravityMcpNoted,
+  getAntigravityPersona,
   normalizeAgyToolName,
   runAntigravityTurn,
   setAntigravityConversationId,
   setAntigravityMcpNoted,
+  setAntigravityPersona,
   syncAntigravityMcpConfig,
 } from './antigravity.js';
 import { appendRow, emitChat, getChat, getLive, getRow, sessionIdFor, setLive, updateRow } from './chats.js';
@@ -19,8 +21,9 @@ import { devicesPromptParts, devicesPromptSummary } from './devices.js';
 import { HermesError, hermesClient, isTerminalEvent, runFailureText, type HermesRuntime, type HermesSession, type HermesUsage, type RunEvent } from './hermes/client.js';
 import { profileSettled } from './hermes/gateway.js';
 import { readSoul, workspaceDir } from './hermes/profiles.js';
+import { handbookText } from './specialists.js';
 import { hub } from './lib/hub.js';
-import { newId } from './lib/ids.js';
+import { newId, sha256 } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { isQuotaOrRateLimitError, pickFallbackFor, shouldTryFallbackModel } from './model-providers.js';
 import { mcpSkillsIndexFor } from './mcp-client.js';
@@ -490,17 +493,22 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
     : '';
 
   const promptParts: string[] = [];
+  const soul = readSoul(agent.profile).trim();
+  const persona = [soul ? `Persona:\n${soul}` : '', handbookText(agent)].filter(Boolean).join('\n\n');
+  const personaHash = sha256(persona);
   if (!existingConvId) {
-    const soul = readSoul(agent.profile).trim();
     const { instructions: kanoInstructions } = instructionsFor(agent, chat, run, '', false);
     const contextHeader = [
       kanoInstructions,
       mcpGuidance,
-      soul ? `\nPersona:\n${soul}` : '',
+      persona,
     ].filter(Boolean).join('\n\n');
     promptParts.push(`<kano_context>\n${contextHeader}\n</kano_context>`);
   } else if (mcpServerName && !mcpAlreadyNoted) {
     promptParts.push(`<kano_tools_update>\n${mcpGuidance}\n</kano_tools_update>`);
+  }
+  if (existingConvId && persona && getAntigravityPersona(chat.id, agent.id) !== personaHash) {
+    promptParts.push(`<kano_persona_update>\nThis is your persona now, with your handbooks. It replaces what you were given earlier in this conversation.\n\n${persona}\n</kano_persona_update>`);
   }
   if (run.instructions) promptParts.push(`<kano_instructions>\n${run.instructions}\n</kano_instructions>`);
   if (memoryBlock) promptParts.push(memoryBlock);
@@ -602,6 +610,7 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
     if (!routine && res.conversationId) {
       setAntigravityConversationId(chat.id, agent.id, res.conversationId);
       if (mcpServerName && !mcpAlreadyNoted) setAntigravityMcpNoted(chat.id, agent.id, true);
+      if (personaHash !== getAntigravityPersona(chat.id, agent.id)) setAntigravityPersona(chat.id, agent.id, personaHash);
     }
     const usage: HermesUsage | undefined = res.usage ? {
       input_tokens: res.usage.input_tokens,

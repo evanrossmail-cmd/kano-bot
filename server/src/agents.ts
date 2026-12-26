@@ -7,10 +7,11 @@ import { newId, safeEqual, sha256 } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { evictHermesClient } from './hermes/client.js';
 import { profileChanged } from './hermes/gateway.js';
-import { defaultSoul, deleteProfile, presetSoulSection, profileNameFor, syncProfile, touchProfileEnv, writeSoul, readSoul } from './hermes/profiles.js';
+import { defaultSoul, deleteProfile, profileNameFor, refreshPrompts, soulIntro, syncProfile, touchProfileEnv, writeSoul, readSoul } from './hermes/profiles.js';
 import { effectiveOrchestrator } from './orchestrator.js';
 import { effectiveAutonomy } from './policy.js';
-import { presetById, presetForRole } from './presets.js';
+import { AGENT_PRESETS, combinedDescription, combinedRole, combinedStarters, presetForRole, presetsByIds } from './presets.js';
+import { forgetSpecialists, presetsOf, syncSpecialists } from './specialists.js';
 import { AGENT_COLORS, AVATAR_SHAPES, type Agent, type AgentColor, type AvatarShape, type Chat, type Effort, type ExecTarget } from './types.js';
 
 /** Hermes toolsets a new agent starts with. Nothing here can touch this Mac's files or shell. */
@@ -27,6 +28,12 @@ type SecretEnvProvider = (profile: string) => string[];
 let secretEnvFor: SecretEnvProvider = () => [];
 export const setSecretEnvProvider = (fn: SecretEnvProvider) => { secretEnvFor = fn; };
 
+const specialistFields = (r: any): Pick<Agent, 'specialists' | 'starters'> => {
+  const presets = presetsOf(r);
+  const starters = combinedStarters(presets);
+  return { specialists: presets.map((p) => p.id), ...(starters.length ? { starters } : {}) };
+};
+
 function toAgentWithChats(r: any, chats: Chat[]): Agent {
   const latest = chats.slice().sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0];
   return {
@@ -42,6 +49,7 @@ function toAgentWithChats(r: any, chats: Chat[]): Agent {
     createdAt: r.created_at,
     autonomyMode: effectiveAutonomy(r.id).mode,
     orchestratorEnabled: effectiveOrchestrator(r.id).enabled,
+    ...specialistFields(r),
   };
 }
 
@@ -60,6 +68,7 @@ function toAgentCore(r: any): Agent {
     createdAt: r.created_at,
     autonomyMode: effectiveAutonomy(r.id).mode,
     orchestratorEnabled: effectiveOrchestrator(r.id).enabled,
+    ...specialistFields(r),
   };
 }
 
@@ -125,24 +134,17 @@ function effectiveToolsets(r: any): string[] {
   return [...set];
 }
 
-/**
- * An agent made before presets existed, or whose role was later set to a preset's (such as Bob, "Coder"), gets that
- * preset's working habits appended to its SOUL.md once. Recorded per agent and preset, so a section the owner deletes
- * stays deleted.
- */
-function addPresetHabits(r: any) {
-  const preset = presetForRole(r.role);
-  if (!preset?.habits.length || getSetting<string>(`presetHabits:${r.id}`, '') === preset.id) return;
-  const soul = readSoul(r.profile);
-  const section = presetSoulSection(r.role);
-  if (soul && section.length && !soul.includes(section[1])) writeSoul(r.profile, `${soul.trimEnd()}\n${section.join('\n')}\n`);
-  setSetting(`presetHabits:${r.id}`, preset.id);
-}
+const ownerName = (): string => (db.prepare('SELECT name FROM owner WHERE id=1').get() as any)?.name ?? 'the owner';
 
 /** Bring the Hermes profile in line with the agent row. Safe to call repeatedly. */
-export async function provisionAgent(id: string): Promise<Agent> {
+export async function provisionAgent(id: string, opts: { restoreSpecialists?: boolean } = {}): Promise<Agent> {
   const r = getAgentRow(id);
   if (!r) throw new Error('agent not found');
+  // An agent matched by its role ("Coder") keeps that specialist from now on, even if the role is reworded later.
+  if (!r.specialists && presetForRole(r.role)) {
+    r.specialists = presetForRole(r.role)!.id;
+    db.prepare('UPDATE agents SET specialists=? WHERE id=?').run(r.specialists, id);
+  }
   try {
     const agent = toAgent(r);
     const res = await syncProfile(
@@ -161,13 +163,9 @@ export async function provisionAgent(id: string): Promise<Agent> {
       touchProfileEnv(r.profile);
       void profileChanged(r.profile);
     }
-    if (res.created) {
-      const owner = db.prepare('SELECT name FROM owner WHERE id=1').get() as any;
-      writeSoul(r.profile, defaultSoul(r.name, r.role, r.description, owner?.name ?? 'the owner'));
-      setSetting(`presetHabits:${r.id}`, presetForRole(r.role)?.id ?? '');
-    } else {
-      addPresetHabits(r);
-    }
+    if (res.created) writeSoul(r.profile, defaultSoul(r.name, r.role, r.description, ownerName(), presetsOf(r)));
+    const taught = syncSpecialists(r, { restore: res.created || opts.restoreSpecialists });
+    if ((taught || opts.restoreSpecialists) && !res.created) await refreshPrompts(r.profile);
     const status = r.model ? 'ready' : 'needs_model';
     const detail = r.model ? null : 'Choose a provider and model for this agent.';
     db.prepare('UPDATE agents SET bridge_token_hash=?, status=?, status_detail=?, updated_at=? WHERE id=?').run(res.bridgeTokenHash, status, detail, now(), id);
@@ -182,31 +180,34 @@ export async function provisionAgent(id: string): Promise<Agent> {
 export interface AgentInput {
   name: string; role?: string; description?: string; avatarShape?: string; avatarColor?: string;
   provider?: string; model?: string; effort?: string; isMain?: boolean; pinned?: boolean; execTarget?: ExecTarget;
-  /** A preset id from presets.ts: fills role, description, effort, execution scope and toolsets that were not given. */
-  preset?: string;
+  /** Preset ids from presets.ts, main one first: they fill the role, description, effort, execution scope and toolsets that were not given. */
+  specialists?: string[];
 }
 
 export async function createAgent(input: AgentInput): Promise<Agent> {
   const id = newId('agt');
-  const name = input.name.trim().slice(0, 40) || 'New agent';
+  const presets = presetsByIds(input.specialists);
+  const main = presets[0];
+  const name = input.name.trim().slice(0, 40) || main?.role.slice(0, 40) || 'New agent';
   const profile = profileNameFor(name, (p) => !!db.prepare('SELECT 1 FROM agents WHERE profile=?').get(p));
-  const shape = AVATAR_SHAPES.includes(input.avatarShape as AvatarShape) ? input.avatarShape : hashPick(id, AVATAR_SHAPES);
-  const color = AGENT_COLORS.includes(input.avatarColor as AgentColor) ? input.avatarColor : hashPick(id, AGENT_COLORS.filter((c) => c !== 'ink'));
   const hasMain = !!db.prepare('SELECT 1 FROM agents WHERE is_main=1').get();
   const template = db.prepare('SELECT provider, model, effort FROM agents WHERE is_main=1').get() as any;
   const count = (db.prepare('SELECT COUNT(*) n FROM agents').get() as any).n;
-  const preset = presetById(input.preset);
-  const role = input.role?.trim() || preset?.role || '';
-  const description = input.description?.trim() || preset?.description || '';
-  const toolsets = [...new Set([...BASE_TOOLSETS, ...(preset?.extraToolsets ?? [])])];
+  const shape = AVATAR_SHAPES.includes(input.avatarShape as AvatarShape) ? input.avatarShape : main?.avatarShape ?? hashPick(id, AVATAR_SHAPES);
+  const color = AGENT_COLORS.includes(input.avatarColor as AgentColor) ? input.avatarColor : main?.avatarColor ?? hashPick(id, AGENT_COLORS.filter((c) => c !== 'ink'));
+  const role = input.role?.trim() || combinedRole(presets);
+  const description = input.description?.trim() || combinedDescription(presets);
+  const toolsets = [...new Set([...BASE_TOOLSETS, ...presets.flatMap((p) => p.extraToolsets)])];
+  const effort = input.effort ?? highestEffort(presets) ?? template?.effort ?? 'medium';
+  const execTarget = input.execTarget ?? (presets.some((p) => p.execTarget === 'local') ? 'local' : 'remote');
   db.prepare(
-    `INSERT INTO agents(id,profile,name,role,description,avatar_shape,avatar_color,is_main,pinned,sort,provider,model,effort,exec_target,toolsets,created_at,updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO agents(id,profile,name,role,description,avatar_shape,avatar_color,is_main,pinned,sort,provider,model,effort,exec_target,toolsets,specialists,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     id, profile, name, role.slice(0, 80), description.slice(0, 600), shape, color,
     input.isMain && !hasMain ? 1 : 0, input.pinned ? 1 : 0, count,
-    input.provider ?? template?.provider ?? '', input.model ?? template?.model ?? '', input.effort ?? preset?.effort ?? template?.effort ?? 'medium',
-    input.execTarget ?? preset?.execTarget ?? 'remote', JSON.stringify(toolsets), now(), now(),
+    input.provider ?? template?.provider ?? '', input.model ?? template?.model ?? '', effort,
+    execTarget, JSON.stringify(toolsets), presets.map((p) => p.id).join(','), now(), now(),
   );
   ensureMainChat(id);
   hub.emit({ type: 'roster' });
@@ -214,6 +215,8 @@ export async function createAgent(input: AgentInput): Promise<Agent> {
 }
 
 const EFFORTS: Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+const effortRank = (e: string) => EFFORTS.indexOf(e as Effort);
+const highestEffort = (list: { effort: string }[]): string | undefined => list.map((p) => p.effort).sort((a, b) => effortRank(b) - effortRank(a))[0];
 
 export async function updateAgent(id: string, p: Partial<AgentInput> & { voice?: string; voiceSpeed?: number; voiceLanguage?: string; toolsets?: string[]; sort?: number; activeChatId?: string; customBaseUrl?: string | null }): Promise<Agent | null> {
   const r = getAgentRow(id);
@@ -221,7 +224,10 @@ export async function updateAgent(id: string, p: Partial<AgentInput> & { voice?:
   const set = (col: string, v: unknown) => db.prepare(`UPDATE agents SET ${col}=?, updated_at=? WHERE id=?`).run(v as any, now(), id);
   let reprovision = false;
   if (p.name !== undefined) set('name', p.name.trim().slice(0, 40) || r.name);
-  if (p.role !== undefined) set('role', p.role.slice(0, 80));
+  if (p.role !== undefined) {
+    set('role', p.role.slice(0, 80));
+    if (!r.specialists && presetForRole(p.role)) reprovision = true; // now names a specialist: give it the handbook and habits
+  }
   if (p.description !== undefined) set('description', p.description.slice(0, 600));
   if (p.avatarShape !== undefined && AVATAR_SHAPES.includes(p.avatarShape as AvatarShape)) set('avatar_shape', p.avatarShape);
   if (p.avatarColor !== undefined && AGENT_COLORS.includes(p.avatarColor as AgentColor)) set('avatar_color', p.avatarColor);
@@ -240,6 +246,36 @@ export async function updateAgent(id: string, p: Partial<AgentInput> & { voice?:
   if (reprovision) return provisionAgent(id);
   emitAgent(id);
   return getAgent(id);
+}
+
+/** Empty, or nothing but specialists' own words. */
+const filledRole = (role: string) => !role.trim() || role.split(', ').every((r) => presetForRole(r));
+const filledDescription = (text: string) => !AGENT_PRESETS.reduce((rest, p) => rest.replace(p.description, ''), text).trim();
+
+/**
+ * Set an existing agent up as these specialists, main one first, in place of the ones it had; an empty list makes it a
+ * general agent. Its name, character, chats, memory and anything the owner wrote stay. It gains tools and effort but
+ * never loses any, and it gets commands on this Mac only when `allowLocal` says the owner agreed to that.
+ */
+export async function applySpecialists(id: string, ids: string[], opts: { allowLocal?: boolean } = {}): Promise<Agent | null> {
+  const r = getAgentRow(id);
+  if (!r) return null;
+  const next = presetsByIds(ids);
+  // Only words Kano filled in follow the specialists; the owner's own stay.
+  const role = next.length && filledRole(r.role) ? combinedRole(next) : r.role;
+  const description = next.length && filledDescription(r.description) ? combinedDescription(next) : r.description;
+  const stored: string[] = JSON.parse(r.toolsets || '[]');
+  const extra = next.flatMap((p) => p.extraToolsets);
+  // An empty list means the standard set, so extras are added to that.
+  const toolsets = extra.length ? [...new Set([...(stored.length ? stored : BASE_TOOLSETS), ...extra])] : stored;
+  const effort = highestEffort([...next, r]);
+  const execTarget = opts.allowLocal && next.some((p) => p.execTarget === 'local') && !['local', 'host'].includes(r.exec_target) ? 'local' : r.exec_target;
+  const soul = readSoul(r.profile);
+  const intro = soulIntro(r.name, r.role, r.description, ownerName());
+  if (soul.includes(intro)) writeSoul(r.profile, soul.replace(intro, () => soulIntro(r.name, role, description, ownerName())));
+  db.prepare('UPDATE agents SET specialists=?, role=?, description=?, toolsets=?, effort=?, exec_target=?, updated_at=? WHERE id=?')
+    .run(next.map((p) => p.id).join(',') || 'none', role, description, JSON.stringify(toolsets), effort, execTarget, now(), id);
+  return provisionAgent(id, { restoreSpecialists: true });
 }
 
 export async function deleteAgent(id: string): Promise<boolean> {
@@ -267,7 +303,7 @@ export async function deleteAgent(id: string): Promise<boolean> {
     db.prepare('DELETE FROM budgets WHERE agent_id=?').run(id);
     db.prepare('UPDATE goals SET agent_id=NULL WHERE agent_id=?').run(id);
     deleteSetting(`customBaseUrl:${id}`);
-    deleteSetting(`presetHabits:${id}`);
+    forgetSpecialists(id);
     deleteSetting(`memory.rendered:${id}`);
     db.prepare('DELETE FROM agents WHERE id=?').run(id);
   })();
@@ -285,7 +321,11 @@ export function setMainAgent(id: string) {
   hub.emit({ type: 'roster' });
 }
 
-export const agentSoul = { read: (a: Agent) => readSoul(a.profile), write: (a: Agent, text: string) => writeSoul(a.profile, text) };
+export const agentSoul = {
+  read: (a: Agent) => readSoul(a.profile),
+  /** Resolves once open chats will use the new text from their next message. */
+  write: async (a: Agent, text: string) => { writeSoul(a.profile, text); await refreshPrompts(a.profile); },
+};
 
 /** Re-sync every profile (boot, plugin update, secret or memory provider change). */
 export async function provisionAll(): Promise<void> {

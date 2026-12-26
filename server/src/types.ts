@@ -40,6 +40,10 @@ export interface Agent {
   createdAt: number;
   autonomyMode?: AutonomyMode;
   orchestratorEnabled?: boolean;
+  /** The specialists it is set up as (ids from presets.ts), main one first. */
+  specialists?: string[];
+  /** First questions for an empty chat. Absent for an agent without a specialist, which uses the general ones. */
+  starters?: string[];
 }
 
 export type ChatKind = 'main' | 'chat' | 'team' | 'routine' | 'experiment' | 'group';

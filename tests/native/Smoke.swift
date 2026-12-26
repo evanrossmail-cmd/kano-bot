@@ -490,6 +490,48 @@ import WebKit
         try await press("Account & Alerts",in:window)
         precondition(find(label:"Change passphrase",in:window) != nil && model.error.isEmpty)
         print("PASS native settings section navigation")
+        // Specialists: made from the gallery without typing a name, then changed in the editor of an agent that exists.
+        let presets:[AgentPreset] = try await model.request("agent-presets")
+        precondition(presets.count >= 20 && presets.allSatisfy { $0.group != nil && $0.goodAt?.count == 3 && $0.avatarShape != nil })
+        window.setContentSize(NSSize(width:920,height:680))
+        var newest:Agent?
+        let formHost = NSHostingView(rootView:NewNativeAgent(count:1) { newest = $0 }.environmentObject(model))
+        window.contentView = formHost
+        try await press("3D printing",in:window)
+        try await press("Teacher",in:window)
+        try capture(formHost,name:"New-agent-two-specialists")
+        try await press("3D printing",in:window)
+        try capture(formHost,name:"New-agent-Teacher")
+        try await press("Create agent",in:window)
+        for _ in 0..<100 { if newest != nil { break }; try await Task.sleep(for:.milliseconds(100)) }
+        guard let teacher = newest else { fatalError("The specialist was not created") }
+        precondition(teacher.name == "Teacher" && teacher.specialists == ["teacher"] && teacher.role == "Teacher" && teacher.avatarShape == "orb" && teacher.starters?.count == 4,"A specialist must bring its name, character and first questions")
+        let teacherChat = model.workspace!.chats[teacher.id]!.first { $0.kind == "main" }!
+        let startersHost = NSHostingView(rootView:ChatView(chat:teacherChat,compact:true,open:{ _ in }).environmentObject(model))
+        window.contentView = startersHost; try await Task.sleep(for:.milliseconds(700))
+        precondition(find(label:teacher.starters![0],in:window) != nil && find(label:ChatStarters.general[0],in:window) == nil,"An empty chat must offer the specialist's own questions")
+        try capture(startersHost,name:"Specialist-chat")
+        window.setContentSize(NSSize(width:780,height:680))
+        let editorHost = NSHostingView(rootView:AgentEditor(agent:teacher).environmentObject(model))
+        window.contentView = editorHost
+        try await press("Choose specialists",in:window)
+        guard let chooser = window.attachedSheet else { fatalError("Choosing specialists requires a sheet") }
+        try capture(editorHost,name:"Specialist-editor")
+        try await press("Video editor",in:chooser)
+        if let view = chooser.contentView { try capture(view,name:"Specialist-chooser") }
+        try await press("Set up without",in:chooser)
+        for _ in 0..<60 { if window.attachedSheet == nil { break }; try await Task.sleep(for:.milliseconds(100)) }
+        let changed = model.workspace!.agents.first { $0.id == teacher.id }!
+        precondition(window.attachedSheet == nil && changed.specialists == ["teacher","video-editor"] && changed.execTarget == "remote" && changed.role == "Teacher, Video editor" && changed.avatarShape == "orb","Set up without must not grant Mac commands")
+        precondition(changed.role == presets.chosen(["teacher","video-editor"]).role && changed.description == presets.chosen(["teacher","video-editor"]).purpose,"The form must fill in the same words as the server")
+        try await Task.sleep(for:.milliseconds(400)); try capture(editorHost,name:"Specialist-editor-several")
+        let everything:Agent = try await model.request("agents",["name":"","specialists":presets.map(\.id)])
+        precondition(everything.role == presets.role && everything.description == presets.purpose && everything.name == presets[0].role,"Both must cut long lists at the same place")
+        let _:Receipt = try await model.request("agents/" + everything.id,nil,method:"DELETE")
+        precondition(model.error.isEmpty,"Specialists raised an error: " + model.error)
+        let _:Receipt = try await model.request("agents/" + teacher.id,nil,method:"DELETE"); await model.connect()
+        window.setContentSize(NSSize(width:1120,height:760))
+        print("PASS native specialist gallery, first questions, and several specialists on an existing agent")
         let another:Chat = try await model.request("agents/" + owner.id + "/chats",["title":"Second pinned chat"])
         let _:Receipt = try await model.request("chats/" + another.id + "/pin",["action":"pin"]); await model.connect()
         try await model.reorderPin(SidebarPin.chat(another.id).token,onto:.chat(chat.id))

@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import {
-  agentSoul, createAgent, defaultModel, deleteAgent, getAgent, listAgents, listAgentsAndChats, mainAgent, provisionAgent, setMainAgent, updateAgent, agentToolsets, BASE_TOOLSETS, LOCAL_TOOLSETS, OPTIONAL_TOOLSETS,
+  agentSoul, applySpecialists, createAgent, defaultModel, deleteAgent, getAgent, listAgents, listAgentsAndChats, mainAgent, provisionAgent, setMainAgent, updateAgent, agentToolsets, BASE_TOOLSETS, LOCAL_TOOLSETS, OPTIONAL_TOOLSETS,
 } from '../agents.js';
 import { getAttachment, saveAttachment } from '../attachments.js';
 import { recoveryApi } from '../recovery.js';
@@ -15,6 +15,7 @@ import { registerConnectedClient, touchConnectedClient } from '../devices.js';
 import { addAllowedOrigin, beginGoogle, clearGoogleConfig, finishGoogle, googleSignInReady, googleStatus, removeAllowedOrigin, setGoogleConfig, unlinkGoogle } from '../identity.js';
 import { discardDraft, previewSend, saveDraft, sendDraft } from '../drafts.js';
 import { membersOf, sendMessage } from '../groups.js';
+import { OWNER, recordChange } from '../history.js';
 import { hermesClient } from '../hermes/client.js';
 import { hub } from '../lib/hub.js';
 import { sha256, safeEqual, token } from '../lib/ids.js';
@@ -34,7 +35,7 @@ import { executeSlashCommand, stopAllChatAutomations } from '../slash.js';
 import { terminalTarget } from '../terminal.js';
 import type { MessageBody, ServerEvent } from '../types.js';
 import { agentOf, bad, body, chatOf, fail, notFound, str, strList } from './util.js';
-import { AGENT_PRESETS } from '../presets.js';
+import { AGENT_PRESETS, presetsByIds } from '../presets.js';
 
 const bootId = token(6);
 
@@ -345,17 +346,35 @@ coreApi.get('/agents', (c) => c.json(listAgents()));
 
 coreApi.post('/agents', async (c) => {
   const b = await body(c);
-  if (!str(b.name).trim()) return bad(c, 'Give the agent a name.');
+  const specialists = presetsByIds(Array.isArray(b.specialists) ? b.specialists : [b.preset]).map((p) => p.id); // apps from before an agent could have several send one `preset`
+  if (!str(b.name).trim() && !specialists.length) return bad(c, 'Give the agent a name.');
   const agent = await createAgent({
     name: str(b.name, 40), role: str(b.role, 80), description: str(b.description, 600), avatarShape: str(b.avatarShape, 20), avatarColor: str(b.avatarColor, 20),
     provider: b.provider !== undefined ? str(b.provider, 60) : undefined, model: b.model !== undefined ? str(b.model, 120) : undefined, effort: b.effort !== undefined ? str(b.effort, 12) : undefined,
     pinned: !!b.pinned, execTarget: ['remote', 'local', 'host', 'none'].includes(b.execTarget) ? b.execTarget : undefined, isMain: !mainAgent(),
-    preset: b.preset !== undefined ? str(b.preset, 40) : undefined,
+    specialists,
   });
   return c.json(agent, 201);
 });
 
 coreApi.get('/agent-presets', (c) => c.json(AGENT_PRESETS));
+
+/** Set an agent up as these specialists, main one first, in place of the ones it had. `allowLocal` is the owner's yes to commands on this Mac. */
+coreApi.put('/agents/:id/specialists', async (c) => {
+  const a = agentOf(c);
+  if (!a) return notFound(c);
+  const b = await body(c);
+  const next = presetsByIds(b.specialists);
+  if (!Array.isArray(b.specialists) || next.length !== new Set(b.specialists).size) return bad(c, 'Choose specialists from the list.');
+  const agent = await applySpecialists(a.id, next.map((p) => p.id), { allowLocal: b.allowLocal === true });
+  if (!agent) return notFound(c);
+  recordChange({
+    actor: OWNER, targetType: 'agent', targetId: a.id, targetLabel: a.name, action: 'update', restorable: false,
+    reason: next.length ? `Set up as ${next.map((p) => p.role).join(', ')}${a.execTarget !== agent.execTarget ? ', with commands on the Mac running Kano' : ''}` : 'Removed its specialist setup',
+  });
+  hub.emit({ type: 'roster' });
+  return c.json(agent);
+});
 
 /** The order of agents in the sidebar, as a full list of ids. The main agent always stays first. */
 coreApi.put('/agents/order', async (c) => {
@@ -408,7 +427,7 @@ coreApi.put('/agents/:id/soul', async (c) => {
   if (!a) return notFound(c);
   const text = str((await body(c)).text, 20_000);
   if (!text.trim()) return bad(c, 'The personality file cannot be empty.');
-  agentSoul.write(a, text);
+  await agentSoul.write(a, text);
   return c.json({ text: agentSoul.read(a) });
 });
 

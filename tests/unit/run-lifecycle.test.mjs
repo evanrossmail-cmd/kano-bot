@@ -42,9 +42,12 @@ await new Promise((r) => gateway.listen(0, '127.0.0.1', r));
 const agy = path.join(tmp, 'agy');
 const agyScript = path.join(tmp, 'agy-script.json');
 const agyLog = path.join(tmp, 'agy.log');
+const agyPrompt = path.join(tmp, 'agy-prompt.txt');
 fs.writeFileSync(agy, `#!${process.execPath}
 const fs = require('fs');
 fs.appendFileSync(${JSON.stringify(agyLog)}, process.argv.slice(2, 4).join(' ') + '\\n');
+const prompt = process.argv.find((a) => a.startsWith('--print='));
+if (prompt) fs.writeFileSync(${JSON.stringify(agyPrompt)}, prompt);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   if (process.argv[2] === 'login') { await wait(80); console.log('Signed in as tester@example.com'); return; }
@@ -172,6 +175,25 @@ test('an Antigravity turn shows its answer after its tools, each tool once, with
   ]);
   const row = runs.getRunRow(run.id);
   assert.deepEqual([row.input_tokens, row.output_tokens, row.tool_calls], [40, 6, 1]);
+});
+
+test('an open Antigravity chat is told once when the persona or a handbook changes', async () => {
+  const soul = path.join(paths.hermesHome, 'profiles', 'gem', 'SOUL.md');
+  const chat = chats.createChat('gem', 'chat', 'Persona');
+  const turn = async () => {
+    agySays(begin, say('Hi.'), { event: 'result', result: { status: 'SUCCESS', response: 'Hi.' } });
+    const { run } = start('gem', { chat });
+    await until('the reply', () => runs.getRunRow(run.id).status === 'completed');
+    return fs.readFileSync(agyPrompt, 'utf8');
+  };
+  fs.writeFileSync(soul, 'Speak like a pirate.');
+  try {
+    assert.match(await turn(), /<kano_context>[\s\S]*Speak like a pirate\./);
+    assert.doesNotMatch(await turn(), /pirate/, 'the conversation already has it');
+    fs.writeFileSync(soul, 'Speak like a poet.');
+    assert.match(await turn(), /<kano_persona_update>[\s\S]*Speak like a poet\./);
+    assert.doesNotMatch(await turn(), /poet/);
+  } finally { fs.rmSync(soul); }
 });
 
 test('an Antigravity turn that fails part-way does not leave text that looks as if it is still being written', async () => {

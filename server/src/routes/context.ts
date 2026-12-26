@@ -25,7 +25,7 @@ contextApi.put('/agents/:id/context/instructions', async (c) => {
   if (!a) return notFound(c);
   const b = await body(c);
   const draft = b.draft && typeof b.draft === 'object' && typeof b.draft.chatId === 'string' && Number.isInteger(b.draft.seq) ? { chatId: str(b.draft.chatId, 60), seq: Number(b.draft.seq) } : undefined;
-  const r = draft ? applyDraft(draft.chatId, draft.seq, str(b.text, 40_000)) : saveInstructions(a, str(b.text, 40_000), { baseHash: str(b.baseHash, 80) || undefined });
+  const r = draft ? await applyDraft(draft.chatId, draft.seq, str(b.text, 40_000)) : await saveInstructions(a, str(b.text, 40_000), { baseHash: str(b.baseHash, 80) || undefined });
   return r.ok ? c.json(await agentContext(a)) : c.json({ error: r.error }, r.status);
 });
 
@@ -44,7 +44,7 @@ contextApi.post('/chats/:id/rows/:seq/instructions', async (c) => {
   if (!chat) return notFound(c);
   const b = await body(c);
   const seq = Number(c.req.param('seq'));
-  const r = b.action === 'apply' ? applyDraft(chat.id, seq, str(b.text, 40_000) || undefined) : b.action === 'discard' ? discardDraft(chat.id, seq) : { ok: false as const, error: 'unknown action', status: 400 as const };
+  const r = b.action === 'apply' ? await applyDraft(chat.id, seq, str(b.text, 40_000) || undefined) : b.action === 'discard' ? discardDraft(chat.id, seq) : { ok: false as const, error: 'unknown action', status: 400 as const };
   return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status);
 });
 

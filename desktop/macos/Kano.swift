@@ -15,6 +15,8 @@ struct Agent: Decodable, Identifiable, KanoAgentAppearance {
     let pinned, isMain: Bool
     let autonomyMode: String?
     let orchestratorEnabled: Bool?
+    let specialists: [String]?
+    let starters: [String]?
 }
 struct Chat: Decodable, Identifiable {
     let id, agentId, kind, title: String
@@ -672,7 +674,7 @@ struct ChatView: View {
         }
     }
     private var starters: some View {
-        ChatStarters { draft = $0; composing = true }
+        ChatStarters(questions: agent?.starters) { draft = $0; composing = true }
     }
     private var activeLiveEntry: Activity? {
         let here = model.live.filter { $0.chatId == chat.id }

@@ -240,20 +240,18 @@ struct WorkspaceView: View {
     @ViewBuilder private func contents(_ target: Panel) -> some View {
         switch target {
         case .agent:
-            ScrollView {
-                AgentForm(count: workspace.agents.count, compact: true) {
-                    guard let api = store.api else { return [] }
-                    return try await api.get("agent-presets")
-                } submit: { fields, pinned in
-                    do {
-                        let agent = try await store.createAgent(fields: fields, pinned: pinned)
-                        newID = store.workspace?.chats[agent.id]?.first(where: { $0.kind == "main" })?.id
-                        panel = nil
-                    } catch let error as ServerError where error.status == 401 {
-                        store.report(error)
-                    }
+            AgentForm(count: workspace.agents.count, compact: true) {
+                guard let api = store.api else { return [] }
+                return try await api.get("agent-presets")
+            } submit: { fields, specialists, pinned in
+                do {
+                    let agent = try await store.createAgent(fields: fields, specialists: specialists, pinned: pinned)
+                    newID = store.workspace?.chats[agent.id]?.first(where: { $0.kind == "main" })?.id
+                    panel = nil
+                } catch let error as ServerError where error.status == 401 {
+                    store.report(error)
                 }
-            }.scrollDismissesKeyboard(.interactively).background(Color.surface(0xF8F8F6, 0x141414).ignoresSafeArea())
+            }.background(Color.surface(0xF8F8F6, 0x141414).ignoresSafeArea())
         case .chat, .group:
             NewChatView(agents: workspace.agents, initial: newChatAgentID, group: target == .group) { id in
                 newID = id

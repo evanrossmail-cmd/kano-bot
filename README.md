@@ -26,6 +26,11 @@ the agents' computer, connected apps, schedules and usage.
 - **Persistent agents.** Each agent is its own Hermes profile with its own
   personality, model, skills, memory and scheduled jobs. Agents can ask each
   other for help, and you can put several in a group chat.
+- **Specialists.** Start an agent as a coder, teacher, 3D printing expert, video
+  editor, electronics and drones expert, chef or one of 20 in all, or set up an
+  agent you already have. One agent can be several at once. Each specialist comes
+  with a handbook it reads before that kind of work, working habits, the tools it
+  needs and its own character.
 - **Orchestration.** `/orchestrator` splits a task between a planner model and
   an executor model.
 - **Second Brain.** A vault of notes the agents read and write, rendered like

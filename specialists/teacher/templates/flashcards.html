@@ -1,0 +1,76 @@
+<title>Flashcards</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 15px/1.5 -apple-system, "Segoe UI", sans-serif; background: #141414; color: #ececec; padding: 16px; }
+  .top { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: #a8a8a8; }
+  .bar { height: 3px; background: #2b2b2b; margin: 8px 0 14px; } .bar i { display: block; height: 100%; width: 0; background: #7fb2ff; transition: width .2s; }
+  #card { width: 100%; min-height: 190px; padding: 22px; border: 1px solid #3a3a3a; background: #1c1c1c; color: inherit; font: inherit; cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; text-align: center; }
+  #card:focus-visible, .row button:focus-visible { outline: 2px solid #7fb2ff; outline-offset: 2px; }
+  #front { font-size: 21px; line-height: 1.35; white-space: pre-line; } #back { font-size: 17px; color: #bcd7ff; white-space: pre-line; } #hint { font-size: 13px; color: #a8a8a8; }
+  .row { display: flex; gap: 8px; margin-top: 12px; min-height: 44px; } .row button { flex: 1; min-height: 44px; border: 1px solid #3a3a3a; background: #232323; color: inherit; font: inherit; cursor: pointer; }
+  .row button:hover { background: #2d2d2d; } .row small { display: block; color: #a8a8a8; font-size: 11.5px; }
+  [hidden] { display: none !important; }
+</style>
+<div class="top"><span id="title"></span><span id="count" aria-live="polite"></span></div>
+<div class="bar"><i id="bar"></i></div>
+<button id="card" type="button"><span id="front"></span><span id="back" hidden></span><span id="hint"></span></button>
+<div class="row" id="grades" hidden>
+  <button type="button" data-g="0">Forgot<small>again now</small></button>
+  <button type="button" data-g="1">Hard<small id="w1"></small></button>
+  <button type="button" data-g="2">Got it<small id="w2"></small></button>
+</div>
+<div class="row" id="done" hidden><button type="button" id="again">Study everything again</button></div>
+<script>
+// Replace DECK only. Keep ids stable when you revise the deck, so progress is kept. Plain text; \n makes a new line.
+const DECK = {
+  title: "Example deck",
+  cards: [
+    { id: "c1", front: "What does mitosis produce?", back: "Two genetically identical daughter cells", hint: "Growth and repair" },
+    { id: "c2", front: "Area of a circle", back: "πr²" },
+  ],
+};
+const DAY = 864e5, GAP = [0, 1, 3, 7, 16, 35, 90];            // days until the next look, by how well it is known
+const $ = (id) => document.getElementById(id), K = window.kano;
+let progress = {}, queue = [], total = 0, shown = null;
+const at = (c) => progress[c.id] || { box: 0, due: 0 };
+const gap = (c, g) => (g === 2 ? Math.min(GAP.length - 1, at(c).box + 1) : Math.max(1, at(c).box - 1));
+const days = (n) => (n === 1 ? "tomorrow" : "in " + n + " days");
+const save = () => { if (K && K.pinned) K.state.set("progress", progress).catch(() => {}); };
+function start(all) {
+  queue = DECK.cards.filter((c) => all || at(c).due <= Date.now());
+  for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }
+  total = queue.length; next();
+}
+function next() {
+  shown = queue[0] || null;
+  $("back").hidden = true; $("grades").hidden = true; $("done").hidden = !!shown; $("card").disabled = !shown;
+  $("bar").style.width = (total ? (100 * (total - queue.length)) / total : 100) + "%";
+  if (shown) {
+    $("count").textContent = queue.length + " left"; $("front").textContent = shown.front; $("hint").textContent = "Say the answer, then tap to check";
+  } else {
+    const soon = Math.min(...DECK.cards.map((c) => at(c).due).filter((d) => d > Date.now()));
+    $("count").textContent = DECK.cards.length + " cards"; $("front").textContent = "Done for today";
+    $("hint").textContent = isFinite(soon) ? "Next cards " + days(Math.max(1, Math.round((soon - Date.now()) / DAY))) : "";
+  }
+}
+function flip() {
+  if (!shown || !$("back").hidden) return;
+  $("back").textContent = shown.back; $("back").hidden = false; $("hint").textContent = shown.hint || "";
+  $("w1").textContent = days(GAP[gap(shown, 1)]); $("w2").textContent = days(GAP[gap(shown, 2)]); $("grades").hidden = false;
+}
+function grade(g) {
+  if (!shown || $("back").hidden) return;
+  const c = queue.shift();
+  if (g === 0) { progress[c.id] = { box: 0, due: 0 }; queue.splice(Math.min(3, queue.length), 0, c); }
+  else { const box = gap(c, g); progress[c.id] = { box, due: new Date().setHours(4, 0, 0, 0) + GAP[box] * DAY }; }
+  save(); next();
+}
+$("card").onclick = flip; $("again").onclick = () => start(true);
+document.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => grade(+b.dataset.g)));
+addEventListener("keydown", (e) => { if (e.key >= "1" && e.key <= "3") grade(+e.key - 1); });
+(async () => {
+  $("title").textContent = DECK.title;
+  try { if (K && K.pinned) progress = (await K.state.get("progress")) || {}; } catch {}
+  start(false);
+})();
+</script>

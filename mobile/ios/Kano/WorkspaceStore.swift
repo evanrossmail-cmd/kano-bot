@@ -560,10 +560,11 @@ final class WorkspaceStore {
         } catch { if api === self.api { report(error) } }
     }
 
-    func createAgent(fields: [String: String], pinned: Bool) async throws -> Workspace.Agent {
+    func createAgent(fields: [String: String], specialists: [String] = [], pinned: Bool) async throws -> Workspace.Agent {
         guard let api else { throw URLError(.notConnectedToInternet) }
         var body = fields.mapValues(Value.string)
         body["pinned"] = .bool(pinned)
+        if !specialists.isEmpty { body["specialists"] = .array(specialists.map(Value.string)) }
         let data = try await api.post(["agents"], body)
         let agent = try JSONDecoder().decode(Workspace.Agent.self, from: data)
         guard api === self.api else { throw CancellationError() }

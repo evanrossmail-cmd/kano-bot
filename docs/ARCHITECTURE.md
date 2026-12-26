@@ -87,6 +87,37 @@ Hermes, and no second scheduler or memory store competing with it.
   other agent. Depth, requests per task, run time and concurrency are capped
   (Settings → Permissions → Limits) and loops are refused.
 
+### Specialists
+
+A specialist is a preset in `server/src/presets.ts` (role, tools, effort, habits,
+character, first questions) plus, for all but Assistant, a **handbook** in
+`specialists/<id>/`: a Hermes skill with its references, scripts and templates.
+`server/src/specialists.ts` puts both into an agent's profile. An agent can have any
+number of them; `agents.specialists` holds their ids, main one first:
+
+- The habits are a short "As a …" section in SOUL.md, so they are in every
+  conversation. The handbook is copied to `skills/specialist/kano-<id>/` and read
+  only when the work calls for it.
+- With several, a "Your specialisms" section tells the agent to follow only the
+  one a request needs. The role, purpose and first questions are combined
+  (`combinedRole` and friends in `presets.ts`; `AgentForm.swift` fills in the same
+  words). The first specialist gives a new agent its look and suggested name.
+- What Kano wrote is recorded. An update replaces a habit section or handbook only
+  while it is still exactly that; anything you or the agent changed or deleted
+  stays that way until you set the agent up again.
+- An agent that already exists keeps its name, look, chats, memory and wording. It
+  gains tools and never loses any. Commands on the Mac are given only by the button
+  that says so.
+- An open chat would otherwise keep the instructions it started with, so Kano asks
+  Hermes to rebuild them once (`hermes sessions refresh-prompts`), on each chat's
+  next message. The same goes for edits under Personality and for skills. An
+  Antigravity chat has no skills, so it gets the persona and handbooks as text when
+  it starts, and again when they change.
+
+To add one, add the preset and its folder, then run `npm test`: it checks the skill's
+name, that its description fits the 60 characters Hermes shows, and that every file and
+tool the handbook names exists. The web, Mac and iPhone pickers need no change.
+
 ## How Hermes is used, and how little it is changed
 
 Hermes is installed unmodified at one pinned commit (`scripts/hermes-pin.env`). The
