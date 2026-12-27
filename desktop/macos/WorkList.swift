@@ -121,6 +121,7 @@ struct WorkList: View {
                 }
             }
             if let error = item.lastError { Text(error).font(.caption).foregroundStyle(.red) }
+            RoutineCode(item: item) { runRequest("routines/\(item.id)/script?agentId=\(agent)", method: "DELETE") }.disabled(operating)
 
             if isPollingRoutine(item) {
                 HStack(spacing: 10) {
@@ -149,6 +150,11 @@ struct WorkList: View {
                     PanelAction("Edit schedule") { activeSheet = .editor(UUID(), item) }
                     PanelAction(item.continuity == true ? "Turn continuity off" : "Turn continuity on") {
                         runRequest("routines/\(item.id)?agentId=\(agent)", ["continuity": item.continuity != true], method: "PATCH")
+                    }
+                    if let codeMode = item.codeMode {
+                        PanelAction(codeMode ? "Turn Code Mode off" : "Turn Code Mode on") {
+                            runRequest("routines/\(item.id)?agentId=\(agent)", ["codeMode": !codeMode], method: "PATCH")
+                        }
                     }
                     PanelAction("Switch to event trigger") { activeSheet = .convert(item, agent) }
                     PanelAction.divider

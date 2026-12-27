@@ -11,6 +11,7 @@ import { diagnosticText } from './lib/diagnostic-text.js';
 import { hub } from './lib/hub.js';
 import { payloadHash } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { forgetRoutineScripts, routineCode } from './routine-scripts.js';
 import { archivedFailure, archivedOutcome, deliverRoutine } from './routine-output.js';
 import type { Agent, Chat, EventRoutine, Routine, RoutineRun } from './types.js';
 
@@ -64,6 +65,7 @@ const toRoutine = (agent: Agent, j: any): Routine => ({
   pausedReason: j.paused_reason || null,
   lastStatus: j.last_status ?? null, lastError: j.last_error || j.last_delivery_error || null, catchUp: typeof j.catch_up === 'boolean' ? j.catch_up : null,
   continuity: hasContinuity(j),
+  ...routineCode(agent.id, String(j.id), String(j.prompt ?? '')),
 });
 
 /** Only configuration changes invalidate an inspection. A tick can change
@@ -210,6 +212,7 @@ export async function runRoutineNow(agent: Agent, id: string) {
 export async function deleteRoutine(agent: Agent, id: string) {
   await hermesClient(agent.profile).deleteJob(id);
   db.prepare('UPDATE feed_topics SET routine_id=NULL WHERE routine_id=?').run(id);
+  forgetRoutineScripts(agent.id, id);
   changed(agent.id);
 }
 

@@ -36,6 +36,9 @@ the agents' computer, connected apps, schedules and usage.
   If one runs out it moves to the next. You choose Save money, Balanced or Best
   quality, and can fix a model for any agent or chat (`/auto` turns it on or
   off). Pay-per-use is off unless you allow it, with a daily limit.
+- **Code Mode.** An agent can do many tool calls in one script (`run_code`), and a
+  scheduled routine keeps the script that worked and reuses it. Scripts run in a
+  sandbox, and every call in one needs the same permission as usual.
 - **Second Brain.** A vault of notes the agents read and write, rendered like
   Obsidian. Memory refuses to store anything that looks like a credential.
 - **Approvals.** A permission hook inside Hermes pauses risky actions until you

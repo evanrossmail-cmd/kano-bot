@@ -30,7 +30,9 @@ struct Item: Decodable, Identifiable {
     let limits: Value?
     let checkCommand, baseBranch, baseCommit, mergeNote: String?
     let kind: String?
-    let saved, enabled, continuity: Bool?
+    let saved, enabled, continuity, codeMode: Bool?
+    let script: RoutineScript?
+    struct RoutineScript: Decodable { let code: String; let outdated: Bool; let runs: Int; let lastOk: Bool?; let lastError: String? }
     let nextRunAt: Double?
     let lastError: String?
     let execution: Value?

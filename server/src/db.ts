@@ -265,6 +265,12 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS routine_scripts (
+  agent_id TEXT NOT NULL, routine_id TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+  code TEXT, prompt_hash TEXT, saved_at INTEGER,
+  runs INTEGER NOT NULL DEFAULT 0, last_run_at INTEGER, last_ok INTEGER, last_error TEXT, last_calls INTEGER,
+  PRIMARY KEY (agent_id, routine_id)
+);
 CREATE TABLE IF NOT EXISTS routine_runs_seen (
   agent_id TEXT NOT NULL,
   job_id TEXT NOT NULL,

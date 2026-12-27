@@ -11,11 +11,14 @@ import { hermesClient } from '../hermes/client.js';
 import { workspaceDir } from '../hermes/profiles.js';
 import { recordChange, registerConflictCheck, registerRestorer, type Actor } from '../history.js';
 import { log } from '../lib/log.js';
-import { authorize, consumeApproval, decide, evaluatePolicy, pauseState, requestInteractiveApproval, type ToolPolicy } from '../policy.js';
+import { authorize, consumeApproval, decide } from '../policy.js';
 import { activeRunForAgent, activeRunForSession, noteToolActivity } from '../runs.js';
+import { routineCodeNote } from '../routine-scripts.js';
 import { collectTurnContext } from '../turn-context.js';
 import type { Agent } from '../types.js';
-import { allTools, getTool, type ToolCtx } from './registry.js';
+import { invokeTool, plainPolicy, policyOf } from './invoke.js';
+import { allTools, getTool, type ToolCtx, type ToolOutput } from './registry.js';
+import { continueScript } from './tools-code.js';
 import './tools-core.js';
 import './tools-computer.js';
 import './tools-secrets.js';
@@ -49,7 +52,7 @@ bridge.use('*', async (c, next) => {
   await next();
 });
 
-interface BridgeBody { profile?: string; session_id?: string; task_id?: string; tool_call_id?: string; tool?: string; args?: Record<string, unknown>; result?: string; duration_ms?: number }
+interface BridgeBody { profile?: string; session_id?: string; task_id?: string; tool_call_id?: string; tool?: string; args?: Record<string, unknown>; result?: string; duration_ms?: number; host?: boolean; routine_id?: string; script?: string; results?: Record<string, unknown> }
 
 function identify(c: any, body: BridgeBody): Agent | null {
   const auth = c.req.header('authorization') ?? '';
@@ -137,19 +140,13 @@ const insideWorkspace = (agent: Agent, p: string) => {
 const snapshots = new Map<string, { file: string; before: string | null }>();
 const readSmall = (file: string): string | null => { try { return fs.statSync(file).size <= 1_000_000 ? fs.readFileSync(file, 'utf8') : null; } catch { return null; } };
 
-const preview = (v: unknown) => { try { return JSON.stringify(v, null, 1).slice(0, 700); } catch { return ''; } };
-/** Tools with no special risk still carry a policy, so a standing "ask" rule binds its approval to the exact arguments. */
-const builtinPolicy = (tool: string, args: Record<string, unknown>): ToolPolicy => ({ risk: 'read', title: `Use ${tool}`, detail: preview(args), payload: args });
-async function policyOf(def: NonNullable<ReturnType<typeof getTool>>, data: any, ctx: ToolCtx): Promise<ToolPolicy> {
-  return def.policy ? await def.policy(data, ctx) : { risk: 'read', title: `Use ${def.name}`, detail: preview(data), payload: data };
-}
-
 /** The plugin's pre_llm_call hook: this turn's context (time, devices, recalled memory), added to the user message. */
 bridge.post('/turn-context', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as BridgeBody;
   const agent = identify(c, body);
   if (!agent) return c.json({ context: '' }, 200);
-  return c.json({ context: collectTurnContext(agent.profile, String(body.session_id ?? '')) });
+  const sessionId = String(body.session_id ?? '');
+  return c.json({ context: [collectTurnContext(agent.profile, sessionId), routineCodeNote(agent, String(body.routine_id ?? ''))].filter(Boolean).join('\n\n') });
 });
 
 bridge.post('/policy', async (c) => {
@@ -158,7 +155,7 @@ bridge.post('/policy', async (c) => {
   if (!agent) return c.json({ action: 'block', message: 'Kano Bot did not recognise this agent.' }, 200);
   const tool = String(body.tool ?? '');
   const args = body.args ?? {};
-  const ctx = await contextFor(agent, String(body.session_id ?? ''));
+  const ctx: ToolCtx = { ...await contextFor(agent, String(body.session_id ?? '')), routineId: body.routine_id || undefined };
   const liveChatId = ctx.isRoutine ? `cron:${agent.id}` : ctx.chat.id;
   const def = getTool(tool);
   if (!def) {
@@ -178,7 +175,7 @@ bridge.post('/policy', async (c) => {
     }
     // A Hermes built-in tool. Hermes's own dangerous-command approval still applies; a standing "ask" or "deny" rule adds to it,
     // and an approval is bound to these exact arguments.
-    const policy = builtinPolicy(tool, args);
+    const policy = plainPolicy(tool, args);
     if (agent.execTarget === 'host' && (LOCAL_ONLY.has(tool) || tool === 'computer_use')) {
       policy.risk = 'access';
       policy.title = `Use ${tool} on the host Mac`;
@@ -200,6 +197,16 @@ bridge.post('/policy', async (c) => {
   }
 });
 
+const toolReply = (out: ToolOutput) => ({ result: out.result, ...(out.text ? { text: out.text } : {}), ...(out.image ? { image: out.image } : {}), ...(out.hostCalls ? { host_calls: out.hostCalls } : {}) });
+
+/** What Hermes's own tools answered to a running script. Replies like /tool: the finished script, or more calls. */
+bridge.post('/script', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as BridgeBody;
+  const agent = identify(c, body);
+  if (!agent) return c.json({ error: 'Kano Bot did not recognise this agent.' });
+  return c.json(toolReply(await continueScript(agent, String(body.script ?? ''), body.results ?? {})));
+});
+
 bridge.post('/tool', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as BridgeBody;
   const agent = identify(c, body);
@@ -209,13 +216,13 @@ bridge.post('/tool', async (c) => {
   if (def.available && !def.available(agent)) return c.json({ error: `${def.name} is not available to this agent.` });
   const parsed = def.schema.safeParse(body.args ?? {});
   if (!parsed.success) return c.json({ error: `Invalid arguments for ${def.name}: ${parsed.error.issues.map((i: any) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}` });
-  const ctx = await contextFor(agent, String(body.session_id ?? ''));
+  const ctx: ToolCtx = { ...await contextFor(agent, String(body.session_id ?? '')), host: body.host === true, routineId: body.routine_id || undefined };
   try {
     // Second, independent check at execution time: a risky action needs a standing rule or an approval for THIS payload.
     const ok = authorize(agent, def.name, await policyOf(def, parsed.data, ctx));
     if (!ok.ok) return c.json({ error: ok.message });
     const out = await def.handler(parsed.data, ctx);
-    return c.json({ result: out.result, ...(out.text ? { text: out.text } : {}), ...(out.image ? { image: out.image } : {}) });
+    return c.json(toolReply(out));
   } catch (e: any) {
     log.warn('bridge', `tool ${def.name} failed: ${e?.message ?? e}`);
     return c.json({ error: String(e?.message ?? e).slice(0, 600) });
@@ -287,6 +294,7 @@ async function handleMcpRequest(agent: Agent, sessionHeader: string, req: JsonRp
         serverInfo: { name: 'kano-bridge', version: config.version },
         instructions: [
           'Kano Bot workspace tools for this agent.',
+          'Use run_code to make several tool calls in one script.',
           'Use kano_diagnostics for failures, list_routines and inspect_routine before manage_routine, and kano_settings before propose_settings_change.',
           'Use list_agents and ask_agent to message or coordinate with other Kano bots on the team (do NOT use local subagent send_message for other Kano bots).',
           'Use remember_fact, memory_update, forget_fact, recall_facts, and brain_recall for persistent shared/agent memory.',
@@ -308,38 +316,10 @@ async function handleMcpRequest(agent: Agent, sessionHeader: string, req: JsonRp
   if (method === 'tools/call') {
     const toolName = String(params.name ?? '');
     const rawArgs = (params.arguments && typeof params.arguments === 'object') ? (params.arguments as Record<string, unknown>) : {};
-    const def = getTool(toolName);
-    if (!def) {
-      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `Unknown Kano tool: ${toolName}` }], isError: true } };
-    }
-    if (def.available && !def.available(agent)) {
-      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `${def.name} is not available to this agent.` }], isError: true } };
-    }
-    const parsed = def.schema.safeParse(rawArgs);
-    if (!parsed.success) {
-      const msg = `Invalid arguments for ${def.name}: ${parsed.error.issues.map((i: any) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`;
-      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: msg }], isError: true } };
-    }
-    const ctx = await contextForMcp(agent, sessionHeader);
-    const liveChatId = ctx.isRoutine ? `cron:${agent.id}` : ctx.chat.id;
     try {
-      const pol = await policyOf(def, parsed.data, ctx);
-      const ok = authorize(agent, def.name, pol);
-      if (!ok.ok) {
-        if (pauseState().paused || evaluatePolicy(agent.id, def.name, pol.risk, pol.facets ?? {}).action === 'deny') {
-          return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: ok.message }], isError: true } };
-        }
-        // Prompt the owner with a live interactive Approve/Deny card in chat and wait for their decision.
-        const decision = await requestInteractiveApproval(ctx, def.name, pol);
-        if (decision !== 'once' && decision !== 'always' && decision !== 'session') {
-          const reason = decision === 'expired'
-            ? 'Approval request timed out before the owner responded.'
-            : 'The owner denied this action. Do not retry it without asking.';
-          return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: reason }], isError: true } };
-        }
-      }
-      if (ctx.sessionId) noteToolActivity(ctx.sessionId, def.name, def.activity(parsed.data), liveChatId, agent.id);
-      const out = await def.handler(parsed.data, ctx);
+      const done = await invokeTool(await contextForMcp(agent, sessionHeader), toolName, rawArgs);
+      if (!done.ok) return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: done.error }], isError: true } };
+      const { out } = done;
       const content: Array<Record<string, unknown>> = [];
       const text = typeof out.text === 'string' && out.text.length > 0
         ? out.text
@@ -351,7 +331,7 @@ async function handleMcpRequest(agent: Agent, sessionHeader: string, req: JsonRp
       }
       return { jsonrpc: '2.0', id, result: { content, isError: false } };
     } catch (e: any) {
-      log.warn('bridge', `mcp tool ${def.name} failed: ${e?.message ?? e}`);
+      log.warn('bridge', `mcp tool ${toolName} failed: ${e?.message ?? e}`);
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(e?.message ?? e).slice(0, 600) }], isError: true } };
     }
   }

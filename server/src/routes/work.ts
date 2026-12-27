@@ -12,6 +12,7 @@ import { createTopic, deleteFeedItem, deleteTopic, listFeed, listTopics, markAll
 import { OWNER, getChange, listChanges, previewUndo, undoChanges } from '../history.js';
 import { addLink, allEntities, createDecision, deleteDecision, deleteLink, deleteProject, listDecisions, listLinks, listProjects, resolveEntity, saveProject, updateLink } from '../links.js';
 import { createAutomationFromDescription, listAutomations } from '../automations.js';
+import { clearRoutineScript, setCodeMode } from '../routine-scripts.js';
 import { createRoutine, deleteRoutine, listRoutines, routineRuns, runRoutineNow, setRoutineEnabled, updateRoutine } from '../routines.js';
 import {
   EVENT_ROUTINE_TRIGGERS,
@@ -106,6 +107,7 @@ workApi.patch('/routines/:id', async (c) => {
       ...(typeof b.continuity === 'boolean' ? { continuity: b.continuity } : {}),
     };
     if (Object.keys(p).length) await updateRoutine(agent, c.req.param('id'), p);
+    if (typeof b.codeMode === 'boolean') setCodeMode(agent.id, c.req.param('id'), b.codeMode);
     return c.json(await listRoutines(agent.id));
   } catch (e) { return fail(c, e, 400); }
 });
@@ -119,6 +121,13 @@ workApi.delete('/routines/:id', async (c) => {
   const agent = routineAgent(c);
   if (!agent) return bad(c, 'agentId is required');
   try { await deleteRoutine(agent, c.req.param('id')); return c.json({ ok: true }); } catch (e) { return fail(c, e, 400); }
+});
+/** Drop the saved Code Mode script, so the next run writes a new one. */
+workApi.delete('/routines/:id/script', (c) => {
+  const agent = routineAgent(c);
+  if (!agent) return bad(c, 'agentId is required');
+  clearRoutineScript(agent.id, c.req.param('id'));
+  return c.json({ ok: true });
 });
 workApi.post('/routines/:id/convert-to-event', async (c) => {
   const agent = routineAgent(c);

@@ -532,7 +532,7 @@ defineTool({
       if (!isReadOnlySlug(a.tool)) recordChange({ actor: ctx.actor, targetType: 'external', targetId: a.tool, targetLabel: `${toolkit}: ${a.tool.replace(/_/g, ' ').toLowerCase()}`, action: 'run', reason: 'Action in a connected app, approved by you or allowed by a standing rule', runId: ctx.run?.id, chatId: ctx.chat.id, after: clip(JSON.stringify(a.arguments), 4000), restorable: false, restoreNote: 'Actions in connected apps cannot be reversed from Kano Bot. Undo it in the app itself if the app allows.' });
       if (r.error) return { result: { error: r.error } };
       const serialized = JSON.stringify(r.data ?? null);
-      if (serialized.length > 24_000) return { result: { data_truncated: true, total_chars: serialized.length, preview: serialized.slice(0, 24_000) } };
+      if (serialized.length > 24_000 && !ctx.inScript) return { result: { data_truncated: true, total_chars: serialized.length, preview: serialized.slice(0, 24_000) } };
       return { result: { data: r.data ?? null } };
     } catch (e) {
       const text = clip(String((e as Error).message), 600);

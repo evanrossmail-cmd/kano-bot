@@ -306,6 +306,7 @@ export async function deleteAgent(id: string): Promise<boolean> {
     db.prepare('DELETE FROM approvals WHERE agent_id=?').run(id);
     db.prepare('DELETE FROM notifications WHERE agent_id=?').run(id);
     db.prepare('DELETE FROM routine_runs_seen WHERE agent_id=?').run(id);
+    db.prepare('DELETE FROM routine_scripts WHERE agent_id=?').run(id);
     db.prepare("DELETE FROM facts WHERE scope='agent' AND agent_id=?").run(id);
     db.prepare('DELETE FROM budgets WHERE agent_id=?').run(id);
     db.prepare('UPDATE goals SET agent_id=NULL WHERE agent_id=?').run(id);

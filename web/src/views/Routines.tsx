@@ -741,6 +741,14 @@ function EventRoutineEntry({
   );
 }
 
+function codeModeStatus({ codeMode, script }: Routine): string {
+  if (!codeMode) return 'Off — works out each step every run';
+  if (!script) return 'On — a run can save a script to reuse';
+  if (script.outdated) return 'On — instructions changed, so the next run writes a new script';
+  if (!script.runs) return 'On — script saved, used from the next run';
+  return `On — script used ${script.runs === 1 ? 'once' : `${script.runs} times`}`;
+}
+
 function RoutineEntry({
   routine: r,
   tz,
@@ -811,7 +819,26 @@ function RoutineEntry({
               {' '}
               {r.continuity ? 'On — sees previous output' : 'Off — starts fresh'}
             </dd>
+            <dt>Code Mode</dt>
+            <dd>
+              <Toggle
+                label={`Code Mode for ${r.name}`}
+                checked={r.codeMode}
+                disabled={act.busy}
+                onChange={(v) => act.run(async () => { await api.patch(`/routines/${r.id}${q}`, { codeMode: v }); reload(); })}
+              />
+              {' '}
+              {codeModeStatus(r)}
+            </dd>
           </dl>
+          {r.codeMode && r.script?.lastOk === false && r.script.lastError && <Notice tone="error">The saved script failed: {r.script.lastError}</Notice>}
+          {r.codeMode && r.script && (
+            <details className="routine-script">
+              <summary>Saved script</summary>
+              <pre>{r.script.code}</pre>
+              <ConfirmButton variant="ghost" confirm="Start again" onConfirm={() => act.run(async () => { await api.del(`/routines/${r.id}/script${q}`); reload(); })}>Discard script</ConfirmButton>
+            </details>
+          )}
           <div className="compact-row__foot">
             <div className="row" style={{ flexWrap: 'wrap' }}>
               <Button size="sm" onClick={() => { setEditing(!editing); setConverting(false); }}>Edit</Button>

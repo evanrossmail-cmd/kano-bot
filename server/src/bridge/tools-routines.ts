@@ -112,6 +112,7 @@ function routineInfo(r: AnyRoutine, own: boolean) {
       last_error: r.lastError ? diagnosticText(r.lastError) : null, execution: r.execution,
       uses_model: !r.noAgent, model_override: r.modelOverride ? diagnosticText(r.modelOverride) : null,
       provider_override: r.providerOverride ? diagnosticText(r.providerOverride) : null,
+      code_mode: r.codeMode, saved_script: r.script ? { outdated: r.script.outdated, runs: r.script.runs, last_ok: r.script.lastOk, last_error: r.script.lastError && diagnosticText(r.script.lastError) } : null,
       manual_run_pending: r.manualRunPending, paused_reason: r.pausedReason ? diagnosticText(r.pausedReason) : null,
     } : {}),
   };

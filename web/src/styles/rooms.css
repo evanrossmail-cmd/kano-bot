@@ -110,6 +110,8 @@
 .routine-paused { display:flex; flex-direction:column; gap:14px; }
 .routine-detail { display:flex; flex-direction:column; gap:14px; }
 .routine-detail > p { white-space:pre-wrap; font-size:13px; line-height:1.6; }
+.routine-script summary { cursor:pointer; font-size:13px; }
+.routine-script pre { max-height:260px; overflow:auto; margin:10px 0; padding:12px; font-size:12px; line-height:1.55; background:var(--surface-raised); border:1px solid var(--room-line); }
 .routine-history { list-style:none; margin:0; padding:0; }
 .routine-history li { border-top:1px solid var(--room-line); padding:14px 0; }
 .routine-history li > div { display:flex; align-items:center; gap:12px; }

@@ -290,6 +290,15 @@ export interface Routine {
   modelOverride?: string | null; providerOverride?: string | null; noAgent?: boolean;
   manualRunPending?: boolean; pausedReason?: string | null;
   execution?: { id:string; status:string; startedAt:number|null; progressAt:number|null } | null;
+  /** Code Mode: runs may keep a script of their tool calls and reuse it. */
+  codeMode: boolean;
+  script: RoutineScript | null;
+}
+export interface RoutineScript {
+  code: string; savedAt: number;
+  /** The routine's instructions changed after it was saved, so it is no longer used. */
+  outdated: boolean;
+  runs: number; lastRunAt: number | null; lastOk: boolean | null; lastError: string | null; lastCalls: number | null;
 }
 export interface RoutineRun { id: string; routineId: string; startedAt: number; finishedAt: number | null; status: string; summary: string }
 export interface Goal {

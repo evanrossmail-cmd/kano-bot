@@ -621,6 +621,43 @@ try {
     return `Hermes job ${routine.id} (07:00 ${routine.timezone}); unchanged across restart; 1 run, surfaced once (${chats.length} chats before)`;
   });
 
+  await check('code mode: a scheduled run keeps its script, a later one is told to reuse it, and Hermes runs web tools for it', async () => {
+    const agentId = S.main.id, query = `?agentId=${agentId}`;
+    const code = "const team = await kano.list_agents({}); let web = 'ran'; try { await kano.web_extract({ urls: ['http://127.0.0.1:9/'] }); } catch (e) { web = e.message; } return { team, web };";
+    const job = await k.post('/routines', {
+      agentId, name: 'Team digest', schedule: '0 9 * * *',
+      prompt: `${tool('run_code', { code })} ${tool('save_routine_script')} ${tool('run_routine_script')} [[say:Digest written.]]`,
+    });
+    const url = `/routines/${job.id}`;
+    const read = async () => (await k.get(`/routines${query}`)).routines.find((r) => r.id === job.id);
+    const runOnce = async (n) => {
+      await k.post(`${url}/run${query}`, {});
+      return k.waitUntil(async () => { const r = await k.get(`${url}/runs${query}`); return r.length >= n && !(await read()).execution ? r : null; }, 120_000, `scheduled run ${n} to finish`);
+    };
+    const notes = async () => JSON.stringify(await (await fetch(`http://127.0.0.1:${k.modelPort}/_log`)).json());
+    try {
+      eq(job.codeMode, true, 'on for a new routine');
+      const runs = await runOnce(1);
+      eq(runs[0].status, 'ok', 'run succeeded');
+      let r = await read();
+      eq(r.script?.code, code, 'the script that worked is kept');
+      eq(r.script.runs, 1, 'and was run again from the saved copy');
+      eq(r.script.lastOk, true, `saved script worked (${r.script.lastError})`);
+      eq(r.script.lastCalls, 2, 'its tool calls, one of them made by Hermes');
+      assert((await notes()).includes('several tool calls, make them in one run_code script'), 'the first run was told how');
+      assert(!(await notes()).includes('not available in scripts'), 'web_extract reached Hermes');
+      await runOnce(2);
+      assert((await notes()).includes('Call run_routine_script first'), 'the second run was told to reuse it');
+      await k.patch(`${url}${query}`, { prompt: 'Something else. [[say:ok]]' });
+      eq((await read()).script.outdated, true, 'new instructions retire the script');
+      await k.del(`${url}/script${query}`);
+      await k.patch(`${url}${query}`, { codeMode: false });
+      r = await read();
+      assert(r.script === null && r.codeMode === false, 'the owner can discard it and turn Code Mode off');
+      return 'saved in run 1, offered in run 2, retired with its instructions';
+    } finally { await k.del(`${url}${query}`); }
+  });
+
   await check('routines: a quiet scheduled run stays in history without posting or incrementing unread', async () => {
     const agentId = S.main.id;
     const path = '/agents/' + agentId + '/chats';

@@ -20,9 +20,15 @@ export interface ToolCtx {
   actor: Actor;
   /** True when the tool call originates from a background routine, cron job, or feed refresh. */
   isRoutine?: boolean;
+  /** The scheduled routine this call belongs to. */
+  routineId?: string;
+  /** Hermes is on the other end and can run its own tools (web_search) for a Code Mode script. */
+  host?: boolean;
+  /** The caller is a Code Mode script, which picks what it needs itself, so long results are not cut. */
+  inScript?: boolean;
 }
 export const isRoutineCtx = (ctx: ToolCtx) => Boolean(ctx.isRoutine);
-export interface ToolOutput { result: unknown; image?: { data_url: string }; text?: string }
+export interface ToolOutput { result: unknown; image?: { data_url: string }; text?: string; hostCalls?: { id: string; calls: { id: string; tool: string; args: Record<string, unknown> }[] } }
 
 export interface ToolDef<S extends z.ZodType = z.ZodType> {
   name: string;
