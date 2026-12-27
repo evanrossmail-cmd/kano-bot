@@ -3,7 +3,7 @@ import { config as env } from './config.js';
 import { db, deleteSetting, getSetting, now, setSetting } from './db.js';
 import { hub } from './lib/hub.js';
 import { log } from './lib/log.js';
-import { knownOptions, onModelCacheForgotten, providerOptions } from './models.js';
+import { knownOptions, onModelCacheForgotten, providerOptions, SIGN_IN_PROVIDERS } from './models.js';
 import type { Agent, AutoModelConfig, AutoModelPick, AutoModelProvider, AutoModelState, Chat, Effort, ModelGoal, ProviderOption, TaskLevel } from './types.js';
 import { periodStart } from './usage.js';
 
@@ -302,7 +302,9 @@ export interface PickInput {
   config?: AutoModelConfig;
 }
 
-const hasSubscription = (options: ProviderOption[]) => options.some((p) => p.authenticated && p.access === 'subscription-login');
+/** Also true for a plan whose login has lapsed: an agent still set to it means the owner has one, and keys must not quietly take over. */
+const hasSubscription = (options: ProviderOption[]) => options.some((p) => p.authenticated && p.access === 'subscription-login')
+  || (db.prepare('SELECT DISTINCT provider FROM agents').all() as { provider: string }[]).some((r) => SIGN_IN_PROVIDERS.has(r.provider));
 
 /** What was spent today through providers that bill per use, on any agent. */
 export function paidToday(options: ProviderOption[]): number {

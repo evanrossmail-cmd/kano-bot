@@ -20,10 +20,14 @@ import type { Agent, ProviderOption } from './types.js';
  */
 const cache = new Map<string, { at: number; options: ProviderOption[] }>();
 
-function access(authType: string): Pick<ProviderOption, 'authType' | 'access'> {
+/** Providers used by signing in to a plan. Hermes names the kind of login only until it is connected, so a connected one is known by its slug. */
+export const SIGN_IN_PROVIDERS = new Set([ANTIGRAVITY_SLUG, 'openai-codex', 'nous', 'xai-oauth', 'minimax-oauth', 'qwen-oauth', 'solstice']);
+
+export function access(slug: string, authType: string): Pick<ProviderOption, 'authType' | 'access'> {
+  if (SIGN_IN_PROVIDERS.has(slug)) return { authType: 'oauth', access: 'subscription-login' };
   if (authType === 'api_key') return { authType: 'api_key', access: 'api-key-billing' };
   if (/oauth|device|external/.test(authType)) return { authType: 'oauth', access: 'subscription-login' };
-  if (authType === 'none') return { authType: 'none', access: 'local' };
+  if (authType === 'none' || authType === 'local') return { authType: 'none', access: 'local' };
   return { authType: 'other', access: 'api-key-billing' };
 }
 
@@ -88,7 +92,7 @@ export async function providerOptions(agent: Agent, refresh = false): Promise<Pr
   if ('__err' in rawRes && !agyStatus.installed) throw rawRes.__err;
   for (const p of rawRes.providers ?? []) {
     if (p.slug === 'custom' || p.is_user_defined) continue;
-    const a = access(String(p.auth_type ?? ''));
+    const a = access(String(p.slug), String(p.auth_type ?? ''));
     const stored = p.key_env ? (await keychain.has(`env/shared/${p.key_env}`)) || (await keychain.has(`env/${agent.profile}/${p.key_env}`)) : false;
     options.push({
       slug: p.slug, name: p.name ?? p.slug, authenticated: !!p.authenticated, ...a, keyEnv: p.key_env || null,

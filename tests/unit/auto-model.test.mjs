@@ -144,8 +144,28 @@ test('keys billed per use are left alone unless allowed, and then only up to the
   db.prepare("INSERT INTO usage_events(id,at,kind,provider,model,cost_usd,cost_basis) VALUES ('u1',?,'model','gemini','gemini-4-carbon',1.5,'estimated')").run(Date.now());
   assert.equal(choose('normal', [spent, gemini]), null);
   auto.setAutoConfig({ allowPaid: false });
+  assert.equal(choose('normal', [gemini]), null, 'an agent still set to a plan means its login lapsed');
+  db.prepare("UPDATE agents SET provider='', model='' WHERE id='hera'").run();
   assert.equal(choose('normal', [gemini]).provider, 'gemini', 'with no subscription at all, a key is the only way to work');
+  db.prepare("UPDATE agents SET provider='openai-codex', model='gpt-6.1-sol' WHERE id='hera'").run();
   db.prepare("DELETE FROM usage_events WHERE id='u1'").run();
+});
+
+test('a signed-in plan is never mistaken for a key billed per use, as Hermes stops naming its login once it is connected', async () => {
+  // The shape Hermes really sends: no auth_type or key_env on connected rows.
+  hermes.providers = [{ slug: 'openai-codex', name: 'Codex', authenticated: true, models: CODEX }, { slug: 'gemini', name: 'Gemini', authenticated: true, models: ['gemini-4-neon'] }];
+  const hera = agents.getAgent('hera');
+  const options = await models.providerOptions(hera, true);
+  assert.equal(options.find((p) => p.slug === 'openai-codex').access, 'subscription-login');
+  assert.equal(options.find((p) => p.slug === 'gemini').access, 'api-key-billing');
+  const state = auto.autoState([hera], options, hera);
+  assert.equal(state.onlyPaid, false);
+  assert.equal(state.examples.normal.provider, 'openai-codex');
+  // Out of quota, or signed out: the key still is not touched.
+  for (const change of [{ limitedUntil: { '*': Date.now() + 3600_000 } }, { authenticated: false }]) {
+    const lapsed = options.map((p) => (p.slug === 'openai-codex' ? { ...p, ...change } : p));
+    assert.equal(auto.pick({ agent: hera, options: lapsed, level: 'normal' }), null);
+  }
 });
 
 test('a provider that is nearly used up is kept for hard work', () => {
