@@ -1,4 +1,4 @@
-import { getAgent, listAgents, updateAgent } from './agents.js';
+import { getAgent, getAgentCore, listAgents, updateAgent } from './agents.js';
 import { appendRow, getRow, patchRow } from './chats.js';
 import { computerState } from './computer.js';
 import { config } from './config.js';
@@ -8,6 +8,7 @@ import { hermesInstalled, hermesPin, hermesVersion } from './hermes/cli.js';
 import { gateway } from './hermes/gateway.js';
 import { OWNER, recordChange } from './history.js';
 import { integrationConfigured, integrationStatuses } from './integrations.js';
+import { diagnosticError, diagnosticText } from './lib/diagnostic-text.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { getMcpServer, listMcpServers, updateMcpServer } from './mcp-client.js';
@@ -15,6 +16,7 @@ import { assignProviderModel, getFallbackModel, listModelProviders, setFallbackM
 import { getNotificationPreferences, setNotificationPreferences } from './notifications.js';
 import { getDefaultOrchestrator } from './orchestrator.js';
 import { effectiveAutonomy, getAgentAutonomy, getGlobalAutonomy, listRules, pauseState, setAgentAutonomy, setGlobalAutonomy, TOOL_CATEGORIES } from './policy.js';
+import { getRoutine, routineRevision, setRoutineModel } from './routines.js';
 import { listBudgets, saveBudget } from './usage.js';
 import type { Agent, AutonomyMode, AutonomyProfile, CardBody, CategoryPermission, Effort, NotificationPreferences, SettingsChange, SettingsChangeLine, SettingsChangeTab, ToolCategory } from './types.js';
 
@@ -46,7 +48,7 @@ async function within<T>(ms: number, p: Promise<T>): Promise<T> {
     return await Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error('timed out')), ms); })]);
   } finally { if (t) clearTimeout(t); }
 }
-const errText = (e: unknown) => String((e as any)?.message ?? e).slice(0, 200);
+const errText = (e: unknown) => diagnosticError(e).slice(0, 200);
 
 // ---------- resolving agents ----------
 /** 'self', an id, an exact name or a profile name. Deliberately no prefix matching: these decide who gets access. */
@@ -65,7 +67,7 @@ const names = (ids: string[]) => (ids.length ? ids.map((id) => agentName(id)).jo
 // ---------- reading ----------
 function agentsSection() {
   return listAgents().map((a) => ({
-    id: a.id, name: a.name, role: a.role, isMain: a.isMain, status: a.status, statusDetail: a.statusDetail,
+    id: a.id, name: a.name, role: a.role, isMain: a.isMain, status: a.status, statusDetail: a.statusDetail ? diagnosticText(a.statusDetail) : null,
     provider: a.provider, model: a.model, effort: a.effort, autonomy: MODE_LABEL[effectiveAutonomy(a.id).mode],
   }));
 }
@@ -83,7 +85,7 @@ async function modelsSection() {
       })),
       agents: o.agents.map((a) => ({ id: a.id, name: a.name, provider: a.provider, model: a.model, status: a.status })),
       fallback, orchestrator: { enabled: orchestrator.enabled, planner: `${orchestrator.plannerProvider}/${orchestrator.plannerModel}`, executor: `${orchestrator.executorProvider}/${orchestrator.executorModel}` },
-      ...(o.hermesReachable ? {} : { note: `The model list could not be read from Hermes: ${o.hermesError ?? 'unreachable'}` }),
+      ...(o.hermesReachable ? {} : { note: `The model list could not be read from Hermes: ${diagnosticText(o.hermesError ?? 'unreachable')}` }),
     };
   } catch (e) {
     return { providers: null, error: `Model providers could not be read: ${errText(e)}`, agents: agentsSection().map(({ id, name, provider, model, status }) => ({ id, name, provider, model, status })), fallback };
@@ -128,7 +130,7 @@ async function connectionsSection(self: Agent) {
 }
 
 async function platformSection() {
-  return (await integrationStatuses()).map((i) => ({ id: i.id, name: i.name, purpose: i.purpose, required: i.required, configured: i.configured, health: i.health, detail: i.detail }));
+  return (await integrationStatuses()).map((i) => ({ id: i.id, name: i.name, purpose: i.purpose, required: i.required, configured: i.configured, health: i.health, detail: i.detail ? diagnosticText(i.detail) : null }));
 }
 
 async function computerSection() {
@@ -155,7 +157,7 @@ async function aboutSection() {
     kano: { version: config.version, testMode: config.testMode, timezone: config.timezone },
     hermes: {
       installed: hermesInstalled(), version: versionCache.version, pinnedTag: pin.tag,
-      matchesPin: !!commit && (pin.commit.startsWith(commit) || commit.startsWith(pin.commit)), gateway: g.state, gatewayDetail: g.detail ?? null,
+      matchesPin: !!commit && (pin.commit.startsWith(commit) || commit.startsWith(pin.commit)), gateway: g.state, gatewayDetail: g.detail ? diagnosticText(g.detail) : null,
     },
   };
 }
@@ -167,14 +169,16 @@ async function overview(self: Agent) {
   if (p.paused) issues.push({ area: 'permissions', issue: `Kano is paused${p.reason ? ` (${p.reason})` : ''}; every agent action is blocked.`, fix: 'The owner resumes it from the pause switch.' });
   for (const a of listAgents()) {
     // The agent's most recent finished run, if it failed in the last day.
-    const last = db.prepare("SELECT status, error, ended_at FROM runs WHERE agent_id=? AND status IN ('completed','failed') ORDER BY ended_at DESC LIMIT 1").get(a.id) as { status: string; error: string | null; ended_at: number } | undefined;
+    const last = db.prepare(`SELECT r.status, r.error, r.ended_at FROM runs r JOIN chats c ON c.id=r.chat_id
+      WHERE r.agent_id=? AND c.is_private=0 AND r.status IN ('completed','failed') ORDER BY r.ended_at DESC LIMIT 1`).get(a.id) as { status: string; error: string | null; ended_at: number } | undefined;
     if (last?.status === 'failed' && Date.now() - last.ended_at < 24 * 3600_000) {
-      issues.push({ area: 'models', issue: `${a.name}'s last run failed (${a.provider}/${a.model}): ${(last.error ?? 'no reason given').slice(0, 300)}`, fix: 'If it is a quota or sign-in problem, switch the model (agent_model) or the owner fixes the provider under Settings → Models & AI.' });
+      const detail = a.id === self.id && last.error ? ': ' + diagnosticText(last.error, 300) : '';
+      issues.push({ area: 'models', issue: `${a.name}'s last run failed (${a.provider}/${a.model})${detail}`, fix: a.id === self.id ? 'Check kano_diagnostics for recent errors and possible fixes.' : 'Ask that agent to check kano_diagnostics.' });
     }
     if (a.status === 'needs_model') issues.push({ area: 'models', issue: `${a.name} has no working model.`, fix: 'Link a provider and pick a model (propose_settings_change kind agent_model once a provider is linked).' });
-    if (a.status === 'error') issues.push({ area: 'agents', issue: `${a.name} is in an error state: ${a.statusDetail ?? 'unknown'}.`, fix: 'Check Settings → Advanced → Runtime.' });
+    if (a.status === 'error') issues.push({ area: 'agents', issue: `${a.name} is in an error state: ${diagnosticText(a.statusDetail ?? 'unknown')}.`, fix: 'Check Settings → Advanced → Runtime.' });
   }
-  for (const i of await integrationStatuses()) {
+  for (const i of await platformSection()) {
     if (i.required && !i.configured) issues.push({ area: 'platform', issue: `${i.name} is not set up (${i.purpose}).`, fix: 'The owner adds its key under Settings → Models & AI → Platform keys.' });
     else if (i.configured && i.health === 'error') issues.push({ area: 'platform', issue: `${i.name} reports a problem: ${i.detail}`, fix: 'The owner checks the key under Settings → Models & AI → Platform keys.' });
   }
@@ -219,6 +223,7 @@ export async function readSettings(section: SettingsSection, self: Agent): Promi
 export type SettingsChangeInput =
   | { kind: 'autonomy'; target: string; mode?: AutonomyMode; categories?: Partial<Record<ToolCategory, CategoryPermission>>; reset?: boolean }
   | { kind: 'agent_model'; agent: string; provider: string; model: string; effort?: Effort }
+  | { kind: 'routine_model'; routine_id: string; revision: string; binding: 'pin_current' | 'inherit' }
   | { kind: 'fallback_model'; enabled?: boolean; provider?: string; model?: string; effort?: string }
   | { kind: 'app_access'; toolkit: string; agents: string[]; access: 'grant' | 'revoke' }
   | { kind: 'mcp_access'; server: string; agents: string[]; access: 'grant' | 'revoke' }
@@ -244,8 +249,41 @@ function mergedCategories(own: AutonomyProfile | null, patch: Partial<Record<Too
   return out;
 }
 
+/** Check the exact job in the proposing agent's profile both when preparing
+ * the card and when applying it. A pin can only use that agent's own model. */
+async function routineModelTarget(agentId: string, id: string, revision: string, pin: boolean) {
+  const agent = getAgentCore(agentId);
+  if (!agent) throw new Error('That agent no longer exists.');
+  const routine = await getRoutine(agent, id);
+  if (!routine) throw new Error('Scheduled routine not found for this agent.');
+  if (routineRevision(routine) !== revision) throw new Error('The routine changed. Use inspect_routine again before proposing a model.');
+  if (routine.noAgent) throw new Error('This script-only routine does not use a model.');
+  if (routine.execution || routine.manualRunPending) throw new Error('Wait for the active or pending run to finish first.');
+  if (pauseState().paused) throw new Error('Kano is paused by the owner.');
+  if (pin && (!agent.model.trim() || !agent.provider.trim() || ['auto', 'antigravity'].includes(agent.provider)
+    || diagnosticText(agent.model) !== agent.model || diagnosticText(agent.provider) !== agent.provider)) {
+    throw new Error('Choose a model with a linked Hermes provider for this agent in Settings → Models & AI first.');
+  }
+  const model = pin ? agent.model : null;
+  const provider = pin ? agent.provider : null;
+  if (routine.modelOverride === model && routine.providerOverride === provider) throw new Error('The routine already uses that model setting.');
+  return { agent, routine, model, provider };
+}
+
 async function plan(input: SettingsChangeInput, self: Agent): Promise<Plan> {
   switch (input.kind) {
+    case 'routine_model': {
+      const { routine: r, model, provider } = await routineModelTarget(self.id, input.routine_id, input.revision, input.binding === 'pin_current');
+      const defaults = 'Follow scheduler defaults';
+      const before = r.modelOverride || r.providerOverride
+        ? diagnosticText(`${r.providerOverride || 'Default provider'}/${r.modelOverride || 'default model'}`) : defaults;
+      return {
+        change: { kind: 'routine_model', agentId: self.id, routineId: r.id, revision: input.revision, model, provider },
+        title: `Change the model for “${diagnosticText(r.name, 100)}”`,
+        lines: [{ label: `${self.name} · ${r.id}`, before, after: model ? `Pin to ${provider}/${model}` : defaults }],
+        elevates: false, tab: 'models', key: `routine_model:${r.id}`,
+      };
+    }
     case 'autonomy': {
       const target = input.target.trim().toLowerCase() === 'global' ? 'global' : resolveAgentRef(input.target, self).id;
       if (input.reset && target === 'global') throw new Error('Only an agent\'s own override can be reset; the global setting is the default everything else falls back to.');
@@ -393,6 +431,13 @@ function cardAt(chatId: string, seq: number): SettingsCard | null {
 /** Makes the stored change. Called only from the owner's apply route. */
 async function applyChange(c: SettingsChange): Promise<void> {
   switch (c.kind) {
+    case 'routine_model': {
+      const pin = c.model !== null;
+      const target = await routineModelTarget(c.agentId, c.routineId, c.revision, pin);
+      if (target.provider !== c.provider || target.model !== c.model) throw new Error('The agent model changed. Request a new proposal.');
+      await setRoutineModel(target.agent, c.routineId, pin);
+      return;
+    }
     case 'autonomy': {
       if (c.target !== 'global' && !getAgent(c.target)) throw new Error('That agent no longer exists.');
       if (c.reset) { setAgentAutonomy(c.target, null); return; }
@@ -439,13 +484,15 @@ export async function applySettingsProposal(chatId: string, seq: number): Promis
   const card = cardAt(chatId, seq);
   if (!card) return { ok: false, error: 'not a settings proposal', status: 404 };
   if (card.status !== 'pending') return { ok: false, error: `already ${card.status}`, status: 409 };
+  const binding = card.change.kind === 'routine_model' ? card.change : null;
+  if (binding && binding.agentId !== card.agentId) return { ok: false, error: 'Routine owner mismatch', status: 409 };
   try { await applyChange(card.change); } catch (e) { return { ok: false, error: errText(e), status: 400 }; }
   settle(chatId, seq, 'applied');
   recordChange({
-    actor: OWNER, targetType: 'setting', targetId: card.change.kind, targetLabel: card.title, action: 'update', chatId,
+    actor: OWNER, targetType: binding ? 'routine' : 'setting', targetId: binding?.routineId ?? card.change.kind, targetLabel: card.title, action: 'update', chatId,
     reason: `Applied a change ${agentName(card.agentId)} proposed`,
     before: card.lines.map((l) => `${l.label}: ${l.before}`).join('\n'), after: card.lines.map((l) => `${l.label}: ${l.after}`).join('\n'), restorable: false,
-    restoreNote: 'Change it back in Settings.',
+    restoreNote: binding ? 'Inspect the routine and request a new model proposal to change its binding.' : 'Change it back in Settings.',
   });
   hub.emit({ type: 'roster' });
   return { ok: true };

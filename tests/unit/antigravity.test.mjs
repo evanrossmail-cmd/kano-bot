@@ -170,6 +170,9 @@ test('syncAntigravityMcpConfig writes per-profile MCP config and preserves other
   assert.equal(written.mcpServers['kano_clive-bot'].headers['X-Kano-Profile'], 'clive-bot');
   assert.equal(written.mcpServers['kano_clive-bot'].tools.ask_agent.eager, true);
   assert.equal(written.mcpServers['kano_clive-bot'].tools.list_agents.eager, true);
+  for (const tool of ['kano_diagnostics', 'list_routines', 'inspect_routine', 'manage_routine', 'kano_settings', 'propose_settings_change']) {
+    assert.equal(written.mcpServers['kano_clive-bot'].tools[tool].eager, true);
+  }
 });
 
 test('Streamable HTTP /bridge/mcp handles auth, initialize, tools/list, and tools/call', async () => {
@@ -219,6 +222,7 @@ test('Streamable HTTP /bridge/mcp handles auth, initialize, tools/list, and tool
     assert.ok(names.includes('list_agents'), 'list_agents should be exposed via MCP');
     assert.ok(names.includes('ask_agent'), 'ask_agent should be exposed via MCP');
     assert.ok(names.includes('remember_fact'), 'remember_fact should be exposed via MCP');
+    for (const name of ['kano_diagnostics', 'list_routines', 'inspect_routine', 'manage_routine']) assert.ok(names.includes(name), name);
 
     // tools/call list_agents -> returns Chief (the other bot)
     const callRes = await req({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_agents', arguments: {} } }, authHeaders);
@@ -228,6 +232,38 @@ test('Streamable HTTP /bridge/mcp handles auth, initialize, tools/list, and tool
     const payload = JSON.parse(callJson.result.content[0].text);
     assert.ok(Array.isArray(payload));
     assert.ok(payload.some((a) => a.name === 'Chief'), 'Chief should be listed by list_agents');
+
+    // Exercise the separate MCP approval flow, including the gap where the
+    // owner can edit the trigger before answering the card.
+    const { createEventRoutine, getEventRoutine, updateEventRoutine } = await import('../../server/src/event-routines.ts');
+    const { listApprovals, resolveApproval } = await import('../../server/src/policy.ts');
+    const trigger = createEventRoutine({ agentId: 'ag_clive', name: 'News', triggerType: 'feed_match', prompt: 'Summarise matches' });
+    const ref = { kind: 'event', routine_id: trigger.id };
+    let id = 4;
+    const call = async (name, args) => {
+      const res = await req({ jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, authHeaders);
+      const { result } = await res.json();
+      return result.isError ? { error: result.content[0].text } : JSON.parse(result.content[0].text);
+    };
+    const tryPause = async (choice, beforeDecision = () => {}) => {
+      const { revision } = await call('inspect_routine', ref);
+      const pending = call('manage_routine', { ...ref, revision, action: 'pause' });
+      const deadline = Date.now() + 3000;
+      while (!listApprovals('pending').length && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+      const [card] = listApprovals('pending');
+      assert.equal(card?.tool, 'manage_routine');
+      assert.equal(getEventRoutine(trigger.id).enabled, true);
+      beforeDecision();
+      assert.equal((await resolveApproval(card.id, choice, () => null, () => null)).ok, true);
+      return pending;
+    };
+    assert.match((await tryPause('deny')).error, /denied/i);
+    const stale = await tryPause('once', () => updateEventRoutine(trigger.id, { prompt: 'Owner edit' }));
+    assert.match(stale.error, /changed/);
+    assert.equal(getEventRoutine(trigger.id).enabled, true);
+    assert.equal((await tryPause('once')).changed, true);
+    assert.equal(getEventRoutine(trigger.id).enabled, false);
+    assert.equal(getEventRoutine(trigger.id).prompt, 'Owner edit');
   } finally {
     server.close();
   }

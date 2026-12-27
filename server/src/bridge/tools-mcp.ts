@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { clip } from '../activity.js';
+import { diagnosticError, diagnosticText } from '../lib/diagnostic-text.js';
 import { callMcpTool, getMcpPrompt, getMcpServer, isReadOnlyMcpTool, mcpServersForAgent, readMcpSkill, syncMcpServer } from '../mcp-client.js';
 import '../mcp-interactive.js';
 import { defineTool } from './registry.js';
@@ -36,7 +37,7 @@ defineTool({
   schema: z.object({
     query: z.string().optional().describe('Keyword to match tool names or descriptions'),
     server: z.string().optional().describe('Optional MCP server name or id to filter by'),
-    refresh: z.boolean().optional().describe('Set true to re-sync tool list from the server if cached tools are empty'),
+    refresh: z.boolean().optional().describe('Re-sync the tool list. To retry a failed connection, specify its exact server id and set refresh=true.'),
   }),
   activity: (a) => ({ kind: 'researching', text: `Searching MCP tools${a.query ? `: ${clip(a.query, 32)}` : ''}` }),
   async handler(a, ctx) {
@@ -44,14 +45,22 @@ defineTool({
     const serverFilter = (a.server ?? '').trim().toLowerCase();
     let servers = mcpServersForAgent(ctx.agent.id);
     if (serverFilter) {
-      servers = servers.filter((s) => s.id.toLowerCase() === serverFilter || s.name.toLowerCase().includes(serverFilter));
+      const exact = servers.find((s) => s.id === a.server?.trim());
+      servers = exact ? [exact] : servers.filter((s) => s.id.toLowerCase() === serverFilter || s.name.toLowerCase().includes(serverFilter));
     }
     const matches: { server: string; serverId: string; name: string; description: string; inputSchema?: Record<string, unknown> }[] = [];
+    const refreshed: { serverId: string; ok: boolean; error?: string }[] = [];
     for (const s of servers) {
       let tools = s.cachedTools;
-      if ((a.refresh || tools.length === 0) && s.lastStatus !== 'error') {
-        const synced = await syncMcpServer(s.id).catch(() => null);
-        if (synced?.ok) tools = synced.tools;
+      const retry = a.refresh && a.server?.trim() === s.id;
+      if (retry || ((a.refresh || tools.length === 0) && s.lastStatus !== 'error')) {
+        try {
+          const synced = await syncMcpServer(s.id);
+          if (synced.ok) tools = synced.tools;
+          refreshed.push({ serverId: s.id, ok: synced.ok, ...(!synced.ok ? { error: diagnosticText(synced.error) } : {}) });
+        } catch (e) {
+          refreshed.push({ serverId: s.id, ok: false, error: diagnosticError(e) });
+        }
       }
       for (const t of tools) {
         if (!q || t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)) {
@@ -59,7 +68,7 @@ defineTool({
         }
       }
     }
-    return { result: { count: matches.length, tools: matches.slice(0, 40) } };
+    return { result: { count: matches.length, tools: matches.slice(0, 40), ...(a.refresh ? { refreshed } : {}) } };
   },
 });
 

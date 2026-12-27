@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { proposeSettingsChange, readSettings, SETTINGS_SECTIONS, type SettingsChangeInput } from '../settings-agent.js';
 import { TOOL_CATEGORIES } from '../policy.js';
-import { defineTool } from './registry.js';
+import { defineTool, isRoutineCtx } from './registry.js';
 
 /**
  * Kano's own settings, for agents. Reading is open; changing is a proposal card
@@ -16,7 +16,7 @@ defineTool({
     + "Start with section 'overview' (what needs attention, and a summary). Other sections: agents, models (linked providers, their models, fallback), "
     + 'permissions (autonomy modes, tool categories, standing rules), connections (connected apps and MCP servers, and who may use each), '
     + 'platform (which platform keys are present and working), computer, usage (budgets), notifications, about (Kano and Hermes versions, gateway). '
-    + 'Key and password values are never shown. To change a setting, use propose_settings_change.',
+    + 'Key and password values are never shown. For failed runs and tools, use kano_diagnostics. For schedules, use list_routines. To change a setting, use propose_settings_change.',
   schema: z.object({
     section: z.enum(SETTINGS_SECTIONS).default('overview'),
   }),
@@ -30,6 +30,12 @@ const agentRef = z.string().trim().min(1).max(80).describe("'self', or an agent'
 const catPerm = z.enum(['inherit', 'allow', 'ask', 'deny']);
 
 const strictChange = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('routine_model'),
+    routine_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/),
+    revision: z.string().regex(/^[a-f0-9]{16}$/),
+    binding: z.enum(['pin_current', 'inherit']),
+  }).strict(),
   z.object({
     kind: z.literal('autonomy'),
     target: z.string().trim().min(1).max(80).describe("'global' for the default every agent follows, or an agent ('self', name or id) for its own override"),
@@ -88,7 +94,10 @@ const strictChange = z.discriminatedUnion('kind', [
  */
 const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
 const flatChange = z.object({
-  kind: z.enum(['autonomy', 'agent_model', 'fallback_model', 'app_access', 'mcp_access', 'budget', 'notifications']),
+  kind: z.enum(['autonomy', 'agent_model', 'routine_model', 'fallback_model', 'app_access', 'mcp_access', 'budget', 'notifications']),
+  routine_id: z.string().optional().describe('routine_model: your scheduled routine id from inspect_routine'),
+  revision: z.string().optional().describe('routine_model: current revision from inspect_routine'),
+  binding: z.enum(['pin_current', 'inherit']).optional().describe('routine_model: fix this job to your current Hermes model, or remove the override to follow scheduler defaults'),
   target: z.string().optional().describe("autonomy: 'global' for the default every agent follows, or an agent ('self', name or id)"),
   mode: z.enum(['ask', 'workspace_auto', 'full_auto']).optional().describe('autonomy'),
   categories: z.object(Object.fromEntries(TOOL_CATEGORIES.map((c) => [c, catPerm.optional()]))).optional().describe('autonomy: per tool category allow, ask, deny, or inherit to drop the target\'s own setting'),
@@ -118,7 +127,7 @@ defineTool({
   description:
     "Propose a change to Kano's settings. The owner sees it as a card showing exactly what changes (before and after) and applies or discards it; "
     + 'nothing changes until they do. Use it when the owner asks you to set something up or change a setting, or when kano_settings shows something you can fix. '
-    + 'Kinds: autonomy (permission mode and tool categories, globally or for one agent), agent_model, fallback_model, app_access (which agents may use a connected app), '
+    + 'Kinds: autonomy (permission mode and tool categories, globally or for one agent), agent_model, routine_model (one of your schedules, after inspect_routine), fallback_model, app_access (which agents may use a connected app), '
     + 'mcp_access, budget (add a spending limit), notifications. Read the relevant kano_settings section first so the change is based on what is set now. '
     + 'You cannot add keys, passwords or sign-ins; for those, tell the owner where in Settings to go. One card per setting: a newer proposal for the same setting replaces your older one.',
   schema: z.object({
@@ -127,6 +136,9 @@ defineTool({
   }),
   activity: () => ({ kind: 'working', text: 'Proposing a settings change' }),
   async handler(a, ctx) {
+    if (a.change.kind === 'routine_model' && isRoutineCtx(ctx)) {
+      return { result: { proposed: false, error: 'Open a chat to propose a routine model change.' } };
+    }
     const parsed = strictChange.safeParse(a.change);
     if (!parsed.success) {
       return { result: { proposed: false, error: `For kind "${a.change.kind}": ${parsed.error.issues.map((i) => `${i.path.join('.') || 'change'}: ${i.message}`).join('; ')}` } };
@@ -136,7 +148,9 @@ defineTool({
       return {
         result: {
           proposed: true, proposalId: r.proposalId, title: r.title, changes: r.lines,
-          note: 'The owner sees this as a card and decides whether to apply it. Tell them briefly what you proposed and why; do not claim it is done. Check kano_settings later to see whether it was applied.',
+          note: a.change.kind === 'routine_model'
+            ? 'Only the owner can apply this card. Check inspect_routine afterwards. Applying it does not start a run.'
+            : 'The owner sees this as a card and decides whether to apply it. Tell them briefly what you proposed and why; do not claim it is done. Check kano_settings later to see whether it was applied.',
         },
       };
     } catch (e: any) {

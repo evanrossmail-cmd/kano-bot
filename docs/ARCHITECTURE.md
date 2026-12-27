@@ -136,6 +136,37 @@ removes them the adapter falls back to waiting for Hermes's own 30-second rescan
 (`server/src/hermes/gateway.ts`). Everything Hermes-specific is in
 `server/src/hermes/` and `hermes-plugin/`.
 
+## Troubleshooting from chat
+
+Kano offers the same tools through the Hermes plugin and the local MCP bridge.
+An agent can use them even when it has no terminal or file access on the Mac.
+
+- `kano_diagnostics` reports scheduler and watcher problems, failures on MCP
+  servers the agent can use, and recent run, tool and playbook failures. It
+  defaults to seven days and five results per section. Private chats are
+  excluded. Errors are scrubbed and clipped. The tool does not expose raw logs,
+  request bodies, credentials or tool arguments.
+- `list_routines` shows the latest status and timing. Other agents' routines
+  have a read-only overview. `inspect_routine` reads the caller's own routine,
+  its revision and recent outcomes. For events it checks the actual run, since
+  a trigger can fire successfully and its run still fail.
+- `manage_routine` edits, pauses, resumes or requests a run of that same
+  routine. It checks the owning profile and revision again before execution.
+  A changed prompt or schedule requires a fresh inspection. It uses Kano's
+  normal approval rules and records the agent, run and change in History.
+  Background jobs cannot call it to start or change routines. Webhook signing
+  secrets, provider changes and deletion stay outside this tool.
+- A manual run uses the real schedule or a synthetic event with real effects.
+  A paused routine must be resumed first. Check the next run record before
+  reporting success. For a failed connection, `mcp_search_tools` can retry
+  the exact permitted server id with `refresh=true`. For settings, read
+  `kano_settings` and use `propose_settings_change` for the owner to review.
+- A schedule that fails for lack of a model can be repaired with a
+  `routine_model` proposal. It pins one of the agent's own schedules to that
+  agent's current model, or removes the pin. Only the owner can apply the card.
+  Kano checks the routine's revision again at that point, and applying it does
+  not start a run.
+
 ## Permissions
 
 - **Default.** Reading and internal work run freely. New external sends, changes

@@ -133,6 +133,18 @@ test('sync discovers skills (with sibling files across pages), prompts and task 
   assert.equal(rec.skillsEnabled, false);
 });
 
+test('an explicit refresh retries a failed server only for an agent with access', async () => {
+  db.prepare("UPDATE mcp_servers SET last_status='error', last_error='Disconnected' WHERE id=?").run(srv.id);
+  const search = registry.getTool('mcp_search_tools');
+  const refresh = async (server, id = agent.id) => (await search.handler({ server, refresh: true }, { agent: { id } })).result;
+  assert.deepEqual((await refresh('Moc')).refreshed, []);
+  assert.deepEqual((await refresh(srv.id, 'another-agent')).refreshed, []);
+  assert.equal(mcp.getMcpServer(srv.id).lastStatus, 'error');
+  assert.deepEqual((await refresh(srv.id)).refreshed, [{ serverId: srv.id, ok: true }]);
+  assert.equal(mcp.getMcpServer(srv.id).lastStatus, 'ok');
+  assert.equal(mcp.getMcpServer(srv.id).lastError, null);
+});
+
 test('skills stay unavailable to agents until the owner allows the server', async () => {
   assert.equal(mcp.mcpSkillsIndexFor(agent.id), '');
   await assert.rejects(() => mcp.readMcpSkill(agent, 'Mock', 'report-writer'), /not allowed/);

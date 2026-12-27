@@ -4,6 +4,7 @@ import { getAgent } from './agents.js';
 import { ensureMainChat } from './chats.js';
 import { db, now } from './db.js';
 import { OWNER, recordChange, type Actor } from './history.js';
+import { diagnosticText } from './lib/diagnostic-text.js';
 import { hub } from './lib/hub.js';
 import { newId, safeEqual, token } from './lib/ids.js';
 import { keychain } from './lib/keychain.js';
@@ -110,6 +111,9 @@ const toEventRoutineRun = (r: any): EventRoutineRun => ({
   triggerType: r.trigger_type,
   eventSummary: r.event_summary,
   status: r.status,
+  runStatus: r.run_status ?? null,
+  runError: r.run_error ? diagnosticText(r.run_error) : null,
+  endedAt: r.ended_at ?? null,
   createdAt: r.created_at,
 });
 
@@ -223,7 +227,20 @@ export function deleteEventRoutine(id: string): boolean {
 }
 
 export function listEventRoutineRuns(routineId: string, limit = 30): EventRoutineRun[] {
-  return (db.prepare('SELECT * FROM event_routine_runs WHERE routine_id=? ORDER BY created_at DESC LIMIT ?').all(routineId, Math.min(limit, 100)) as any[]).map(toEventRoutineRun);
+  return (db.prepare(`
+    SELECT e.*, r.status AS run_status, r.ended_at, CASE WHEN c.is_private=0 THEN r.error END AS run_error
+    FROM event_routine_runs e
+    LEFT JOIN runs r ON r.id=e.run_id AND r.agent_id=e.agent_id
+    LEFT JOIN chats c ON c.id=r.chat_id
+    WHERE e.routine_id=? ORDER BY e.created_at DESC, e.rowid DESC LIMIT ?
+  `).all(routineId, Math.min(limit, 100)) as any[]).map(toEventRoutineRun);
+}
+
+export function eventRoutineRunning(routineId: string): boolean {
+  return !!db.prepare(`
+    SELECT 1 FROM event_routine_runs e JOIN runs r ON r.id=e.run_id AND r.agent_id=e.agent_id
+    WHERE e.routine_id=? AND r.status IN ('queued','running','waiting') LIMIT 1
+  `).get(routineId);
 }
 
 /** Detect scheduled routines that look like polling loops and would benefit from event triggers. */

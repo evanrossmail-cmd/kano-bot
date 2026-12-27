@@ -35,6 +35,7 @@ import './tools-sandbox.js';
 import './tools-proactive.js';
 import './tools-context.js';
 import './tools-settings.js';
+import './tools-diagnostics.js';
 
 /**
  * Endpoints the kano-bridge Hermes plugin calls. Loopback only, and each call
@@ -286,6 +287,7 @@ async function handleMcpRequest(agent: Agent, sessionHeader: string, req: JsonRp
         serverInfo: { name: 'kano-bridge', version: config.version },
         instructions: [
           'Kano Bot workspace tools for this agent.',
+          'Use kano_diagnostics for failures, list_routines and inspect_routine before manage_routine, and kano_settings before propose_settings_change.',
           'Use list_agents and ask_agent to message or coordinate with other Kano bots on the team (do NOT use local subagent send_message for other Kano bots).',
           'Use remember_fact, memory_update, forget_fact, recall_facts, and brain_recall for persistent shared/agent memory.',
           'Use vault_list, vault_read, vault_write, vault_search, and vault_delete for the Obsidian knowledge vault.',

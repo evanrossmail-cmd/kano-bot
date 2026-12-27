@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { clip } from './activity.js';
 import { getAgentCore, listAgentsCore } from './agents.js';
 import { ensureMainChat } from './chats.js';
 import { config } from './config.js';
@@ -8,10 +7,12 @@ import { db, now } from './db.js';
 import { HermesError, hermesClient, profileDir } from './hermes/client.js';
 import { hermes, hermesInstalled } from './hermes/cli.js';
 import { OWNER, recordChange, type Actor } from './history.js';
+import { diagnosticText } from './lib/diagnostic-text.js';
 import { hub } from './lib/hub.js';
+import { payloadHash } from './lib/ids.js';
 import { log } from './lib/log.js';
-import { archivedOutcome, deliverRoutine } from './routine-output.js';
-import type { Agent, Chat, Routine, RoutineRun } from './types.js';
+import { archivedFailure, archivedOutcome, deliverRoutine } from './routine-output.js';
+import type { Agent, Chat, EventRoutine, Routine, RoutineRun } from './types.js';
 
 const JOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -58,9 +59,28 @@ const toRoutine = (agent: Agent, j: any): Routine => ({
   timezone: String(j.timezone || config.timezone), enabled: j.enabled !== false && j.state !== 'paused', state: String(j.state ?? (j.enabled === false ? 'paused' : 'scheduled')),
   nextRunAt: j.next_run_at ? Date.parse(j.next_run_at) || null : null, lastRunAt: j.last_run_at ? Date.parse(j.last_run_at) || null : null,
   execution: j.live_execution ? { id:String(j.live_execution.id), status:String(j.live_execution.status), startedAt:Date.parse(j.live_execution.started_at || j.live_execution.claimed_at) || null, progressAt:Date.parse(j.live_execution.progress_at) || null } : null,
-  lastStatus: j.last_status ?? null, lastError: j.last_error ?? null, catchUp: typeof j.catch_up === 'boolean' ? j.catch_up : null,
+  manualRunPending: !!j.manual_run_at && j.manual_run_at === j.next_run_at,
+  modelOverride: j.model || null, providerOverride: j.provider || null, noAgent: j.no_agent === true,
+  pausedReason: j.paused_reason || null,
+  lastStatus: j.last_status ?? null, lastError: j.last_error || j.last_delivery_error || null, catchUp: typeof j.catch_up === 'boolean' ? j.catch_up : null,
   continuity: hasContinuity(j),
 });
+
+/** Only configuration changes invalidate an inspection. A tick can change
+ * progress, timestamps or firing counts while the owner reviews an edit. */
+export function routineRevision(r: Routine | EventRoutine) {
+  const fields = 'triggerType' in r
+    ? [r.triggerType, r.webhookProvider, r.hasWebhookSecret, r.filter, r.cooldownSec]
+    : [r.schedule, r.timezone, r.continuity, r.modelOverride, r.providerOverride, r.noAgent];
+  return payloadHash([r.agentId, r.id, r.name, r.prompt, r.enabled, ...fields]).slice(0, 16);
+}
+
+/** Only the list endpoint includes live executions. Resolve by exact id in the caller's profile. */
+export async function getRoutine(agent: Agent, id: string): Promise<Routine | null> {
+  if (!JOB_ID_RE.test(id)) throw new Error('Invalid routine ID.');
+  const job = (await hermesClient(agent.profile).jobs()).find((item) => item.id === id);
+  return job ? toRoutine(agent, job) : null;
+}
 
 export async function listRoutines(agentId?: string): Promise<{ routines: Routine[]; errors: { agentId: string; error: string }[] }> {
   const routines: Routine[] = [];
@@ -140,6 +160,21 @@ export async function setRoutineContinuity(agent: Agent, id: string, enabled: bo
   changed(agent.id);
 }
 
+/** Hermes reserves model pins for the owner. Only an applied settings card
+ * calls this. Use one locked CLI edit, as the jobs HTTP API ignores both fields. */
+export async function setRoutineModel(agent: Agent, id: string, pin: boolean) {
+  if (!JOB_ID_RE.test(id)) throw new Error('Invalid routine ID.');
+  if (!hermesInstalled()) throw new Error('Hermes is unavailable. Check Settings → Advanced → Runtime.');
+  const args = pin ? [`--model=${agent.model}`, `--provider=${agent.provider}`] : ['--unpin'];
+  const result = await hermes(['cron', 'edit', id, ...args], { profile: agent.profile, timeoutMs: 30_000 });
+  if (result.code !== 0) throw new Error('Hermes could not update the routine model. Inspect the routine before retrying.');
+  changed(agent.id);
+  const updated = await getRoutine(agent, id);
+  if (!updated || updated.modelOverride !== (pin ? agent.model : null) || updated.providerOverride !== (pin ? agent.provider : null)) {
+    throw new Error('Could not verify the routine model. Inspect the routine before retrying.');
+  }
+}
+
 export async function createRoutine(agent: Agent, r: { name: string; prompt: string; schedule: string; paused?: boolean; continuity?: boolean }, actor: Actor = OWNER): Promise<Routine> {
   let job = await hermesClient(agent.profile).createJob({ name: r.name.trim().slice(0, 120), prompt: r.prompt.slice(0, 5000), schedule: r.schedule.trim(), deliver: 'local', ...(r.paused ? { paused: true } : {}) });
   if (r.continuity) {
@@ -159,7 +194,7 @@ export async function updateRoutine(agent: Agent, id: string, p: { name?: string
   }
   if (typeof continuity === 'boolean') {
     await setRoutineContinuity(agent, id, continuity);
-    try { job = await hermesClient(agent.profile).job(id); } catch { job = job ? { ...job, continuity } : { id, continuity }; }
+    job = await hermesClient(agent.profile).job(id);
   }
   changed(agent.id);
   return toRoutine(agent, job ?? await hermesClient(agent.profile).job(id));
@@ -186,8 +221,14 @@ function parseRoutineRunFile(dir: string, jobId: string, f: string): RoutineRun 
   const m = f.match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})/);
   const stat = fs.statSync(full);
   const parsedStart = m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`) : NaN;
-  const failed = /^#+\s*.*(failed|error)/im.test(text.slice(0, 400));
-  return { id: f.replace(/\.md$/, ''), routineId: jobId, startedAt: Number.isFinite(parsedStart) ? parsedStart : stat.mtimeMs, finishedAt: stat.mtimeMs, status: failed ? 'failed' : 'ok', summary: clip(archivedOutcome(text) ?? '', 1200) };
+  const failure = archivedFailure(text);
+  const outcome = failure ?? archivedOutcome(text);
+  return {
+    id: f.replace(/\.md$/, ''), routineId: jobId,
+    startedAt: Number.isFinite(parsedStart) ? parsedStart : stat.mtimeMs, finishedAt: stat.mtimeMs,
+    status: failure ? 'failed' : outcome === null ? 'incomplete' : 'ok',
+    summary: diagnosticText(outcome ?? '', 1200),
+  };
 }
 
 /** Run history, read from the output files Hermes writes for each run. */
@@ -195,8 +236,16 @@ export function routineRuns(agent: Agent, jobId: string, limit = 20): RoutineRun
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) return [];
   const dir = outputDir(agent, jobId);
   let files: string[] = [];
-  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().reverse().slice(0, limit); } catch { return []; }
-  return files.map((f) => parseRoutineRunFile(dir, jobId, f));
+  try {
+    const root = fs.realpathSync(profileDir(agent.profile));
+    if (fs.realpathSync(dir) !== path.join(root, 'cron', 'output', jobId)) return [];
+    files = fs.readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && f.name.endsWith('.md'))
+      .map((f) => f.name).sort().reverse().slice(0, limit);
+  } catch { return []; }
+  return files.flatMap((f) => {
+    try { return [parseRoutineRunFile(dir, jobId, f)]; }
+    catch { return []; } // A run archive can disappear during retention cleanup.
+  });
 }
 // Routines deliver directly into the agent's Main chat rather than a separate chat.
 export function routinesChat(agent: Agent): Chat {

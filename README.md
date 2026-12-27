@@ -43,6 +43,10 @@ the agents' computer, connected apps, schedules and usage.
   access granted per agent.
 - **Routines and triggers.** Schedules that pass along the previous run's output,
   plus webhook triggers from providers with verified signatures.
+- **Troubleshooting in chat.** Ask an agent “Why did my morning brief fail?
+  Fix the routine and keep it paused.” It can check recent failures, edit its
+  own schedule or event trigger in place and verify what changed. Repairs ask
+  for approval by default. A manual run starts real work.
 - **Secrets that agents never see.** Keys live in the macOS Keychain. Agents can
   call an HTTPS API with a secret attached, limited to that secret's allowed
   hosts, without ever seeing its value.

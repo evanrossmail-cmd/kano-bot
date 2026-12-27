@@ -482,6 +482,114 @@ try {
   });
 
   // ------------------------------------------------------------------ routines
+  await check('routines: an agent diagnoses and repairs an existing schedule with owner approval', async () => {
+    const chat = await k.post(`/agents/${S.main.id}/chats`, { title: 'Routine maintenance' });
+    const job = await k.post('/routines', {
+      agentId: S.main.id, name: 'Weekly report', prompt: 'Summarise the week.', schedule: '0 7 * * 1', paused: true,
+    });
+    const ref = { kind: 'scheduled', routine_id: job.id };
+    const readJob = async () => (await k.get(`/routines?agentId=${S.main.id}`)).routines.find((r) => r.id === job.id);
+    try {
+      const { rows } = await k.say(chat.id, [tool('kano_diagnostics'), tool('list_routines'), tool('inspect_routine', ref)].join(' '));
+      for (const name of ['kano_diagnostics', 'list_routines', 'inspect_routine']) {
+        eq(toolRows(rows, name)[0]?.body.status, 'done', name);
+      }
+      const trace = await k.get(`/chats/${chat.id}/trace`);
+      const inspection = JSON.parse(trace.messages.filter((m) => m.role === 'tool').at(-1).content);
+      eq(inspection.prompt, job.prompt, 'agent can inspect the exact routine');
+      assert(inspection.revision, 'inspection includes revision');
+      const edit = { ...ref, revision: inspection.revision, action: 'update', changes: { schedule: '30 8 * * 1', prompt: 'Summarise the previous week.' } };
+      const { runs } = await k.say(chat.id, tool('manage_routine', edit), { wait: false });
+      const runId = runs[0].id;
+      await k.waitRunState(runId, ['waiting', 'failed', 'completed']);
+      const pending = (await k.get('/approvals?status=pending')).find((a) => a.runId === runId);
+      eq(pending?.tool, 'manage_routine', 'approval tool');
+      eq(pending.payload.changes.prompt, edit.changes.prompt, 'approval contains exact instructions');
+      eq((await readJob()).prompt, job.prompt, 'no change before approval');
+      await k.post(`/approvals/${pending.id}`, { choice: 'once' });
+      await k.waitRuns([runId]);
+      const updated = await readJob();
+      eq(updated.schedule, edit.changes.schedule, 'schedule saved');
+      eq(updated.prompt, edit.changes.prompt, 'instructions saved');
+      eq(updated.enabled, false, 'repair kept the routine paused');
+      const history = await k.get('/history?targetType=routine');
+      assert(history.some((h) => h.targetId === job.id && h.runId === runId && h.actor.id === S.main.id), 'history ties repair to agent and run');
+      return 'Hermes exposed the diagnostic tools, waited for owner approval and kept the same paused job id.';
+    } finally {
+      await k.del(`/routines/${job.id}?agentId=${S.main.id}`);
+    }
+  });
+
+  await check('routines: only the owner can apply a scheduled model repair, and the pin can be released', async () => {
+    const chat = await k.post(`/agents/${S.main.id}/chats`, { title: 'Scheduled model repair' });
+    const job = await k.post('/routines', {
+      agentId: S.main.id, name: 'Model repair', prompt: 'Read the weekly report.', schedule: '0 7 * * 1', paused: true,
+    });
+    const read = async () => (await k.get(`/routines?agentId=${S.main.id}`)).routines.find((r) => r.id === job.id);
+    const propose = async (binding) => {
+      await k.say(chat.id, tool('inspect_routine', { kind: 'scheduled', routine_id: job.id }));
+      const trace = await k.get(`/chats/${chat.id}/trace`);
+      const { revision } = JSON.parse(trace.messages.filter((m) => m.role === 'tool').at(-1).content);
+      const { rows } = await k.say(chat.id, tool('propose_settings_change', {
+        change: { kind: 'routine_model', routine_id: job.id, revision, binding }, reason: 'Check the scheduled model.',
+      }));
+      const card = rows.find((r) => r.body.card === 'settings_change' && r.body.status === 'pending');
+      assert(card && card.body.change.routineId === job.id, 'owner sees one job-specific proposal');
+      return () => k.post(`/chats/${chat.id}/rows/${card.seq}/settings-change`, { action: 'apply' });
+    };
+    try {
+      const applyPin = await propose('pin_current');
+      eq((await read()).modelOverride, null, 'proposing leaves the old setting untouched');
+      await applyPin();
+      const pinned = await read();
+      eq(pinned.providerOverride, S.main.provider, 'provider pinned');
+      eq(pinned.modelOverride, S.main.model, 'agent model pinned');
+      eq(pinned.enabled, false, 'applying retained pause');
+      const release = await propose('inherit');
+      eq((await read()).modelOverride, S.main.model, 'pin retained until the owner applies the card');
+      await release();
+      const inherited = await read();
+      eq(inherited.modelOverride, null, 'pin removed');
+      eq(inherited.providerOverride, null, 'provider follows default again');
+      eq(inherited.prompt, job.prompt, 'unchanged prompt');
+      eq(inherited.lastRunAt, null, 'no run was started');
+      eq(inherited.enabled, false, 'still paused');
+    } finally {
+      await k.del(`/routines/${job.id}?agentId=${S.main.id}`);
+    }
+  });
+
+  await check('routines: an agent requests an event test and verifies its actual outcome', async () => {
+    const chat = await k.post(`/agents/${S.main.id}/chats`, { title: 'Event maintenance' });
+    const event = await k.post('/event-routines', {
+      agentId: S.main.id, name: 'Event test', triggerType: 'webhook', prompt: 'Review {{event}}. [[say:NO_REPLY]]',
+    });
+    const ref = { kind: 'event', routine_id: event.id };
+    const ask = async (name, args) => {
+      const { runs } = await k.say(chat.id, tool(name, args));
+      eq(runs[0].status, 'completed', name);
+      const trace = await k.get(`/chats/${chat.id}/trace`);
+      return JSON.parse(trace.messages.filter((m) => m.role === 'tool').at(-1).content);
+    };
+    const rule = await k.post('/rules', {
+      agentId: S.main.id, tool: 'manage_routine', effect: 'allow', match: { routine: event.id, action: 'run_now' },
+    });
+    try {
+      const info = await ask('inspect_routine', ref);
+      assert(info.revision && !JSON.stringify(info).includes(event.webhookToken), 'revision available without exposing the hook URL');
+      const test = await ask('manage_routine', { ...ref, revision: info.revision, action: 'run_now' });
+      assert(test.queued && test.run_id, 'a new run was requested');
+      await k.waitRuns([test.run_id]);
+      const checked = await ask('inspect_routine', ref);
+      eq(checked.runs.length, 1, 'one event test');
+      eq(checked.runs[0].run_id, test.run_id, 'matched by Kano run id');
+      eq(checked.runs[0].status, 'completed', 'actual outcome, not dispatch status');
+    } finally {
+      await k.del(`/rules/${rule.id}`);
+      await k.del(`/event-routines/${event.id}`);
+    }
+  });
+
   await check('routines: a scheduled task lives in Hermes cron, survives a restart and is shown once per run', async () => {
     S.scout ??= await k.post('/agents', { name: 'Scout', role: 'Researcher' });
     const routine = await k.post('/routines', { agentId: S.scout.id, name: 'Morning check', prompt: 'Say good morning. [[say:Good morning from the routine.]]', schedule: '0 7 * * *' });

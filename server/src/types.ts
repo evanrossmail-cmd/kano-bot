@@ -282,6 +282,8 @@ export interface Routine {
   id: string; agentId: string; name: string; prompt: string; schedule: string; scheduleDisplay: string; timezone: string;
   enabled: boolean; state: string; nextRunAt: number | null; lastRunAt: number | null; lastStatus: string | null; lastError: string | null;
   catchUp: boolean | null; continuity: boolean;
+  modelOverride?: string | null; providerOverride?: string | null; noAgent?: boolean;
+  manualRunPending?: boolean; pausedReason?: string | null;
   execution?: { id:string; status:string; startedAt:number|null; progressAt:number|null } | null;
 }
 export interface RoutineRun { id: string; routineId: string; startedAt: number; finishedAt: number | null; status: string; summary: string }
@@ -450,6 +452,7 @@ export interface SettingsChangeLine { label: string; before: string; after: stri
 export type SettingsChange =
   | { kind: 'autonomy'; target: 'global' | string; mode?: AutonomyMode; categories?: Partial<Record<ToolCategory, CategoryPermission>>; reset?: boolean }
   | { kind: 'agent_model'; agentIds: string[]; provider: string; model: string; effort?: Effort }
+  | { kind: 'routine_model'; agentId: string; routineId: string; revision: string; provider: string | null; model: string | null }
   | { kind: 'fallback_model'; enabled?: boolean; provider?: string; model?: string; effort?: string }
   | { kind: 'app_access'; toolkit: string; agentIds: string[]; access: 'grant' | 'revoke' }
   | { kind: 'mcp_access'; serverId: string; agentIds: string[]; access: 'grant' | 'revoke' }
@@ -884,7 +887,11 @@ export interface EventRoutineRun {
   runId: string | null;
   triggerType: EventRoutineTrigger;
   eventSummary: string;
+  /** Trigger dispatch and the resulting Kano run have separate lifecycles. */
   status: string;
+  runStatus: string | null;
+  runError: string | null;
+  endedAt: number | null;
   createdAt: number;
 }
 

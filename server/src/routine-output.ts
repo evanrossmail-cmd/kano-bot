@@ -1,5 +1,6 @@
 import { appendRow, ensureMainChat } from './chats.js';
 import { db, now } from './db.js';
+import { diagnosticText } from './lib/diagnostic-text.js';
 import { addChatNote } from './notes.js';
 import { notify } from './notifications.js';
 
@@ -16,12 +17,31 @@ export function routineOutcome(raw: string): string {
   return text;
 }
 
+// A failure archive includes the expanded prompt and a Python traceback. Use
+// only the final exception line. Headings in normal prompts or answers (e.g.
+// "## Errors") say nothing about whether the job ran successfully.
+export function archivedFailure(raw: string): string | null {
+  const doc = raw.replace(/\r\n?/g, '\n');
+  const header = doc.split(/^## Prompt\s*$/m, 1)[0];
+  const status = /^\*\*Status:\*\* ((?:script failed|monitor source failed|blocked)\b.*)$/im.exec(header);
+  if (status) return diagnosticText(status[1]);
+  const error = /^# Cron Job: [^\n]*\n+Error: (.+)/i.exec(header);
+  if (error) return diagnosticText(error[1]);
+  if (!/^# Cron Job: .* \(FAILED\)\n/i.test(header) || /^\*\*Prompt Characters:/m.test(header)) return null;
+  const marker = '\n## Error\n\n```\n';
+  const index = doc.lastIndexOf(marker);
+  if (index < 0) return 'Routine failed';
+  const last = doc.slice(index + marker.length).trim().replace(/\n```$/, '').trim().split('\n').at(-1);
+  return last ? diagnosticText(last) : 'Routine failed';
+}
+
 // Hermes frames current archives with Python Unicode character counts. Skip the
 // declared prompt even if it quotes headings. Retry incomplete files next poll.
 export function archivedOutcome(raw: string): string | null {
   const doc = raw.replace(/\r\n?/g, '\n');
   const header = doc.split(/^## Prompt\s*$/m, 1)[0];
-  if (/^\*\*Status:\*\* (?:silent|no_change|script failed|BLOCKED)\b/im.test(header)) return '';
+  if (/^\*\*Status:\*\* (?:silent|no_change|script failed|monitor source failed|BLOCKED)\b/im.test(header)) return '';
+  if (/^# Cron Job: .* \(FAILED\)\n/i.test(header) && !/^\*\*Prompt Characters:/m.test(header)) return '';
   if (/^\*\*Mode:\*\* no_agent/m.test(header)) {
     const separator = /^---[ \t]*\n/m.exec(doc);
     return separator ? routineOutcome(doc.slice(separator.index + separator[0].length)) : '';
