@@ -12,13 +12,13 @@ import { diagnosticError, diagnosticText } from './lib/diagnostic-text.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { getMcpServer, listMcpServers, updateMcpServer } from './mcp-client.js';
-import { assignProviderModel, getFallbackModel, listModelProviders, setFallbackModel } from './model-providers.js';
+import { agentUsesAuto, autoOptions, autoState, getAutoConfig, getAutoRoute, setAgentAuto, setAutoConfig } from './auto-model.js';
+import { assignProviderModel, listModelProviders } from './model-providers.js';
 import { getNotificationPreferences, setNotificationPreferences } from './notifications.js';
-import { getDefaultOrchestrator } from './orchestrator.js';
 import { effectiveAutonomy, getAgentAutonomy, getGlobalAutonomy, listRules, pauseState, setAgentAutonomy, setGlobalAutonomy, TOOL_CATEGORIES } from './policy.js';
 import { getRoutine, routineRevision, setRoutineModel } from './routines.js';
 import { listBudgets, saveBudget } from './usage.js';
-import type { Agent, AutonomyMode, AutonomyProfile, CardBody, CategoryPermission, Effort, NotificationPreferences, SettingsChange, SettingsChangeLine, SettingsChangeTab, ToolCategory } from './types.js';
+import type { ModelGoal, Agent, AutonomyMode, AutonomyProfile, CardBody, CategoryPermission, Effort, NotificationPreferences, SettingsChange, SettingsChangeLine, SettingsChangeTab, ToolCategory } from './types.js';
 
 /**
  * Kano's settings as an agent sees them. Agents can read a summary of every
@@ -68,13 +68,23 @@ const names = (ids: string[]) => (ids.length ? ids.map((id) => agentName(id)).jo
 function agentsSection() {
   return listAgents().map((a) => ({
     id: a.id, name: a.name, role: a.role, isMain: a.isMain, status: a.status, statusDetail: a.statusDetail ? diagnosticText(a.statusDetail) : null,
-    provider: a.provider, model: a.model, effort: a.effort, autonomy: MODE_LABEL[effectiveAutonomy(a.id).mode],
+    modelChoice: a.autoModel ? 'auto (Kano chooses for each message)' : 'fixed', provider: a.provider, model: a.model, effort: a.effort, autonomy: MODE_LABEL[effectiveAutonomy(a.id).mode],
   }));
 }
 
+async function autoSection() {
+  const main = listAgents().find((a) => a.isMain) ?? null;
+  const s = autoState(listAgents(), main ? await autoOptions(main) : [], main);
+  return {
+    ...s.config, paidTodayUsd: s.paidTodayUsd,
+    providers: s.providers.map(({ slug, billing, usable, note, usedPercent }) => ({ slug, billing, usable, note, usedPercent })),
+    wouldChooseNow: Object.fromEntries(Object.entries(s.examples).map(([level, p]) => [level, p ? `${p.provider}/${p.model}` : null])),
+    schedulesUse: Object.fromEntries(listAgents().filter((a) => a.autoModel).map((a) => [a.name, getAutoRoute(a.id)])),
+  };
+}
+
 async function modelsSection() {
-  const fallback = getFallbackModel();
-  const orchestrator = getDefaultOrchestrator();
+  const auto = await autoSection();
   try {
     const o = await within(8000, listModelProviders(false));
     return {
@@ -83,12 +93,12 @@ async function modelsSection() {
         howToLink: p.authenticated ? null : (p.setupHint ?? (p.oauthSupported ? 'Sign in under Settings → Models & AI.' : 'Add a key under Settings → Models & AI.')),
         usedBy: p.agentsUsing.map((a) => `${a.name} (${a.model})`),
       })),
-      agents: o.agents.map((a) => ({ id: a.id, name: a.name, provider: a.provider, model: a.model, status: a.status })),
-      fallback, orchestrator: { enabled: orchestrator.enabled, planner: `${orchestrator.plannerProvider}/${orchestrator.plannerModel}`, executor: `${orchestrator.executorProvider}/${orchestrator.executorModel}` },
+      agents: o.agents.map((a) => ({ id: a.id, name: a.name, auto: !!getAgentCore(a.id)?.autoModel, provider: a.provider, model: a.model, status: a.status })),
+      auto,
       ...(o.hermesReachable ? {} : { note: `The model list could not be read from Hermes: ${diagnosticText(o.hermesError ?? 'unreachable')}` }),
     };
   } catch (e) {
-    return { providers: null, error: `Model providers could not be read: ${errText(e)}`, agents: agentsSection().map(({ id, name, provider, model, status }) => ({ id, name, provider, model, status })), fallback };
+    return { providers: null, error: `Model providers could not be read: ${errText(e)}`, agents: agentsSection().map(({ id, name, provider, model, status }) => ({ id, name, provider, model, status })), auto };
   }
 }
 
@@ -186,13 +196,12 @@ async function overview(self: Agent) {
   const about = await aboutSection();
   if (about.hermes.gateway !== 'running') issues.push({ area: 'about', issue: `The Hermes gateway is ${about.hermes.gateway}.`, fix: 'Settings → Advanced → Runtime can restart it.' });
   if (about.hermes.installed && about.hermes.version && !about.hermes.matchesPin) issues.push({ area: 'about', issue: 'The installed Hermes does not match the version Kano is pinned to.', fix: 'Settings → Advanced → Runtime.' });
-  const fallback = getFallbackModel();
   return {
     you: { id: self.id, name: self.name, provider: self.provider, model: self.model, autonomy: MODE_LABEL[effectiveAutonomy(self.id).mode] },
     agents: listAgents().length,
     paused: p.paused,
     globalAutonomy: MODE_LABEL[getGlobalAutonomy().mode],
-    fallbackModel: fallback.enabled ? (fallback.provider === 'auto' ? 'on (picks the next linked provider)' : `on (${fallback.provider}/${fallback.model})`) : 'off',
+    autoModels: getAutoConfig().enabled ? `on (${getAutoConfig().goal})` : 'off',
     connectedAppsSwitchedOn: await integrationConfigured('composio'),
     mcpServers: listMcpServers().length,
     budgets: listBudgets().length,
@@ -224,7 +233,7 @@ export type SettingsChangeInput =
   | { kind: 'autonomy'; target: string; mode?: AutonomyMode; categories?: Partial<Record<ToolCategory, CategoryPermission>>; reset?: boolean }
   | { kind: 'agent_model'; agent: string; provider: string; model: string; effort?: Effort }
   | { kind: 'routine_model'; routine_id: string; revision: string; binding: 'pin_current' | 'inherit' }
-  | { kind: 'fallback_model'; enabled?: boolean; provider?: string; model?: string; effort?: string }
+  | { kind: 'auto_model'; agent: string; enabled?: boolean; goal?: ModelGoal; allow_paid?: boolean; paid_daily_usd?: number }
   | { kind: 'app_access'; toolkit: string; agents: string[]; access: 'grant' | 'revoke' }
   | { kind: 'mcp_access'; server: string; agents: string[]; access: 'grant' | 'revoke' }
   | { kind: 'budget'; scope: 'all' | 'agent'; agent?: string; period: 'day' | 'month'; limit_usd: number; warn_at?: number; action: 'warn' | 'stop' }
@@ -252,8 +261,10 @@ function mergedCategories(own: AutonomyProfile | null, patch: Partial<Record<Too
 /** Check the exact job in the proposing agent's profile both when preparing
  * the card and when applying it. A pin can only use that agent's own model. */
 async function routineModelTarget(agentId: string, id: string, revision: string, pin: boolean) {
-  const agent = getAgentCore(agentId);
-  if (!agent) throw new Error('That agent no longer exists.');
+  const own = getAgentCore(agentId);
+  if (!own) throw new Error('That agent no longer exists.');
+  // With Auto on, its schedules run on what Auto chose for them.
+  const agent = { ...own, ...(agentUsesAuto(own) ? getAutoRoute(own.id)?.primary : null) };
   const routine = await getRoutine(agent, id);
   if (!routine) throw new Error('Scheduled routine not found for this agent.');
   if (routineRevision(routine) !== revision) throw new Error('The routine changed. Use inspect_routine again before proposing a model.');
@@ -333,17 +344,27 @@ async function plan(input: SettingsChangeInput, self: Agent): Promise<Plan> {
       if (!lines.length) throw new Error('That is already the model in use; nothing would change.');
       return { change: { kind: 'agent_model', agentIds: targets.map((a) => a.id), provider, model, ...(input.effort ? { effort: input.effort } : {}) }, title: targets.length > 1 ? `Switch every agent to ${model}` : `Switch ${targets[0].name} to ${model}`, lines, elevates: false, tab: 'models', key: `model:${targets.map((a) => a.id).join(',')}` };
     }
-    case 'fallback_model': {
-      const cur = getFallbackModel();
-      const next = { enabled: input.enabled ?? cur.enabled, provider: input.provider?.trim() || cur.provider, model: input.model !== undefined ? input.model.trim() : cur.model, effort: input.effort?.trim() || cur.effort };
-      if (next.provider !== 'auto' && !next.model) throw new Error('A specific fallback provider also needs a model; or use provider "auto".');
+    case 'auto_model': {
+      const who = input.agent.trim().toLowerCase();
+      if (who !== 'global') {
+        if (input.enabled === undefined) throw new Error('For an agent, say whether Auto is enabled. The goal and the spending limit are the same for everyone: use agent "global".');
+        const targets = who === 'all' ? listAgents() : [resolveAgentRef(input.agent, self)];
+        if (!input.enabled && targets.some((a) => !a.model)) throw new Error('An agent without a model of its own needs Auto. Propose an agent_model for it instead.');
+        const lines = targets.filter((a) => !!a.autoModel !== input.enabled).map((a) => ({ label: `${a.name}: Kano chooses the model`, before: onOff(!!a.autoModel), after: input.enabled ? 'on' : `off (${a.provider}/${a.model})` }));
+        if (!lines.length) throw new Error('It is already set that way; nothing would change.');
+        return { change: { kind: 'auto_model', agentIds: targets.map((a) => a.id), enabled: input.enabled }, title: `${input.enabled ? 'Let Kano choose' : 'Stop Kano choosing'} the model for ${targets.length > 1 ? 'every agent' : targets[0].name}`, lines, elevates: false, tab: 'models', key: `auto:${targets.map((a) => a.id).join(',')}` };
+      }
+      const cur = getAutoConfig();
+      const next = { enabled: input.enabled ?? cur.enabled, goal: input.goal ?? cur.goal, allowPaid: input.allow_paid ?? cur.allowPaid, paidDailyUsd: input.paid_daily_usd ?? cur.paidDailyUsd };
+      const goals = { save: 'save money', balanced: 'balanced', best: 'best quality' };
       const lines: SettingsChangeLine[] = [];
-      if (next.enabled !== cur.enabled) lines.push({ label: 'Quota fallback', before: onOff(cur.enabled), after: onOff(next.enabled) });
-      const fmt = (c: typeof cur) => (c.provider === 'auto' ? 'auto (next linked provider)' : `${c.provider}/${c.model}`);
-      if (fmt(next) !== fmt(cur)) lines.push({ label: 'Falls back to', before: fmt(cur), after: fmt(next) });
-      if (next.effort !== cur.effort) lines.push({ label: 'Fallback effort', before: cur.effort ?? 'medium', after: next.effort ?? 'medium' });
-      if (!lines.length) throw new Error('The fallback is already set that way; nothing would change.');
-      return { change: { kind: 'fallback_model', ...(input.enabled !== undefined ? { enabled: input.enabled } : {}), ...(input.provider ? { provider: next.provider } : {}), ...(input.model !== undefined ? { model: next.model } : {}), ...(input.effort ? { effort: next.effort } : {}) }, title: 'Change the quota fallback model', lines, elevates: false, tab: 'models', key: 'fallback' };
+      if (next.enabled !== cur.enabled) lines.push({ label: 'Kano chooses the model (default for agents)', before: onOff(cur.enabled), after: onOff(next.enabled) });
+      if (next.goal !== cur.goal) lines.push({ label: 'Goal', before: goals[cur.goal], after: goals[next.goal] });
+      if (next.allowPaid !== cur.allowPaid) lines.push({ label: 'May use providers billed per use', before: onOff(cur.allowPaid), after: onOff(next.allowPaid) });
+      if (next.paidDailyUsd !== cur.paidDailyUsd) lines.push({ label: 'Most to spend on those in a day', before: `$${cur.paidDailyUsd}`, after: `$${next.paidDailyUsd}` });
+      if (!lines.length) throw new Error('It is already set that way; nothing would change.');
+      const spendsMore = (next.allowPaid && !cur.allowPaid) || (next.allowPaid && next.paidDailyUsd > cur.paidDailyUsd);
+      return { change: { kind: 'auto_model', agentIds: null, enabled: input.enabled, goal: input.goal, allowPaid: input.allow_paid, paidDailyUsd: input.paid_daily_usd }, title: 'Change how Kano chooses models', lines, elevates: spendsMore, tab: 'models', key: 'auto' };
     }
     case 'app_access': {
       const toolkit = input.toolkit.toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -456,7 +477,14 @@ async function applyChange(c: SettingsChange): Promise<void> {
       }
       return;
     }
-    case 'fallback_model': setFallbackModel(c); return;
+    case 'auto_model': {
+      if (!c.agentIds) { setAutoConfig({ enabled: c.enabled, goal: c.goal, allowPaid: c.allowPaid, paidDailyUsd: c.paidDailyUsd }); return; }
+      const live = c.agentIds.filter((id) => getAgent(id));
+      if (!live.length) throw new Error('That agent no longer exists.');
+      for (const id of live) setAgentAuto(id, c.enabled!);
+      return;
+    }
+    case 'fallback_model': throw new Error('Kano chooses backup models by itself now, so there is no such setting any more. Discard this card.');
     case 'app_access': {
       const cur = grantsFor(c.toolkit);
       setGrants(c.toolkit, c.access === 'grant' ? [...cur, ...c.agentIds] : cur.filter((id) => !c.agentIds.includes(id)));

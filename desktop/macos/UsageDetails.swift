@@ -89,12 +89,12 @@ struct UsageDetails:View {
                 let offload = Int(Double(orch["offloadPercent"].display) ?? 0)
                 let savingsPct = Int(Double(orch["estimatedSavingsPercent"].display) ?? -1)
                 VStack(alignment:.leading,spacing:6) {
-                    Text("# Two-model orchestrator").font(.systemLabel).foregroundStyle(.secondary)
-                    LabeledContent("Orchestrated runs",value:"\(orchRuns) (\(orchPlannerTurns) planner/review)")
-                    LabeledContent("Executor offload",value:"\(offload)% of orchestrated tokens")
-                    LabeledContent("Planner tokens / cost",value:"\(planIn + planOut) · " + money(orch["planner"]["costUsd"]))
-                    LabeledContent("Executor tokens / cost",value:"\(execIn + execOut) · " + money(orch["executor"]["costUsd"]))
-                    LabeledContent("Estimated savings",value:savingsPct >= 0 ? money(orch["estimatedSavingsUsd"]) + " (\(savingsPct)% vs planner-only)" : "Unavailable")
+                    Text("# Hard tasks, planned by a stronger model").font(.systemLabel).foregroundStyle(.secondary)
+                    LabeledContent("Planned tasks",value:"\(orchRuns) (\(orchPlannerTurns) plans and reviews)")
+                    LabeledContent("Done by the lighter model",value:"\(offload)% of their tokens")
+                    LabeledContent("Planning tokens / cost",value:"\(planIn + planOut) · " + money(orch["planner"]["costUsd"]))
+                    LabeledContent("Work tokens / cost",value:"\(execIn + execOut) · " + money(orch["executor"]["costUsd"]))
+                    LabeledContent("Estimated savings",value:savingsPct >= 0 ? money(orch["estimatedSavingsUsd"]) + " (\(savingsPct)% vs the stronger model alone)" : "Unavailable")
                 }.padding(14).detailSurface()
             }
 

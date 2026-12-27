@@ -104,19 +104,23 @@ function ModelTab({ agent }: { agent: Agent }) {
   const [check, setCheck] = useState<{ ok: boolean; warning?: string; error?: string } | null>(null);
   const [saved, setSaved] = useState(false);
   const act = useAction();
+  const [auto, setAuto] = useState(!!agent.autoModel);
+  const switchAuto = (on: boolean) => act.run(async () => { await patchAgent(agent.id, { autoModel: on }); setAuto(on); });
   const dirty = choice.provider !== agent.provider || choice.model !== agent.model || choice.effort !== agent.effort;
   useEffect(() => { setCheck(null); }, [choice.provider, choice.model]);
   const save = () => act.run(async () => {
     const v = await api.post<{ ok: boolean; warning?: string; error?: string }>(`/agents/${agent.id}/models/validate`, { provider: choice.provider, model: choice.model });
     setCheck(v);
     if (!v.ok) return;
-    await patchAgent(agent.id, { provider: choice.provider, model: choice.model, effort: (choice.effort || 'medium') as Effort });
+    await patchAgent(agent.id, { provider: choice.provider, model: choice.model, effort: (choice.effort || 'medium') as Effort, autoModel: false });
     setSaved(true); setTimeout(() => setSaved(false), 2500);
   });
   return (
     <div className="form">
-      <p className="muted">Each agent has its own provider and model. Voice calls use xAI for speech only and never change this.</p>
+      <label className="check"><input type="checkbox" checked={auto} disabled={act.busy || (auto && !agent.model)} onChange={(e) => void switchAuto(e.target.checked)} /> Let Kano choose the model for each message</label>
+      <p className="muted">{auto ? `Kano picks from your linked providers by what the task needs, what is left of each allowance and what it costs. ${agent.model ? 'Untick to fix one model.' : 'To fix one model instead, choose it below.'}` : `${agent.name} always uses the model below.`} Voice calls use xAI for speech only and never change this.</p>
       {agent.status === 'needs_model' && <Notice tone="warn">{agent.statusDetail ?? `${agent.name} cannot answer until a provider is signed in and a model is chosen.`}</Notice>}
+      {(!auto || !agent.model) && <>
       <ModelPicker agentId={agent.id} value={choice} onChange={setChoice}>
         {({ provider, data, reload }) => (
           <>
@@ -127,7 +131,8 @@ function ModelTab({ agent }: { agent: Agent }) {
       </ModelPicker>
       {check?.error && <Notice tone="error">{check.error}</Notice>}
       {check?.warning && <Notice tone="warn">{check.warning}</Notice>}
-      <div className="form__row"><Button variant="primary" busy={act.busy} disabled={!dirty || !choice.provider || !choice.model} onClick={save}>Check and save</Button>{saved && <span className="saved">Saved. New messages use {choice.model}.</span>}</div>
+      <div className="form__row"><Button variant="primary" busy={act.busy} disabled={(!dirty && !auto) || !choice.provider || !choice.model} onClick={save}>Check and save</Button>{saved && <span className="saved">Saved. New messages use {choice.model}.</span>}</div>
+      </>}
     </div>
   );
 }

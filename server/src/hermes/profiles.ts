@@ -24,6 +24,8 @@ export interface ProfileSpec {
   provider: string;
   model: string;
   effort: string;
+  /** What Hermes tries when that model cannot answer. Absent: whatever is in the file stays. */
+  fallbacks?: { provider: string; model: string }[];
   baseUrl?: string | null;
   toolsets: string[];
   execTarget: 'remote' | 'local' | 'host' | 'none';
@@ -194,6 +196,7 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
     setPath(doc, ['model', 'base_url'], spec.baseUrl || undefined);
     setPath(doc, ['model', 'api_key'], undefined);
   }
+  if (spec.fallbacks) setPath(doc, ['fallback_providers'], spec.fallbacks.length ? spec.fallbacks : undefined);
   setPath(doc, ['agent', 'reasoning_effort'], spec.effort);
   setPath(doc, ['agent', 'max_turns'], spec.maxTurns);
   setPath(doc, ['timezone'], config.timezone);

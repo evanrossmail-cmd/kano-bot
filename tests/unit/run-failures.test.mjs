@@ -11,7 +11,7 @@ process.env.KANO_TEST_MODE = '1';
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const { runFailureText } = await import('../../server/src/hermes/client.ts');
-const { isQuotaOrRateLimitError } = await import('../../server/src/model-providers.ts');
+const { isQuotaOrRateLimitError } = await import('../../server/src/auto-model.ts');
 
 test('an exception or client error is reported as Hermes gave it', () => {
   assert.equal(runFailureText({ error: 'HTTP 401: invalid api key' }), 'HTTP 401: invalid api key');
@@ -35,7 +35,7 @@ test('Hermes failure copy for rate limits counts as a quota error, so the fallba
 });
 
 test('a provider that stays down or silent after retries also tries the fallback model; a bad request does not', async () => {
-  const { shouldTryFallbackModel } = await import('../../server/src/model-providers.ts');
+  const { shouldTryFallbackModel } = await import('../../server/src/auto-model.ts');
   for (const msg of [
     'Gemini returned a server error on all 3 attempts. Wait a minute and send /retry.',
     "Gemini didn't respond in time on any of 3 attempts.",

@@ -3,7 +3,7 @@ import { db, now } from '../db.js';
 import { gateway } from '../hermes/gateway.js';
 import { diagnosticText } from '../lib/diagnostic-text.js';
 import { mcpServersForAgent } from '../mcp-client.js';
-import { isProviderOutageError, isQuotaOrRateLimitError } from '../model-providers.js';
+import { isProviderOutageError, isQuotaOrRateLimitError } from '../auto-model.js';
 import { listRoutines } from '../routines.js';
 import { defineTool } from './registry.js';
 
@@ -14,9 +14,8 @@ function failureDetail(raw: string | null, scheduled = false) {
     return { error, next_step: 'Check inspect_routine and kano_settings models. This failure may predate a settings change. If needed, propose_settings_change kind routine_model with the inspected routine_id, revision and binding pin_current. Only the owner can apply it.' };
   }
   if (isQuotaOrRateLimitError(error) || isProviderOutageError(error)) {
-    // Schedules run inside Hermes, so Kano's fallback model never applies to them.
-    if (scheduled) return { error, next_step: 'Check kano_settings models and usage. The fallback model only covers chats, not schedules. If the provider stays unavailable, propose an agent_model change to a working provider. Schedules without their own model follow it.' };
-    return { error, next_step: 'Check kano_settings models and usage. If the model is unavailable, propose an agent_model or fallback_model change.' };
+    if (scheduled) return { error, next_step: 'Check kano_settings models and usage. With Auto on for the agent, schedules without their own model move to a working one by themselves; if it is off, propose an auto_model change. A schedule with its own model (inspect_routine) never moves: propose routine_model with binding inherit.' };
+    return { error, next_step: 'Check kano_settings models and usage. If the model is unavailable, propose an auto_model change so Kano picks a working one, or an agent_model change.' };
   }
   if (/\b401\b|unauthori[sz]ed|invalid.*api.*key|missing.*credential|not logged in|authentication/i.test(error)) {
     return { error, next_step: 'Check kano_settings models, connections and platform. The owner handles sign-in and key entry.' };

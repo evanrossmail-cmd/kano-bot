@@ -11,7 +11,7 @@ process.env.KANO_TEST_MODE = '1';
 const { db } = await import('../../server/src/db.ts');
 const { sha256 } = await import('../../server/src/lib/ids.ts');
 const { inferScheduleFromText, createAutomationFromDescription, listAutomations } = await import('../../server/src/automations.ts');
-const { getFallbackModel, setFallbackModel, isQuotaOrRateLimitError } = await import('../../server/src/model-providers.ts');
+const { isQuotaOrRateLimitError } = await import('../../server/src/auto-model.ts');
 const { notify, listNotificationsSince, registerPushDevice, listPushDevices, unregisterPushDevice } = await import('../../server/src/notifications.ts');
 const { requestInteractiveApproval, resolveApproval, expireApprovalsForRun } = await import('../../server/src/policy.ts');
 const { ensureMainChat } = await import('../../server/src/chats.ts');
@@ -47,18 +47,10 @@ test('createAutomationFromDescription creates watchers for URLs and goals otherw
   assert.ok(all.counts.goal >= 1);
 });
 
-test('fallback model config and quota error detection', () => {
+test('quota error detection', () => {
   assert.equal(isQuotaOrRateLimitError('Gemini HTTP 429 (RESOURCE_EXHAUSTED): quota exceeded'), true);
   assert.equal(isQuotaOrRateLimitError('Individual quota reached. Resets in 2h'), true);
   assert.equal(isQuotaOrRateLimitError('SyntaxError: unexpected token'), false);
-
-  const def = getFallbackModel();
-  assert.equal(def.enabled, true);
-  assert.equal(def.provider, 'auto');
-
-  const updated = setFallbackModel({ enabled: true, provider: 'anthropic', model: 'claude-sonnet-4-6' });
-  assert.equal(updated.provider, 'anthropic');
-  assert.equal(updated.model, 'claude-sonnet-4-6');
 });
 
 test('notification delta polling and APNs push token registry', () => {

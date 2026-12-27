@@ -23,7 +23,7 @@ await import('../../server/src/db.ts');
 const agentsMod = await import('../../server/src/agents.ts');
 const chatsMod = await import('../../server/src/chats.ts');
 const policy = await import('../../server/src/policy.ts');
-const orchestrator = await import('../../server/src/orchestrator.ts');
+const autoModel = await import('../../server/src/auto-model.ts');
 const slash = await import('../../server/src/slash.ts');
 const eventRoutines = await import('../../server/src/event-routines.ts');
 const vault = await import('../../server/src/vault-notes.ts');
@@ -103,54 +103,6 @@ test('Track 5: Autonomy presets, category overrides, standing rules, and Hermes 
   assert.equal(policy.effectiveAutonomy(mainAgent.id).mode, 'ask');
 });
 
-test('Track 3: Two-Model Orchestrator config, inheritance, and per-chat resolution', () => {
-  // Default is off
-  const def = orchestrator.getDefaultOrchestrator();
-  assert.equal(def.enabled, false);
-
-  // Enable global defaults
-  const updated = orchestrator.setDefaultOrchestrator({
-    enabled: true,
-    plannerProvider: 'anthropic',
-    plannerModel: 'claude-opus-4-6',
-    plannerEffort: 'high',
-    executorProvider: 'anthropic',
-    executorModel: 'claude-sonnet-4-6',
-    executorEffort: 'low',
-    escalateOnError: true,
-  });
-  assert.equal(updated.enabled, true);
-  assert.equal(updated.plannerModel, 'claude-opus-4-6');
-  assert.equal(updated.executorModel, 'claude-sonnet-4-6');
-
-  // Resolution on normal chat run uses Planner + Executor
-  const resolved = orchestrator.resolveRunOrchestrator(mainAgent, mainChat, 'chat');
-  assert.equal(resolved.active, true);
-  assert.equal(resolved.planner.model, 'claude-opus-4-6');
-  assert.equal(resolved.executor.model, 'claude-sonnet-4-6');
-
-  // Voice/system origins never recurse into Orchestrator
-  assert.equal(orchestrator.resolveRunOrchestrator(mainAgent, mainChat, 'voice').active, false);
-
-  // Per-agent disable overrides global default
-  orchestrator.setAgentOrchestrator(mainAgent.id, { enabled: false });
-  assert.equal(orchestrator.resolveRunOrchestrator(mainAgent, mainChat, 'chat').active, false);
-
-  // Chat-level override mode='orchestrator' enables it even when agent default is off
-  const orchChat = { ...mainChat, modelOverride: { mode: 'orchestrator' } };
-  const resolvedChat = orchestrator.resolveRunOrchestrator(mainAgent, orchChat, 'chat');
-  assert.equal(resolvedChat.active, true);
-  assert.equal(resolvedChat.planner.model, 'claude-opus-4-6');
-
-  // Chat-level override mode='default' disables it even when global is on
-  orchestrator.setAgentOrchestrator(mainAgent.id, null);
-  const stdChat = { ...mainChat, modelOverride: { mode: 'default' } };
-  assert.equal(orchestrator.resolveRunOrchestrator(mainAgent, stdChat, 'chat').active, false);
-
-  // Reset global default back to off
-  orchestrator.setDefaultOrchestrator({ enabled: false });
-});
-
 test('Track 2: Slash Command parsing, loop args, and direct command execution', async () => {
   // parseSlashInput
   assert.equal(slash.parseSlashInput('hello world'), null);
@@ -218,37 +170,25 @@ test('Track 2: Slash Command parsing, loop args, and direct command execution', 
   assert.ok(privOff && privOff.handled);
   assert.equal(memPolicies.isChatPrivate(mainChat.id), false);
 
-  // /orchestrator slash command toggles, sets on/off, reports status, and resets
-  assert.ok(slash.SLASH_COMMANDS.some((c) => c.name === 'orchestrator'), 'SLASH_COMMANDS includes orchestrator');
-  const orchToggleOn = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator');
-  assert.ok(orchToggleOn && orchToggleOn.handled && orchToggleOn.command === 'orchestrator');
-  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'orchestrator');
-  const orchStatus = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator status');
-  assert.ok(orchStatus && orchStatus.handled && /ON/.test(orchStatus.notice ?? ''));
-  const orchToggleOff = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator');
-  assert.ok(orchToggleOff && orchToggleOff.handled);
-  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'default');
-  const orchOn = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator on');
-  assert.ok(orchOn && orchOn.handled);
-  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'orchestrator');
-  const orchReset = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator reset');
-  assert.ok(orchReset && orchReset.handled);
+  // /auto (and /orchestrator, its old name) switches Auto for one chat, reports it, and resets
+  const mode = () => chatsMod.getChat(mainChat.id)?.modelOverride?.mode;
+  const run = (text) => slash.executeSlashCommand(chatsMod.getChat(mainChat.id), text);
+  assert.ok(slash.SLASH_COMMANDS.some((c) => c.name === 'auto'));
+  const before = autoModel.agentUsesAuto(mainAgent);
+  await run('/auto');
+  assert.equal(mode(), before ? 'fixed' : 'auto');
+  await run('/orchestrator on');
+  assert.equal(mode(), 'auto');
+  assert.match((await run('/orchestrator status')).notice, /Auto is ON/);
+  await run('/auto off');
+  assert.equal(mode(), 'fixed');
+  await run('/auto reset');
   assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride, null);
-
-  // /orchestrator toggles OFF cleanly when inherited from agent/global default
-  orchestrator.setDefaultOrchestrator({ enabled: true });
-  const orchInheritedOff = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator');
-  assert.ok(orchInheritedOff && orchInheritedOff.handled);
-  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'default');
-  await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/orchestrator reset');
-  orchestrator.setDefaultOrchestrator({ enabled: false });
-
-  // /model orchestrator & /model reset updates chat modelOverride
-  const modOrch = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/model orchestrator');
-  assert.ok(modOrch && modOrch.handled);
-  assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride?.mode, 'orchestrator');
-  const modReset = await slash.executeSlashCommand(chatsMod.getChat(mainChat.id), '/model reset');
-  assert.ok(modReset && modReset.handled);
+  await run('/model openrouter/some-model');
+  assert.deepEqual(chatsMod.getChat(mainChat.id)?.modelOverride, { provider: 'openrouter', model: 'some-model', mode: 'fixed' });
+  await run('/model auto');
+  assert.deepEqual(chatsMod.getChat(mainChat.id)?.modelOverride, { mode: 'auto' });
+  await run('/model reset');
   assert.equal(chatsMod.getChat(mainChat.id)?.modelOverride, null);
 
   // /clear succeeds cleanly

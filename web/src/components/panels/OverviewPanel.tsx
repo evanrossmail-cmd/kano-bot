@@ -36,7 +36,7 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
     api.patch(`/routines/${r.id}?agentId=${r.agentId}`, { enabled }).catch((e) => { useStore.getState().notify(errorText(e), 'error'); routines.reload(); });
   };
   const sorted = [...chats].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
-  const model = agent.status === 'needs_model' ? null : [agent.provider, agent.model].filter(Boolean).join(' · ');
+  const model = agent.status === 'needs_model' ? null : agent.autoModel ? 'Auto' : [agent.provider, agent.model].filter(Boolean).join(' · ');
 
   return (
     <div className="overview">

@@ -10,7 +10,7 @@ import { log } from '../lib/log.js';
 import { isMacosCapabilityEnabled, macCalendarList, macMailRead, macMailSearch, macRemindersList, MAX_REMINDERS } from '../macos-native.js';
 import { recallMemories } from '../memory/orchestrator.js';
 import { notify } from '../notifications.js';
-import { effectiveOrchestrator, runEphemeralHermesTurn } from '../orchestrator.js';
+import { runEphemeralHermesTurn, turnModel } from '../orchestrator.js';
 import { pauseState } from '../policy.js';
 import { listGoals, listTasks } from '../tasks.js';
 import { budgetStop } from '../usage.js';
@@ -220,11 +220,9 @@ async function optionalFastTakeaway(
   const g = gateway.status();
   if (g.state !== 'running' && g.state !== 'external') return null;
   const agent = mainAgent();
-  if (!agent || !agent.model || budgetStop(agent.id)) return null;
+  if (!agent || agent.status !== 'ready' || budgetStop(agent.id)) return null;
   try {
-    const orch = effectiveOrchestrator(agent.id);
-    const provider = orch.executorProvider || agent.provider;
-    const model = orch.executorModel || agent.model;
+    const { provider, model } = await turnModel(agent, null, 'quick');
     const res = await runEphemeralHermesTurn({
       profile: agent.profile,
       input: prompt.slice(0, 3500),

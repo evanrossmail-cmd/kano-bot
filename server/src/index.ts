@@ -5,7 +5,7 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
-import { getAgentCore, listAgentsCore, provisionAll, setSecretEnvProvider, setToolSchemaProvider } from './agents.js';
+import { getAgentCore, listAgentsCore, provisionAll, startAutoRoutes, stopAutoRoutes, setSecretEnvProvider, setToolSchemaProvider } from './agents.js';
 import { ownerExists, sameOriginGuard } from './auth.js';
 import { bridge } from './bridge/routes.js';
 import { toolSchemasFor } from './bridge/registry.js';
@@ -255,6 +255,7 @@ async function boot() {
   recoverMcpInteractive();
   recoverExperiments();
   recoverRuns();
+  startAutoRoutes();
   startRoutineWatcher();
   startWatcherEngine();
   startComposioPoller();
@@ -276,6 +277,7 @@ async function shutdown(signal: string) {
   shutdownSlashRunners();
   stopLocalWatchers();
   stopProactiveEngine();
+  stopAutoRoutes();
   stopRoutineWatcher();
   stopWatcherEngine();
   stopComposioPoller();

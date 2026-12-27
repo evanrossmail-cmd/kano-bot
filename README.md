@@ -31,8 +31,11 @@ the agents' computer, connected apps, schedules and usage.
   agent you already have. One agent can be several at once. Each specialist comes
   with a handbook it reads before that kind of work, working habits, the tools it
   needs and its own character.
-- **Orchestration.** `/orchestrator` splits a task between a planner model and
-  an executor model.
+- **Automatic models.** Kano picks a model for every message from the providers
+  you have linked: what the job needs, what each allowance has left, and price.
+  If one runs out it moves to the next. You choose Save money, Balanced or Best
+  quality, and can fix a model for any agent or chat (`/auto` turns it on or
+  off). Pay-per-use is off unless you allow it, with a daily limit.
 - **Second Brain.** A vault of notes the agents read and write, rendered like
   Obsidian. Memory refuses to store anything that looks like a credential.
 - **Approvals.** A permission hook inside Hermes pauses risky actions until you
@@ -66,7 +69,7 @@ the agents' computer, connected apps, schedules and usage.
 - **Voice calls** run on xAI's realtime API (`grok-voice-latest`) and transcription
   (`grok-voice-transcribe-2.0`), or on OpenAI (below). The voice agent talks with
   you and hands real work to a text agent as a tracked Hermes run.
-- **Agent model.** Any agent, and the orchestrator's planner and executor, can
+- **Agent model.** Any agent can
   run on Grok through Hermes's xAI provider.
   <!-- DRAFT: keep this bullet only once you are actually running agents on Grok,
        and say what for, e.g. "My main agent runs on grok-X for ..." -->

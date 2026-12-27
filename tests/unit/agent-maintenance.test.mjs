@@ -292,7 +292,7 @@ test('diagnostics link a fired event to its failed run and isolate old, private 
   assert.deepEqual(diagnostics.recent_failures.runs.map((r) => r.id), ['run-visible']);
   assert.equal(diagnostics.recent_failures.runs[0].routine_id, trigger.id);
   assert.equal(diagnostics.recent_failures.event_start_failures[0].routine_id, trigger.id);
-  assert.match(diagnostics.recent_failures.runs[0].next_step, /fallback_model/);
+  assert.match(diagnostics.recent_failures.runs[0].next_step, /auto_model/);
   assert.deepEqual(diagnostics.recent_failures.tools.map((t) => t.tool), ['mcp_call_tool']);
   assert.match(diagnostics.recent_failures.tools[0].error, /Connection lost/);
   assert.equal(diagnostics.recent_failures.playbooks[0].error, 'Step timed out');
@@ -315,8 +315,8 @@ test('diagnostics link a fired event to its failed run and isolate old, private 
   assert.equal((await call('kano_diagnostics', { days: 30 })).recent_failures.runs.length, 2);
   client.jobs = async () => [{ id: 'quota-job', name: 'Quota', prompt: 'x', schedule: '0 7 * * *', enabled: true, last_status: 'error', last_error: 'Gemini HTTP 429 (RESOURCE_EXHAUSTED): You exceeded your current quota' }];
   const quota = (await call('kano_diagnostics')).scheduled.find((r) => r.routine_id === 'quota-job');
-  assert.match(quota.next_step, /agent_model/);
-  assert.match(quota.next_step, /only covers chats/, 'a fallback model would not repair a schedule');
+  assert.match(quota.next_step, /auto_model/);
+  assert.match(quota.next_step, /own model .* never moves/, 'Auto does not repair a schedule that has a model of its own');
   client.jobs = async () => { throw new Error('Gateway unavailable token=hidden-credential'); };
   const unavailable = await call('kano_diagnostics');
   assert.match(unavailable.scheduler_errors[0], /Gateway unavailable/);

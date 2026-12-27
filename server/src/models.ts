@@ -27,6 +27,55 @@ function access(authType: string): Pick<ProviderOption, 'authType' | 'access'> {
   return { authType: 'other', access: 'api-key-billing' };
 }
 
+/** "$1.25" to 1.25, "free" to 0; null when it is not a price. */
+const dollars = (v: unknown): number | null => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  if (/^free$/i.test(v.trim())) return 0;
+  const n = Number(v.replace(/[$,\s]/g, ''));
+  return v.trim() && Number.isFinite(n) ? n : null;
+};
+const when = (v: unknown): number | null => {
+  const t = typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? t : null;
+};
+
+/** What Hermes knows about a provider's prices and remaining allowance (it reports each only where it can). */
+export function providerFacts(p: any): Pick<ProviderOption, 'pricing' | 'noReasoning' | 'featured' | 'windows' | 'limitedUntil'> {
+  const pricing: NonNullable<ProviderOption['pricing']> = {};
+  for (const [id, row] of Object.entries<any>(p.pricing ?? {})) {
+    const input = row?.free ? 0 : dollars(row?.input);
+    const output = row?.free ? 0 : dollars(row?.output);
+    if (input != null && output != null) pricing[id] = { input, output };
+  }
+  const noReasoning = Object.entries<any>(p.capabilities ?? {}).filter(([, c]) => c?.reasoning === false).map(([id]) => id);
+  const featured = (Array.isArray(p.featured_models) ? p.featured_models : []).map((m: any) => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
+  // With several logins for one provider Hermes moves to the next by itself, so the one with the most left counts.
+  const worst = (ws: any[]) => Math.max(0, ...ws.filter((w) => w?.scope !== 'model').map((w) => Number(w?.used_percent) || 0));
+  const accounts: any[] = Array.isArray(p.usage?.accounts) ? p.usage.accounts : [];
+  const known = accounts.filter((a) => a?.state !== 'unavailable' && Array.isArray(a?.windows) && a.windows.length);
+  const best = known.sort((a, b) => Number(a.state === 'limited') - Number(b.state === 'limited') || worst(a.windows) - worst(b.windows))[0];
+  const raw: any[] = Array.isArray(p.usage?.windows) ? p.usage.windows : best?.windows ?? [];
+  const windows = raw.filter((w) => Number.isFinite(Number(w?.used_percent)) && w?.used_percent !== null).map((w) => ({
+    label: String(w.label ?? 'usage'), usedPercent: Math.min(100, Math.max(0, Number(w.used_percent))), resetsAt: when(w.resets_at),
+    ...(w.scope === 'model' ? { models: String(w.label ?? '').toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !/^(week|weekly|daily|hour|hours|hourly|month|monthly|limit|usage|only|model|models|session)$/.test(x)) } : {}),
+  }));
+  const limitedUntil: Record<string, number> = {};
+  if (p.limit?.scope === 'account') limitedUntil['*'] = when(p.limit.resets_at) ?? Date.now() + 15 * 60_000;
+  else if (p.limit?.scope === 'models') for (const [id, at] of Object.entries(p.limit.models ?? {})) limitedUntil[id] = when(at) ?? Date.now() + 15 * 60_000;
+  else if (accounts.length && accounts.every((a) => a?.state === 'limited')) {
+    limitedUntil['*'] = Math.min(...accounts.map((a) => when(a.resets_at) ?? Date.now() + 15 * 60_000));
+  }
+  for (const id of Array.isArray(p.unavailable_models) ? p.unavailable_models : []) limitedUntil[String(id)] = Date.now() + 24 * 3600_000;
+  return {
+    ...(Object.keys(pricing).length ? { pricing } : {}), ...(noReasoning.length ? { noReasoning } : {}), ...(featured.length ? { featured } : {}),
+    ...(windows.length ? { windows } : {}), ...(Object.keys(limitedUntil).length ? { limitedUntil } : {}),
+  };
+}
+
+/** The last list read for this agent, however old, without asking Hermes. */
+export const knownOptions = (profile: string): { at: number; options: ProviderOption[] } | null => cache.get(profile) ?? null;
+
 export async function providerOptions(agent: Agent, refresh = false): Promise<ProviderOption[]> {
   const hit = cache.get(agent.profile);
   if (!refresh && hit && Date.now() - hit.at < 5 * 60_000) return hit.options;
@@ -50,6 +99,7 @@ export async function providerOptions(agent: Agent, refresh = false): Promise<Pr
         : (p.warning ?? null),
       models: (p.models ?? []).map((m: any) => (typeof m === 'string' ? m : m.id ?? m.name)).filter(Boolean).slice(0, 400),
       totalModels: p.total_models ?? (p.models ?? []).length, isCurrent: agent.provider === p.slug,
+      ...providerFacts(p),
     });
   }
   options.push({
@@ -74,7 +124,9 @@ export async function providerOptions(agent: Agent, refresh = false): Promise<Pr
   cache.set(agent.profile, { at: Date.now(), options });
   return options;
 }
-export const forgetModelCache = () => { cache.clear(); forgetAntigravityCache(); };
+/** Called when a provider was signed in or out, or a key changed. */
+export const onModelCacheForgotten: (() => void)[] = [];
+export const forgetModelCache = () => { cache.clear(); forgetAntigravityCache(); onModelCacheForgotten.forEach((fn) => fn()); };
 
 /** Check a provider/model choice against what Hermes or Antigravity can see right now. */
 export async function validateModel(agent: Agent, provider: string, model: string): Promise<{ ok: boolean; warning?: string; error?: string }> {

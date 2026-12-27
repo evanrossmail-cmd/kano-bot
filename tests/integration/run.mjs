@@ -886,10 +886,10 @@ try {
     const before = Math.max(0, ...(await k.rows(chatId)).map((r) => r.seq));
     const slash = await k.post(`/chats/${chatId}/queue`, { text: '/orchestrator status' });
     const sent = await k.post(`/chats/${chatId}/queue/${slash.item.id}/run`, {});
-    eq(sent.slash?.command, 'orchestrator', 'the queued slash command ran as a command');
+    eq(sent.slash?.command, 'auto', 'the queued slash command ran as a command');
     eq(sent.runs.length, 0, 'no model run was started for it');
     const after = (await k.rows(chatId)).filter((r) => r.seq > before);
-    assert(after.some((r) => r.body.type === 'notice' && /Orchestrator is currently/.test(r.body.text)), 'the command answered in the chat');
+    assert(after.some((r) => r.body.type === 'notice' && /Auto is (ON|OFF) for this chat/.test(r.body.text)), 'the command answered in the chat');
     assert(!after.some((r) => r.body.type === 'message' && r.body.role === 'user'), 'it was not sent to the agent as a message');
     // An armed prompt waits while Kano is paused, and goes out when the owner resumes.
     await k.post('/pause', { paused: true });

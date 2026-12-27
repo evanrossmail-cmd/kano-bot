@@ -85,8 +85,8 @@ export function recordModelUsage(a: {
     inputTokens = n(a.eventUsage.input_tokens); outputTokens = n(a.eventUsage.output_tokens);
     cacheRead = n(a.eventUsage.cache_read_tokens); cacheWrite = n(a.eventUsage.cache_write_tokens);
   }
-  const provider = a.runtime?.provider || a.agent.provider || null;
-  const model = a.runtime?.model || a.after?.model || a.agent.model || null;
+  const provider = a.runtime?.provider || a.run.provider || a.agent.provider || null;
+  const model = a.runtime?.model || a.run.model || a.after?.model || a.agent.model || null;
   let costUsd: number | null = null;
   let costBasis: UsageBasis = 'unavailable';
   if (a.after && typeof a.after.actual_cost_usd === 'number') {
@@ -109,9 +109,9 @@ export function recordModelUsage(a: {
   return { provider, model, inputTokens, outputTokens, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite };
 }
 
-/** Books one ephemeral Orchestrator Planner or Reviewer pass into the usage ledger. */
+/** Books one planning or reviewing pass for a hard task. */
 export function recordOrchestratorTurnUsage(a: Omit<Parameters<typeof recordSideTurnUsage>[0], 'label' | 'meta'> & { role: 'planner' | 'reviewer' }) {
-  recordSideTurnUsage({ ...a, label: a.role === 'planner' ? 'Orchestrator planner' : 'Orchestrator reviewer', meta: { orchestratorRole: a.role } });
+  recordSideTurnUsage({ ...a, label: a.role === 'planner' ? 'Planning hard tasks' : 'Reviewing failures', meta: { orchestratorRole: a.role } });
 }
 
 /** Books a one-off turn outside any chat session (a planner pass, a research thread, a side question): its session totals are its own. */

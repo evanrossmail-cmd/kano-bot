@@ -13,7 +13,7 @@ defineTool({
   name: 'kano_settings',
   description:
     "Read Kano's own settings so you can explain what is set up, find what is missing, and help the owner set things up. "
-    + "Start with section 'overview' (what needs attention, and a summary). Other sections: agents, models (linked providers, their models, fallback), "
+    + "Start with section 'overview' (what needs attention, and a summary). Other sections: agents, models (linked providers, their models, automatic choice), "
     + 'permissions (autonomy modes, tool categories, standing rules), connections (connected apps and MCP servers, and who may use each), '
     + 'platform (which platform keys are present and working), computer, usage (budgets), notifications, about (Kano and Hermes versions, gateway). '
     + 'Key and password values are never shown. For failed runs and tools, use kano_diagnostics. For schedules, use list_routines. To change a setting, use propose_settings_change.',
@@ -51,11 +51,12 @@ const strictChange = z.discriminatedUnion('kind', [
     effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']).optional(),
   }),
   z.object({
-    kind: z.literal('fallback_model'),
+    kind: z.literal('auto_model'),
+    agent: z.string().trim().min(1).max(80).describe("'global' for the default every agent follows, or an agent ('self', name or id)"),
     enabled: z.boolean().optional(),
-    provider: z.string().trim().min(1).max(60).optional().describe("'auto' or a linked provider slug"),
-    model: z.string().trim().max(120).optional(),
-    effort: z.string().trim().max(20).optional(),
+    goal: z.enum(['save', 'balanced', 'best']).optional(),
+    allow_paid: z.boolean().optional(),
+    paid_daily_usd: z.number().min(0).max(1000).optional(),
   }),
   z.object({
     kind: z.literal('app_access'),
@@ -94,7 +95,7 @@ const strictChange = z.discriminatedUnion('kind', [
  */
 const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
 const flatChange = z.object({
-  kind: z.enum(['autonomy', 'agent_model', 'routine_model', 'fallback_model', 'app_access', 'mcp_access', 'budget', 'notifications']),
+  kind: z.enum(['autonomy', 'agent_model', 'routine_model', 'auto_model', 'app_access', 'mcp_access', 'budget', 'notifications']),
   routine_id: z.string().optional().describe('routine_model: your scheduled routine id from inspect_routine'),
   revision: z.string().optional().describe('routine_model: current revision from inspect_routine'),
   binding: z.enum(['pin_current', 'inherit']).optional().describe('routine_model: fix this job to your current Hermes model, or remove the override to follow scheduler defaults'),
@@ -102,11 +103,14 @@ const flatChange = z.object({
   mode: z.enum(['ask', 'workspace_auto', 'full_auto']).optional().describe('autonomy'),
   categories: z.object(Object.fromEntries(TOOL_CATEGORIES.map((c) => [c, catPerm.optional()]))).optional().describe('autonomy: per tool category allow, ask, deny, or inherit to drop the target\'s own setting'),
   reset: z.boolean().optional().describe("autonomy: drop an agent's own override so it follows the global setting"),
-  agent: z.string().optional().describe("agent_model: 'self', a name or id, or 'all'. budget with scope 'agent': which agent"),
-  provider: z.string().optional().describe("agent_model: a linked provider slug. fallback_model: 'auto' or a linked provider slug"),
-  model: z.string().optional().describe('agent_model, fallback_model'),
-  effort: effort.optional().describe('agent_model, fallback_model'),
-  enabled: z.boolean().optional().describe('fallback_model'),
+  agent: z.string().optional().describe("agent_model: 'self', a name or id, or 'all'. auto_model: the same, or 'global' for the default. budget with scope 'agent': which agent"),
+  provider: z.string().optional().describe("agent_model: a linked provider slug."),
+  model: z.string().optional().describe('agent_model'),
+  effort: effort.optional().describe('agent_model'),
+  enabled: z.boolean().optional().describe('auto_model: whether Kano chooses the model for each message'),
+  goal: z.enum(['save', 'balanced', 'best']).optional().describe('auto_model with agent global: spend least, balance, or best quality'),
+  allow_paid: z.boolean().optional().describe('auto_model with agent global: may use providers billed per use once subscriptions run out'),
+  paid_daily_usd: z.number().optional().describe('auto_model with agent global: the most that may cost in a day'),
   toolkit: z.string().optional().describe('app_access: connected app short name, e.g. gmail'),
   server: z.string().optional().describe('mcp_access: MCP server name or id'),
   agents: z.array(z.string()).optional().describe("app_access, mcp_access: agents ('self', names or ids)"),
@@ -127,7 +131,7 @@ defineTool({
   description:
     "Propose a change to Kano's settings. The owner sees it as a card showing exactly what changes (before and after) and applies or discards it; "
     + 'nothing changes until they do. Use it when the owner asks you to set something up or change a setting, or when kano_settings shows something you can fix. '
-    + 'Kinds: autonomy (permission mode and tool categories, globally or for one agent), agent_model, routine_model (one of your schedules, after inspect_routine), fallback_model, app_access (which agents may use a connected app), '
+    + 'Kinds: autonomy (permission mode and tool categories, globally or for one agent), agent_model, routine_model (one of your schedules, after inspect_routine), auto_model (Kano chooses the model for each message, for everyone or one agent; choosing an agent_model turns it off for that agent), app_access (which agents may use a connected app), '
     + 'mcp_access, budget (add a spending limit), notifications. Read the relevant kano_settings section first so the change is based on what is set now. '
     + 'You cannot add keys, passwords or sign-ins; for those, tell the owner where in Settings to go. One card per setting: a newer proposal for the same setting replaces your older one.',
   schema: z.object({

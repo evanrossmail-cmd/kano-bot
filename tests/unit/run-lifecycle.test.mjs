@@ -77,6 +77,8 @@ const chats = await import('../../server/src/chats.ts');
 const runs = await import('../../server/src/runs.ts');
 const antigravity = await import('../../server/src/antigravity.ts');
 const { hub } = await import('../../server/src/lib/hub.ts');
+const { setAutoConfig } = await import('../../server/src/auto-model.ts');
+setAutoConfig({ enabled: false }); // these agents have fixed models; Auto has its own tests
 after(() => { gateway.closeAllConnections(); gateway.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 const addAgent = (id, provider, model) => {

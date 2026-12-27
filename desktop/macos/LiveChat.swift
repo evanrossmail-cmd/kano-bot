@@ -244,7 +244,7 @@ extension Model {
                             if what == "memory" { contextTick += 1 }
                         case "slash":
                             slashTick += 1
-                        case "autonomy", "orchestrator":
+                        case "autonomy", "auto-models":
                             slashTick += 1
                             scheduleBootstrapRefresh()
                         case "goals", "tasks", "routines", "watchers", "experiments", "feed":

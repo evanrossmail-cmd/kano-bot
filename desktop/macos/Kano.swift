@@ -14,7 +14,7 @@ struct Agent: Decodable, Identifiable, KanoAgentAppearance {
     let lastActivityAt:Double?
     let pinned, isMain: Bool
     let autonomyMode: String?
-    let orchestratorEnabled: Bool?
+    let autoModel: Bool?
     let specialists: [String]?
     let starters: [String]?
 }
@@ -136,7 +136,7 @@ final class Model: ObservableObject {
             "mcp": "MCP Hub", "usage": "Usage", "account": "Account",
             "computer": "Computer", "platform": "Platform", "browser": "Browser Sign-In",
             "memory": "Permissions", "honcho": "Platform", "secrets": "Secrets",
-            "vault": "Secrets", "orchestrator": "Orchestrator", "devices": "Devices",
+            "vault": "Secrets", "orchestrator": "Model Providers", "devices": "Devices",
             "runtime": "Runtime", "curator": "Curator", "history": "History",
             "custom_tools": "Custom Tools", "related": "Related"
         ][tab] ?? "Permissions"
@@ -410,7 +410,6 @@ struct ChatView: View {
         TranscriptTail(loaded: loaded, seq: lines.last?.seq, updatedSeq: lines.last?.updatedSeq)
     }
     @State private var slashCommands: [SlashCommandDTO] = SlashCatalog.fallback
-    @State private var serverSupportsOrchestratorSlash = true
     @State private var slashSelectedIndex = 0
     @State private var slashDismissed = false
     @State private var btwOpen = false
@@ -421,12 +420,6 @@ struct ChatView: View {
         guard !slashDismissed else { return [] }
         return SlashCatalog.filter(slashCommands, draft: draft)
     }
-    private var orchestratorActive: Bool {
-        if let mode = chat.modelOverride?["mode"].display, !mode.isEmpty, mode != "null" {
-            return mode == "orchestrator"
-        }
-        return agent?.orchestratorEnabled == true
-    }
     private func selectSlashCommand(_ cmd: SlashCommandDTO) {
         if cmd.name == "btw" {
             draft = ""
@@ -435,7 +428,7 @@ struct ChatView: View {
             slashDismissed = false
             return
         }
-        if cmd.name == "clear" || cmd.name == "summarize" || cmd.name == "orchestrator" {
+        if cmd.name == "clear" || cmd.name == "summarize" || cmd.name == "auto" {
             draft = "/" + cmd.name
             slashDismissed = true
             Task { await send() }
@@ -445,41 +438,6 @@ struct ChatView: View {
         slashDismissed = false
         composing = true
     }
-    private func applyLegacyOrchestrator(_ arg: String) async {
-        let lower = arg.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let nextMode: String?
-        if lower == "reset" || lower == "inherit" || lower == "default" {
-            nextMode = nil
-        } else if lower == "on" || lower == "enable" || lower == "true" {
-            nextMode = "orchestrator"
-        } else if lower == "off" || lower == "disable" || lower == "false" {
-            nextMode = "default"
-        } else {
-            nextMode = orchestratorActive ? "default" : "orchestrator"
-        }
-        do {
-            var override: [String: String] = [:]
-            if let existing = chat.modelOverride {
-                for key in ["provider", "model", "effort"] {
-                    let val = existing.string(key)
-                    if !val.isEmpty { override[key] = val }
-                }
-            }
-            if let nextMode { override["mode"] = nextMode }
-            let payload: Any = override.isEmpty ? NSNull() : override
-            let _: Receipt = try await model.request("chats/\(chat.id)", ["modelOverride": payload], method: "PATCH")
-            clearDraft()
-            focusedSequence = nil
-            scrollController.pinToBottom()
-            scrollToBottomNonce += 1
-            model.scheduleBootstrapRefresh()
-            await fetchSnapshot()
-            if scrollController.pinned { scrollToBottomNonce += 1 }
-        } catch {
-            model.report(error)
-        }
-    }
-
     private var running: Bool {
         let activeStates = ["running", "queued", "waiting"]
         // A group chat has one live entry per agent; any of them working counts.
@@ -575,13 +533,6 @@ struct ChatView: View {
             btwInitialQuestion = q
             if !q.isEmpty { btwRequestId += 1 }
             btwOpen = true
-            return
-        }
-        if attachments.isEmpty && (trimmed.lowercased() == "/orchestrator" || trimmed.lowercased().hasPrefix("/orchestrator ")) && !serverSupportsOrchestratorSlash {
-            let arg = trimmed.count > 13 ? String(trimmed.dropFirst(13)) : ""
-            busy = true
-            defer { busy = false; composing = true }
-            await applyLegacyOrchestrator(arg)
             return
         }
         focusedSequence = nil
@@ -1110,18 +1061,7 @@ struct ChatView: View {
         .task {
             struct SlashResp: Decodable { let commands: [SlashCommandDTO] }
             if let resp: SlashResp = try? await model.request("slash/commands"), !resp.commands.isEmpty {
-                let hasOrchestrator = resp.commands.contains { $0.name == "orchestrator" }
-                serverSupportsOrchestratorSlash = hasOrchestrator
-                if hasOrchestrator {
-                    slashCommands = resp.commands
-                } else {
-                    var merged = resp.commands
-                    if let orchCmd = SlashCatalog.fallback.first(where: { $0.name == "orchestrator" }) {
-                        let insertIdx = merged.firstIndex(where: { $0.name == "btw" }).map { $0 + 1 } ?? 0
-                        merged.insert(orchCmd, at: insertIdx)
-                    }
-                    slashCommands = merged
-                }
+                slashCommands = resp.commands
             }
         }
         .background(Color.canvas).navigationTitle(chat.title)

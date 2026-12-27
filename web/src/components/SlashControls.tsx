@@ -10,7 +10,7 @@ export const FALLBACK_SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until verified complete', category: 'execution' },
   { name: 'research', usage: '/research <topic> [--pdf] [--deep]', description: 'Run parallel deep research, save a cited brief to Knowledge Vault, and optionally attach PDF', category: 'execution' },
   { name: 'btw', usage: '/btw <question>', description: 'Temporary floating side chat using current context (not saved to chat)', category: 'chat', insertsOnly: true },
-  { name: 'orchestrator', usage: '/orchestrator [on|off|status|reset]', description: 'Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat', category: 'chat' },
+  { name: 'auto', usage: '/auto [on|off|status|reset]', description: 'Let Kano choose the model for each message in this chat', category: 'chat' },
   { name: 'curator', usage: '/curator [status|dry-run|run|consolidate|pause|resume|backup]', description: 'Inspect or run Hermes Skill Curator maintenance for this agent', category: 'workflow' },
   { name: 'playbook', usage: '/playbook [list | <name> [input]]', description: 'Run a saved multi-step Playbook workflow or list available playbooks', category: 'workflow' },
   { name: 'grill-me', usage: '/grill-me [topic]', description: 'Interview you one sharp question at a time before acting', category: 'workflow' },
@@ -21,7 +21,7 @@ export const FALLBACK_SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'recall', usage: '/recall <query>', description: 'Search Second Brain memories and Knowledge Vault inline', category: 'memory' },
   { name: 'vault', usage: '/vault [new Title | body] or <query>', description: 'Search or create a Knowledge Vault note', category: 'memory' },
   { name: 'private', usage: '/private [on|off]', description: 'Toggle Private Chat mode (pauses auto memory retention)', category: 'memory' },
-  { name: 'model', usage: '/model [provider/model|reset]', description: 'Switch chat model override (use /orchestrator for Two-Model mode)', category: 'chat' },
+  { name: 'model', usage: '/model [auto|provider/model|reset]', description: 'Fix a model for this chat, or let Kano choose', category: 'chat' },
   { name: 'summarize', usage: '/summarize', description: 'Summarize this conversation concisely', category: 'chat' },
   { name: 'clear', usage: '/clear', description: 'Start a fresh context window in this chat', category: 'chat' },
 ];

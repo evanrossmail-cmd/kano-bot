@@ -101,23 +101,23 @@ export function UsageSettings() {
             const hasCost = o.planner.costUsd != null || o.executor.costUsd != null;
             const orchCost = (o.planner.costUsd ?? 0) + (o.executor.costUsd ?? 0);
             return (
-              <Section title="Two-Model Orchestrator">
+              <Section title="Hard tasks, planned by a stronger model">
                 <div className="tiles">
                   <div className="tile">
-                    <span className="tile__label">Orchestrated runs</span>
+                    <span className="tile__label">Planned tasks</span>
                     <span className="tile__value">{o.runs}</span>
-                    <span className="tile__sub">{o.planner.turns} planner turn{o.planner.turns === 1 ? '' : 's'}</span>
+                    <span className="tile__sub">{o.planner.turns} plan{o.planner.turns === 1 ? '' : 's'}</span>
                   </div>
                   <div className="tile">
-                    <span className="tile__label">Executor offload</span>
+                    <span className="tile__label">Done by the lighter model</span>
                     <span className="tile__value">{o.offloadPercent}%</span>
-                    <span className="tile__sub">{tokens(execToks)} exec · {tokens(planToks)} plan</span>
+                    <span className="tile__sub">{tokens(execToks)} work · {tokens(planToks)} plan</span>
                   </div>
                   <div className="tile">
                     <span className="tile__label">Spend</span>
                     <span className="tile__value">{hasCost ? m(orchCost) : '–'}</span>
                     <span className="tile__sub">
-                      {o.planner.costUsd != null ? `Plan ${m(o.planner.costUsd)}` : 'Plan unpriced'} · {o.executor.costUsd != null ? `Exec ${m(o.executor.costUsd)}` : 'Exec unpriced'}
+                      {o.planner.costUsd != null ? `Plan ${m(o.planner.costUsd)}` : 'Plan unpriced'} · {o.executor.costUsd != null ? `Work ${m(o.executor.costUsd)}` : 'Work unpriced'}
                     </span>
                   </div>
                   <div className="tile">
@@ -131,14 +131,14 @@ export function UsageSettings() {
                   </div>
                 </div>
                 <div style={{ marginTop: 8, border: '1px solid var(--edge-soft)', background: 'var(--surface-well)' }}>
-                  <div style={{ display: 'flex', height: 8, width: '100%' }} role="img" aria-label={`Planner ${planPct}%, Executor ${execPct}%`}>
-                    <div style={{ width: `${planPct}%`, background: 'var(--viz-1)' }} title={`Planner: ${tokens(planToks)} (${planPct}%)`} />
-                    <div style={{ width: `${execPct}%`, background: 'var(--viz-2)' }} title={`Executor: ${tokens(execToks)} (${execPct}%)`} />
+                  <div style={{ display: 'flex', height: 8, width: '100%' }} role="img" aria-label={`Planning ${planPct}%, work ${execPct}%`}>
+                    <div style={{ width: `${planPct}%`, background: 'var(--viz-1)' }} title={`Planning: ${tokens(planToks)} (${planPct}%)`} />
+                    <div style={{ width: `${execPct}%`, background: 'var(--viz-2)' }} title={`Work: ${tokens(execToks)} (${execPct}%)`} />
                   </div>
                 </div>
                 <div className="viz__legend" style={{ marginTop: 4 }}>
-                  <span className="viz__key"><i style={{ background: 'var(--viz-1)' }} />Planner ({planPct}%)</span>
-                  <span className="viz__key"><i style={{ background: 'var(--viz-2)' }} />Executor ({execPct}%)</span>
+                  <span className="viz__key"><i style={{ background: 'var(--viz-1)' }} />Planning ({planPct}%)</span>
+                  <span className="viz__key"><i style={{ background: 'var(--viz-2)' }} />Work ({execPct}%)</span>
                 </div>
               </Section>
             );

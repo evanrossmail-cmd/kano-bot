@@ -58,6 +58,7 @@
 		00000000000000000000007B /* ../../desktop/macos/McpHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000007A /* ../../desktop/macos/McpHubView.swift */; };
 		00000000000000000000007D /* ../../desktop/macos/PowerFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000007C /* ../../desktop/macos/PowerFeatures.swift */; };
 		00000000000000000000007F /* ../../desktop/macos/UsageDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000007E /* ../../desktop/macos/UsageDetails.swift */; };
+		00000000000000000000009B /* ../../desktop/macos/AutoModelsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000009A /* ../../desktop/macos/AutoModelsCard.swift */; };
 		000000000000000000000081 /* ../../desktop/macos/HistoryDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000080 /* ../../desktop/macos/HistoryDetails.swift */; };
 		000000000000000000000083 /* ../../desktop/macos/RelatedDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000082 /* ../../desktop/macos/RelatedDetails.swift */; };
 		000000000000000000000085 /* ../../desktop/macos/DevicesAndQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000084 /* ../../desktop/macos/DevicesAndQueue.swift */; };
@@ -137,6 +138,7 @@
 		00000000000000000000007A /* ../../desktop/macos/McpHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/McpHubView.swift; sourceTree = "<group>"; };
 		00000000000000000000007C /* ../../desktop/macos/PowerFeatures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/PowerFeatures.swift; sourceTree = "<group>"; };
 		00000000000000000000007E /* ../../desktop/macos/UsageDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/UsageDetails.swift; sourceTree = "<group>"; };
+		00000000000000000000009A /* ../../desktop/macos/AutoModelsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/AutoModelsCard.swift; sourceTree = "<group>"; };
 		000000000000000000000080 /* ../../desktop/macos/HistoryDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/HistoryDetails.swift; sourceTree = "<group>"; };
 		000000000000000000000082 /* ../../desktop/macos/RelatedDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/RelatedDetails.swift; sourceTree = "<group>"; };
 		000000000000000000000084 /* ../../desktop/macos/DevicesAndQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/DevicesAndQueue.swift; sourceTree = "<group>"; };
@@ -217,6 +219,7 @@
 				00000000000000000000007A /* ../../desktop/macos/McpHubView.swift */,
 				00000000000000000000007C /* ../../desktop/macos/PowerFeatures.swift */,
 				00000000000000000000007E /* ../../desktop/macos/UsageDetails.swift */,
+				00000000000000000000009A /* ../../desktop/macos/AutoModelsCard.swift */,
 				000000000000000000000080 /* ../../desktop/macos/HistoryDetails.swift */,
 				000000000000000000000082 /* ../../desktop/macos/RelatedDetails.swift */,
 				000000000000000000000084 /* ../../desktop/macos/DevicesAndQueue.swift */,
@@ -386,6 +389,7 @@
 				00000000000000000000007B /* ../../desktop/macos/McpHubView.swift in Sources */,
 				00000000000000000000007D /* ../../desktop/macos/PowerFeatures.swift in Sources */,
 				00000000000000000000007F /* ../../desktop/macos/UsageDetails.swift in Sources */,
+				00000000000000000000009B /* ../../desktop/macos/AutoModelsCard.swift in Sources */,
 				000000000000000000000081 /* ../../desktop/macos/HistoryDetails.swift in Sources */,
 				000000000000000000000083 /* ../../desktop/macos/RelatedDetails.swift in Sources */,
 				000000000000000000000085 /* ../../desktop/macos/DevicesAndQueue.swift in Sources */,

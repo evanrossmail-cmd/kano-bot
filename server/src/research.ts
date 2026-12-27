@@ -179,7 +179,7 @@ async function executeDeepResearch(
   const abort = new AbortController();
   activeResearch.set(id, abort);
   const isStopped = () => abort.signal.aborted;
-  const turn = { ...turnModel(agent, chat), usage: { label: 'Research', agentId: agent.id, chatId: chat.id } };
+  const turn = { ...(await turnModel(agent, chat)), usage: { label: 'Research', agentId: agent.id, chatId: chat.id } };
   const subCount = opts.depth === 'deep' ? 5 : 3;
 
   try {

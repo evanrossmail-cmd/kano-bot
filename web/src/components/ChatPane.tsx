@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import type { Agent, Attachment, Chat, MessageBody, QueuedPrompt, Row, Task, ToolBody } from '@shared/types';
 import { AgentAvatar } from '../avatar/AgentAvatar';
 import { Avatar } from '../avatar/Avatar';
+import { usesAuto } from '../lib/autoModel';
 import { agentVars } from '../lib/colors';
 import { api, errorText } from '../lib/api';
 import { bytes, clock, dividerLabel, elapsed } from '../lib/format';
@@ -574,6 +575,7 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
         ) : (imageMedia ?? audioMedia)}
         <div className="msg__side">
           <span className="msg__time">{clock(row.createdAt)}</span>
+          {body.model && <button type="button" className="msg__model" title={`${body.model.auto ? 'Chosen by Kano' : 'Fixed model'}${body.model.why ? `: ${body.model.why}` : ''}. Click to choose another for this chat.`} onClick={() => useStore.getState().openModal({ kind: 'chat-options', chatId, agentId: agent.id })}>{body.model.model.split('/').pop()}</button>}
           {!body.streaming ? (
             <span className="react-anchor">
               <button type="button" className="react-btn" onClick={() => setPicking((p) => !p)} aria-label="React" title="React"><SmilePlus size={14} /></button>
@@ -815,7 +817,7 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
       setBtwOpen(true);
       return;
     }
-    if (cmd.name === 'summarize' || cmd.name === 'clear' || cmd.name === 'orchestrator') {
+    if (cmd.name === 'summarize' || cmd.name === 'clear' || cmd.name === 'auto') {
       setDraft(chat.id, `/${cmd.name}`);
       setSlashDismissed(true);
       void sendOverride(`/${cmd.name}`);
@@ -951,8 +953,9 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
     }
   };
 
-  const activeModel = chat.modelOverride?.model || agent.model || 'Select model';
-  const activeEffort = chat.modelOverride?.effort || agent.effort || 'medium';
+  const auto = usesAuto(agent, chat);
+  const activeModel = auto ? 'Auto' : chat.modelOverride?.model || agent.model || 'Select model';
+  const activeEffort = chat.modelOverride?.effort || (auto ? '' : agent.effort || 'medium');
   const autonomyLabel = autonomyMode === 'full_auto' ? 'Full Auto' : autonomyMode === 'workspace_auto' ? 'Auto' : 'Ask';
 
   return (
@@ -1043,7 +1046,7 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
             >
               <Cpu size={11} />
               <span>{activeModel}</span>
-              <span style={{ opacity: 0.6 }}>· {activeEffort}</span>
+              {activeEffort && <span style={{ opacity: 0.6 }}>· {activeEffort}</span>}
             </button>
             <button
               type="button"

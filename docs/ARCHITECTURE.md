@@ -136,6 +136,33 @@ removes them the adapter falls back to waiting for Hermes's own 30-second rescan
 (`server/src/hermes/gateway.ts`). Everything Hermes-specific is in
 `server/src/hermes/` and `hermes-plugin/`.
 
+## Choosing a model
+
+Auto is on for every agent unless the owner turns it off (Settings → Model
+providers, the agent's Model tab, or `/auto` in one chat). Picking a model by
+hand fixes it for that agent or chat. `server/src/auto-model.ts` decides:
+
+- **What the message needs.** Rules sort it into quick, normal or hard. Only an
+  unclear message goes to a fast model for a one-word verdict; if that is slow
+  or fails, the message counts as normal.
+- **What can be used.** Providers must be linked, inside their allowance and not
+  resting after a failure. Keys that charge per use are left out unless the
+  owner allows them, or no subscription is linked at all. They stop at a daily
+  limit.
+- **Which to use.** The cheapest model strong enough for the job, subscriptions
+  first, keeping a nearly spent allowance for hard work. Save money, Balanced
+  and Best quality move the strength asked for. A chat stays on its model while
+  that model is still suitable. The server's record of recent failures counts
+  against a model.
+- **When one fails.** The run moves to the next best model, up to four per
+  message, and an exhausted provider rests until its allowance resets. Hermes is
+  also given a backup chain, so its scheduled jobs have one too.
+- **Hard tasks** get a separate plan first, and a stronger model looks at a
+  failure before the retry.
+
+Each reply stores the model that served it and the reason. A local or custom
+model stays fixed unless Auto is turned on for that agent by name.
+
 ## Troubleshooting from chat
 
 Kano offers the same tools through the Hermes plugin and the local MCP bridge.

@@ -39,13 +39,16 @@ export interface Agent {
   lastActivityAt: number;
   createdAt: number;
   autonomyMode?: AutonomyMode;
-  orchestratorEnabled?: boolean;
+  /** Kano chooses this agent's model for each message (auto-model.ts). `provider` and `model` are then only its own spare choice. */
+  autoModel?: boolean;
   /** The specialists it is set up as (ids from presets.ts), main one first. */
   specialists?: string[];
   /** First questions for an empty chat. Absent for an agent without a specialist, which uses the general ones. */
   starters?: string[];
 }
 
+/** 'auto': Kano chooses. 'fixed': the chosen model, or the agent's own. Absent: as the agent is set. The last two are what older versions saved. */
+export type ChatModelMode = 'auto' | 'fixed' | 'default' | 'orchestrator';
 export type ChatKind = 'main' | 'chat' | 'team' | 'routine' | 'experiment' | 'group';
 export type RunState = 'queued' | 'running' | 'waiting' | 'paused' | 'completed' | 'failed' | 'cancelled';
 
@@ -65,7 +68,7 @@ export interface Chat {
   lastPreview: string | null;
   lastActivityAt: number;
   createdAt: number;
-  modelOverride: { provider?: string; model?: string; effort?: Effort; mode?: 'default' | 'orchestrator' } | null;
+  modelOverride: { provider?: string; model?: string; effort?: Effort; mode?: ChatModelMode } | null;
   isPrivate?: boolean;
   projectId?: string | null;
 }
@@ -100,6 +103,8 @@ export interface MessageBody {
   reactions?: Reaction[];
   /** A voice memo: the attachment is the spoken audio and `text` is its transcript. */
   voice?: boolean;
+  /** Which model wrote a finished reply, and why it was chosen when Kano chose it. */
+  model?: { provider: string; model: string; auto: boolean; why?: string };
 }
 
 /** One entry of a rich card. Which fields apply depends on the card's kind; the server checks them. */
@@ -369,6 +374,16 @@ export interface ProviderOption {
   /** How Hermes says this route is billed or accessed. */
   access: 'api-key-billing' | 'subscription-login' | 'local' | 'test' | 'unsupported';
   keyEnv: string | null; setupHint: string | null; models: string[]; totalModels: number; isCurrent: boolean;
+  /** What each model costs, US dollars per million tokens, where Hermes knows. */
+  pricing?: Record<string, { input: number; output: number }>;
+  /** Models the provider reports as unable to reason; an effort is not sent to them. */
+  noReasoning?: string[];
+  /** The models an aggregator such as OpenRouter recommends. */
+  featured?: string[];
+  /** How much of a plan's allowance is used. `models`: the window covers only models whose id contains one of these words. */
+  windows?: { label: string; usedPercent: number; resetsAt: number | null; models?: string[] }[];
+  /** Out of allowance until then, for everything ('*') or for single models. */
+  limitedUntil?: Record<string, number>;
 }
 
 export interface ModelProviderOAuthFlow {
@@ -453,7 +468,9 @@ export type SettingsChange =
   | { kind: 'autonomy'; target: 'global' | string; mode?: AutonomyMode; categories?: Partial<Record<ToolCategory, CategoryPermission>>; reset?: boolean }
   | { kind: 'agent_model'; agentIds: string[]; provider: string; model: string; effort?: Effort }
   | { kind: 'routine_model'; agentId: string; routineId: string; revision: string; provider: string | null; model: string | null }
-  | { kind: 'fallback_model'; enabled?: boolean; provider?: string; model?: string; effort?: string }
+  | { kind: 'auto_model'; agentIds: string[] | null; enabled?: boolean; goal?: ModelGoal; allowPaid?: boolean; paidDailyUsd?: number }
+  /** From before Auto; a card still open can only be discarded. */
+  | { kind: 'fallback_model' }
   | { kind: 'app_access'; toolkit: string; agentIds: string[]; access: 'grant' | 'revoke' }
   | { kind: 'mcp_access'; serverId: string; agentIds: string[]; access: 'grant' | 'revoke' }
   | { kind: 'budget'; scope: 'all' | 'agent'; agentId: string | null; period: 'day' | 'month'; limitUsd: number; warnAt: number; action: 'warn' | 'stop' }
@@ -634,7 +651,7 @@ export type ServerEvent =
   | { type: 'chat'; chat: Chat }
   | { type: 'chats'; agentId: string }
   | { type: 'computer'; state: ComputerState }
-  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'orchestrator' | 'curator' | 'devices' | 'mcp_hub' | 'playbooks' | 'macos_native' | 'watchers' | 'custom_tools' | 'proactive' | 'apps' | 'context'; agentId?: string; chatId?: string }
+  | { type: 'changed'; what: 'tasks' | 'routines' | 'memory' | 'connections' | 'goals' | 'feed' | 'documents' | 'history' | 'links' | 'experiments' | 'usage' | 'rules' | 'vault' | 'skills' | 'notifications' | 'runtime' | 'brain' | 'slash' | 'autonomy' | 'auto-models' | 'curator' | 'devices' | 'mcp_hub' | 'playbooks' | 'macos_native' | 'watchers' | 'custom_tools' | 'proactive' | 'apps' | 'context'; agentId?: string; chatId?: string }
   | { type: 'pause'; paused: boolean; reason: string | null }
   | { type: 'ping' };
 
@@ -758,22 +775,38 @@ export interface AutonomyState {
   effective: Record<string, AutonomyProfile>;
 }
 
-// ---------- two-model orchestrator ----------
-export interface OrchestratorConfig {
+// ---------- automatic model choice ----------
+export type ModelGoal = 'save' | 'balanced' | 'best';
+export type TaskLevel = 'quick' | 'normal' | 'hard';
+export interface AutoModelConfig {
+  /** The default for every agent that has no setting of its own. */
   enabled: boolean;
-  plannerProvider: string;
-  plannerModel: string;
-  plannerEffort: Effort;
-  executorProvider: string;
-  executorModel: string;
-  executorEffort: Effort;
-  verifyOnComplete: boolean;
-  escalateOnError: boolean;
+  goal: ModelGoal;
+  /** May use providers billed per use once the subscriptions run out. */
+  allowPaid: boolean;
+  /** The most Auto may spend on those in one day, in US dollars. */
+  paidDailyUsd: number;
+  /** When a model someone fixed is out of quota or down, finish that reply on another one. */
+  rescueFixed: boolean;
 }
-export interface OrchestratorState {
-  default: OrchestratorConfig;
-  agents: Record<string, OrchestratorConfig | null>;
-  effective: Record<string, OrchestratorConfig>;
+export interface AutoModelPick { provider: string; model: string; effort?: Effort; level: TaskLevel; why: string; paid: boolean }
+export interface AutoModelProvider {
+  slug: string; name: string;
+  billing: 'subscription' | 'paid' | 'free';
+  /** Whether Auto would use it right now, and if not, why. */
+  usable: boolean; note: string | null;
+  usedPercent: number | null; resetsAt: number | null;
+}
+export interface AutoModelState {
+  config: AutoModelConfig;
+  /** An agent's own setting (null: follows the default) and whether Auto is on for it. */
+  agents: Record<string, { setting: boolean | null; active: boolean }>;
+  providers: AutoModelProvider[];
+  /** What Auto would choose now for each kind of task. */
+  examples: Record<TaskLevel, AutoModelPick | null>;
+  paidTodayUsd: number;
+  /** No subscription is signed in, so API keys are used whatever `allowPaid` says. */
+  onlyPaid: boolean;
 }
 
 // ---------- slash commands, /goal, /loop, /swarm, /btw ----------

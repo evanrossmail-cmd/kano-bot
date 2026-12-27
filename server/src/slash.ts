@@ -8,7 +8,8 @@ import { newId, token } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { recallMemories, retainMemory } from './memory/orchestrator.js';
 import { isChatPrivate, setChatPrivacy } from './memory/policies.js';
-import { effectiveOrchestrator, runEphemeralHermesTurn, turnModel } from './orchestrator.js';
+import { agentUsesAuto, chatUsesAuto } from './auto-model.js';
+import { runEphemeralHermesTurn, turnModel } from './orchestrator.js';
 import { pauseState } from './policy.js';
 import { getRunRow, startRun, stopRun, whenFinished } from './runs.js';
 import { backupAgentSkills, getAgentCuratorSnapshot, runAgentCurator, setAgentCuratorPaused } from './curator.js';
@@ -25,7 +26,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until the desired outcome is verified complete', category: 'execution' },
   { name: 'research', usage: '/research <topic> [--pdf] [--deep]', description: 'Run multi-source deep research, synthesize a cited brief in Knowledge Vault, and optionally export PDF', category: 'execution' },
   { name: 'btw', usage: '/btw <question>', description: 'Ask a quick side question in a temporary floating pop-out using this chat\'s context', category: 'chat', insertsOnly: true },
-  { name: 'orchestrator', usage: '/orchestrator [on|off|status|reset]', description: 'Toggle Two-Model Orchestrator mode (Planner + Executor) for this chat', category: 'chat' },
+  { name: 'auto', usage: '/auto [on|off|status|reset]', description: 'Let Kano choose the model for each message in this chat', category: 'chat' },
   { name: 'curator', usage: '/curator [status|dry-run|run|consolidate|pause|resume|backup]', description: 'Inspect or run Hermes Skill Curator maintenance for this agent', category: 'workflow' },
   { name: 'playbook', usage: '/playbook [list | <name> [input]]', description: 'Run a saved multi-step Playbook workflow or list available playbooks', category: 'workflow' },
   { name: 'grill-me', usage: '/grill-me [topic]', description: 'Interview you one sharp question at a time to clarify requirements before acting', category: 'workflow' },
@@ -36,7 +37,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'recall', usage: '/recall <query>', description: 'Search Second Brain memories and Knowledge Vault notes inline', category: 'memory' },
   { name: 'vault', usage: '/vault [new Title | body] or <query>', description: 'Search Knowledge Vault notes or create a new note in Inbox/', category: 'memory' },
   { name: 'private', usage: '/private [on|off]', description: 'Toggle Private Chat mode (pauses automatic memory retention in this chat)', category: 'memory' },
-  { name: 'model', usage: '/model [orchestrator|provider/model|reset]', description: 'Switch this chat\'s model override or toggle Two-Model Orchestrator mode', category: 'chat' },
+  { name: 'model', usage: '/model [auto|provider/model|reset]', description: 'Fix a model for this chat, or let Kano choose', category: 'chat' },
   { name: 'summarize', usage: '/summarize', description: 'Summarize this conversation concisely', category: 'chat' },
   { name: 'clear', usage: '/clear', description: 'Start a fresh context window in this chat', category: 'chat' },
 ];
@@ -427,7 +428,7 @@ async function executeSwarm(swarmId: string, chat: Chat, coordinator: ReturnType
       try {
         const res = await runEphemeralHermesTurn({
           profile: workerAgent.profile,
-          ...turnModel(workerAgent),
+          ...(await turnModel(workerAgent)),
           usage: { label: 'Swarm workers', agentId: workerAgent.id, chatId: chat.id },
           input: `Swarm Objective: ${objective}\n\nYour Worker Role: ${w.role}\nYour Subtask: ${w.subtask}\n\nDeliver a thorough, concrete, self-contained report for the Swarm Coordinator.`,
           instructions: `You are ${workerAgent.name} acting as the "${w.role}" worker inside a Kano Bot /swarm run. Focus tightly on your subtask, be concrete and actionable, and keep your output clear and structured.`,
@@ -476,7 +477,7 @@ export async function runBtwQuery(chat: Chat, question: string, history: { role:
   if (!q) throw new Error('Ask a question for /btw.');
   const agent = getAgent(chat.agentId);
   if (!agent) throw new Error('Agent not found');
-  if (!agent.model && !chat.modelOverride?.model) throw new Error(`${agent.name} needs a model configured before using /btw.`);
+  if (agent.status === 'needs_model' && !chat.modelOverride?.model) throw new Error(`${agent.name} needs a model configured before using /btw.`);
   const held = budgetStop(agent.id);
   if (held) throw new Error(held);
 
@@ -502,14 +503,14 @@ export async function runBtwQuery(chat: Chat, question: string, history: { role:
     `Side question (/btw): ${q}`,
   ].filter(Boolean).join('\n\n');
 
-  const o = chat.modelOverride;
+  const use = await turnModel(agent, chat, 'quick');
   const res = await runEphemeralHermesTurn({
     profile: agent.profile,
     input,
     instructions: `You are ${agent.name} answering a quick, ephemeral /btw side question in Kano Bot. Use the read-only <current_chat_context> to answer directly and concisely. Do NOT modify files, run side-effect tools, or assume this exchange will be saved to the main conversation.`,
-    provider: o?.provider || agent.provider || undefined,
-    model: o?.model || agent.model || undefined,
-    effort: o?.effort || 'low',
+    provider: use.provider,
+    model: use.model,
+    effort: chat.modelOverride?.effort || 'low',
     timeoutMs: 60_000,
     sessionPrefix: 'btw',
     usage: { label: 'Side questions', agentId: agent.id, chatId: chat.id },
@@ -664,47 +665,30 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       appendRow(chat.id, 'event', { type: 'event', event: 'memory', text: msg });
       return { handled: true, command: 'private', notice: msg };
     }
-    case 'orchestrator': {
+    case 'orchestrator': // its name before Auto replaced the planner and executor settings
+    case 'auto': {
       const arg = parsed.args.trim().toLowerCase();
-      const cfg = effectiveOrchestrator(agent.id);
       const cur = chat.modelOverride ?? {};
-      const isCurrentlyOn = cur.mode === 'orchestrator' || (cur.mode !== 'default' && cfg.enabled);
-
+      const on = chatUsesAuto(agent, chat);
+      const own = `${agent.provider}/${agent.model}`;
+      const say = (msg: string, event = false) => {
+        appendRow(chat.id, event ? 'event' : 'notice', event ? { type: 'event', event: 'system', text: msg } : { type: 'notice', tone: 'info', text: msg });
+        return { handled: true, command: 'auto', notice: msg };
+      };
       if (arg === 'status') {
-        const source = cur.mode ? 'chat override' : 'agent/global default';
-        const msg = `Two-Model Orchestrator is currently ${isCurrentlyOn ? 'ON' : 'OFF'} for this chat (${source}). Use /orchestrator to toggle, or /orchestrator on|off|reset.`;
-        appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
-        return { handled: true, command: 'orchestrator', notice: msg };
+        const last = db.prepare("SELECT provider, model FROM runs WHERE chat_id=? AND agent_id=? AND status='completed' AND model IS NOT NULL ORDER BY ended_at DESC LIMIT 1").get(chat.id, agent.id) as { provider: string; model: string } | undefined;
+        return say(`Auto is ${on ? 'ON' : 'OFF'} for this chat${cur.mode || cur.model ? ' (set here)' : ` (as ${agent.name} is set)`}. ${on ? 'Kano chooses the model for each message.' : `It uses ${cur.model ?? own}.`}${last ? ` The last reply came from ${last.model}.` : ''} Change it with /auto on, off or reset.`);
       }
-
-      if (arg === 'reset' || arg === 'inherit' || arg === 'default') {
-        const { mode: _ignored, ...rest } = cur;
-        updateChat(chat.id, { modelOverride: Object.keys(rest).length ? rest : null });
-        const msg = `Orchestrator reset to ${agent.name}'s default (${cfg.enabled ? 'ON' : 'OFF'}).`;
-        appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
-        return { handled: true, command: 'orchestrator', notice: msg };
+      if (['reset', 'inherit', 'default'].includes(arg)) {
+        const next = cur.effort ? { effort: cur.effort } : null;
+        updateChat(chat.id, { modelOverride: next });
+        return say(`This chat follows ${agent.name}'s setting again: Auto is ${agentUsesAuto(agent) ? 'ON' : 'OFF'}.`, true);
       }
-
-      let nextOn: boolean;
-      if (!arg || arg === 'toggle') {
-        nextOn = !isCurrentlyOn;
-      } else if (arg === 'on' || arg === 'enable' || arg === 'true') {
-        nextOn = true;
-      } else if (arg === 'off' || arg === 'disable' || arg === 'false') {
-        nextOn = false;
-      } else {
-        const msg = 'Usage: /orchestrator [on|off|status|reset]';
-        appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
-        return { handled: true, command: 'orchestrator', notice: msg };
-      }
-
-      const nextMode = nextOn ? 'orchestrator' : 'default';
-      updateChat(chat.id, { modelOverride: { ...cur, mode: nextMode } });
-      const msg = nextOn
-        ? 'Two-Model Orchestrator mode ENABLED for this chat (Planner + Executor).'
-        : 'Two-Model Orchestrator mode DISABLED for this chat (standard single model).';
-      appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
-      return { handled: true, command: 'orchestrator', notice: msg };
+      const next = !arg || arg === 'toggle' ? !on : ['on', 'enable', 'true'].includes(arg) ? true : ['off', 'disable', 'false'].includes(arg) ? false : null;
+      if (next === null) return say('Usage: /auto [on|off|status|reset]');
+      if (!next && !agent.model) return say(`${agent.name} has no model of its own. Choose one with /model <provider/model>.`);
+      updateChat(chat.id, { modelOverride: { ...(cur.effort ? { effort: cur.effort } : {}), mode: next ? 'auto' : 'fixed' } });
+      return say(next ? 'Auto is ON for this chat: Kano chooses the model for each message.' : `Auto is OFF for this chat: every message uses ${own}.`, true);
     }
     case 'curator': {
       const sub = parsed.args.trim().toLowerCase();
@@ -780,37 +764,23 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       const arg = parsed.args.trim();
       if (!arg) {
         const cur = chat.modelOverride;
-        const cfg = effectiveOrchestrator(agent.id);
-        const orchOn = cur?.mode === 'orchestrator' || (cur?.mode !== 'default' && cfg.enabled);
-        const label = orchOn
-          ? 'Orchestrator (Two-Model Planner + Executor)'
-          : cur?.model ? `${cur.provider ? `${cur.provider}/` : ''}${cur.model}` : `${agent.provider}/${agent.model} (agent default)`;
-        const msg = `Current chat model: ${label}. Use /orchestrator, /model <provider/model>, or /model reset.`;
+        const label = chatUsesAuto(agent, chat) ? 'Auto (Kano chooses for each message)'
+          : cur?.model ? `${cur.provider ? `${cur.provider}/` : ''}${cur.model}` : `${agent.provider}/${agent.model} (${agent.name}'s own)`;
+        const msg = `Current chat model: ${label}. Use /auto, /model <provider/model>, or /model reset.`;
         appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
         return { handled: true, command: 'model', notice: msg };
       }
       if (/^(reset|default|clear)$/i.test(arg)) {
         updateChat(chat.id, { modelOverride: null });
-        const msg = `Chat model reset to ${agent.name}'s default (${agent.provider}/${agent.model}).`;
+        const msg = agentUsesAuto(agent) ? `This chat follows ${agent.name}'s setting again: Auto.` : `Chat model reset to ${agent.name}'s default (${agent.provider}/${agent.model}).`;
         appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
         return { handled: true, command: 'model', notice: msg };
       }
-      if (/^orchestrator$/i.test(arg)) {
-        const cfg = effectiveOrchestrator(agent.id);
-        const cur = chat.modelOverride ?? {};
-        const isCurrentlyOn = cur.mode === 'orchestrator' || (cur.mode !== 'default' && cfg.enabled);
-        const nextMode = isCurrentlyOn ? 'default' : 'orchestrator';
-        updateChat(chat.id, { modelOverride: { ...cur, mode: nextMode } });
-        const msg = nextMode === 'orchestrator'
-          ? 'Two-Model Orchestrator mode ENABLED for this chat (Planner + Executor).'
-          : 'Two-Model Orchestrator mode DISABLED for this chat (standard single model).';
-        appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
-        return { handled: true, command: 'model', notice: msg };
-      }
+      if (/^(auto|orchestrator)$/i.test(arg)) return executeSlashCommand(chat, '/auto on');
       const slashIdx = arg.indexOf('/');
       const override = slashIdx > 0
-        ? { provider: arg.slice(0, slashIdx).trim(), model: arg.slice(slashIdx + 1).trim(), mode: 'default' as const }
-        : { model: arg, mode: 'default' as const };
+        ? { provider: arg.slice(0, slashIdx).trim(), model: arg.slice(slashIdx + 1).trim(), mode: 'fixed' as const }
+        : { model: arg, mode: 'fixed' as const };
       updateChat(chat.id, { modelOverride: override });
       const msg = `Chat model switched to ${override.provider ? `${override.provider}/` : ''}${override.model}.`;
       appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });

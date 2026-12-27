@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
+import { setAgentAuto } from '../auto-model.js';
 import {
   agentSoul, applySpecialists, createAgent, defaultModel, deleteAgent, getAgent, listAgents, listAgentsAndChats, mainAgent, provisionAgent, setMainAgent, updateAgent, agentToolsets, BASE_TOOLSETS, LOCAL_TOOLSETS, OPTIONAL_TOOLSETS,
 } from '../agents.js';
@@ -354,6 +355,7 @@ coreApi.post('/agents', async (c) => {
     pinned: !!b.pinned, execTarget: ['remote', 'local', 'host', 'none'].includes(b.execTarget) ? b.execTarget : undefined, isMain: !mainAgent(),
     specialists,
   });
+  if (typeof b.autoModel === 'boolean') { setAgentAuto(agent.id, b.autoModel); return c.json(getAgent(agent.id), 201); }
   return c.json(agent, 201);
 });
 
@@ -395,6 +397,9 @@ coreApi.patch('/agents/:id', async (c) => {
   if (b.execTarget === 'host' && cur.execTarget !== 'host' && b.confirmLocal !== true) return bad(c, 'Confirm access to files, commands and the desktop on the Kano host Mac.', 409);
   const patch: Parameters<typeof updateAgent>[1] = {};
   for (const k of ['name', 'role', 'description', 'avatarShape', 'avatarColor', 'provider', 'model', 'effort', 'voice', 'voiceLanguage', 'activeChatId'] as const) if (typeof b[k] === 'string') (patch as any)[k] = b[k];
+  if (typeof b.autoModel === 'boolean' || b.autoModel === null) setAgentAuto(cur.id, b.autoModel);
+  // Choosing another model by hand means using that one. The first model an agent gets is only its spare.
+  else if (cur.model && ((patch.provider !== undefined && patch.provider !== cur.provider) || (patch.model !== undefined && patch.model !== cur.model))) setAgentAuto(cur.id, false);
   if (typeof b.pinned === 'boolean') patch.pinned = b.pinned;
   if (typeof b.sort === 'number') patch.sort = b.sort;
   if (typeof b.voiceSpeed === 'number') patch.voiceSpeed = b.voiceSpeed;
@@ -525,7 +530,11 @@ coreApi.patch('/chats/:id', async (c) => {
   if (!chat) return notFound(c);
   const b = await body(c);
   const o = b.modelOverride;
-  const override = o === null ? null : o && typeof o === 'object' ? { ...(str(o.provider, 60) ? { provider: str(o.provider, 60) } : {}), ...(str(o.model, 120) ? { model: str(o.model, 120) } : {}), ...(str(o.effort, 12) ? { effort: str(o.effort, 12) as any } : {}), ...(o.mode === 'orchestrator' || o.mode === 'default' ? { mode: o.mode as 'default' | 'orchestrator' } : {}) } : undefined;
+  const model = str(o?.model, 120);
+  // A model chosen for this chat is used as it is; without one, `mode` says whether Kano chooses.
+  const mode = ({ auto: 'auto', orchestrator: 'auto', fixed: 'fixed' } as const)[String(o?.mode)];
+  const override = o === null ? null : o && typeof o === 'object' ? { ...(model && str(o.provider, 60) ? { provider: str(o.provider, 60) } : {}), ...(model && mode !== 'auto' ? { model } : {}), ...(str(o.effort, 12) ? { effort: str(o.effort, 12) as any } : {}), ...(mode && !(model && mode === 'fixed') ? { mode } : {}) } : undefined;
+  if (override && mode === 'auto') delete (override as { provider?: string }).provider;
   return c.json(updateChat(chat.id, { title: typeof b.title === 'string' ? b.title : undefined, archived: typeof b.archived === 'boolean' ? b.archived : undefined, modelOverride: override && !Object.keys(override).length ? null : override }));
 });
 

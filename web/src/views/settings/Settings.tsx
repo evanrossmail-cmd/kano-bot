@@ -13,7 +13,6 @@ import { CustomToolsSection } from './CustomToolsPanel';
 import { DevicesSettings } from './Devices';
 import { McpHubSettings } from './McpHub';
 import { ModelProvidersSettings } from './ModelProviders';
-import { OrchestratorSettings } from './Orchestrator';
 import { PermissionsSettings } from './Permissions';
 import { PlatformSettings } from './Platform';
 import { RuntimeSettings } from './Runtime';
@@ -51,13 +50,13 @@ const PILLARS: Pillar[] = [
   {
     id: 'models',
     label: 'Models & AI',
-    blurb: 'Link AI providers, automatic quota fallback, and platform keys',
+    blurb: 'Link AI providers, let Kano choose between them, and platform keys',
     tabs: [
       {
         id: 'models',
-        label: 'Model Providers & Fallback',
-        blurb: 'Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter and automatic quota fallback',
-        keywords: 'models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in',
+        label: 'Model Providers & Auto',
+        blurb: 'Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter, and let Kano choose between them',
+        keywords: 'auto automatic choose orchestrator models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in',
       },
       {
         id: 'platform',
@@ -126,7 +125,7 @@ const PILLARS: Pillar[] = [
   {
     id: 'advanced',
     label: 'Advanced',
-    blurb: 'Computer & macOS, paired devices, Orchestrator, Skill Curator, Custom Tools, Runtime',
+    blurb: 'Computer & macOS, paired devices, Skill Curator, Custom Tools, Runtime',
     tabs: [
       {
         id: 'computer',
@@ -139,12 +138,6 @@ const PILLARS: Pillar[] = [
         label: 'Devices & SSH',
         blurb: 'Cross-device clients, Tailscale mesh and paired SSH machines',
         keywords: 'devices tailscale mesh ssh remote machine phone mac linux',
-      },
-      {
-        id: 'orchestrator',
-        label: 'Orchestrator',
-        blurb: 'Two-model Planner + Executor routing and cost savings',
-        keywords: 'orchestrator planner executor two model routing savings cheap fast',
       },
       {
         id: 'curator',
@@ -307,7 +300,6 @@ export function Settings({ onBack, narrow }: { onBack?: () => void; narrow: bool
           {activeSub?.id === 'models' && <ModelProvidersSettings />}
           {activeSub?.id === 'browser' && <BrowserSignInSettings />}
           {activeSub?.id === 'platform' && <PlatformSettings />}
-          {activeSub?.id === 'orchestrator' && <OrchestratorSettings />}
           {activeSub?.id === 'curator' && <CuratorSettings />}
           {activeSub?.id === 'apps' && <ConnectedAppsSettings />}
           {activeSub?.id === 'mcp' && <McpHubSettings />}

@@ -5,6 +5,7 @@ import { Bell, Check, Search } from 'lucide-react';
 import { AGENT_COLORS, AVATAR_SHAPES, type Agent, type Approval, type Chat, type RunRecord, type SearchHit } from '@shared/types';
 import { Avatar } from '../../avatar/Avatar';
 import { api, errorText } from '../../lib/api';
+import { usesAuto } from '../../lib/autoModel';
 import { palette } from '../../lib/colors';
 import { ago, dateTime, tokens } from '../../lib/format';
 import { useAction, useLoad } from '../../lib/hooks';
@@ -245,6 +246,8 @@ export function ChatOptionsModal({ chatId, agentId, onClose }: { chatId: string;
   const projects = useLoad(() => api.get<{ projects: { id: string; name: string }[] }>('/brain/projects'), [], ['brain']);
   const [title, setTitle] = useState(chat?.title ?? '');
   const [model, setModel] = useState<ModelChoice>({ provider: chat?.modelOverride?.provider ?? '', model: chat?.modelOverride?.model ?? '', effort: chat?.modelOverride?.effort ?? '' });
+  const agentAuto = !!agents.find((a) => a.id === agentId)?.autoModel;
+  const [auto, setAuto] = useState(chat ? usesAuto({ autoModel: agentAuto }, chat) : agentAuto);
   const [isPrivate, setIsPrivate] = useState(!!chat?.isPrivate);
   const [projectId, setProjectId] = useState<string>(chat?.projectId ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -252,7 +255,10 @@ export function ChatOptionsModal({ chatId, agentId, onClose }: { chatId: string;
   if (!chat) return null;
   const single = chat.kind === 'main' || chat.kind === 'chat';
   const save = () => act.run(async () => {
-    const override = model.provider || model.model || model.effort ? { provider: model.provider || undefined, model: model.provider ? model.model || undefined : undefined, effort: model.effort || undefined } : null;
+    const fixed = !auto && !!model.provider && !!model.model;
+    // Only a difference from the agent's own setting is kept with the chat.
+    const mode = !fixed && auto !== agentAuto ? (auto ? 'auto' : 'fixed') : undefined;
+    const override = fixed || mode || model.effort ? { ...(fixed ? { provider: model.provider, model: model.model } : {}), effort: model.effort || undefined, mode } : null;
     await api.patch(`/chats/${chatId}`, { ...(chat.kind !== 'main' ? { title: title.trim() || chat.title } : {}), ...(single ? { modelOverride: override } : {}) });
     await api.patch(`/brain/chats/${chatId}/memory`, { isPrivate, projectId: projectId || null });
     useStore.setState((s) => ({
@@ -287,8 +293,9 @@ export function ChatOptionsModal({ chatId, agentId, onClose }: { chatId: string;
           </Field>
         </Section>
         {single && (
-          <Section title="Model for this chat only" hint="Leave as it is to use the agent's own model. A choice here applies to new messages in this chat and nowhere else.">
-            <ModelPicker agentId={agentId} value={model} onChange={setModel} allowInherit />
+          <Section title="Model for this chat only" hint="A choice here applies to new messages in this chat and nowhere else.">
+            <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Let Kano choose the model for each message</label>
+            {!auto && <ModelPicker agentId={agentId} value={model} onChange={setModel} allowInherit />}
           </Section>
         )}
         {error && <Notice tone="error">{error}</Notice>}

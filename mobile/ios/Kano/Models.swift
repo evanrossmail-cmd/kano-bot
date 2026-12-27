@@ -35,7 +35,7 @@ struct Workspace: Decodable {
         var unread: Int?
         let lastActivityAt: Double?
         let autonomyMode: String?
-        let orchestratorEnabled: Bool?
+        let autoModel: Bool?
         let specialists: [String]?
         let starters: [String]?
         var isPinned: Bool { isMain || pinned == true }
@@ -43,7 +43,7 @@ struct Workspace: Decodable {
         private enum CodingKeys: String, CodingKey {
             case id, name, role, avatarShape, avatarColor, status, profile, execTarget, description
             case provider, model, effort, voice, voiceLanguage, voiceSpeed, isMain, pinned, unread
-            case lastActivityAt, autonomyMode, orchestratorEnabled, specialists, starters
+            case lastActivityAt, autonomyMode, autoModel, specialists, starters
         }
 
         init(from decoder: Decoder) throws {
@@ -68,7 +68,7 @@ struct Workspace: Decodable {
             unread = try c.decodeIfPresent(Int.self, forKey: .unread)
             lastActivityAt = try c.decodeIfPresent(Double.self, forKey: .lastActivityAt)
             autonomyMode = try c.decodeIfPresent(String.self, forKey: .autonomyMode)
-            orchestratorEnabled = try c.decodeIfPresent(Bool.self, forKey: .orchestratorEnabled)
+            autoModel = try c.decodeIfPresent(Bool.self, forKey: .autoModel)
             specialists = try c.decodeIfPresent([String].self, forKey: .specialists)
             starters = try c.decodeIfPresent([String].self, forKey: .starters)
         }

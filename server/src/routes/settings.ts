@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Hono } from 'hono';
-import { agentToolsets, getAgent, listAgents, provisionAll } from '../agents.js';
+import { agentToolsets, getAgent, listAgents, mainAgent, provisionAll } from '../agents.js';
 import { currentSessionHash, requireOwner } from '../auth.js';
 import { patchRow } from '../chats.js';
 import { computerState, createComputer, ensureComputer, handBack, provider, providerId, refreshComputer, removeComputer, setIdleMinutes, setProvider, suspendComputer, takeControl } from '../computer.js';
@@ -31,17 +31,15 @@ import {
   assignProviderModel,
   cancelProviderOAuth,
   disconnectProviderOAuth,
-  getFallbackModel,
   getProviderOAuthStatus,
   listModelProviders,
   removeProviderKey,
   saveProviderKey,
-  setFallbackModel,
   startProviderOAuth,
   submitProviderOAuthCode,
 } from '../model-providers.js';
 import { addChatNote } from '../notes.js';
-import { orchestratorState, setAgentOrchestrator, setDefaultOrchestrator } from '../orchestrator.js';
+import { autoOptions, autoState, setAgentAuto, setAutoConfig } from '../auto-model.js';
 import {
   adoptAllUnmanagedSkills,
   backupAgentSkills,
@@ -387,17 +385,6 @@ settingsApi.post('/model-providers/assign', async (c) => {
     return c.json(await assignProviderModel(str(b.agentId, 60), str(b.provider, 60), str(b.model, 120)));
   } catch (e) { return fail(c, e, 400); }
 });
-settingsApi.get('/fallback-model', (c) => c.json(getFallbackModel()));
-settingsApi.put('/fallback-model', async (c) => {
-  const b = await body(c);
-  return c.json(setFallbackModel({
-    enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined,
-    provider: typeof b.provider === 'string' ? str(b.provider, 60) : undefined,
-    model: typeof b.model === 'string' ? str(b.model, 120) : undefined,
-    effort: typeof b.effort === 'string' ? str(b.effort, 20) : undefined,
-  }));
-});
-
 // ---------- computer ----------
 async function computerSettings() {
   const st = await computerState();
@@ -624,23 +611,27 @@ settingsApi.put('/autonomy/:id', async (c) => {
   return c.json(autonomyState(listAgents().map((x) => x.id)));
 });
 
-// ---------- two-model orchestrator ----------
-settingsApi.get('/orchestrator', (c) => c.json(orchestratorState(listAgents().map((a) => a.id))));
-settingsApi.put('/orchestrator', async (c) => {
+// ---------- automatic model choice ----------
+const autoModels = async () => {
+  const agents = listAgents();
+  const main = mainAgent() ?? agents[0] ?? null;
+  return autoState(agents, main ? await autoOptions(main) : [], main);
+};
+settingsApi.get('/auto-models', async (c) => c.json(await autoModels()));
+settingsApi.put('/auto-models', async (c) => {
   const b = await body(c);
-  setDefaultOrchestrator(b);
-  return c.json(orchestratorState(listAgents().map((a) => a.id)));
+  if (b.goal !== undefined && !['save', 'balanced', 'best'].includes(b.goal)) return bad(c, 'Choose save, balanced or best.');
+  if (b.paidDailyUsd !== undefined && !(typeof b.paidDailyUsd === 'number' && b.paidDailyUsd >= 0)) return bad(c, 'The daily limit must be an amount in dollars.');
+  setAutoConfig({ enabled: b.enabled, goal: b.goal, allowPaid: b.allowPaid, paidDailyUsd: b.paidDailyUsd, rescueFixed: b.rescueFixed });
+  return c.json(await autoModels());
 });
-settingsApi.put('/orchestrator/:id', async (c) => {
+settingsApi.put('/auto-models/:id', async (c) => {
   const a = agentOf(c);
   if (!a) return notFound(c);
-  const b = await body(c);
-  if (b.inherit === true || b.reset === true) {
-    setAgentOrchestrator(a.id, null);
-  } else {
-    setAgentOrchestrator(a.id, b);
-  }
-  return c.json(orchestratorState(listAgents().map((x) => x.id)));
+  const { auto } = await body(c);
+  if (auto !== null && typeof auto !== 'boolean') return bad(c, 'Set auto to true, false, or null to follow the default.');
+  setAgentAuto(a.id, auto);
+  return c.json(await autoModels());
 });
 
 // ---------- skill curator (Hermes built-in background skill maintenance) ----------

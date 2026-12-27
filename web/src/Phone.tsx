@@ -26,7 +26,7 @@ const launch = window.kanoLaunch;
 const send = (type: string, fields = {}) => window.webkit.messageHandlers.kano.postMessage({ type, ...fields });
 const rooms = new Set(['feed', 'goals', 'routines', 'experiments', 'brain']);
 const settingsTabs = new Set<SettingsTab>([
-  'permissions', 'models', 'orchestrator', 'curator', 'apps', 'browser', 'mcp', 'custom_tools',
+  'permissions', 'models', 'curator', 'apps', 'browser', 'mcp', 'custom_tools',
   'computer', 'devices', 'vault', 'usage', 'history', 'account', 'platform', 'runtime', 'memory', 'related',
 ]);
 

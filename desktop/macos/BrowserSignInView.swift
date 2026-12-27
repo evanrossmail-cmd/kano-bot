@@ -267,15 +267,18 @@ struct ComposerQuickPillsView: View {
         let effective: [String: Profile]?
     }
 
+    private var auto: Bool { chatUsesAuto(agentAuto: agent.autoModel, override: chat.modelOverride) }
     private var activeModel: String {
+        if auto { return "Auto" }
         let ov = chat.modelOverride?.string("model") ?? ""
         if !ov.isEmpty { return ov }
         return agent.model.isEmpty ? "Select model" : agent.model
     }
     private var activeEffort: String {
         let ov = chat.modelOverride?.string("effort") ?? ""
-        return ov.isEmpty ? agent.effort : ov
+        return ov.isEmpty ? (auto ? "" : agent.effort) : ov
     }
+
     private var autonomyLabel: String {
         switch autonomyMode {
         case "full_auto": return "Full Auto"

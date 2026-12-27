@@ -467,7 +467,6 @@ struct Composer: View {
     @State private var recorder: AVAudioRecorder?
     @State private var recordingTask: Task<Void, Never>?
     @State private var slashCommands: [SlashCommandDTO] = SlashCatalog.fallback
-    @State private var serverSupportsOrchestratorSlash = true
     @State private var slashSelectedIndex = 0
     @State private var slashDismissed = false
     @State private var btwOpen = false
@@ -483,13 +482,6 @@ struct Composer: View {
         return SlashCatalog.filter(slashCommands, draft: draft.text)
     }
 
-    private var orchestratorActive: Bool {
-        if let mode = chat.modelOverride?["mode"].display, !mode.isEmpty, mode != "null" {
-            return mode == "orchestrator"
-        }
-        return false
-    }
-
     private func selectSlashCommand(_ cmd: SlashCommandDTO) {
         if cmd.name == "btw" {
             store.drafts[id, default: Draft()].text = ""
@@ -498,7 +490,7 @@ struct Composer: View {
             slashDismissed = false
             return
         }
-        if cmd.name == "clear" || cmd.name == "summarize" || cmd.name == "orchestrator" {
+        if cmd.name == "clear" || cmd.name == "summarize" || cmd.name == "auto" {
             store.drafts[id, default: Draft()].text = "/" + cmd.name
             slashDismissed = true
             Task { await sendDraft() }
@@ -507,38 +499,6 @@ struct Composer: View {
         store.drafts[id, default: Draft()].text = "/" + cmd.name + " "
         slashDismissed = false
         focus.wrappedValue = true
-    }
-
-    private func applyLegacyOrchestrator(_ arg: String) async {
-        let lower = arg.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let nextMode: String?
-        if lower == "reset" || lower == "inherit" || lower == "default" {
-            nextMode = nil
-        } else if lower == "on" || lower == "enable" || lower == "true" {
-            nextMode = "orchestrator"
-        } else if lower == "off" || lower == "disable" || lower == "false" {
-            nextMode = "default"
-        } else {
-            nextMode = orchestratorActive ? "default" : "orchestrator"
-        }
-        do {
-            var override: [String: String] = [:]
-            if let existing = chat.modelOverride {
-                for key in ["provider", "model", "effort"] {
-                    let val = existing.string(key)
-                    if !val.isEmpty { override[key] = val }
-                }
-            }
-            if let nextMode { override["mode"] = nextMode }
-            let payload: Any = override.isEmpty ? NSNull() : override
-            let _: Receipt = try await store.request("chats/\(id)", ["modelOverride": payload], method: "PATCH")
-            store.drafts[id] = nil
-            slashDismissed = false
-            onSent()
-            await store.sync()
-        } catch {
-            store.report(error)
-        }
     }
 
     private func sendDraft() async {
@@ -552,11 +512,6 @@ struct Composer: View {
             btwInitialQuestion = q
             if !q.isEmpty { btwRequestId += 1 }
             btwOpen = true
-            return
-        }
-        if current.attachments.isEmpty && (trimmed.lowercased() == "/orchestrator" || trimmed.lowercased().hasPrefix("/orchestrator ")) && !serverSupportsOrchestratorSlash {
-            let arg = trimmed.count > 13 ? String(trimmed.dropFirst(13)) : ""
-            await applyLegacyOrchestrator(arg)
             return
         }
         slashDismissed = false
@@ -713,18 +668,7 @@ struct Composer: View {
         .task(id: id) {
             struct SlashResp: Decodable { let commands: [SlashCommandDTO] }
             if let resp: SlashResp = try? await store.request("slash/commands"), !resp.commands.isEmpty {
-                let hasOrchestrator = resp.commands.contains { $0.name == "orchestrator" }
-                serverSupportsOrchestratorSlash = hasOrchestrator
-                if hasOrchestrator {
-                    slashCommands = resp.commands
-                } else {
-                    var merged = resp.commands
-                    if let orchCmd = SlashCatalog.fallback.first(where: { $0.name == "orchestrator" }) {
-                        let insertIdx = merged.firstIndex(where: { $0.name == "btw" }).map { $0 + 1 } ?? 0
-                        merged.insert(orchCmd, at: insertIdx)
-                    }
-                    slashCommands = merged
-                }
+                slashCommands = resp.commands
             }
         }
         .onDisappear { cancelDictation() }
@@ -812,16 +756,16 @@ private struct IOSComposerQuickPills: View {
         let effective: [String: Profile]?
     }
 
+    private var auto: Bool { chatUsesAuto(agentAuto: agent.autoModel, override: chat.modelOverride) }
     private var activeModel: String {
+        if auto { return "Auto" }
         let ov = chat.modelOverride?.string("model") ?? ""
         if !ov.isEmpty { return ov }
-        let m = agent.model
-        return m.isEmpty ? "Select model" : m
+        return agent.model.isEmpty ? "Select model" : agent.model
     }
-
     private var activeEffort: String {
         let ov = chat.modelOverride?.string("effort") ?? ""
-        return ov.isEmpty ? agent.effort : ov
+        return ov.isEmpty ? (auto ? "" : agent.effort) : ov
     }
 
     private var autonomyLabel: String {

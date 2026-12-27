@@ -185,6 +185,8 @@ struct ChatDetails: View {
     @State private var provider: String
     @State private var chosenModel: String
     @State private var effort: String
+    /// nil until it is touched: this chat then keeps whatever it has.
+    @State private var chosenAuto: Bool?
     @State private var isPrivate: Bool
     @State private var initialPrivate: Bool
     @State private var providers: [Value] = []
@@ -205,6 +207,8 @@ struct ChatDetails: View {
         _showTrace = State(initialValue: initialShowTrace)
     }
 
+    private var agentAuto: Bool { model.workspace?.agents.first { $0.id == chat.agentId }?.autoModel == true }
+    private var auto: Bool { chosenAuto ?? chatUsesAuto(agentAuto: agentAuto, override: chat.modelOverride) }
     private var single: Bool { ["main", "chat"].contains(chat.kind) }
 
     private func save() async {
@@ -217,14 +221,11 @@ struct ChatDetails: View {
         }
         if single {
             var override: [String: String] = [:]
-            if !provider.isEmpty {
-                override["provider"] = provider
-                if !chosenModel.isEmpty { override["model"] = chosenModel }
-            }
+            let fixed = !auto && !provider.isEmpty && !chosenModel.isEmpty
+            if fixed { override["provider"] = provider; override["model"] = chosenModel }
             if !effort.isEmpty { override["effort"] = effort }
-            if let existingMode = chat.modelOverride?["mode"].display, !existingMode.isEmpty, existingMode != "null" {
-                override["mode"] = existingMode
-            }
+            // Only a difference from the agent's own setting is kept with the chat.
+            if !fixed, auto != agentAuto { override["mode"] = auto ? "auto" : "fixed" }
             fields["modelOverride"] = override.isEmpty ? NSNull() as Any : override
         }
         do {
@@ -260,19 +261,23 @@ struct ChatDetails: View {
                     .toggleStyle(TerminalToggle())
                 if single {
                     Text("Model for this chat only").font(.headline)
-                    SquareChoices(
-                        label: "Provider",
-                        selection: $provider,
-                        options: [(value: "", title: "Use agent’s provider")] + providers.map { (value: $0.string("slug"), title: $0.string("name")) },
-                        unavailable: Set(providers.filter { $0.string("access") == "unsupported" }.map { $0.string("slug") })
-                    )
-                    if !provider.isEmpty {
-                        LabelledField(label: "Model", text: $chosenModel)
+                    Toggle("Let Kano choose the model for each message", isOn: Binding(get: { auto }, set: { chosenAuto = $0 }))
+                        .toggleStyle(TerminalToggle())
+                    if !auto {
                         SquareChoices(
-                            label: "Available models",
-                            selection: $chosenModel,
-                            options: (providers.first(where: { $0.string("slug") == provider })?["models"].elements ?? []).map { ($0.display, $0.display) }
+                            label: "Provider",
+                            selection: $provider,
+                            options: [(value: "", title: "Use agent’s provider")] + providers.map { (value: $0.string("slug"), title: $0.string("name")) },
+                            unavailable: Set(providers.filter { $0.string("access") == "unsupported" }.map { $0.string("slug") })
                         )
+                        if !provider.isEmpty {
+                            LabelledField(label: "Model", text: $chosenModel)
+                            SquareChoices(
+                                label: "Available models",
+                                selection: $chosenModel,
+                                options: (providers.first(where: { $0.string("slug") == provider })?["models"].elements ?? []).map { ($0.display, $0.display) }
+                            )
+                        }
                     }
                     SquareChoices(
                         label: "Reasoning effort",

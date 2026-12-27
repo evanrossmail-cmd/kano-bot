@@ -8,7 +8,7 @@ import { log } from './lib/log.js';
 import { evictHermesClient } from './hermes/client.js';
 import { profileChanged } from './hermes/gateway.js';
 import { defaultSoul, deleteProfile, profileNameFor, refreshPrompts, soulIntro, syncProfile, touchProfileEnv, writeSoul, readSoul } from './hermes/profiles.js';
-import { effectiveOrchestrator } from './orchestrator.js';
+import { agentUsesAuto, autoOptions, deleteAutoSettings, getAutoRoute, onAutoChanged, updateAutoRoute } from './auto-model.js';
 import { effectiveAutonomy } from './policy.js';
 import { AGENT_PRESETS, combinedDescription, combinedRole, combinedStarters, presetForRole, presetsByIds } from './presets.js';
 import { forgetSpecialists, presetsOf, syncSpecialists } from './specialists.js';
@@ -48,7 +48,7 @@ function toAgentWithChats(r: any, chats: Chat[]): Agent {
     lastActivityAt: latest?.lastActivityAt ?? r.updated_at,
     createdAt: r.created_at,
     autonomyMode: effectiveAutonomy(r.id).mode,
-    orchestratorEnabled: effectiveOrchestrator(r.id).enabled,
+    autoModel: agentUsesAuto(r),
     ...specialistFields(r),
   };
 }
@@ -67,7 +67,7 @@ function toAgentCore(r: any): Agent {
     lastActivityAt: r.updated_at,
     createdAt: r.created_at,
     autonomyMode: effectiveAutonomy(r.id).mode,
-    orchestratorEnabled: effectiveOrchestrator(r.id).enabled,
+    autoModel: agentUsesAuto(r),
     ...specialistFields(r),
   };
 }
@@ -147,10 +147,15 @@ export async function provisionAgent(id: string, opts: { restoreSpecialists?: bo
   }
   try {
     const agent = toAgent(r);
+    // With Auto on, the profile carries what it chose for schedules, which Hermes runs without asking Kano.
+    const route = agentUsesAuto(r) ? getAutoRoute(id) : null;
+    const wrote = getSetting(`auto.wrote:${id}`, false); // so that a chain written by hand is never removed
+    if (route?.fallbacks.length && !wrote) setSetting(`auto.wrote:${id}`, true);
     const res = await syncProfile(
       {
-        profile: r.profile, name: r.name, role: r.role, provider: r.provider, model: r.model, effort: r.effort,
-        baseUrl: r.provider === 'custom' ? getSetting<string | null>(`customBaseUrl:${r.id}`, null) : null,
+        profile: r.profile, name: r.name, role: r.role, provider: route?.primary.provider ?? r.provider, model: route?.primary.model ?? r.model, effort: r.effort,
+        fallbacks: route?.fallbacks.length ? route.fallbacks : wrote ? [] : undefined,
+        baseUrl: !route && r.provider === 'custom' ? getSetting<string | null>(`customBaseUrl:${r.id}`, null) : null,
         toolsets: effectiveToolsets(r), execTarget: r.exec_target,
         honcho: getSetting('honcho.enabled', false) && getSetting('honcho.pluginInstalled', false),
         secretEnv: secretEnvFor(r.profile), maxTurns: getSetting('limits.maxTurns', 60),
@@ -166,8 +171,8 @@ export async function provisionAgent(id: string, opts: { restoreSpecialists?: bo
     if (res.created) writeSoul(r.profile, defaultSoul(r.name, r.role, r.description, ownerName(), presetsOf(r)));
     const taught = syncSpecialists(r, { restore: res.created || opts.restoreSpecialists });
     if ((taught || opts.restoreSpecialists) && !res.created) await refreshPrompts(r.profile);
-    const status = r.model ? 'ready' : 'needs_model';
-    const detail = r.model ? null : 'Choose a provider and model for this agent.';
+    const status = r.model || route ? 'ready' : 'needs_model';
+    const detail = r.model || route ? null : 'Sign in to a provider, or choose a model for this agent.';
     db.prepare('UPDATE agents SET bridge_token_hash=?, status=?, status_detail=?, updated_at=? WHERE id=?').run(res.bridgeTokenHash, status, detail, now(), id);
   } catch (e: any) {
     log.error('agents', `provisioning ${r.profile} failed: ${e?.message ?? e}`);
@@ -211,6 +216,7 @@ export async function createAgent(input: AgentInput): Promise<Agent> {
   );
   ensureMainChat(id);
   hub.emit({ type: 'roster' });
+  refreshAutoRoutesSoon();
   return provisionAgent(id);
 }
 
@@ -281,6 +287,7 @@ export async function applySpecialists(id: string, ids: string[], opts: { allowL
 export async function deleteAgent(id: string): Promise<boolean> {
   const r = getAgentRow(id);
   if (!r || r.is_main) return false;
+  deleteAutoSettings(id);
   const ownedChats = (db.prepare('SELECT id FROM chats WHERE agent_id=?').all(id) as { id: string }[]).map((c) => c.id);
   const attachPaths = ownedChats.length
     ? (db.prepare('SELECT path FROM attachments WHERE chat_id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ownedChats)) as { path: string }[]).map((a) => a.path)
@@ -328,6 +335,33 @@ export const agentSoul = {
 };
 
 /** Re-sync every profile (boot, plugin update, secret or memory provider change). */
+/** Work out again what Auto agents' schedules run on, and write it where it changed. Called when anything it depends on may have. */
+export async function refreshAutoRoutes(): Promise<void> {
+  for (const a of listAgentsCore()) {
+    const options = agentUsesAuto(a) ? await autoOptions(a) : [];
+    if (updateAutoRoute(a, options)) await provisionAgent(a.id);
+  }
+}
+
+let autoTimer: NodeJS.Timeout | null = null;
+let autoStarted = false;
+/** Soon rather than now: one change often comes with others, and the wait lets them share a pass. */
+export function refreshAutoRoutesSoon(delayMs = 3_000) {
+  if (!autoStarted) return;
+  if (autoTimer) clearTimeout(autoTimer);
+  autoTimer = setTimeout(() => {
+    autoTimer = null;
+    refreshAutoRoutes().catch((e: any) => log.warn('auto-model', `schedules: ${e?.message ?? e}`)).finally(() => { if (!autoTimer) refreshAutoRoutesSoon(10 * 60_000); }); // allowances run down and reset
+  }, delayMs);
+  autoTimer.unref();
+}
+export function startAutoRoutes() {
+  autoStarted = true;
+  onAutoChanged.push(() => refreshAutoRoutesSoon());
+  refreshAutoRoutesSoon(1_000);
+}
+export function stopAutoRoutes() { autoStarted = false; if (autoTimer) clearTimeout(autoTimer); }
+
 export async function provisionAll(): Promise<void> {
   for (const a of db.prepare('SELECT id FROM agents').all() as any[]) await provisionAgent(a.id);
 }

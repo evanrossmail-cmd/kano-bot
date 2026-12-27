@@ -77,6 +77,7 @@ try {
     'Account': ['Account & Alerts'],
     'Permissions & Autonomy': ['Autonomy & Usage', 'Permissions & Autonomy'],
     'Connected apps': ['Connections & Browser', 'Connected apps'],
+    'Model providers': ['Models & AI', 'Model Providers & Auto'],
     'Computer': ['Advanced', 'Computer & macOS'],
     'Runtime': ['Advanced', 'Runtime'],
     'Usage': ['Autonomy & Usage', 'Usage & Spend'],
@@ -813,12 +814,33 @@ try {
     await settings(m, 'History');
     await m.locator('.change').first().waitFor();
     assert(await noSideScroll(m), 'history fits');
+    // Kano choosing the models: the switches reach the server, and the card fits a phone.
+    // The card appears once a provider is linked; the test home has none, so mark one as linked for this page.
+    const overview = /\/api\/model-providers(\?.*)?$/;
+    await m.route(overview, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.providers[0].authenticated = true;
+      await route.fulfill({ response: res, json: body });
+    });
+    await settings(m, 'Model providers');
+    const best = m.getByRole('button', { name: 'Best quality' });
+    await best.click();
+    await m.getByText('Strong models for everything.').waitFor();
+    assert(await best.getAttribute('aria-pressed') === 'true', 'the goal is saved');
+    await m.getByRole('button', { name: 'Balanced' }).click();
+    await m.getByText('Light models for quick questions').waitFor();
+    assert(await m.getByRole('list', { name: 'What Kano would choose now' }).isVisible(), 'the current choices are listed');
+    assert(await noSideScroll(m), 'automatic model settings fit');
+    await m.getByRole('list', { name: 'What Kano would choose now' }).scrollIntoViewIfNeeded();
+    await shot(m, '48-iphone-auto-models');
+    await m.unroute(overview);
     await settings(m, 'Computer');
     await m.getByRole('radio', { name: /^Linux computer on this Mac/ }).waitFor();
     assert(await noSideScroll(m), 'computer settings fit');
     await shot(m, '45-iphone-computer-settings');
     assert(errors.length === before, `page errors: ${errors.slice(before, before + 3).join(' | ')}`);
-    return 'Connected apps, Usage, History and Computer fit a 390px screen without sideways scrolling; no page errors';
+    return 'Connected apps, Usage, History, automatic models and Computer fit a 390px screen without sideways scrolling; no page errors';
   });
   await check('iPhone: the specialist gallery and the new-agent form take turns, and both fit the screen', async () => {
     await m.goto(k.base); // out of Settings, back to the agent list

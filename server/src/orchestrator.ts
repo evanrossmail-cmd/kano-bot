@@ -2,143 +2,135 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ANTIGRAVITY_SLUG, runAntigravityTurn } from './antigravity.js';
-import { deleteSetting, getSetting, setSetting } from './db.js';
+import { agentUsesAuto, autoOptions, chatUsesAuto, getAutoConfig, judgeTask, KEEP_MODEL_MS, pick, tierOf } from './auto-model.js';
+import { db } from './db.js';
 import { hermesClient, type HermesSession, type HermesUsage } from './hermes/client.js';
-import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
-import type { Agent, Chat, Effort, OrchestratorConfig, OrchestratorState } from './types.js';
+import type { Agent, Chat, Effort, ProviderOption, TaskLevel } from './types.js';
 import { recordOrchestratorTurnUsage, recordSideTurnUsage } from './usage.js';
 
-const EFFORTS: Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+/** The model one run uses. Kept with the run, so a restart picks it up where it was. */
+export interface Route {
+  auto: boolean;
+  provider: string;
+  model: string;
+  /** Absent: the agent's own, which Hermes reads from its profile. */
+  effort?: Effort;
+  level?: TaskLevel;
+  why?: string;
+  /** For hard tasks: a stronger model that plans the work first and looks into a failure afterwards. */
+  planner?: { provider: string; model: string; effort: Effort };
+}
 
-export const DEFAULT_ORCHESTRATOR: OrchestratorConfig = {
-  enabled: false,
-  plannerProvider: '',
-  plannerModel: '',
-  plannerEffort: 'high',
-  executorProvider: '',
-  executorModel: '',
-  executorEffort: 'low',
-  verifyOnComplete: true,
-  escalateOnError: true,
+/** The last reply in this session that Kano chose a model for, or that anyone fixed. */
+function lastRoute(run: { id: string; session_id: string }): { provider: string; model: string; level: TaskLevel | null; at: number } | null {
+  const r = db.prepare("SELECT provider, model, route, ended_at FROM runs WHERE session_id=? AND id<>? AND status='completed' AND provider IS NOT NULL ORDER BY ended_at DESC LIMIT 1").get(run.session_id, run.id) as any;
+  if (!r) return null;
+  let level: TaskLevel | null = null;
+  try { level = JSON.parse(r.route ?? 'null')?.level ?? null; } catch { /* an unreadable note only loses the hint */ }
+  return { provider: r.provider, model: r.model, level, at: r.ended_at };
+}
+
+/** Three unanswered or late looks in a row, and Auto stops asking for an hour. */
+let looks = { failed: 0, pausedUntil: 0 };
+const LEVEL_WORDS = { QUICK: 'quick', NORMAL: 'normal', HARD: 'hard' } as const;
+
+/** Asks a fast model how hard a message is. Late, down or unclear: a normal task. */
+async function askLevel(agent: Agent, options: ProviderOption[], text: string, chatId: string, signal?: AbortSignal): Promise<TaskLevel> {
+  const fast = pick({ agent, options, level: 'quick', hermesOnly: true });
+  if (!fast || looks.pausedUntil > Date.now()) return 'normal';
+  try {
+    const res = await runEphemeralHermesTurn({
+      profile: agent.profile, provider: fast.provider, model: fast.model, effort: 'minimal', timeoutMs: 5_000, sessionPrefix: 'auto_look', signal,
+      instructions: 'You sort requests by how capable a model they need. Never answer the request, and call no tools. Reply with one word: QUICK (small talk, a simple fact, a one-line answer), NORMAL (everyday writing, lookups and small jobs) or HARD (several dependent steps, difficult code, careful analysis or research).',
+      input: `<request>\n${text.slice(0, 1500)}\n</request>`,
+      usage: { label: 'Choosing a model', agentId: agent.id, chatId },
+    });
+    const word = res.output.toUpperCase().match(/\b(QUICK|NORMAL|HARD)\b/)?.[1] as keyof typeof LEVEL_WORDS | undefined;
+    looks.failed = 0;
+    return word ? LEVEL_WORDS[word] : 'normal';
+  } catch (e: any) {
+    if (signal?.aborted) return 'normal';
+    if (++looks.failed >= 3) looks = { failed: 0, pausedUntil: Date.now() + 3600_000 };
+    log.info('auto-model', `no quick look at this message, so it counts as normal: ${e?.message ?? e}`);
+    return 'normal';
+  }
+}
+
+/** Choose the model for a run: the one fixed for this chat or agent, or whatever suits the task when Auto is on. */
+export async function routeRun(o: { agent: Agent; chat: Chat; run: any; text: string; signal?: AbortSignal }): Promise<Route> {
+  const { agent, chat, run } = o;
+  const over = chat.modelOverride;
+  const fixed: Route = { auto: false, provider: (over?.model && over.provider) || agent.provider, model: over?.model || agent.model, ...(over?.effort ? { effort: over.effort } : {}) };
+  if (!chatUsesAuto(agent, chat)) return fixed;
+  const options = await autoOptions(agent);
+  const last = lastRoute(run);
+  const warm = last && Date.now() - last.at < KEEP_MODEL_MS ? last : null;
+  const base = { agent, options, last: warm, hermesOnly: hasPictures(run) };
+  const judged = judgeTask(o.text, { attachments: !!run.input_parts, previous: last?.level });
+  let level = judged.level;
+  if (!judged.sure && run.origin !== 'voice') {
+    // Only worth a look when the answer would change the model.
+    const [easy, hard] = [pick({ ...base, level: 'normal' }), pick({ ...base, level: 'hard' })];
+    if (easy && hard && (easy.model !== hard.model || easy.provider !== hard.provider)) level = await askLevel(agent, options, o.text, chat.id, o.signal);
+  }
+  if (run.origin === 'voice' && level === 'hard') level = 'normal'; // someone is waiting on the line
+  if (isBackground(run.origin) && level === 'quick') level = 'normal'; // nobody is there to ask again
+  const chosen = pick({ ...base, level });
+  if (!chosen) return fixed;
+  const route: Route = { auto: true, provider: chosen.provider, model: chosen.model, effort: over?.effort ?? chosen.effort, level, why: chosen.why };
+  if (level === 'hard' && run.origin !== 'voice' && run.origin !== 'system' && !String(run.instructions ?? '').includes(NO_PLAN)) {
+    const plan = pick({ agent, options, level, extra: 1 });
+    // The same model planning for itself would only take longer.
+    if (plan && (!plan.paid || chosen.paid) && (plan.provider !== chosen.provider || plan.model !== chosen.model) && isStronger(options, plan, chosen)) {
+      route.planner = { provider: plan.provider, model: plan.model, effort: plan.effort ?? 'high' };
+      route.why = `${chosen.why} · planned by ${plan.model}`;
+    }
+  }
+  return route;
+}
+
+const NO_PLAN = '[ORCHESTRATOR_NO_RECURSE]';
+/** Antigravity is handed text only. */
+const hasPictures = (run: any) => /"type"\s*:\s*"(?:input_image|image|image_url)"/.test(run.input_parts ?? '');
+const isBackground = (origin: string) => origin === 'routine' || origin === 'feed';
+const isStronger = (options: ProviderOption[], a: { provider: string; model: string }, b: { provider: string; model: string }) => {
+  const tier = (x: { provider: string; model: string }) => tierOf(x.model, options.find((p) => p.slug === x.provider)?.pricing?.[x.model]);
+  return tier(a) > tier(b);
 };
 
-export function normalizeOrchestratorConfig(raw: unknown): OrchestratorConfig {
-  const obj = raw && typeof raw === 'object' ? (raw as any) : {};
-  return {
-    enabled: Boolean(obj.enabled),
-    plannerProvider: typeof obj.plannerProvider === 'string' ? obj.plannerProvider.trim().slice(0, 60) : '',
-    plannerModel: typeof obj.plannerModel === 'string' ? obj.plannerModel.trim().slice(0, 120) : '',
-    plannerEffort: EFFORTS.includes(obj.plannerEffort) ? obj.plannerEffort : 'high',
-    executorProvider: typeof obj.executorProvider === 'string' ? obj.executorProvider.trim().slice(0, 60) : '',
-    executorModel: typeof obj.executorModel === 'string' ? obj.executorModel.trim().slice(0, 120) : '',
-    executorEffort: EFFORTS.includes(obj.executorEffort) ? obj.executorEffort : 'low',
-    verifyOnComplete: obj.verifyOnComplete !== false,
-    escalateOnError: obj.escalateOnError !== false,
-  };
-}
-
-export function getDefaultOrchestrator(): OrchestratorConfig {
-  return normalizeOrchestratorConfig(getSetting('orchestrator.default', DEFAULT_ORCHESTRATOR));
-}
-
-export function setDefaultOrchestrator(patch: Partial<OrchestratorConfig>): OrchestratorConfig {
-  const cur = getDefaultOrchestrator();
-  const next = normalizeOrchestratorConfig({ ...cur, ...patch });
-  setSetting('orchestrator.default', next);
-  hub.emit({ type: 'changed', what: 'orchestrator' });
-  hub.emit({ type: 'roster' });
-  return next;
-}
-
-export function getAgentOrchestrator(agentId: string): OrchestratorConfig | null {
-  const raw = getSetting<OrchestratorConfig | null>(`orchestrator.agent:${agentId}`, null);
-  return raw ? normalizeOrchestratorConfig(raw) : null;
-}
-
-export function setAgentOrchestrator(agentId: string, patch: Partial<OrchestratorConfig> | null): OrchestratorConfig | null {
-  if (patch === null) {
-    deleteSetting(`orchestrator.agent:${agentId}`);
-  } else {
-    const cur = getAgentOrchestrator(agentId) ?? getDefaultOrchestrator();
-    const next = normalizeOrchestratorConfig({ ...cur, ...patch });
-    setSetting(`orchestrator.agent:${agentId}`, next);
-  }
-  hub.emit({ type: 'changed', what: 'orchestrator', agentId });
-  hub.emit({ type: 'roster' });
-  return getAgentOrchestrator(agentId);
-}
-
-export function effectiveOrchestrator(agentId: string): OrchestratorConfig {
-  const def = getDefaultOrchestrator();
-  const ag = getAgentOrchestrator(agentId);
-  if (!ag) return def;
-  return {
-    enabled: ag.enabled,
-    plannerProvider: ag.plannerProvider || def.plannerProvider,
-    plannerModel: ag.plannerModel || def.plannerModel,
-    plannerEffort: ag.plannerEffort || def.plannerEffort,
-    executorProvider: ag.executorProvider || def.executorProvider,
-    executorModel: ag.executorModel || def.executorModel,
-    executorEffort: ag.executorEffort || def.executorEffort,
-    verifyOnComplete: ag.verifyOnComplete,
-    escalateOnError: ag.escalateOnError,
-  };
-}
-
-export function orchestratorState(agentIds: string[]): OrchestratorState {
-  const def = getDefaultOrchestrator();
-  const agents: Record<string, OrchestratorConfig | null> = {};
-  const effective: Record<string, OrchestratorConfig> = {};
-  for (const id of agentIds) {
-    agents[id] = getAgentOrchestrator(id);
-    effective[id] = effectiveOrchestrator(id);
-  }
-  return { default: def, agents, effective };
-}
-
-export interface ResolvedOrchestratorPlan {
-  active: boolean;
-  planner: { provider: string; model: string; effort: Effort };
-  executor: { provider: string; model: string; effort: Effort };
-  verifyOnComplete: boolean;
-  escalateOnError: boolean;
-}
-
-/** Resolve whether Orchestrator mode applies to this run and which planner/executor models to use. */
-export function resolveRunOrchestrator(agent: Agent, chat: Chat, runOrigin: string): ResolvedOrchestratorPlan {
-  const cfg = effectiveOrchestrator(agent.id);
-  const chatMode = chat.modelOverride?.mode;
-  const active = chatMode === 'orchestrator' || (chatMode !== 'default' && cfg.enabled);
-  const plannerProvider = cfg.plannerProvider || agent.provider;
-  const plannerModel = cfg.plannerModel || agent.model;
-  const executorProvider = cfg.executorProvider || chat.modelOverride?.provider || agent.provider;
-  const executorModel = cfg.executorModel || chat.modelOverride?.model || agent.model;
-  // Don't recurse on internal system/voice turns unless explicitly enabled on chat
-  const eligible = active && !!plannerModel && !!executorModel && runOrigin !== 'voice' && runOrigin !== 'system';
-  return {
-    active: eligible,
-    planner: { provider: plannerProvider, model: plannerModel, effort: cfg.plannerEffort },
-    executor: { provider: executorProvider, model: executorModel, effort: cfg.executorEffort },
-    verifyOnComplete: cfg.verifyOnComplete,
-    escalateOnError: cfg.escalateOnError,
-  };
+/** The next model after some have failed for this message, or null when there is none to try. */
+export async function rerouteRun(o: { agent: Agent; chat: Chat; run: any; from: Route; tried: string[] }): Promise<Route | null> {
+  // A model at home is never swapped for a company's without being asked.
+  if (o.from.provider === 'custom' || (!o.from.auto && !getAutoConfig().rescueFixed)) return null;
+  const options = await autoOptions(o.agent);
+  const next = pick({
+    agent: o.agent, options, level: o.from.level ?? 'normal', exclude: o.tried, hermesOnly: hasPictures(o.run),
+    // What someone chose is replaced by something as capable where possible.
+    ...(o.from.auto ? {} : { atLeast: tierOf(o.from.model) }),
+  });
+  return next && { auto: o.from.auto, provider: next.provider, model: next.model, effort: next.effort, level: o.from.level, why: `${next.why} · ${o.tried[0].split('/').slice(1).join('/')} could not answer` };
 }
 
 /**
- * The model a one-off turn has to name. Hermes knows an agent's own from its profile, but not a model
- * chosen for one chat, nor an agent that runs on Antigravity.
+ * The model for a one-off turn beside a chat (a side question, a research thread). Hermes knows an agent's own from
+ * its profile, but not one chosen for a chat, nor an agent that runs on Antigravity.
  */
-export function turnModel(agent: Agent, chat?: Chat | null): { provider?: string; model?: string } {
+export async function turnModel(agent: Agent, chat?: Chat | null, level: TaskLevel = 'normal'): Promise<{ provider?: string; model?: string; effort?: Effort }> {
   const o = chat?.modelOverride;
   if (o?.provider && o.model) return { provider: o.provider, model: o.model };
-  return agent.provider === ANTIGRAVITY_SLUG ? { provider: agent.provider, model: agent.model } : {};
+  if (chatUsesAuto(agent, chat)) {
+    const p = pick({ agent, options: await autoOptions(agent), level });
+    if (p) return { provider: p.provider, model: p.model, effort: p.effort };
+  }
+  // An Auto agent's profile holds the model for its schedules, which is not the agent's own.
+  return agent.model && (agent.provider === ANTIGRAVITY_SLUG || agentUsesAuto(agent)) ? { provider: agent.provider, model: agent.model } : {};
 }
 
 /**
  * Run a lightweight, isolated single-turn prompt through Hermes on a specific model
- * (used for Orchestrator planner/reviewer passes and ephemeral /btw queries).
+ * (used to plan and review hard tasks, and for /btw questions).
  * Cleans up its disposable Hermes session immediately after finishing.
  */
 export async function runEphemeralHermesTurn(opts: EphemeralTurn): Promise<EphemeralResult> {
@@ -240,7 +232,7 @@ async function runEphemeralAntigravityTurn(opts: EphemeralTurn): Promise<Ephemer
   }
 }
 
-/** Generate a crisp Planner execution plan before the Executor runs. */
+/** Generate a crisp Planner execution plan before the chosen model starts. */
 export async function runPlannerPass(opts: {
   agent: Agent;
   chatId?: string | null;
@@ -252,8 +244,8 @@ export async function runPlannerPass(opts: {
   try {
     const res = await runEphemeralHermesTurn({
       profile: opts.agent.profile,
-      input: `User request:\n${opts.userInput.slice(0, 6000)}\n\nProduce a concise, concrete execution plan (3-6 bullet steps + verification check) for the fast Executor model. Do NOT call any tools. Reply with ONLY the plan.`,
-      instructions: 'You are the Orchestrator Planner model. Output a crisp, actionable step-by-step execution plan and verification checklist. Never execute tools yourself; keep output under 180 words.',
+      input: `User request:\n${opts.userInput.slice(0, 6000)}\n\nProduce a concise, concrete execution plan (3-6 bullet steps + verification check) for the model that will do the work. Do NOT call any tools. Reply with ONLY the plan.`,
+      instructions: 'You plan work that another model will carry out. Output a crisp, actionable step-by-step execution plan and verification checklist. Never execute tools yourself; keep output under 180 words.',
       provider: opts.planner.provider,
       model: opts.planner.model,
       effort: opts.planner.effort,
@@ -278,7 +270,7 @@ export async function runPlannerPass(opts: {
   }
 }
 
-/** Review an executor failure or completed output using the Planner model. */
+/** Look into a failure, or check finished work, with the planning model. */
 export async function runReviewerPass(opts: {
   agent: Agent;
   chatId?: string | null;
@@ -290,12 +282,12 @@ export async function runReviewerPass(opts: {
 }): Promise<{ approved: boolean; feedback: string } | null> {
   try {
     const prompt = opts.error
-      ? `Original request:\n${opts.userInput.slice(0, 3000)}\n\nExecutor failed with error:\n${opts.error.slice(0, 1500)}\n\nPartial output:\n${opts.executorOutput.slice(0, 2000)}\n\nDiagnose the root cause in 2-4 crisp bullet points and provide exact recovery instructions for the Executor.`
-      : `Original request:\n${opts.userInput.slice(0, 3000)}\n\nExecutor final output:\n${opts.executorOutput.slice(0, 3000)}\n\nVerify whether this fully satisfies the request. Start your reply with APPROVED if complete, or REVISE: followed by concise corrective instructions.`;
+      ? `Original request:\n${opts.userInput.slice(0, 3000)}\n\nThe work failed with error:\n${opts.error.slice(0, 1500)}\n\nPartial output:\n${opts.executorOutput.slice(0, 2000)}\n\nDiagnose the root cause in 2-4 crisp bullet points and provide exact instructions for recovering.`
+      : `Original request:\n${opts.userInput.slice(0, 3000)}\n\nFinal output:\n${opts.executorOutput.slice(0, 3000)}\n\nVerify whether this fully satisfies the request. Start your reply with APPROVED if complete, or REVISE: followed by concise corrective instructions.`;
     const res = await runEphemeralHermesTurn({
       profile: opts.agent.profile,
       input: prompt,
-      instructions: 'You are the Orchestrator Reviewer model. Be brief, rigorous, and concrete. Do NOT call tools.',
+      instructions: 'You review work done by another model. Be brief, rigorous, and concrete. Do NOT call tools.',
       provider: opts.planner.provider,
       model: opts.planner.model,
       effort: opts.planner.effort,

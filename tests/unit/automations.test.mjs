@@ -60,6 +60,8 @@ const { takeChatNotes } = await import('../../server/src/notes.ts');
 const usage = await import('../../server/src/usage.ts');
 const { getAgent } = await import('../../server/src/agents.ts');
 const { turnModel } = await import('../../server/src/orchestrator.ts');
+const { setAutoConfig } = await import('../../server/src/auto-model.ts');
+setAutoConfig({ enabled: false }); // these agents have fixed models; Auto has its own tests
 after(() => { slash.shutdownSlashRunners(); gateway.closeAllConnections(); gateway.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 for (const [id, name] of [['hera', 'Hera'], ['odin', 'Odin']]) {
@@ -147,10 +149,10 @@ test('research goes on without a plan, but does not write a brief from nothing',
   assert.match(failed.error, /no credit left/);
 });
 
-test('a one-off turn names the model only when Hermes cannot know it', () => {
-  assert.deepEqual(turnModel({ provider: 'openrouter', model: 'some-model' }), {});
-  assert.deepEqual(turnModel({ provider: 'antigravity', model: 'gemini-test' }), { provider: 'antigravity', model: 'gemini-test' });
-  assert.deepEqual(turnModel({ provider: 'openrouter', model: 'some-model' }, { modelOverride: { provider: 'x', model: 'y' } }), { provider: 'x', model: 'y' });
+test('a one-off turn names the model only when Hermes cannot know it', async () => {
+  assert.deepEqual(await turnModel({ provider: 'openrouter', model: 'some-model' }), {});
+  assert.deepEqual(await turnModel({ provider: 'antigravity', model: 'gemini-test' }), { provider: 'antigravity', model: 'gemini-test' });
+  assert.deepEqual(await turnModel({ provider: 'openrouter', model: 'some-model' }, { modelOverride: { provider: 'x', model: 'y' } }), { provider: 'x', model: 'y' });
 });
 
 test('a queued command that starts no turn does not hold up what is queued behind it', async () => {

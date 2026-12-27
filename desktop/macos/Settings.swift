@@ -113,9 +113,9 @@ private let nativeSettingsPillars: [SettingsPillar] = {
         SettingsPillar(
             id: "ai",
             label: "Models & AI",
-            subtitle: "Link AI model providers, automatic quota fallback, and platform keys",
+            subtitle: "Link AI model providers, automatic model choice, and platform keys",
             items: [
-                SettingsSubItem(tab: "Model Providers", label: "Model Providers & Fallback", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter and quota fallback", keywords: "models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
+                SettingsSubItem(tab: "Model Providers", label: "Model Providers & Auto", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter, and let Kano choose between them", keywords: "auto automatic choose orchestrator models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
                 SettingsSubItem(tab: "Platform", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai openai voice speech dictation transcription tts realtime honcho orgo agentmail"),
             ]
         ),
@@ -144,11 +144,10 @@ private let nativeSettingsPillars: [SettingsPillar] = {
         SettingsPillar(
             id: "advanced",
             label: "Advanced",
-            subtitle: "Computer & macOS, paired devices, Orchestrator, Curator, Custom Tools, Runtime",
+            subtitle: "Computer & macOS, paired devices, Curator, Custom Tools, Runtime",
             items: [
                 SettingsSubItem(tab: "Computer", label: "Computer & macOS", subtitle: "Where agents browse, automate the web, and integrate with macOS apps", keywords: "computer browser linux sandbox macos desktop accessibility"),
                 SettingsSubItem(tab: "Devices", label: "Devices & SSH", subtitle: "Cross-device clients, Tailscale mesh and paired SSH machines", keywords: "devices tailscale mesh ssh peers remote handoff"),
-                SettingsSubItem(tab: "Orchestrator", label: "Orchestrator", subtitle: "Two-model Planner + Executor pairing", keywords: "orchestrator two-model planner executor routing"),
                 SettingsSubItem(tab: "Curator", label: "Skill Curator", subtitle: "Background skill maintenance, pruning, consolidation and rollback", keywords: "curator skills maintenance prune consolidate rollback hermes"),
                 SettingsSubItem(tab: "Custom Tools", label: "Custom Tools", subtitle: "Build reusable Node/Python/Bash tools agents can invoke directly", keywords: "custom tools forge scripts node python bash"),
                 SettingsSubItem(tab: "Runtime", label: "Runtime", subtitle: "Hermes and diagnostics", keywords: "runtime hermes diagnostics logs version health"),
@@ -195,7 +194,7 @@ struct NativeSettings: View {
         case "related": mapped = "Related"
         case "computer", "orgo": mapped = "Computer"
         case "devices": mapped = "Devices"
-        case "orchestrator": mapped = "Orchestrator"
+        case "orchestrator": mapped = "Model Providers"
         case "curator": mapped = "Curator"
         case "custom tools", "custom-tools", "tools": mapped = "Custom Tools"
         case "runtime": mapped = "Runtime"
@@ -315,7 +314,6 @@ struct NativeSettings: View {
     @ViewBuilder var pane:some View {
         switch tab {
         case "Model Providers": ModelProvidersView()
-        case "Orchestrator": OrchestratorSettingsView()
         case "Curator": CuratorSettingsView()
         case "Browser Sign-In": BrowserSignInView()
         case "Connected apps": ConnectedAppsView()

@@ -521,7 +521,7 @@ final class WorkspaceStore {
                             if what == "memory" { self.contextTick += 1 }
                         case "slash": self.slashTick += 1
                         case "goals", "tasks", "routines", "watchers", "experiments", "feed": self.workTick += 1
-                        case "notifications", "rules", "autonomy", "orchestrator": self.scheduleRefresh()
+                        case "notifications", "rules", "autonomy", "auto-models": self.scheduleRefresh()
                         default: break
                         }
                     case .refresh: self.scheduleRefresh()

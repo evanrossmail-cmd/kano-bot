@@ -167,6 +167,9 @@ struct TranscriptBubble: View {
                 if ownerMessage { time }
                 Image(systemName: picking ? "xmark" : "face.smiling").font(.system(size: 12.5))
                 if !ownerMessage { time }
+                if let used = line.body.model?.string("model"), !used.isEmpty {
+                    Text(used.split(separator: "/").last.map(String.init) ?? used).font(.system(size: 10, design: .monospaced)).lineLimit(1)
+                }
             }
             .foregroundStyle(.secondary)
             .fixedSize()
@@ -178,8 +181,15 @@ struct TranscriptBubble: View {
         .buttonStyle(.plain)
         .accessibilityLabel(picking ? "Close message actions" : "React")
         .accessibilityValue(time)
-        .help("React or copy")
+        .help(modelNote)
         .disabled(reacting || line.body.streaming == true)
+    }
+
+    /// Which model wrote this and why it was chosen. Conversation options change it for the chat.
+    private var modelNote: String {
+        guard let used = line.body.model, !used.string("model").isEmpty else { return "React or copy" }
+        let why = used.string("why")
+        return used.string("model") + (used["auto"].display == "true" ? " · chosen by Kano" : " · fixed") + (why.isEmpty ? "" : "\n" + why) + "\nClick to react or copy"
     }
 
     private var time: Text {

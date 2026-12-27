@@ -35,13 +35,15 @@ Typing `/` at the start of the composer smoothly expands a square, keyboard-navi
 - **`/recall <query>`** — Run a live Second Brain semantic recall and show/inject matching memories.
 - **`/vault <title>`** — Create or open a note in the Obsidian Knowledge Vault.
 - **`/private`** — Toggle private (no-retention) mode for the current chat.
-- **`/model [name]`** — Quick-switch model or enable Orchestrator mode for the current chat.
+- **`/model [name]`** — Quick-switch model or return the current chat to Auto (`/auto`).
 - **`/summarize`** — Summarize the current conversation (optionally saving to the Vault).
 - **`/clear`** — Start a fresh session / clear active scratch context cleanly.
 
 ---
 
 ## Track 3 — Two-Model Orchestrator Mode (Antigravity-Inspired)
+
+> Superseded by automatic model selection: see "Choosing a model" in ARCHITECTURE.md. Kano now picks the models itself, and only hard tasks get a separate plan.
 
 - **Model-level Orchestrator mode** selectable per agent or per chat:
   - Pairs a **frontier Planner / Reviewer model** (explores dependencies, decomposes work, reviews diffs, steps back in on failures) with a **fast, low-cost Executor model** (runs routine tool calls, edits, and test checks).

@@ -939,6 +939,8 @@ CREATE TABLE IF NOT EXISTS remote_devices (
 CREATE INDEX IF NOT EXISTS remote_devices_name ON remote_devices(name);
 `);
 try { db.exec('ALTER TABLE runs ADD COLUMN origin_device TEXT'); } catch { /* already exists */ }
+// How the run's model was chosen (Route in orchestrator.ts), as JSON.
+try { db.exec('ALTER TABLE runs ADD COLUMN route TEXT'); } catch { /* already exists */ }
 db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('004_cross_device_and_queue', ?)").run(Date.now());
 
 const evRoutineCols = new Set((db.prepare('PRAGMA table_info(event_routines)').all() as { name: string }[]).map((c) => c.name));

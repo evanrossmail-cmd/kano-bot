@@ -19,6 +19,7 @@ import { touchProfileEnv } from './hermes/profiles.js';
 import { hub } from './lib/hub.js';
 import { newId as makeId } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { setAgentAuto } from './auto-model.js';
 import { forgetModelCache, providerOptions } from './models.js';
 import type { ModelProviderEntry, ModelProviderOAuthFlow, ModelProvidersOverview, ProviderOption } from './types.js';
 import { deleteEnvKey, listEnvKeys, setEnvKey } from './vault.js';
@@ -522,89 +523,9 @@ export async function assignProviderModel(agentId: string, provider: string, mod
   const targets = agentId === 'all' ? listAgents() : [getAgent(agentId)].filter((a): a is NonNullable<typeof a> => !!a);
   if (!targets.length) throw new Error('Agent not found.');
   for (const a of targets) {
+    setAgentAuto(a.id, false); // choosing a model by hand means using that one
     await updateAgent(a.id, { provider: provider.trim(), model: model.trim() });
   }
   forgetModelCache();
   return listModelProviders(false);
-}
-
-// ---------- Automatic Model Fallback on Quota / Rate-Limit ----------
-
-export interface FallbackModelConfig {
-  enabled: boolean;
-  /** 'auto' picks the next healthy connected provider automatically; otherwise a specific provider slug. */
-  provider: string;
-  model: string;
-  effort?: string;
-}
-
-const DEFAULT_FALLBACK: FallbackModelConfig = {
-  enabled: true,
-  provider: 'auto',
-  model: '',
-  effort: 'medium',
-};
-
-export function getFallbackModel(): FallbackModelConfig {
-  const raw = getSetting<Partial<FallbackModelConfig>>('models.fallback', {});
-  return {
-    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_FALLBACK.enabled,
-    provider: typeof raw.provider === 'string' && raw.provider.trim() ? raw.provider.trim() : 'auto',
-    model: typeof raw.model === 'string' ? raw.model.trim() : '',
-    effort: typeof raw.effort === 'string' && raw.effort.trim() ? raw.effort.trim() : 'medium',
-  };
-}
-
-export function setFallbackModel(patch: Partial<FallbackModelConfig>): FallbackModelConfig {
-  const cur = getFallbackModel();
-  const next: FallbackModelConfig = {
-    enabled: typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled,
-    provider: typeof patch.provider === 'string' && patch.provider.trim() ? patch.provider.trim() : cur.provider,
-    model: typeof patch.model === 'string' ? patch.model.trim() : cur.model,
-    effort: typeof patch.effort === 'string' && patch.effort.trim() ? patch.effort.trim() : cur.effort,
-  };
-  setSetting('models.fallback', next);
-  hub.emit({ type: 'changed', what: 'vault' });
-  return next;
-}
-
-export function isQuotaOrRateLimitError(msg: string): boolean {
-  return /\b429\b|RESOURCE_EXHAUSTED|quota\s+(?:reached|exceeded|limit)|individual\s+quota|rate[\s-]*limit|too\s+many\s+requests|overloaded|capacity\s+exhausted|usage\s+limit/i.test(msg);
-}
-
-/** The provider is down or not answering (server errors, timeouts, empty replies) after Hermes's own retries. */
-export function isProviderOutageError(msg: string): boolean {
-  return /\b50[0234]\b|server\s+error|service\s+unavailable|bad\s+gateway|gateway\s+time-?out|didn't\s+respond\s+in\s+time|didn't\s+answer\s+after|timed?\s*out|empty\s+(?:or\s+broken\s+)?repl(?:y|ies)/i.test(msg);
-}
-
-/** A failure another provider could get past: worth retrying once on the fallback model. */
-export function shouldTryFallbackModel(msg: string): boolean {
-  return isQuotaOrRateLimitError(msg) || isProviderOutageError(msg);
-}
-
-/**
- * Picks a working fallback provider+model when the primary hits quota or rate limits.
- * Returns null if fallback is disabled or no alternate connected provider/model is available.
- */
-export async function pickFallbackFor(currentProvider: string, currentModel: string): Promise<{ provider: string; model: string; effort?: string } | null> {
-  const cfg = getFallbackModel();
-  if (!cfg.enabled) return null;
-  const curProv = currentProvider.trim().toLowerCase();
-  const curMod = currentModel.trim().toLowerCase();
-
-  if (cfg.provider !== 'auto' && cfg.model) {
-    if (cfg.provider.toLowerCase() === curProv && cfg.model.toLowerCase() === curMod) return null;
-    return { provider: cfg.provider, model: cfg.model, effort: cfg.effort };
-  }
-
-  // Auto mode: find the highest-ranked connected provider that differs from the failing one.
-  const overview = await listModelProviders(false).catch(() => null);
-  if (!overview) return null;
-  for (const p of overview.providers) {
-    if (!p.authenticated) continue;
-    if (p.slug.toLowerCase() === curProv) continue;
-    const candidate = p.models[0];
-    if (candidate) return { provider: p.slug, model: candidate, effort: cfg.effort };
-  }
-  return null;
 }

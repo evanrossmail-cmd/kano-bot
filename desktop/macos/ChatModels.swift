@@ -83,6 +83,8 @@ struct Line: Decodable, Identifiable {
         let fields:[Value]?; let startedAt,updatedAt:Double?
         let lines:[Value]?; let elevates:Bool?; let tab:String?
         let runId, name, source: String?
+        /// Which model wrote a finished reply: provider, model, auto, why.
+        let model: Value?
         let durationMs: Double?
     }
     let createdAt:Double
