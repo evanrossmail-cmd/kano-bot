@@ -100,7 +100,7 @@ test('a specialist gets its handbook with shared templates as real files', () =>
 test('a newer handbook replaces an untouched one, and never one that was edited', () => {
   const r = agent('Coder');
   syncSpecialists(r);
-  // Pretend an older version was installed: what is on disk is exactly what Kano last wrote.
+  // Pretend an older version was installed: what is on disk is exactly what Kanto last wrote.
   const file = skill(r, 'coder', 'SKILL.md');
   fs.writeFileSync(file, 'old version');
   const [state] = getSetting(`specialists:${r.id}`, []);

@@ -218,7 +218,7 @@ export interface ProviderGraphData {
 }
 
 /**
- * Provider abstraction keeping Kano independent of any single memory backend.
+ * Provider abstraction keeping Kanto independent of any single memory backend.
  * Hindsight is the primary implementation; SQLite fallback provides continuity
  * when Hindsight is offline or disabled.
  */

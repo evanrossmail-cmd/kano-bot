@@ -1,4 +1,4 @@
-// One small fetch wrapper for the Kano server. Every call is same-origin and
+// One small fetch wrapper for the Kanto server. Every call is same-origin and
 // carries the owner's session cookie; nothing here talks to any other service.
 
 import { getClientDevice } from './device';
@@ -24,7 +24,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, 'Kano Bot cannot be reached. Check that it is running on the Mac.');
+    throw new ApiError(0, 'Kanto Bot cannot be reached. Check that it is running on the Mac.');
   }
   const text = await res.text();
   let data: any = null;

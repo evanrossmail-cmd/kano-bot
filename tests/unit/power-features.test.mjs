@@ -81,7 +81,7 @@ test('file creation: generates valid DOCX and round-trips via extractFileContent
 });
 
 test('file creation: generates valid PPTX slide deck ZIP archive', () => {
-  const buf = fileCreate.createPptxBuffer('Kano Roadmap', [
+  const buf = fileCreate.createPptxBuffer('Kanto Roadmap', [
     { title: 'Vision', bullets: ['Private local-first agents', 'Real deliverables'] },
     { title: 'Milestones', bullets: ['Tool Forge', 'Watchers', 'Deep Research'] },
   ]);

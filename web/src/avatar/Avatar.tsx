@@ -142,10 +142,10 @@ export function GroupAvatar({ members, size, title }: { members: { avatarShape: 
   );
 }
 
-/** The Kano Bot mark: a square tile with the same two eyes the agents have. */
+/** The Kanto Bot mark: a square tile with the same two eyes the agents have. */
 export function BrandMark({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="Kano Bot">
+    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="Kanto Bot">
       <rect x="3" y="3" width="42" height="42" fill="var(--color-primary)" />
       <rect x="15" y="15" width="6" height="9" fill="var(--color-on-primary)" />
       <rect x="27" y="15" width="6" height="9" fill="var(--color-on-primary)" />

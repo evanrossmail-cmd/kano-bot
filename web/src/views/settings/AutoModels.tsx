@@ -26,7 +26,7 @@ function Row({ title, detail, wide, children }: { title: string; detail?: React.
   );
 }
 
-/** Settings → Models & AI: whether and how Kano chooses the model for each message. */
+/** Settings → Models & AI: whether and how Kanto chooses the model for each message. */
 export function AutoModelsSection() {
   const agents = useStore((s) => s.agents);
   const state = useLoad(() => api.get<AutoModelState>('/auto-models'), [], ['auto-models', 'usage', 'vault']);
@@ -41,7 +41,7 @@ export function AutoModelsSection() {
   const saveLimit = () => { const n = Number(limit); if (limit.trim() && n >= 0 && n !== cfg?.paidDailyUsd) void save({ paidDailyUsd: n }); else setLimit(String(cfg?.paidDailyUsd ?? '')); };
 
   return (
-    <Section title="Automatic model choice" hint="Kano picks the model for each message from the providers you have linked: what the task needs, what is left of each allowance, and what it costs. If one cannot answer, the next best takes over.">
+    <Section title="Automatic model choice" hint="Kanto picks the model for each message from the providers you have linked: what the task needs, what is left of each allowance, and what it costs. If one cannot answer, the next best takes over.">
       {error && <Notice tone="error">{error}</Notice>}
       <Async state={state}>{(d) => (
         <div className="stack" style={{ gap: 12 }}>
@@ -54,7 +54,7 @@ export function AutoModelsSection() {
                 {GOALS.map((g) => <button key={g.value} type="button" disabled={act.busy} aria-pressed={d.config.goal === g.value} className={d.config.goal === g.value ? 'is-on' : ''} onClick={() => void save({ goal: g.value })}>{g.label}</button>)}
               </div>
             </Row>
-            <Row title="Pay per use when subscriptions run out" detail={d.onlyPaid ? 'No subscription is signed in, so your API keys are used either way.' : 'Off: when every allowance is used up, Kano waits for it to reset instead of spending on API keys.'}>
+            <Row title="Pay per use when subscriptions run out" detail={d.onlyPaid ? 'No subscription is signed in, so your API keys are used either way.' : 'Off: when every allowance is used up, Kanto waits for it to reset instead of spending on API keys.'}>
               <Toggle label="Pay per use when subscriptions run out" checked={d.config.allowPaid} disabled={act.busy} onChange={(v) => void save({ allowPaid: v })} />
             </Row>
             {d.config.allowPaid && (
@@ -67,7 +67,7 @@ export function AutoModelsSection() {
             </Row>
           </div>
 
-          <ul className="compact-list" aria-label="What Kano would choose now">
+          <ul className="compact-list" aria-label="What Kanto would choose now">
             {LEVELS.map((l) => {
               const pick = d.examples[l.value];
               return (
@@ -83,12 +83,12 @@ export function AutoModelsSection() {
           </ul>
 
           {d.providers.length > 0 && (
-            <ul className="compact-list" aria-label="Providers Kano chooses from">
+            <ul className="compact-list" aria-label="Providers Kanto chooses from">
               {d.providers.map((p) => (
                 <li key={p.slug} className="compact-row"><div className="compact-row__head">
                   <div className="compact-row__main">
                     <div className="compact-row__title"><span className="service-name"><ServiceMark id={p.slug} kind="provider" size={18} />{p.name}</span> <Badge>{BILLING[p.billing]}</Badge></div>
-                    <div className="compact-row__meta">{p.note ?? (p.usedPercent != null ? `${p.usedPercent}% used${p.resetsAt ? `, resets ${new Date(p.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : 'Does not say how much is left; Kano notices when it runs out')}</div>
+                    <div className="compact-row__meta">{p.note ?? (p.usedPercent != null ? `${p.usedPercent}% used${p.resetsAt ? `, resets ${new Date(p.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : 'Does not say how much is left; Kanto notices when it runs out')}</div>
                   </div>
                   <Badge tone={p.usable ? 'ok' : 'warn'}>{p.usable ? 'In use' : 'Not used now'}</Badge>
                 </div></li>
@@ -104,7 +104,7 @@ export function AutoModelsSection() {
                 <li key={a.id} className="compact-row"><div className="compact-row__head">
                   <div className="compact-row__main">
                     <div className="compact-row__title">{a.name}</div>
-                    <div className="compact-row__meta">{s?.active ? 'Kano chooses' : `Fixed: ${a.model || 'no model yet'}${s?.setting === null && a.provider === 'custom' && d.config.enabled ? ' (runs locally, so it stays there unless you switch this on)' : ''}`}</div>
+                    <div className="compact-row__meta">{s?.active ? 'Kanto chooses' : `Fixed: ${a.model || 'no model yet'}${s?.setting === null && a.provider === 'custom' && d.config.enabled ? ' (runs locally, so it stays there unless you switch this on)' : ''}`}</div>
                   </div>
                   <div className="autonomy-seg" role="group" aria-label={`Automatic choice for ${a.name}`}>{set(null, 'Default')}{set(true, 'Auto')}{set(false, 'Fixed')}</div>
                 </div></li>

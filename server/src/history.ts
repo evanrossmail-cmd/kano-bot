@@ -5,14 +5,14 @@ import type { Change, ChangeDetail } from './types.js';
 
 /**
  * Change history: a plain timeline of what was changed, by whom, why, and from
- * which run. A change is only marked restorable when Kano holds the previous
+ * which run. A change is only marked restorable when Kanto holds the previous
  * content and owns the thing that changed. External effects (a sent email, an
  * action in a connected app, a command on the cloud computer) are recorded so
  * you can see them, and are explicitly marked as not reversible.
  */
 export interface Actor { kind: 'owner' | 'agent' | 'system'; id: string | null; name: string }
 export const OWNER: Actor = { kind: 'owner', id: null, name: 'You' };
-export const SYSTEM: Actor = { kind: 'system', id: null, name: 'Kano Bot' };
+export const SYSTEM: Actor = { kind: 'system', id: null, name: 'Kanto Bot' };
 
 export interface ChangeInput {
   actor: Actor; targetType: Change['targetType']; targetId: string; targetLabel: string; action: Change['action'];

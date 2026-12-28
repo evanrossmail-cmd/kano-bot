@@ -16,7 +16,7 @@ import type { Agent, Fact, FactScope, MemoryStatus } from './types.js';
 /**
  * Memory, and which store is authoritative for what.
  *
- *   Fact ledger (this file, Kano's database)
+ *   Fact ledger (this file, Kanto's database)
  *       Authoritative for every explicit fact: its text, its scope (shared, or
  *       private to one agent, optionally tagged with a project), whether you
  *       said it or an agent inferred it, and where it came from.
@@ -189,7 +189,7 @@ export function reconcileAgentFiles(agent: Agent) {
     for (const entry of readEntries(files[which])) {
       const n = norm(entry);
       if (entry === MORE || known.has(n)) continue;
-      // An entry Kano rendered earlier that is no longer in the ledger was forgotten or re-scoped: do not resurrect it.
+      // An entry Kanto rendered earlier that is no longer in the ledger was forgotten or re-scoped: do not resurrect it.
       if (rendered.has(n)) continue;
       db.prepare('INSERT INTO facts(id,text,scope,agent_id,basis,source,honcho_state,files_state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .run(newId('fact'), entry.slice(0, 600), 'agent', agent.id, 'inferred', JSON.stringify({ kind: 'agent-memory', agentId: agent.id, file: which }), honchoInitial(), 'pending', now(), now());

@@ -2,7 +2,7 @@
 name: kano-electronics
 description: "Electronics and drones: circuits, Arduino, ESP32, FPV."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

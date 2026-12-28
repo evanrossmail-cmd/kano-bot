@@ -8,7 +8,7 @@ import type { Agent, AutoModelConfig, AutoModelPick, AutoModelProvider, AutoMode
 import { periodStart } from './usage.js';
 
 /**
- * Auto: Kano chooses the model for each message, so nobody has to.
+ * Auto: Kanto chooses the model for each message, so nobody has to.
  *
  *   1. judge the task: quick, normal or hard (judgeTask; a fast model is asked only when that is unclear)
  *   2. leave out providers that are signed out, out of allowance, failing, or unable to do the job
@@ -62,7 +62,7 @@ export function setAgentAuto(agentId: string, on: boolean | null) {
 export const deleteAutoSettings = (agentId: string) => { deleteSetting(`auto.agent:${agentId}`); deleteSetting(`auto.route:${agentId}`); deleteSetting(`auto.wrote:${agentId}`); };
 
 /**
- * Whether Kano chooses this agent's model. An agent on a local model stays there unless Auto was switched on for
+ * Whether Kanto chooses this agent's model. An agent on a local model stays there unless Auto was switched on for
  * it by name: someone who runs a model at home may well not want those chats sent to a company.
  */
 export function agentUsesAuto(a: { id: string; provider: string }): boolean {
@@ -92,7 +92,7 @@ const words = (id: string) => bare(id).replace(EFFORT_SUFFIX, '').split(/[-_.\s]
 const maker = (id: string) => (/^o\d/.test(bare(id)) ? 'gpt' : /gpt-oss/.test(bare(id)) ? 'gpt-oss' : bare(id).match(/^[a-z]+/)?.[0] ?? '');
 export const canChat = (id: string) => !words(id).some((w) => NOT_FOR_CHAT.has(w));
 
-/** How capable a model is, from its name; for a name Kano does not know, its price is the best hint there is. */
+/** How capable a model is, from its name; for a name Kanto does not know, its price is the best hint there is. */
 export function tierOf(id: string, price?: { input: number; output: number }): Tier {
   const w = words(id);
   if (w.some((x) => FAST.has(x))) return 1;
@@ -368,7 +368,7 @@ export function rank(input: PickInput): (Candidate & { score: number; low: boole
           + failureRate(c.provider, c.model) * 60
           + Math.min(c.price, 20) * (cfg.goal === 'save' ? 2 : cfg.goal === 'best' ? 0.2 : 1)
           - (c.provider === input.agent.provider ? 8 : 0)
-          + (c.provider === ANTIGRAVITY_SLUG && input.agent.provider !== ANTIGRAVITY_SLUG ? 12 : 0), // works through its own CLI, with fewer of Kano's tools
+          + (c.provider === ANTIGRAVITY_SLUG && input.agent.provider !== ANTIGRAVITY_SLUG ? 12 : 0), // works through its own CLI, with fewer of Kanto's tools
       };
     })
     .sort((a, b) => a.score - b.score || a.model.localeCompare(b.model));

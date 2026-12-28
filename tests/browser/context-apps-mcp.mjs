@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { Kano, cards } from '../integration/harness.mjs';
+import { Kanto, cards } from '../integration/harness.mjs';
 
-const k = new Kano({ port: 18884, hermesPort: 18684, modelPort: 18885 });
+const k = new Kanto({ port: 18884, hermesPort: 18684, modelPort: 18885 });
 let browser;
 const directive = (name, args) => `[[tool:${name} ${JSON.stringify(args)}]]`;
 try {
@@ -113,6 +113,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const card = p.locator('.convo-pane .card', { hasText: 'Counter' });
   await card.getByRole('button', { name: 'Pin as app' }).click();
   const frame = p.frameLocator('.app-panel__frame');
+  await frame.getByRole('button', { name: 'count 0' }).waitFor();
+  await p.waitForTimeout(1000); // the app reads its saved count first
   await frame.getByRole('button', { name: 'count 0' }).click();
   await frame.getByRole('button', { name: 'count 1' }).click();
   const apps = await k.get(`/pinned-apps?agentId=${agent.id}`);

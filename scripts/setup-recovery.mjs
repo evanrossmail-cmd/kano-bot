@@ -1,4 +1,4 @@
-// Run as the Kano service owner on the host Mac. No credential arguments,
+// Run as the Kanto service owner on the host Mac. No credential arguments,
 // shell history, remote enrollment endpoint or requirement to know the old passphrase.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +15,7 @@ async function main() {
     if (dbPath) process.env.KANO_DB_PATH = dbPath;
   }
   const { paths } = await import('../server/src/config.ts');
-  if (!fs.existsSync(paths.db)) throw new Error('No workspace here. Run setup on the Mac that hosts Kano.');
+  if (!fs.existsSync(paths.db)) throw new Error('No workspace here. Run setup on the Mac that hosts Kanto.');
   const { ownerUid } = await import('../server/src/identity.ts');
   const { disableRecovery, enrollRecovery } = await import('../server/src/recovery.ts');
   const uid = ownerUid();
@@ -32,20 +32,20 @@ async function main() {
     finally { process.stdout.write('\n'); }
   }
   try {
-    console.log('Kano recovery for ' + paths.db);
+    console.log('Kanto recovery for ' + paths.db);
     if (process.argv[2] === '--disable') {
       if ((await rl.question('Disable email recovery? Enter DISABLE to confirm: ')) === 'DISABLE') {
         disableRecovery();
-        console.log('Recovery disabled. You can revoke the Kano app password in your Google Account.');
+        console.log('Recovery disabled. You can revoke the Kanto app password in your Google Account.');
       }
       return;
     }
-    console.log('Use a Gmail inbox you control. Anyone with access to this inbox can reset Kano.');
-    console.log('Create a dedicated app password for Kano at https://myaccount.google.com/apppasswords');
+    console.log('Use a Gmail inbox you control. Anyone with access to this inbox can reset Kanto.');
+    console.log('Create a dedicated app password for Kanto at https://myaccount.google.com/apppasswords');
     const address = (await rl.question('Gmail address: ')).trim();
     const appPassword = await secret('Google app password (16 characters, hidden): ');
     await enrollRecovery(uid, address, appPassword, () => secret('Verification code sent to Gmail (hidden): '));
-    console.log('Email verified. In Kano, choose Forgot passphrase? and request a new code to reset your passphrase.');
+    console.log('Email verified. In Kanto, choose Forgot passphrase? and request a new code to reset your passphrase.');
   } finally { rl.close(); }
 }
 

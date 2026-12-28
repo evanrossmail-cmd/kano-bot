@@ -11,7 +11,7 @@ import { defineTool } from './registry.js';
 
 defineTool({
   name: 'forge_list_tools',
-  description: 'List reusable custom tools created in Kano Tool Forge that this agent can run.',
+  description: 'List reusable custom tools created in Kanto Tool Forge that this agent can run.',
   schema: z.object({}),
   activity: () => ({ kind: 'researching', text: 'Listing forged custom tools' }),
   handler(_a, ctx) {
@@ -33,7 +33,7 @@ defineTool({
 defineTool({
   name: 'forge_create_tool',
   description:
-    'Author and register a reusable custom Node.js (ESM) or Python 3 tool in Kano Tool Forge. The script reads JSON args from stdin (or env KANO_TOOL_ARGS) and prints JSON or plain text to stdout. Declared vault secret names are injected as KANO_SECRET_<NAME> and automatically scrubbed from output.',
+    'Author and register a reusable custom Node.js (ESM) or Python 3 tool in Kanto Tool Forge. The script reads JSON args from stdin (or env KANO_TOOL_ARGS) and prints JSON or plain text to stdout. Declared vault secret names are injected as KANO_SECRET_<NAME> and automatically scrubbed from output.',
   schema: z.object({
     name: z.string().min(2).max(49).describe('snake_case tool name (e.g. fetch_stripe_mrr)'),
     description: z.string().min(3).max(500),
@@ -72,7 +72,7 @@ defineTool({
 
 defineTool({
   name: 'forge_run_tool',
-  description: 'Run a registered custom tool from Kano Tool Forge by name or ID with JSON arguments.',
+  description: 'Run a registered custom tool from Kanto Tool Forge by name or ID with JSON arguments.',
   schema: z.object({
     name: z.string().min(1).describe('Name or ID of the forged custom tool'),
     args: z.record(z.string(), z.unknown()).optional().describe('JSON arguments object passed to the tool'),
@@ -97,7 +97,7 @@ defineTool({
 
 defineTool({
   name: 'forge_delete_tool',
-  description: 'Delete a custom tool from Kano Tool Forge by name or ID.',
+  description: 'Delete a custom tool from Kanto Tool Forge by name or ID.',
   schema: z.object({
     name: z.string().min(1),
   }),

@@ -102,9 +102,9 @@ function DraftForm({ agent, onStarted }: { agent: Agent; onStarted: () => void }
   return (
     <form className="ctx-draftform" onSubmit={start}>
       <Segmented label="Draft from" value={source} onChange={setSource} options={[{ value: 'chats', label: 'Recent chats' }, { value: 'folder', label: 'A folder' }]} />
-      {source === 'folder' && <input className="text-input" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="~/Projects/my-app" aria-label="Folder on the Kano Mac" maxLength={1000} />}
+      {source === 'folder' && <input className="text-input" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="~/Projects/my-app" aria-label="Folder on the Kanto Mac" maxLength={1000} />}
       <input className="text-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to change or keep (optional)" aria-label="Note for the draft" maxLength={1000} />
-      <p className="card__fine">{source === 'folder' ? `${agent.name} reads the folder's listing and a few key files (README, AGENTS.md, package files) on the Mac running Kano.` : `${agent.name} reads your recent messages to it.`} It proposes new instructions; nothing changes until you apply them.</p>
+      <p className="card__fine">{source === 'folder' ? `${agent.name} reads the folder's listing and a few key files (README, AGENTS.md, package files) on the Mac running Kanto.` : `${agent.name} reads your recent messages to it.`} It proposes new instructions; nothing changes until you apply them.</p>
       <div className="card__actions"><Button size="sm" variant="agent" type="submit" busy={act.busy} disabled={source === 'folder' && !folder.trim()}>Start draft</Button></div>
       {error && <Notice tone="error">{error}</Notice>}
     </form>

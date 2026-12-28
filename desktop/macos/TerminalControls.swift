@@ -133,8 +133,8 @@ enum DropdownAnchor {
 }
 
 @MainActor
-final class KanoDropdownController: ObservableObject {
-    static let shared = KanoDropdownController()
+final class KantoDropdownController: ObservableObject {
+    static let shared = KantoDropdownController()
     struct Active {
         let id: UUID
         let title: String
@@ -168,9 +168,9 @@ private struct DropdownHeightKey: PreferenceKey {
     }
 }
 
-/// Root-level overlay that renders anchored Kano dropdowns beneath their trigger buttons or at the right-click cursor.
-struct KanoDropdownHost: View {
-    @ObservedObject private var controller = KanoDropdownController.shared
+/// Root-level overlay that renders anchored Kanto dropdowns beneath their trigger buttons or at the right-click cursor.
+struct KantoDropdownHost: View {
+    @ObservedObject private var controller = KantoDropdownController.shared
     @State private var hostBox = AnchorBox()
     @State private var measuredHeight: CGFloat = 0
 
@@ -273,7 +273,7 @@ private struct ActionPanel:ViewModifier {
     private func sync(_ isOpen: Bool) {
         if isOpen {
             let anchor: DropdownAnchor = box.view.map { .view($0) } ?? .center
-            KanoDropdownController.shared.show(
+            KantoDropdownController.shared.show(
                 id: panelID,
                 title: title,
                 anchor: anchor,
@@ -282,7 +282,7 @@ private struct ActionPanel:ViewModifier {
                 onClose: { open = false }
             )
         } else {
-            KanoDropdownController.shared.dismiss(id: panelID)
+            KantoDropdownController.shared.dismiss(id: panelID)
         }
     }
 
@@ -290,7 +290,7 @@ private struct ActionPanel:ViewModifier {
         content
             .background { AnchorProbe(box: box).allowsHitTesting(false) }
             .onChange(of: open) { _, isOpen in sync(isOpen) }
-            .onDisappear { KanoDropdownController.shared.dismiss(id: panelID) }
+            .onDisappear { KantoDropdownController.shared.dismiss(id: panelID) }
     }
 }
 /// Catches only right-clicks and Control-clicks, and lets every other event through to the view underneath.
@@ -309,11 +309,11 @@ private struct SecondaryClick:NSViewRepresentable {
     func updateNSView(_ view:Catcher,context:Context) { view.action = action }
 }
 extension View {
-    /// Shows actions as an anchored Kano dropdown beneath the trigger. Use this instead of Menu.
+    /// Shows actions as an anchored Kanto dropdown beneath the trigger. Use this instead of Menu.
     func actionPanel(_ title:String,isPresented:Binding<Bool>,alignTrailing:Bool = false,@PanelActions actions:@escaping () -> [PanelAction]) -> some View {
         modifier(ActionPanel(title:title,open:isPresented,alignTrailing:alignTrailing,actions:actions))
     }
-    /// Opens the same Kano dropdown at the right-click cursor or from a VoiceOver action. Use this instead of contextMenu.
+    /// Opens the same Kanto dropdown at the right-click cursor or from a VoiceOver action. Use this instead of contextMenu.
     func secondaryActions(_ title:String,@PanelActions actions:@escaping () -> [PanelAction]) -> some View { modifier(SecondaryActions(title:title,actions:actions)) }
     func onSecondaryClick(_ action:@escaping () -> Void) -> some View { overlay { SecondaryClick { _, _ in action() } } }
     func onSecondaryClickPoint(_ action:@escaping (NSPoint, NSWindow?) -> Void) -> some View { overlay { SecondaryClick(action:action) } }
@@ -326,13 +326,13 @@ private struct SecondaryActions:ViewModifier {
         content
             .background { AnchorProbe(box: box).allowsHitTesting(false) }
             .onSecondaryClickPoint { pt, win in
-                KanoDropdownController.shared.show(id: panelID, title: title, anchor: .windowPoint(pt, win), actions: actions())
+                KantoDropdownController.shared.show(id: panelID, title: title, anchor: .windowPoint(pt, win), actions: actions())
             }
             .accessibilityAction(named:"Show actions") {
                 let anchor: DropdownAnchor = box.view.map { .view($0) } ?? .center
-                KanoDropdownController.shared.show(id: panelID, title: title, anchor: anchor, actions: actions())
+                KantoDropdownController.shared.show(id: panelID, title: title, anchor: anchor, actions: actions())
             }
-            .onDisappear { KanoDropdownController.shared.dismiss(id: panelID) }
+            .onDisappear { KantoDropdownController.shared.dismiss(id: panelID) }
     }
 }
 #else

@@ -2,7 +2,7 @@
 name: kano-writer
 description: "Write and edit: stories, essays, speeches, CVs, letters."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

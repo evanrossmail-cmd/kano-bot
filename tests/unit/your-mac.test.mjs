@@ -38,7 +38,7 @@ const perms = { screen: true, accessibility: true, microphone: false };
 const online = [];
 function connect(id, name) { online.push(devices.registerConnectedClient({ id, name, platform: 'macos-app' })); }
 
-/** A pretend Kano app: answers every request sent to `deviceId` with `answer(request)`. */
+/** A pretend Kanto app: answers every request sent to `deviceId` with `answer(request)`. */
 function fakeMac(deviceId, answer) {
   return hub.subscribe((ev) => {
     if (ev.type !== 'your_mac' || ev.deviceId !== deviceId) return;
@@ -58,7 +58,7 @@ test('agents get no tools until a Mac is switched on, and only that Mac can swit
   connect('mac-laptop', 'Laptop');
   yourMac.reportMacStatus('mac-laptop', { name: 'Laptop', enabled: false, mode: 'background', permissions: perms });
   assert.equal(yourMac.yourMacEverEnabled(), false);
-  assert.throws(() => yourMac.resolveMac(null, null), /turns it on in the Kano app/);
+  assert.throws(() => yourMac.resolveMac(null, null), /turns it on in the Kanto app/);
   yourMac.reportMacStatus('mac-laptop', { name: 'Laptop', enabled: true, mode: 'background', permissions: perms, frontApp: 'Safari' });
   assert.equal(yourMac.yourMacEverEnabled(), true);
   assert.equal(hooked, 1);

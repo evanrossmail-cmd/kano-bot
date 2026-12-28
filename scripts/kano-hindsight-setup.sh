@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install or upgrade Kano Bot's managed local Hindsight engine into
+# Install or upgrade Kanto Bot's managed local Hindsight engine into
 # ~/.kanobot/hindsight-venv (pinned hindsight-api-slim with local ONNX + pg0).
 set -euo pipefail
 

@@ -2,7 +2,7 @@ import type { ActivityKind } from './types.js';
 
 /**
  * Turns a real tool event into the short phrase shown beside the agent's avatar.
- * Only tool names and (for Kano tools) their arguments are used: this never
+ * Only tool names and (for Kanto tools) their arguments are used: this never
  * invents or exposes the model's private reasoning.
  */
 export interface Activity { kind: ActivityKind; text: string }

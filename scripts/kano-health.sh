@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Health check for Kano Bot.
+# Health check for Kanto Bot.
 #
 #   scripts/kano-health.sh           print the health report; exit 0 if healthy
 #   scripts/kano-health.sh --heal    as run by launchd every few minutes: after two

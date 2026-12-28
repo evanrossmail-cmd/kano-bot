@@ -71,16 +71,16 @@ final class LiveMac: ObservableObject {
         let mac = YourMac.shared
         let who = mac.talkCompanion
         guard mac.enabled else {
-            YourMacCompanion.shared.show(agent: who, at: nil, mood: .problem, label: "turn on \"let agents work on this mac\" in kano: settings → your mac", hideAfter: 5)
+            YourMacCompanion.shared.show(agent: who, at: nil, mood: .problem, label: "turn on \"let agents work on this mac\" in kanto: settings → your mac", hideAfter: 5)
             return
         }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            YourMacCompanion.shared.show(agent: who, at: nil, mood: .problem, label: "kano needs the microphone. settings → your mac", hideAfter: 4)
+            YourMacCompanion.shared.show(agent: who, at: nil, mood: .problem, label: "kanto needs the microphone. settings → your mac", hideAfter: 4)
             YourMacPermissions.requestMicrophone()
             return
         }
         guard YourMacPermissions.screen else {
-            YourMacCompanion.shared.show(agent: who, at: nil, mood: .problem, label: "kano needs screen recording to see your screen. settings → your mac", hideAfter: 5)
+            YourMacCompanion.shared.show(agent: who, at: nil, mood: .problem, label: "kanto needs screen recording to see your screen. settings → your mac", hideAfter: 5)
             YourMacPermissions.requestScreen()
             return
         }
@@ -124,8 +124,8 @@ final class LiveMac: ObservableObject {
         } catch {
             guard phase != .off, generation == mine else { return }
             let ns = error as NSError
-            let message = ns.domain == "Kano" && ns.code == 404
-                ? "the mac running kano needs the latest update for live"
+            let message = ns.domain == "Kanto" && ns.code == 404
+                ? "the mac running kanto needs the latest update for live"
                 : (model.friendlyError(error)).lowercased()
             stop(say: message, problem: true)
         }
@@ -231,7 +231,7 @@ final class LiveMac: ObservableObject {
                     let any = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] ?? [:]
                     let r: ToolOutput = try await model.request("voice/tool", ["callId": s.callId, "name": name, "args": any])
                     output = r.output
-                    if name == "send_task" { status("on it. the details will be in kano", .working) }
+                    if name == "send_task" { status("on it. the details will be in kanto", .working) }
                 } catch {
                     output = "Error: \(error.localizedDescription)"
                 }
@@ -568,7 +568,7 @@ enum LiveRisk {
             if has(sendingKeys, k), has(messaging, app) { return "\(k) in \(app) sends" }
             if has(deletingKeys, k) { return "\(k) deletes" }
         case "click", "double_click", "right_click":
-            if name.isEmpty { return a["element_id"] == nil && has(messaging, app) ? "Kano could not check what is there" : nil }
+            if name.isEmpty { return a["element_id"] == nil && has(messaging, app) ? "Kanto could not check what is there" : nil }
             if has(purchase, name) { return "\"\(name)\" may spend money" }
             if has(delete, name) { return "\"\(name)\" may delete something" }
             if has(send, name) { return "\"\(name)\" may send something" }

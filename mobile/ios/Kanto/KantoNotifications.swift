@@ -9,11 +9,11 @@ import UIKit
 /// - Requests system alert/sound/badge permission on connect
 /// - Registers interactive KANO_APPROVAL lock-screen actions (Allow once / Always allow / Deny)
 /// - Delivers immediate local banners from SSE events and updates the app icon badge
-/// - Uploads APNs device tokens to Kano when available
+/// - Uploads APNs device tokens to Kanto when available
 /// - Schedules BGAppRefreshTask to catch unread alerts & approvals while backgrounded
 @MainActor
-final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate {
-    static let shared = KanoNotificationManager()
+final class KantoNotificationManager: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = KantoNotificationManager()
 
     static let approvalCategory = "KANO_APPROVAL"
     static let chatCategory = "KANO_CHAT"
@@ -187,7 +187,7 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         recordSeen(notice.createdAt)
 
         let content = UNMutableNotificationContent()
-        content.title = (notice.title?.isEmpty == false ? notice.title! : "Kano Bot")
+        content.title = (notice.title?.isEmpty == false ? notice.title! : "Kanto Bot")
         content.body = notice.text
         content.sound = Self.soundEnabled ? .default : nil
 
@@ -258,7 +258,7 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         Task { @MainActor in
-            // While connected, Kano shows its own banner for the same event.
+            // While connected, Kanto shows its own banner for the same event.
             let connected = self.store?.workspace != nil && self.store?.offline == false
             let options: UNNotificationPresentationOptions = [.list, .badge]
             completionHandler(options.union(connected ? [] : .banner).union(Self.soundEnabled ? .sound : []))
@@ -313,7 +313,7 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
             }
             let api = try WorkspaceAPI(address: UserDefaults.standard.string(forKey: "workspaceAddress") ?? "")
             guard let saved = try SessionVault().load(for: api.base) else {
-                throw ServerError(status: 401, message: "Open Kano and sign in to answer this.")
+                throw ServerError(status: 401, message: "Open Kanto and sign in to answer this.")
             }
             api.restore(saved)
             try await api.post(["approvals", id], ["choice": .string(choice)])
@@ -329,20 +329,20 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
 }
 
 #if os(iOS)
-final class KanoAppDelegate: NSObject, UIApplicationDelegate {
+final class KantoAppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         // Set before launch finishes, or the notification that opened the app is never delivered to it.
-        KanoNotificationManager.shared.configureCategories()
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: KanoNotificationManager.refreshTaskId, using: nil) { task in
+        KantoNotificationManager.shared.configureCategories()
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: KantoNotificationManager.refreshTaskId, using: nil) { task in
             guard let refresh = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
                 return
             }
             let work = Task { @MainActor in
-                let ok = await KanoNotificationManager.shared.performBackgroundRefresh()
+                let ok = await KantoNotificationManager.shared.performBackgroundRefresh()
                 refresh.setTaskCompleted(success: ok)
             }
             refresh.expirationHandler = {
@@ -355,7 +355,7 @@ final class KanoAppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Task { @MainActor in
-            KanoNotificationManager.shared.didRegisterRemoteToken(deviceToken)
+            KantoNotificationManager.shared.didRegisterRemoteToken(deviceToken)
         }
     }
 }

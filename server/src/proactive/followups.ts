@@ -316,7 +316,7 @@ async function fetchUrlTextHash(url: string): Promise<string | null> {
       const attempt = await fetch(safeUrl.toString(), {
         signal: ctrl.signal,
         redirect: 'manual',
-        headers: { 'user-agent': 'KanoBot-Followup/1.0' },
+        headers: { 'user-agent': 'KantoBot-Followup/1.0' },
       });
       if (attempt.status >= 300 && attempt.status < 400) {
         const loc = attempt.headers.get('location');

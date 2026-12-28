@@ -1,4 +1,4 @@
-# Kano Bot — Next Feature Tracks & Roadmap
+# Kanto Bot — Next Feature Tracks & Roadmap
 
 This document captures the planned UX, agent-orchestration, automation, and Settings upgrades discussed after the Second Brain v2 release.
 
@@ -23,11 +23,11 @@ Typing `/` at the start of the composer smoothly expands a square, keyboard-navi
 ### Priority Commands
 | Command | Behavior |
 |---|---|
-| **`/goal <desired outcome>`** | **Autonomous goal-completion mode** (Antigravity `/goal`-style): the agent breaks the desired outcome into verifiable milestones/checks, executes, verifies, fixes failures, and **does not stop working until the outcome is verified complete** (or you hit Stop / it hits a safety budget or approval gate). Shows a live progress tracker card and can sync with Kano's Goals room. |
+| **`/goal <desired outcome>`** | **Autonomous goal-completion mode** (Antigravity `/goal`-style): the agent breaks the desired outcome into verifiable milestones/checks, executes, verifies, fixes failures, and **does not stop working until the outcome is verified complete** (or you hit Stop / it hits a safety budget or approval gate). Shows a live progress tracker card and can sync with Kanto's Goals room. |
 | **`/btw <question>`** | Opens a **temporary floating / inline pop-out side chat** right over the current chat so you can ask a quick tangential question using the current context without polluting the main transcript or cluttering the saved chat list (with a one-click option to promote to a real chat or dismiss). |
 | **`/grill-me [topic]`** | Reverse-interview mode: the agent asks one sharp, targeted question at a time (often with a recommended answer) to surface edge cases, constraints, and hidden assumptions before executing or planning. Chainable with `/plan` or `/goal`. |
 | **`/loop [interval \| count] <task>`** | Runs a prompt or check repeatedly on a recurring interval or fixed iteration count until stopped (e.g. `/loop 5m check deploy status`). |
-| **`/swarm <task>`** | Turns the active agent into a coordinator that partitions the task across multiple named parallel workers (either existing Kano agents or ephemeral sub-workers) plus a `@verifier` sharing a live progress board, then synthesizes the result. |
+| **`/swarm <task>`** | Turns the active agent into a coordinator that partitions the task across multiple named parallel workers (either existing Kanto agents or ephemeral sub-workers) plus a `@verifier` sharing a live progress board, then synthesizes the result. |
 
 ### General Utility Commands
 - **`/plan <task>`** — Inspect context/codebase and produce a reviewable plan before acting.
@@ -43,12 +43,12 @@ Typing `/` at the start of the composer smoothly expands a square, keyboard-navi
 
 ## Track 3 — Two-Model Orchestrator Mode (Antigravity-Inspired)
 
-> Superseded by automatic model selection: see "Choosing a model" in ARCHITECTURE.md. Kano now picks the models itself, and only hard tasks get a separate plan.
+> Superseded by automatic model selection: see "Choosing a model" in ARCHITECTURE.md. Kanto now picks the models itself, and only hard tasks get a separate plan.
 
 - **Model-level Orchestrator mode** selectable per agent or per chat:
   - Pairs a **frontier Planner / Reviewer model** (explores dependencies, decomposes work, reviews diffs, steps back in on failures) with a **fast, low-cost Executor model** (runs routine tool calls, edits, and test checks).
   - Surfaces clear live attribution in the run timeline (e.g. `Planner → Executor → Verifier`) and tracks quota/cost savings in Usage.
-- **Multi-Agent Coordination:** Works seamlessly alongside `/swarm` so the main agent (e.g. Clive) can delegate subtasks to specialist Kano agents (Bob, Wallace, etc.) with isolated memory scopes and live status cards.
+- **Multi-Agent Coordination:** Works seamlessly alongside `/swarm` so the main agent (e.g. Clive) can delegate subtasks to specialist Kanto agents (Bob, Wallace, etc.) with isolated memory scopes and live status cards.
 
 ---
 

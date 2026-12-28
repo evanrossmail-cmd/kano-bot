@@ -4,7 +4,7 @@ import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import type { DocumentKind, DocumentMeta, DocumentVersion } from './types.js';
 
-/** Pages and documents: versioned text kept by Kano. Every save is a new version; nothing is overwritten. */
+/** Pages and documents: versioned text kept by Kanto. Every save is a new version; nothing is overwritten. */
 const toMeta = (r: any): DocumentMeta => ({ id: r.id, agentId: r.agent_id, title: r.title, kind: r.kind, mime: r.mime, version: r.version, size: r.size, createdAt: r.created_at, updatedAt: r.updated_at, updatedBy: r.updated_by });
 
 export class VersionConflict extends Error {

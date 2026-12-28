@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 
-const k = new Kano({port:18333,hermesPort:18334,modelPort:18335});
+const k = new Kanto({port:18333,hermesPort:18334,modelPort:18335});
 let browser;
 try {
   await k.start();
@@ -19,9 +19,10 @@ try {
   const menu = page.locator('.action-panel');
   const options = menu.locator('.menu__item:enabled');
   await page.waitForFunction(() => document.activeElement?.classList.contains('menu__item'));
-  // It is a panel in the middle of the window, not something hanging from what opened it.
+  // It opens beside what opened it, and stays inside the window.
   const panelBox = await menu.boundingBox();
-  assert.ok(Math.abs(panelBox.x + panelBox.width / 2 - 800) < 2, 'the action panel is centred');
+  const tileBox = await agentTile.boundingBox();
+  assert.ok(Math.abs(panelBox.x - tileBox.x) < 400 && panelBox.x >= 0 && panelBox.y >= 0 && panelBox.y + panelBox.height <= 850, 'the action panel opens beside its agent');
   await page.keyboard.press('End');
   assert.ok(await options.last().evaluate(el => el === document.activeElement));
   await page.keyboard.press('Home');
@@ -34,7 +35,7 @@ try {
   for (let i = 0; i < 12; i++) { await page.keyboard.press('Tab'); assert.ok(await menu.evaluate(el => el.contains(document.activeElement)), 'Tab stays in the panel'); }
   await page.mouse.click(4, 400);
   await menu.waitFor({state:'detached'});
-  console.log('PASS centred action panel: arrow keys, Escape focus restoration, Tab containment and outside click');
+  console.log('PASS anchored action panel: arrow keys, Escape focus restoration, Tab containment and outside click');
   await page.getByRole('button',{name:'Search conversations'}).click();
   const dialog = page.getByRole('dialog',{name:'Search conversations'});
   await dialog.waitFor();
@@ -63,7 +64,7 @@ try {
   await bar.waitFor();
   assert.equal(Number(await bar.getAttribute('aria-valuenow')),width);
   const panel = page.locator('#workspace');
-  if (!await panel.count()) await page.locator('.pill').click();
+  if (!await panel.count()) await page.locator('.chat-topbar__id').click();
   await page.locator('#workspace.is-side').waitFor();
   const before = (await panel.boundingBox()).width;
   const library = page.getByRole('button',{name:'Open library'});
@@ -78,7 +79,7 @@ try {
   await page.locator('#workspace.is-drawer').waitFor();
   await panel.getByRole('button',{name:'Close workspace'}).click();
   await panel.waitFor({state:'detached'});
-  await page.locator('.pill').click();
+  await page.locator('.chat-topbar__id').click();
   await panel.waitFor();
   await page.keyboard.press('Escape');
   await panel.waitFor({state:'detached'});

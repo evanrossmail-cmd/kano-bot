@@ -1,4 +1,4 @@
-// Unit tests for Kano Bot's Next Features (Tracks 2, 3, 4, 5):
+// Unit tests for Kanto Bot's Next Features (Tracks 2, 3, 4, 5):
 // - Autonomy presets, category overrides, standing-rule precedence & Hermes terminal auto-approval
 // - Two-Model Orchestrator config normalization, inheritance & per-chat override resolution
 // - Slash Command Engine parsing, loop argument parsing & direct command execution
@@ -242,16 +242,16 @@ test('Track 4: Event-Driven Routines CRUD, webhook token rotation, filter matchi
 
   // Matching filter fires once, and immediate second event is skipped by cooldown
   const firstFireCount = eventRoutines.emitRoutineEvent('vault_change', {
-    summary: 'Updated Projects/Kano.md',
-    fields: { path: 'Projects/Kano.md' },
-    payload: { path: 'Projects/Kano.md' },
+    summary: 'Updated Projects/Kanto.md',
+    fields: { path: 'Projects/Kanto.md' },
+    payload: { path: 'Projects/Kanto.md' },
   });
   assert.equal(firstFireCount, 1);
 
   const secondFireCount = eventRoutines.emitRoutineEvent('vault_change', {
-    summary: 'Updated Projects/Kano.md again',
-    fields: { path: 'Projects/Kano.md' },
-    payload: { path: 'Projects/Kano.md' },
+    summary: 'Updated Projects/Kanto.md again',
+    fields: { path: 'Projects/Kanto.md' },
+    payload: { path: 'Projects/Kanto.md' },
   });
   assert.equal(secondFireCount, 0);
 

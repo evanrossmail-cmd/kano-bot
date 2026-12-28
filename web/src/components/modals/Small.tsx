@@ -86,7 +86,7 @@ export function NewAgentModal({ onClose }: { onClose: () => void }) {
           <Field label="Name"><input className="text-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder={main?.role} autoFocus required={!main} /></Field>
           {main && <SpecialistDetail presets={presets} />}
           {presets.length > 1 && !(ownShape && ownColor && name.trim()) && <p className="card__fine">Its look and suggested name come from {main.label}, the first one you chose. You can change both.</p>}
-          {onMac.length > 0 && <Notice>{specialistNames(onMac)} agents run commands on the Mac running Kano, starting in their own workspace folder. Their file tools can only read and write inside that folder.</Notice>}
+          {onMac.length > 0 && <Notice>{specialistNames(onMac)} agents run commands on the Mac running Kanto, starting in their own workspace folder. Their file tools can only read and write inside that folder.</Notice>}
           <Field label="Role" hint="A few words, such as Researcher or Travel planner."><input className="text-input" value={role} onChange={(e) => setRole(e.target.value)} maxLength={80} /></Field>
           <Field label="What it is for" hint="Other agents read this when deciding whether to ask it for help."><textarea className="text-input text-area" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={600} rows={3} /></Field>
           <label className="check"><input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} /> Pin to the top of the sidebar</label>
@@ -206,7 +206,7 @@ export function TraceModal({ chatId, agentId, onClose }: { chatId: string; agent
     <Modal title="Runtime trace" onClose={onClose} wide>
       <Async state={trace} loadingLabel="Reading the session from Hermes…">{(t) => (
         <div className="trace">
-          <p className="muted">Read directly from the Hermes runtime. Kano Bot's chat view is drawn from these events; Hermes holds the authoritative transcript.</p>
+          <p className="muted">Read directly from the Hermes runtime. Kanto Bot's chat view is drawn from these events; Hermes holds the authoritative transcript.</p>
           {t.error && <Notice tone="warn">Hermes could not be read just now: {t.error}</Notice>}
           <dl className="kv">
             <dt>Hermes profile</dt><dd><code>{t.profile}</code></dd>
@@ -218,7 +218,7 @@ export function TraceModal({ chatId, agentId, onClose }: { chatId: string; agent
             {t.runs.length === 0 ? <p className="muted">No runs yet.</p> : (
               <ul className="runs">{t.runs.map((r) => (
                 <li key={r.id} className="run"><div className="run__top"><Badge tone={r.status === 'completed' ? 'ok' : r.status === 'failed' ? 'error' : 'neutral'}>{r.status}</Badge><span className="run__origin">{r.origin}</span><span className="run__time">{dateTime(r.queuedAt)}</span></div>
-                  <div className="run__meta">Kano run <code>{r.id}</code> → Hermes run <code>{r.hermesRunId ?? 'not started'}</code> · {r.provider ?? '?'}/{r.model ?? '?'} · {tokens(r.inputTokens)} in, {tokens(r.outputTokens)} out · {r.toolCalls} tool calls{r.parentRunId ? ` · started by run ${r.parentRunId}` : ''}</div></li>
+                  <div className="run__meta">Kanto run <code>{r.id}</code> → Hermes run <code>{r.hermesRunId ?? 'not started'}</code> · {r.provider ?? '?'}/{r.model ?? '?'} · {tokens(r.inputTokens)} in, {tokens(r.outputTokens)} out · {r.toolCalls} tool calls{r.parentRunId ? ` · started by run ${r.parentRunId}` : ''}</div></li>
               ))}</ul>
             )}
           </Section>
@@ -294,7 +294,7 @@ export function ChatOptionsModal({ chatId, agentId, onClose }: { chatId: string;
         </Section>
         {single && (
           <Section title="Model for this chat only" hint="A choice here applies to new messages in this chat and nowhere else.">
-            <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Let Kano choose the model for each message</label>
+            <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Let Kanto choose the model for each message</label>
             {!auto && <ModelPicker agentId={agentId} value={model} onChange={setModel} allowInherit />}
           </Section>
         )}
@@ -305,7 +305,7 @@ export function ChatOptionsModal({ chatId, agentId, onClose }: { chatId: string;
           {chat.kind !== 'main' && <ConfirmButton confirm="Archive this chat" busy={act.busy} onConfirm={archive}>Archive</ConfirmButton>}
           {chat.kind !== 'main' && <ConfirmButton variant="ghost" confirm="Delete for good" busy={act.busy} onConfirm={remove}>Delete</ConfirmButton>}
         </div>
-        {chat.kind !== 'main' && <p className="card__fine">Deleting removes the conversation from Kano Bot and from the Hermes session store. It cannot be undone.</p>}
+        {chat.kind !== 'main' && <p className="card__fine">Deleting removes the conversation from Kanto Bot and from the Hermes session store. It cannot be undone.</p>}
       </div>
     </Modal>
   );
@@ -348,7 +348,7 @@ export function AttentionModal({ agentId, onClose }: { agentId:string; onClose: 
         <Section title="Notices" action={unread.length > 0 ? <Button size="sm" variant="ghost" busy={act.busy} onClick={markAll}>Mark all read</Button> : undefined}>
           <ul className="list">{notifications.slice(0, 40).map((n) => (
             <li key={n.id}><button type="button" className={`list__row${n.read ? '' : ' is-unread'}`} onClick={() => open(n.agentId, n.chatId)}>
-              <Bell size={15} className="list__icon" /><span className="list__main"><span className="list__title">{n.text}</span><span className="list__sub">{agents.find((x) => x.id === n.agentId)?.name ?? 'Kano Bot'} · {ago(n.createdAt)}</span></span>
+              <Bell size={15} className="list__icon" /><span className="list__main"><span className="list__title">{n.text}</span><span className="list__sub">{agents.find((x) => x.id === n.agentId)?.name ?? 'Kanto Bot'} · {ago(n.createdAt)}</span></span>
             </button></li>
           ))}</ul>
         </Section>

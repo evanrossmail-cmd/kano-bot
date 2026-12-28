@@ -4,7 +4,7 @@ import { keychain } from './lib/keychain.js';
 /**
  * Honcho v3 REST client (api.honcho.dev, or a self-hosted base URL).
  *
- * Kano uses the same workspace and peer ids that the official Hermes Honcho
+ * Kanto uses the same workspace and peer ids that the official Hermes Honcho
  * plugin is configured with, so both write into one memory:
  *   workspace  "kanobot" (configurable)
  *   owner peer "owner"   the person

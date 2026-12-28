@@ -138,14 +138,14 @@ defineTool({
 // ---------- other agents ----------
 defineTool({
   name: 'list_agents',
-  description: "List the other Kano agents on the owner's team, with their roles and whether each is ready. Use ask_agent to message one.",
+  description: "List the other Kanto agents on the owner's team, with their roles and whether each is ready. Use ask_agent to message one.",
   schema: z.object({}),
   activity: () => ({ kind: 'messaging', text: 'Checking who is on the team' }),
   handler: (_a, ctx) => ({ result: listAgents().filter((x) => x.id !== ctx.agent.id).map((x) => ({ name: x.name, role: x.role, description: x.description, ready: x.status === 'ready' })) }),
 });
 defineTool({
   name: 'ask_agent',
-  description: "Message another of the owner's Kano agents (the team list_agents shows) and wait for their reply: ask a question, hand over a task, or pass on information or a new rule. This is the only way to reach the other Kano agents; your own subagents and messaging tools cannot. Give a complete, self-contained message: they cannot see this conversation. The exchange is visible to the owner. There are limits on how deep and how many requests one piece of work may make; if a request is refused or fails, tell the owner the reason it gives.",
+  description: "Message another of the owner's Kanto agents (the team list_agents shows) and wait for their reply: ask a question, hand over a task, or pass on information or a new rule. This is the only way to reach the other Kanto agents; your own subagents and messaging tools cannot. Give a complete, self-contained message: they cannot see this conversation. The exchange is visible to the owner. There are limits on how deep and how many requests one piece of work may make; if a request is refused or fails, tell the owner the reason it gives.",
   schema: z.object({ agent: z.string().describe('Name of the agent to ask'), request: z.string().min(1).describe('What you need, with all necessary context') }),
   activity: (a) => ({ kind: 'messaging', text: `Asking ${clip(a.agent, 24)}` }),
   async handler(a, ctx) {
@@ -159,7 +159,7 @@ defineTool({
 // ---------- memory & second brain ----------
 defineTool({
   name: 'remember_fact',
-  description: "Save a durable memory into Kano's Hindsight Second Brain. scope 'shared'/'global' = all authorized agents; 'private'/'agent' = only you; 'project' = shared with agents on that project. basis 'stated' when explicitly told by the owner, else 'inferred'. Never save passwords, API keys, or secrets.",
+  description: "Save a durable memory into Kanto's Hindsight Second Brain. scope 'shared'/'global' = all authorized agents; 'private'/'agent' = only you; 'project' = shared with agents on that project. basis 'stated' when explicitly told by the owner, else 'inferred'. Never save passwords, API keys, or secrets.",
   schema: z.object({
     text: z.string().min(3).max(2000),
     scope: z.enum(['shared', 'private', 'global', 'agent', 'project']).default('agent'),
@@ -328,7 +328,7 @@ defineTool({
 
 defineTool({
   name: 'brain_recall',
-  description: 'Semantic + keyword + graph search across Kano Second Brain (Hindsight memories, entities, projects, decisions, and Obsidian Markdown vault).',
+  description: 'Semantic + keyword + graph search across Kanto Second Brain (Hindsight memories, entities, projects, decisions, and Obsidian Markdown vault).',
   schema: z.object({ query: z.string().default(''), project: z.string().optional(), limit: z.number().int().min(1).max(30).default(12) }),
   activity: () => ({ kind: 'remembering', text: 'Searching Second Brain' }),
   async handler(a, ctx) {
@@ -530,7 +530,7 @@ defineTool({
     if (!agentMayUse(ctx.agent.id, toolkit)) return { result: { error: `You have not been given access to ${toolkit}. Use request_connection.` } };
     try {
       const r = await executeTool(a.tool, a.arguments);
-      if (!isReadOnlySlug(a.tool)) recordChange({ actor: ctx.actor, targetType: 'external', targetId: a.tool, targetLabel: `${toolkit}: ${a.tool.replace(/_/g, ' ').toLowerCase()}`, action: 'run', reason: 'Action in a connected app, approved by you or allowed by a standing rule', runId: ctx.run?.id, chatId: ctx.chat.id, after: clip(JSON.stringify(a.arguments), 4000), restorable: false, restoreNote: 'Actions in connected apps cannot be reversed from Kano Bot. Undo it in the app itself if the app allows.' });
+      if (!isReadOnlySlug(a.tool)) recordChange({ actor: ctx.actor, targetType: 'external', targetId: a.tool, targetLabel: `${toolkit}: ${a.tool.replace(/_/g, ' ').toLowerCase()}`, action: 'run', reason: 'Action in a connected app, approved by you or allowed by a standing rule', runId: ctx.run?.id, chatId: ctx.chat.id, after: clip(JSON.stringify(a.arguments), 4000), restorable: false, restoreNote: 'Actions in connected apps cannot be reversed from Kanto Bot. Undo it in the app itself if the app allows.' });
       if (r.error) return { result: { error: r.error } };
       const serialized = JSON.stringify(r.data ?? null);
       if (serialized.length > 24_000 && !ctx.inScript) return { result: { data_truncated: true, total_chars: serialized.length, preview: serialized.slice(0, 24_000) } };

@@ -72,7 +72,7 @@ export function setSpeechSetup(patch: { dictation?: unknown; openai?: { realtime
   if (patch.dictation !== undefined && !isChoice(patch.dictation)) throw new Error('Dictation can use auto, xai or openai.');
   for (const kind of ['realtime', 'transcribe', 'tts'] as const) {
     const v = patch.openai?.[kind];
-    if (v !== undefined && pickModel(kind, v, '') !== v) throw new Error(`${String(v)} is not an OpenAI ${kind === 'tts' ? 'speech' : kind} model Kano can use.`);
+    if (v !== undefined && pickModel(kind, v, '') !== v) throw new Error(`${String(v)} is not an OpenAI ${kind === 'tts' ? 'speech' : kind} model Kanto can use.`);
   }
   const next: SpeechSetup = {
     dictation: (patch.dictation as ProviderChoice | undefined) ?? cur.dictation,

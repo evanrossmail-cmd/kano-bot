@@ -2,7 +2,7 @@
 name: kano-chef
 description: "Cooking: recipes, meal plans, shopping lists, fixing dishes."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

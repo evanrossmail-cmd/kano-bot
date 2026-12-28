@@ -293,7 +293,7 @@ struct BrainView: View {
         let msg = error.localizedDescription
         if msg.contains("404") || msg.contains("not found") {
             let whereHost = model.base.host ?? model.base.absoluteString
-            return "Second Brain endpoints were not found on \(whereHost). Update and restart the Kano server."
+            return "Second Brain endpoints were not found on \(whereHost). Update and restart the Kanto server."
         }
         return msg
     }

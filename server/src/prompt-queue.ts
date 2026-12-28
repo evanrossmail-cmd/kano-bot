@@ -181,7 +181,7 @@ export async function drainNextQueuedPrompt(chatId: string): Promise<boolean> {
 }
 
 /**
- * After the owner resumes: chats that went idle while Kano was paused never got their
+ * After the owner resumes: chats that went idle while Kanto was paused never got their
  * run-finished drain, so each chat's next armed prompt is sent now.
  */
 export async function drainAllQueuedPrompts(): Promise<number> {

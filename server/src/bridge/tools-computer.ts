@@ -134,7 +134,7 @@ defineTool({
   name: 'computer_fill_secret',
   description:
     'Type a granted vault secret (or its saved username) into the field that currently has focus on your desktop without ever seeing the password. '
-    + 'Click the target field first. Pass site_url whenever signing into a website so Kano verifies it matches the secret\'s configured login_hosts.',
+    + 'Click the target field first. Pass site_url whenever signing into a website so Kanto verifies it matches the secret\'s configured login_hosts.',
   schema: z.object({
     secret: z.string().describe('Name of the secret in the vault (find matching logins first with find_vault_login)'),
     field: z.enum(['password', 'username']).default('password').describe('Whether to type the secret value ("password") or its stored username ("username")'),

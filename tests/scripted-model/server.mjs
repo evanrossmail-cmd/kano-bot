@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // TEST MODE ONLY: a scripted, deterministic OpenAI-compatible "model".
 //
-// It exists so the Kano Bot test suite can drive the real Hermes runtime (real
+// It exists so the Kanto Bot test suite can drive the real Hermes runtime (real
 // sessions, real tool execution, real approvals) without any provider
 // credentials. It is NOT an AI model and is never used unless an agent is
 // explicitly pointed at the "Scripted test model" provider, which the UI labels
@@ -81,7 +81,7 @@ function plan(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === 'user') { lastUser = i; break; }
   }
-  // Hermes appends Kano's per-turn context (<kano_turn>…</kano_turn>) to the user message; match on what the owner wrote.
+  // Hermes appends Kanto's per-turn context (<kano_turn>…</kano_turn>) to the user message; match on what the owner wrote.
   const userText = lastUser >= 0 ? textOf(messages[lastUser].content).replace(/\s*<kano_turn>[\s\S]*?<\/kano_turn>\s*/g, '\n').trim() : '';
   const { tools, say } = parseDirectives(userText);
   const after = messages.slice(lastUser + 1);

@@ -23,7 +23,7 @@ export interface Route {
   planner?: { provider: string; model: string; effort: Effort };
 }
 
-/** The last reply in this session that Kano chose a model for, or that anyone fixed. */
+/** The last reply in this session that Kanto chose a model for, or that anyone fixed. */
 function lastRoute(run: { id: string; session_id: string }): { provider: string; model: string; level: TaskLevel | null; at: number } | null {
   const r = db.prepare("SELECT provider, model, route, ended_at FROM runs WHERE session_id=? AND id<>? AND status='completed' AND provider IS NOT NULL ORDER BY ended_at DESC LIMIT 1").get(run.session_id, run.id) as any;
   if (!r) return null;

@@ -18,7 +18,7 @@ struct ApprovalCard: View {
     var openChat: () -> Void = {}
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let name = store.workspace?.agent(item.agentId)?.name ?? "Kano"
+            let name = store.workspace?.agent(item.agentId)?.name ?? "Kanto"
             Text(showChat ? name + " · Approval" : "Approval").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
             Text(item.title)
             if !item.detail.isEmpty { Text(item.detail).font(.callout).textSelection(.enabled) }

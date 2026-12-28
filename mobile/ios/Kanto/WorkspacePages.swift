@@ -79,7 +79,7 @@ import AuthenticationServices
 import CryptoKit
 
 // Use the same one-use exchange as the Mac client. The system browser never
-// gets the Kano cookie, and the verifier never appears in a redirect URL.
+// gets the Kanto cookie, and the verifier never appears in a redirect URL.
 @MainActor final class PhoneSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
     private var session: ASWebAuthenticationSession?
     private var pending: CheckedContinuation<URL, Error>?

@@ -1,4 +1,4 @@
-// A2UI v0.8 standard catalog. Kano assigns surface and component IDs;
+// A2UI v0.8 standard catalog. Kanto assigns surface and component IDs;
 // Hermes supplies content, never executable markup or action handlers.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';

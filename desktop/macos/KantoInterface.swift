@@ -61,7 +61,7 @@ extension View {
     }
 }
 
-protocol KanoAgentAppearance {
+protocol KantoAgentAppearance {
     var avatarColor: String { get }
 }
 
@@ -69,7 +69,7 @@ private enum Palette {
     static let actionColours = ["coral":0xA4553D,"amber":0x8C681F,"moss":0x56744B,"teal":0x3F756E,"sky":0x4A6F90,"indigo":0x5C5F97,"plum":0x775A85,"rose":0x9C5C67,"clay":0x84603F,"slate":0x57626F]
 }
 
-extension KanoAgentAppearance {
+extension KantoAgentAppearance {
     static var actionColours: [String: Int] { Palette.actionColours }
     static var portraitColours: [String: Int] { Avatar3DView.portraitColours }
     var hasCustomAccent: Bool { Self.actionColours[avatarColor] != nil }

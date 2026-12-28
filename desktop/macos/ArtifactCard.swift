@@ -17,7 +17,7 @@ struct ArtifactCardView: View {
     var chatId: String? = nil
     var seq: Int? = nil
     @ChatModel private var model: ChatStore
-    @State private var bridge = KanoBridgeHandler.inMemory()
+    @State private var bridge = KantoBridgeHandler.inMemory()
     @State private var pinning = false
 
     @State private var showSource = false
@@ -171,7 +171,7 @@ struct ArtifactCardView: View {
                 if showSource {
                     codeBlock(rawContent, lang: artifactKind)
                 } else {
-                    KanoAppWebView(html: KanoAppDocument.build(kind: artifactKind, content: rawContent), pinned: false, handler: bridge)
+                    KantoAppWebView(html: KantoAppDocument.build(kind: artifactKind, content: rawContent), pinned: false, handler: bridge)
                         .frame(maxWidth: .infinity).frame(height: 360)
                         .border(Color.primary.opacity(0.22))
                 }

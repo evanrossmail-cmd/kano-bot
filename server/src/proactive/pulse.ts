@@ -115,7 +115,7 @@ function isUrgentMail(m: { subject: string; sender: string }): boolean {
   return m.subject.includes('?') || /\b(urgent|asap|action required|invoice|deadline|follow[- ]?up|contract|approval|review needed|waiting on|checking in)\b/.test(s);
 }
 
-/** Unified "Ready for You" counts across Kano's existing tables (pure fast SQLite). */
+/** Unified "Ready for You" counts across Kanto's existing tables (pure fast SQLite). */
 export function getReadySnapshot(ts = now()): ReadySnapshot {
   const count = (sql: string, ...args: unknown[]) => Number((db.prepare(sql).get(...args) as any)?.n ?? 0);
   const { overdue, dueSoon } = dueOpenLoops(24 * 3600_000, ts);
@@ -215,7 +215,7 @@ function normalizeCalendarEvents(raw: Array<{ calendar?: string; title: string; 
 async function optionalFastTakeaway(
   prompt: string,
   skip = false,
-  instructions = 'You are Kano Bot proactive background triage. Write at most 2 crisp, concrete sentences of practical advice. Plain text only, no markdown headers, no tools.',
+  instructions = 'You are Kanto Bot proactive background triage. Write at most 2 crisp, concrete sentences of practical advice. Plain text only, no markdown headers, no tools.',
   maxChars = 360,
 ): Promise<string | null> {
   if (skip || config.testMode) return null;
@@ -259,7 +259,7 @@ async function prepareMeetingBrief(
   });
   const agent = routed.agent ?? mainAgent();
   const minsUntil = Math.max(1, Math.round((ev.startMs - ts) / 60_000));
-  const actor = { kind: 'agent' as const, id: agent?.id ?? null, name: agent?.name ?? 'Kano' };
+  const actor = { kind: 'agent' as const, id: agent?.id ?? null, name: agent?.name ?? 'Kanto' };
 
   // Recall relevant memories & Vault notes (bounded timeout, gracefully degrades to empty)
   let recalledSnippets: Array<{ source: string; content: string }> = [];
@@ -788,7 +788,7 @@ async function maybePrepareOvernightGoalNote(ts: number, skipLlm = false): Promi
       fallbackAgentId: g.agentId,
     });
     const agent = routed.agent ?? mainAgent();
-    const actor = { kind: 'agent' as const, id: agent?.id ?? null, name: agent?.name ?? 'Kano' };
+    const actor = { kind: 'agent' as const, id: agent?.id ?? null, name: agent?.name ?? 'Kanto' };
 
     let snippets: string[] = [];
     if (agent) {
@@ -810,7 +810,7 @@ async function maybePrepareOvernightGoalNote(ts: number, skipLlm = false): Promi
     const concretePlan = await optionalFastTakeaway(
       `Active goal: "${g.title}"\nDetail: ${g.detail || 'none'}\nNext unfinished step: "${pendingSteps[0].text}"\nContext:\n${snippets.join('\n') || 'none'}\nDraft a concrete 3-bullet action plan to kick off that next step.`,
       skipLlm,
-      'You are Kano Bot doing quiet overnight goal preparation. Write 3 concise, concrete bullet points starting with "- ". No headers.',
+      'You are Kanto Bot doing quiet overnight goal preparation. Write 3 concise, concrete bullet points starting with "- ". No headers.',
       600,
     );
 

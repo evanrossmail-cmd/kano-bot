@@ -76,7 +76,7 @@ defineTool({
   name: 'secret_http_request',
   description:
     'Make an HTTPS API request authenticated with a secret from the owner\'s vault without ever seeing the secret value. '
-    + 'The Kano server injects the credential (Bearer token, Basic auth, custom header, query parameter, or {{secret}}/{{username}} placeholders) '
+    + 'The Kanto server injects the credential (Bearer token, Basic auth, custom header, query parameter, or {{secret}}/{{username}} placeholders) '
     + 'and scrubs any echoed credential from the response. Only works for secrets granted to you AND only to hosts in that secret\'s allowed_hosts list (check list_secrets first).',
   schema: z.object({
     secret: z.string().min(1).max(80).describe('Exact name of the vault secret to authenticate with (see list_secrets)'),
@@ -107,7 +107,7 @@ defineTool({
         method: a.method,
       },
       title: `${a.method} ${target} with vault secret "${a.secret}"`,
-      detail: `Authenticated ${a.method} request via ${a.auth_mode} auth (secret value is injected by Kano and hidden from the agent).`,
+      detail: `Authenticated ${a.method} request via ${a.auth_mode} auth (secret value is injected by Kanto and hidden from the agent).`,
       payload: {
         secret: a.secret,
         method: a.method,

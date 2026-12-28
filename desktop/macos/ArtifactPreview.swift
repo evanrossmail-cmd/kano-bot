@@ -4,7 +4,7 @@ import WebKit
 /// The window.kano bridge for HTML artifacts. The page has no network (its CSP blocks every request) and cannot
 /// navigate; window.kano can only reach a native handler that answers a fixed set of calls: saved state for a pinned
 /// app, and a message to the agent when the owner allows it. The server checks every call again.
-enum KanoAppDocument {
+enum KantoAppDocument {
     static let csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none';"
 
     static func build(kind: String, content: String) -> String {
@@ -48,7 +48,7 @@ enum KanoAppDocument {
 struct BridgeFailure: LocalizedError { let message: String; var errorDescription: String? { message } }
 
 /// Answers window.kano calls from one web view.
-@MainActor final class KanoBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
+@MainActor final class KantoBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
     let perform: (String, [String: Any]) async throws -> Any?
     init(perform: @escaping (String, [String: Any]) async throws -> Any?) { self.perform = perform }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
@@ -69,10 +69,10 @@ private typealias AppViewRepresentable = NSViewRepresentable
 #endif
 
 /// A sandboxed web view for an HTML/SVG artifact, with window.kano wired to `handler`.
-struct KanoAppWebView: AppViewRepresentable {
+struct KantoAppWebView: AppViewRepresentable {
     let html: String
     let pinned: Bool
-    let handler: KanoBridgeHandler
+    let handler: KantoBridgeHandler
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var displayed: String?
@@ -91,7 +91,7 @@ struct KanoAppWebView: AppViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let content = WKUserContentController()
-        content.addUserScript(WKUserScript(source: KanoAppDocument.bootstrap(pinned: pinned), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        content.addUserScript(WKUserScript(source: KantoAppDocument.bootstrap(pinned: pinned), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         content.addScriptMessageHandler(handler, contentWorld: .page, name: "kano")
         config.userContentController = content
         let view = WKWebView(frame: .zero, configuration: config)
@@ -129,11 +129,11 @@ struct KanoAppWebView: AppViewRepresentable {
     }
 }
 
-extension KanoBridgeHandler {
+extension KantoBridgeHandler {
     /// In chat (not pinned): state lives only as long as the card is shown, and asking is refused.
-    static func inMemory() -> KanoBridgeHandler {
+    static func inMemory() -> KantoBridgeHandler {
         var store: [String: Any] = [:]
-        return KanoBridgeHandler { op, args in
+        return KantoBridgeHandler { op, args in
             let key = args["key"] as? String ?? ""
             switch op {
             case "state.get": return key.isEmpty ? store : (store[key] ?? NSNull())

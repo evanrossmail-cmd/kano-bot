@@ -21,7 +21,7 @@ export { SetupRequired };
  * separate machines.
  *
  * Rules this module enforces, whatever the backend:
- *   - Kano never creates a computer on its own. The owner sets it up from the
+ *   - Kanto never creates a computer on its own. The owner sets it up from the
  *     Computer tab, where the size and any cost are shown.
  *   - It never creates a second machine. When every desktop is in use by
  *     agents that are mid-task, further desktop work waits in a visible queue.
@@ -242,10 +242,10 @@ export function ensureComputer(): Promise<string> {
     let r = row();
     if (!r.orgo_id && p.id === 'local') { await refreshComputer(); r = row(); } // a machine made with scripts/kano-vm.sh is picked up here
     if (r.status === 'creating') throw new Error('The computer is still being set up. Try again in a few minutes.');
-    if (!r.orgo_id) throw new SetupRequired('computer', 'No computer has been set up yet', p.id === 'local' ? 'Open the Computer tab and choose "Set up the computer". It runs on this Mac and costs nothing.' : 'Open the Computer tab and choose "Create the computer". Kano Bot does not create paid computers on its own.');
+    if (!r.orgo_id) throw new SetupRequired('computer', 'No computer has been set up yet', p.id === 'local' ? 'Open the Computer tab and choose "Set up the computer". It runs on this Mac and costs nothing.' : 'Open the Computer tab and choose "Create the computer". Kanto Bot does not create paid computers on its own.');
     try {
       const st = await p.status(r.orgo_id);
-      if (st === 'missing') { forgetLocally(); emit(); throw new SetupRequired('computer', 'The computer no longer exists', 'It was removed outside Kano Bot. Set it up again from the Computer tab.'); }
+      if (st === 'missing') { forgetLocally(); emit(); throw new SetupRequired('computer', 'The computer no longer exists', 'It was removed outside Kanto Bot. Set it up again from the Computer tab.'); }
       if (st === 'running') { if (r.status !== 'running') setStatus('running'); return r.orgo_id as string; }
       if (!getSetting('computer.autoWake', true)) throw new Error('The computer is not running and starting it automatically is turned off. Start it from the Computer tab.');
       setStatus(st === 'suspended' || st === 'suspending' ? 'resuming' : 'starting');

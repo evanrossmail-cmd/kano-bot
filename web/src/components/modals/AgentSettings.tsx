@@ -118,8 +118,8 @@ function ModelTab({ agent }: { agent: Agent }) {
   });
   return (
     <div className="form">
-      <label className="check"><input type="checkbox" checked={auto} disabled={act.busy || (auto && !agent.model)} onChange={(e) => void switchAuto(e.target.checked)} /> Let Kano choose the model for each message</label>
-      <p className="muted">{auto ? `Kano picks from your linked providers by what the task needs, what is left of each allowance and what it costs. ${agent.model ? 'Untick to fix one model.' : 'To fix one model instead, choose it below.'}` : `${agent.name} always uses the model below.`} Voice calls use xAI for speech only and never change this.</p>
+      <label className="check"><input type="checkbox" checked={auto} disabled={act.busy || (auto && !agent.model)} onChange={(e) => void switchAuto(e.target.checked)} /> Let Kanto choose the model for each message</label>
+      <p className="muted">{auto ? `Kanto picks from your linked providers by what the task needs, what is left of each allowance and what it costs. ${agent.model ? 'Untick to fix one model.' : 'To fix one model instead, choose it below.'}` : `${agent.name} always uses the model below.`} Voice calls use xAI for speech only and never change this.</p>
       {agent.status === 'needs_model' && <Notice tone="warn">{agent.statusDetail ?? `${agent.name} cannot answer until a provider is signed in and a model is chosen.`}</Notice>}
       {(!auto || !agent.model) && <>
       <ModelPicker agentId={agent.id} value={choice} onChange={setChoice}>
@@ -331,7 +331,7 @@ function SkillsTab({ agent }: { agent: Agent }) {
 interface Toolsets { enabled: string[]; base: string[]; local: string[]; optional: string[]; available: any[]; error: string | null }
 const TOOLSET_NOTES: Record<string, string> = {
   web: 'Search and read web pages', skills: 'Load skills when a task needs them', todo: 'Keep a working checklist', memory: "Hermes's own memory notes", session_search: 'Search its past conversations',
-  delegation: 'Start temporary helpers for parts of a task', cronjob: 'Schedule routines', vision: 'Look at images', kano: 'Kano Bot tools: cards, documents, tasks, other agents, the computer, connected apps',
+  delegation: 'Start temporary helpers for parts of a task', cronjob: 'Schedule routines', vision: 'Look at images', kano: 'Kanto Bot tools: cards, documents, tasks, other agents, the computer, connected apps',
   terminal: 'Run commands (local execution only)', file: 'Read and write files (local execution only)', code_execution: 'Run code (local execution only)',
   x_search: 'Search X through xAI (needs an xAI key; billed by xAI)', image_gen: 'Create images', tts: 'Turn text into speech', browser: "Hermes's own browser automation",
 };
@@ -350,9 +350,9 @@ function AccessTab({ agent }: { agent: Agent }) {
   const toggle = (name: string, on: boolean, cur: string[]) => act.run(async () => { await patchAgent(agent.id, { toolsets: on ? [...new Set([...cur, name])] : cur.filter((t) => t !== name) }); sets.reload(); }, (msg) => setError(errorText(msg)));
   return (
     <div className="form">
-      <Section title="Where it works" hint="Running Kano Bot on your Mac does not give agents the run of your Mac. By default, commands, files and the desktop are on the agents' own separate computer.">
+      <Section title="Where it works" hint="Running Kanto Bot on your Mac does not give agents the run of your Mac. By default, commands, files and the desktop are on the agents' own separate computer.">
         <div className="choices" role="radiogroup" aria-label="Where it works">
-          {([['remote', 'The agents\' computer', 'Its own desktop and folder on the separate Linux computer. Recommended.'], ['local', 'A folder on this Mac', 'Commands and files inside its own workspace folder here. No desktop control.'], ['host', 'Host Mac and desktop', 'Use files, commands and the actual desktop on the Mac running Kano. The separate Linux computer stays available.'], ['none', 'Nowhere', 'Chat, web and connected apps only: no commands or files.']] as const).map(([v, t, d]) => (
+          {([['remote', 'The agents\' computer', 'Its own desktop and folder on the separate Linux computer. Recommended.'], ['local', 'A folder on this Mac', 'Commands and files inside its own workspace folder here. No desktop control.'], ['host', 'Host Mac and desktop', 'Use files, commands and the actual desktop on the Mac running Kanto. The separate Linux computer stays available.'], ['none', 'Nowhere', 'Chat, web and connected apps only: no commands or files.']] as const).map(([v, t, d]) => (
             <button key={v} type="button" role="radio" aria-checked={agent.execTarget === v} className={`choice${agent.execTarget === v ? ' is-on' : ''}`} onClick={() => agent.execTarget !== v && setTarget(v)} disabled={act.busy}><b>{t}</b><span>{d}</span></button>
           ))}
         </div>

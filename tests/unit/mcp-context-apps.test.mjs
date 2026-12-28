@@ -456,7 +456,7 @@ test('over HTTP, the agreed protocol version is sent, and a server that restarte
   }
 });
 
-test('a server that quits while Kano writes to it fails that call only', async () => {
+test('a server that quits while Kanto writes to it fails that call only', async () => {
   const script = path.join(tmp, 'quits-mcp.mjs');
   fs.writeFileSync(script, `
 import readline from 'node:readline';

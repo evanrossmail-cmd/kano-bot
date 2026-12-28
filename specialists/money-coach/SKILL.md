@@ -2,7 +2,7 @@
 name: kano-money-coach
 description: "Money: budgets, bills, debt, saving, big purchases."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

@@ -62,15 +62,15 @@ test('usage days follow Europe/London, including the clock change', () => {
 });
 
 test('group chats: @mentions pick who answers; @all means everyone; no mention means nobody is picked here', () => {
-  const members = [{ id: 'a', name: 'Kano' }, { id: 'b', name: 'Scout' }, { id: 'c', name: 'Ada Lovelace' }];
+  const members = [{ id: 'a', name: 'Kanto' }, { id: 'b', name: 'Scout' }, { id: 'c', name: 'Ada Lovelace' }];
   const names = (text) => groups.mentioned(text, members).map((m) => m.name);
   assert.deepEqual(names('@Scout can you check this?'), ['Scout']);
-  assert.deepEqual(names('thoughts, @ada and @kano?'), ['Kano', 'Ada Lovelace']);
-  assert.deepEqual(names('@all please summarise'), ['Kano', 'Scout', 'Ada Lovelace']);
+  assert.deepEqual(names('thoughts, @ada and @kanto?'), ['Kanto', 'Ada Lovelace']);
+  assert.deepEqual(names('@all please summarise'), ['Kanto', 'Scout', 'Ada Lovelace']);
   assert.deepEqual(names('no one in particular'), []);
   assert.deepEqual(names('email scout@example.com about it'), []);
   assert.deepEqual(names('email me@all.com about it'), []);
-  assert.deepEqual(names('@Kanobot is a product, not the agent'), []);
+  assert.deepEqual(names('@Kantobot is a product, not the agent'), []);
   assert.deepEqual(names("@scout's notes, please"), ['Scout']);
 });
 

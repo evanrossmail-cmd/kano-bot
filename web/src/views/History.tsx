@@ -12,7 +12,7 @@ const ACTION: Record<Change['action'], string> = { create: 'created', update: 'c
 const TYPES: [string, string][] = [['', 'Everything'], ['document', 'Documents'], ['file', 'Files'], ['task', 'Tasks'], ['goal', 'Goals'], ['fact', 'Memory'], ['agent', 'Agents'], ['rule', 'Rules'], ['setting', 'Settings'], ['routine', 'Routines'], ['external', 'Outside actions']];
 
 /**
- * Change history: who changed what, when and why. Changes Kano Bot made to its
+ * Change history: who changed what, when and why. Changes Kanto Bot made to its
  * own data and files can be put back. Things that left this Mac, such as a
  * sent email or a shell command, are listed but cannot be reversed here.
  */

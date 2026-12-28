@@ -2,7 +2,7 @@
 name: kano-marketer
 description: "Marketing and social: plan, posts, video hooks, ads, launch."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

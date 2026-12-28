@@ -4,7 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 
 /**
- * Everything Kano Bot keeps on disk lives under KANO_HOME (default ~/.kanobot):
+ * Everything Kanto Bot keeps on disk lives under KANO_HOME (default ~/.kanobot):
  * its own SQLite database, logs, uploaded files, agent workspaces, and a private
  * Hermes install with its own HERMES_HOME. Nothing is written to ~/.hermes.
  */
@@ -27,7 +27,7 @@ export const paths = {
   hindsightPg0: path.join(process.env.KANO_HINDSIGHT_DATA ?? path.join(home, 'hindsight-data'), 'pg0'),
   hermesHome: process.env.KANO_HERMES_HOME ?? path.join(home, 'hermes'),
   hermesInstall: process.env.KANO_HERMES_INSTALL ?? path.join(home, 'hermes-agent'),
-  /** Lima's home for Kano Bot's own virtual machine. Kept apart from any other Lima machines. */
+  /** Lima's home for Kanto Bot's own virtual machine. Kept apart from any other Lima machines. */
   vmHome: process.env.KANO_VM_HOME ?? path.join(home, 'vm'),
   repo: path.resolve(new URL('../..', import.meta.url).pathname),
 };
@@ -67,7 +67,7 @@ export const config = {
   hermesBase: `http://127.0.0.1:${env.KANO_HERMES_PORT}`,
   hindsightPort: env.KANO_HINDSIGHT_PORT,
   hindsightBase: `http://127.0.0.1:${env.KANO_HINDSIGHT_PORT}`,
-  /** Kano's own loopback address, as Hermes plugins reach it. */
+  /** Kanto's own loopback address, as Hermes plugins reach it. */
   bridgeUrl: `http://127.0.0.1:${env.KANO_PORT}`,
   timezone: env.KANO_TIMEZONE,
   locale: env.KANO_LOCALE,

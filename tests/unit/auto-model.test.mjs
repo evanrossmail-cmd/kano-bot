@@ -1,4 +1,4 @@
-// Auto: which model Kano chooses, why, and what it does when that model cannot answer.
+// Auto: which model Kanto chooses, why, and what it does when that model cannot answer.
 // Hermes and the Antigravity CLI are small stand-ins; nothing leaves this machine.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -92,7 +92,7 @@ test('only the newest model of each kind is considered, and none that cannot cha
   assert.deepEqual(auto.candidatesFrom([{ ...codex(), authenticated: false }, option('custom', ['x'], { access: 'local' })]), []);
 });
 
-test("Hermes's prices, allowances and limits are kept in a form Kano can compare", () => {
+test("Hermes's prices, allowances and limits are kept in a form Kanto can compare", () => {
   const at = inDays(1);
   const f = models.providerFacts({
     pricing: { a: { input: '$1.25', output: '10.00' }, b: { input: 'free', output: 'free', free: true }, c: { input: '', output: '?' } },

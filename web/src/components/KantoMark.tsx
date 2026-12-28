@@ -2,10 +2,10 @@ import { useEffect, useRef } from 'react';
 import type { Agent, Approval, LiveState } from '@shared/types';
 import type { Reaction } from '../avatar/state';
 
-export type KanoMarkState = 'idle' | 'thinking' | 'working' | 'needs_you' | 'done' | 'error';
+export type KantoMarkState = 'idle' | 'thinking' | 'working' | 'needs_you' | 'done' | 'error';
 
-export interface GlobalKanoStatus {
-  state: KanoMarkState;
+export interface GlobalKantoStatus {
+  state: KantoMarkState;
   label: string;
   agentId?: string;
   chatId?: string;
@@ -80,7 +80,7 @@ const snap = (v: number) => Math.round(v);
 
 function evaluatePixel(
   p: PixelDef,
-  state: KanoMarkState,
+  state: KantoMarkState,
   t: number,
   elapsed: number,
   reducedMotion: boolean,
@@ -227,10 +227,10 @@ function evaluatePixel(
 }
 
 /**
- * Rolls up the whole workspace into one glanceable state for Kano's sidebar mark.
+ * Rolls up the whole workspace into one glanceable state for Kanto's sidebar mark.
  * Priority: error > needs_you > working > thinking > done > idle.
  */
-export function deriveGlobalKanoState(input: {
+export function deriveGlobalKantoState(input: {
   agents: Agent[];
   live: Record<string, LiveState>;
   approvals: Approval[];
@@ -238,7 +238,7 @@ export function deriveGlobalKanoState(input: {
   connected: boolean;
   paused: boolean;
   now?: number;
-}): GlobalKanoStatus {
+}): GlobalKantoStatus {
   const { agents, live, approvals, reactions, connected, paused } = input;
   const now = input.now ?? Date.now();
   const agentName = (id?: string) => agents.find((a) => a.id === id)?.name;
@@ -249,7 +249,7 @@ export function deriveGlobalKanoState(input: {
   if (erroredAgent) {
     return {
       state: 'error',
-      label: `Kano · ${erroredAgent.name}: ${erroredAgent.statusDetail || 'Needs attention'}`,
+      label: `Kanto · ${erroredAgent.name}: ${erroredAgent.statusDetail || 'Needs attention'}`,
       agentId: erroredAgent.id,
     };
   }
@@ -258,7 +258,7 @@ export function deriveGlobalKanoState(input: {
     const [agentId, r] = errorReaction;
     return {
       state: 'error',
-      label: `Kano · ${agentName(agentId) ?? 'Run'} needs attention`,
+      label: `Kanto · ${agentName(agentId) ?? 'Run'} needs attention`,
       agentId,
       chatId: r?.chatId,
     };
@@ -270,8 +270,8 @@ export function deriveGlobalKanoState(input: {
     return {
       state: 'needs_you',
       label: approvals.length === 1
-        ? `Kano · Needs approval (${agentName(first.agentId) ?? 'agent'})`
-        : `Kano · ${approvals.length} approvals waiting`,
+        ? `Kanto · Needs approval (${agentName(first.agentId) ?? 'agent'})`
+        : `Kanto · ${approvals.length} approvals waiting`,
       agentId: first.agentId,
       chatId: first.chatId,
       needsApproval: true,
@@ -281,7 +281,7 @@ export function deriveGlobalKanoState(input: {
   if (waiting) {
     return {
       state: 'needs_you',
-      label: `Kano · ${agentName(waiting.agentId) ?? 'Agent'}: ${waiting.activity?.text ?? 'Waiting for you'}`,
+      label: `Kanto · ${agentName(waiting.agentId) ?? 'Agent'}: ${waiting.activity?.text ?? 'Waiting for you'}`,
       agentId: waiting.agentId,
       chatId: waiting.chatId,
     };
@@ -290,7 +290,7 @@ export function deriveGlobalKanoState(input: {
   if (needsModel) {
     return {
       state: 'needs_you',
-      label: `Kano · ${needsModel.name} needs a model`,
+      label: `Kanto · ${needsModel.name} needs a model`,
       agentId: needsModel.id,
     };
   }
@@ -305,7 +305,7 @@ export function deriveGlobalKanoState(input: {
     const what = workingRun.activity?.text || 'Working';
     return {
       state: 'working',
-      label: who ? `Kano · ${who}: ${what}` : `Kano · ${what}`,
+      label: who ? `Kanto · ${who}: ${what}` : `Kanto · ${what}`,
       agentId: workingRun.agentId,
       chatId: workingRun.chatId,
     };
@@ -316,7 +316,7 @@ export function deriveGlobalKanoState(input: {
     const what = first.activity?.text || 'Thinking';
     return {
       state: 'thinking',
-      label: who ? `Kano · ${who}: ${what}` : `Kano · ${what}`,
+      label: who ? `Kanto · ${who}: ${what}` : `Kanto · ${what}`,
       agentId: first.agentId,
       chatId: first.chatId,
     };
@@ -330,23 +330,23 @@ export function deriveGlobalKanoState(input: {
     const [agentId, r] = doneEntry;
     return {
       state: 'done',
-      label: `Kano · ${agentName(agentId) ?? 'Run'} finished`,
+      label: `Kanto · ${agentName(agentId) ?? 'Run'} finished`,
       agentId,
       chatId: r?.chatId,
     };
   }
 
   // 6. Idle
-  if (!connected) return { state: 'idle', label: 'Kano · Reconnecting…' };
-  if (paused) return { state: 'idle', label: 'Kano · Paused' };
-  return { state: 'idle', label: 'Kano · Ready' };
+  if (!connected) return { state: 'idle', label: 'Kanto · Reconnecting…' };
+  if (paused) return { state: 'idle', label: 'Kanto · Paused' };
+  return { state: 'idle', label: 'Kanto · Ready' };
 }
 
-export function KanoMark({
+export function KantoMark({
   state = 'idle',
   size = 52,
 }: {
-  state?: KanoMarkState;
+  state?: KantoMarkState;
   size?: number;
 }) {
   const rectRefs = useRef<(SVGRectElement | null)[]>([]);

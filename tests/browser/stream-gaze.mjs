@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 
-const k = new Kano({ port: 18451, hermesPort: 18452, modelPort: 18453 });
+const k = new Kanto({ port: 18451, hermesPort: 18452, modelPort: 18453 });
 let browser;
 try {
   await k.start();
@@ -12,7 +12,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 720 } });
   await page.context().addCookies([{ name: 'kano_session', value: k.cookie.split('=')[1], url: k.base }]);
   await page.goto(k.base);
-  const header = page.locator('.pill .avatar');
+  const header = page.locator('.chat-topbar__id .avatar');
   const sidebar = page.locator('.sidebar .atile .avatar').first();
   const animations = el => el.getAnimations({ subtree: true }).map(a => a.animationName).filter(Boolean).sort();
   assert.equal(await header.getAttribute('data-motion'), 'none', 'header avatar stays still');

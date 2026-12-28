@@ -16,7 +16,7 @@ struct GoogleAccountPanel:View {
     var body:some View {
         VStack(alignment:.leading,spacing:9) {
             Text("Ways to sign in").font(.headline)
-            Text("Signed in as " + (model.workspace?.owner.name ?? "") + ". Signing in to Kano Bot does not give agents access to your connected apps.").foregroundStyle(.secondary)
+            Text("Signed in as " + (model.workspace?.owner.name ?? "") + ". Signing in to Kanto Bot does not give agents access to your connected apps.").foregroundStyle(.secondary)
             if let status {
                 let linked = status["linked"].display != "null", configured = status["configured"].display == "true"
                 HStack { ServiceMark(id: "google", size: 22); Text("Sign in with Google").fontWeight(.medium); Spacer(); Text(linked ? "On" : "Off").font(.caption.weight(.medium)).padding(.horizontal,8).padding(.vertical,4).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)) }.padding(10).detailSurface()
@@ -38,7 +38,7 @@ struct GoogleAccountPanel:View {
                     }
                 }
                 if !action.isEmpty {
-                    SecureField("Confirm your Kano Bot passphrase",text:$pass)
+                    SecureField("Confirm your Kanto Bot passphrase",text:$pass)
                     HStack { Button("Cancel") { pass = ""; action = "" }; Button("Continue") { Task { await confirm() } }.disabled(pass.isEmpty) }
                 }
             } else { ProgressView() }

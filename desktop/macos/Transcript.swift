@@ -191,7 +191,7 @@ struct TranscriptBubble: View {
     private var modelNote: String {
         guard let used = line.body.model, !used.string("model").isEmpty else { return "React or copy" }
         let why = used.string("why")
-        return used.string("model") + (used["auto"].display == "true" ? " · chosen by Kano" : " · fixed") + (why.isEmpty ? "" : "\n" + why) + "\nClick to react or copy"
+        return used.string("model") + (used["auto"].display == "true" ? " · chosen by Kanto" : " · fixed") + (why.isEmpty ? "" : "\n" + why) + "\nClick to react or copy"
     }
 
     private var time: Text {

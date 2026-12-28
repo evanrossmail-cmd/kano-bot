@@ -261,7 +261,7 @@ struct ChatDetails: View {
                     .toggleStyle(TerminalToggle())
                 if single {
                     Text("Model for this chat only").font(.headline)
-                    Toggle("Let Kano choose the model for each message", isOn: Binding(get: { auto }, set: { chosenAuto = $0 }))
+                    Toggle("Let Kanto choose the model for each message", isOn: Binding(get: { auto }, set: { chosenAuto = $0 }))
                         .toggleStyle(TerminalToggle())
                     if !auto {
                         SquareChoices(

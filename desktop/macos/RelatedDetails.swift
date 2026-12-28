@@ -72,7 +72,7 @@ struct RelatedDetails: View {
                                 Text(row["from"].string("label") + " " + row.string("relation") + " " + row["to"].string("label")).font(.system(size:13.5,weight:.semibold))
                                 if !row.string("reason").isEmpty { Text(row.string("reason")).font(.caption).foregroundStyle(.secondary) }
                                 let source = row["source"]
-                                Text(source.string("kind") == "owner" ? "Added by you" : source.string("kind") == "agent" ? "Suggested by " + (model.workspace?.agents.first(where:{$0.id == source.string("agentId")})?.name ?? "an agent") : "Added by Kano Bot")
+                                Text(source.string("kind") == "owner" ? "Added by you" : source.string("kind") == "agent" ? "Suggested by " + (model.workspace?.agents.first(where:{$0.id == source.string("agentId")})?.name ?? "an agent") : "Added by Kanto Bot")
                                     .font(.caption2).foregroundStyle(.secondary)
                         } actions: {
                                 if row.string("status") == "suggested" { Button("Confirm") { save("links/" + row.identifier,["status":"confirmed"],"PATCH") } }

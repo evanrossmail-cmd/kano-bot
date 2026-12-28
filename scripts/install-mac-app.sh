@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-destination="$HOME/Applications/Kano Bot.app"
+destination="$HOME/Applications/Kanto Bot.app"
 mkdir -p "$HOME/Applications"
 stage=$(mktemp -d "$HOME/Applications/.kano-install.XXXXXX")
 tmp=$(mktemp -d)
@@ -10,9 +10,9 @@ cleanup() {
   rm -rf "$stage" "$tmp"
 }
 trap cleanup EXIT
-app="$stage/Kano Bot.app"
+app="$stage/Kanto Bot.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-swiftc -O -whole-module-optimization -parse-as-library -target "$(uname -m)-apple-macos14.0" desktop/macos/*.swift -o "$app/Contents/MacOS/KanoBot" &
+swiftc -O -whole-module-optimization -parse-as-library -target "$(uname -m)-apple-macos14.0" desktop/macos/*.swift -o "$app/Contents/MacOS/KantoBot" &
 pid_swift=$!
 node_modules/.bin/tsx --tsconfig web/tsconfig.json desktop/macos/artwork.tsx "$app/Contents/Resources/Characters" &
 pid_art=$!
@@ -26,24 +26,24 @@ pid_msg=$!
 node_modules/.bin/esbuild desktop/macos/mermaid-entry.ts --bundle --minify --outfile="$app/Contents/Resources/message-mermaid.js" &
 pid_mermaid=$!
 (
-  mkdir "$tmp/Kano.iconset"
+  mkdir "$tmp/Kanto.iconset"
   for size in 16 32 128 256 512; do
     for scale in 1 2; do
       suffix=""
       if [[ $scale == 2 ]]; then suffix="@2x"; fi
-      sips -s format png -z "$((size*scale))" "$((size*scale))" assets/icon.svg --out "$tmp/Kano.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
+      sips -s format png -z "$((size*scale))" "$((size*scale))" assets/icon.svg --out "$tmp/Kanto.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
     done
   done
-  iconutil -c icns "$tmp/Kano.iconset" -o "$app/Contents/Resources/Kano.icns"
-  sips -s format png -z 512 512 assets/icon.svg --out "$app/Contents/Resources/Kano-light.png" >/dev/null
-  sips -s format png -z 512 512 assets/icon-dark.svg --out "$app/Contents/Resources/Kano-dark.png" >/dev/null
+  iconutil -c icns "$tmp/Kanto.iconset" -o "$app/Contents/Resources/Kanto.icns"
+  sips -s format png -z 512 512 assets/icon.svg --out "$app/Contents/Resources/Kanto-light.png" >/dev/null
+  sips -s format png -z 512 512 assets/icon-dark.svg --out "$app/Contents/Resources/Kanto-dark.png" >/dev/null
 ) &
 pid_icons=$!
 cp desktop/macos/Info.plist "$app/Contents/"
 cp -R assets/Brands "$app/Contents/Resources/"
 # One at a time: `wait` with several ids reports only the last, and a failed compile would replace a working app.
 for pid in "$pid_swift" "$pid_art" "$pid_msg" "$pid_mermaid" "$pid_icons"; do wait "$pid"; done
-test -x "$app/Contents/MacOS/KanoBot"
+test -x "$app/Contents/MacOS/KantoBot"
 # A stable local identity keeps macOS permissions (Screen Recording, Accessibility for Your Mac) across
 # reinstalls; an ad-hoc signature changes every build and macOS quietly drops them. KANO_ADHOC_SIGN=1 skips it.
 signed=""
@@ -55,3 +55,9 @@ codesign --verify --strict "$app"
 if [[ -e "$destination" ]]; then mv "$destination" "$stage/previous.app"; fi
 mv "$app" "$destination"
 printf 'Installed %s\n' "$destination"
+# The app was called Kano Bot. Two copies with one bundle ID confuse macOS, so the old one goes to the Trash.
+old="$HOME/Applications/Kano Bot.app"
+if [[ -d "$old" ]]; then
+  mv "$old" "$HOME/.Trash/Kano Bot $(date +%Y%m%d-%H%M%S).app"
+  printf 'Moved the old Kano Bot.app to the Trash\n'
+fi

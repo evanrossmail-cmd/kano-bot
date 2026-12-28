@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Prompt-cache check: a real Kano server, the real pinned Hermes gateway and the scripted model.
+// Prompt-cache check: a real Kanto server, the real pinned Hermes gateway and the scripted model.
 // Two turns in one chat must send the model a byte-identical system prompt, so the provider can
 // reuse its cached prefix (the system prompt plus earlier turns) instead of reprocessing it.
 // The per-turn context (time, recalled memory, devices) must still reach the model, in the user turn.
 //
 //   node tests/integration/prompt-cache.mjs
-import { Kano, hermesAvailable, sleep } from './harness.mjs';
+import { Kanto, hermesAvailable, sleep } from './harness.mjs';
 
 if (!hermesAvailable()) { console.error('BLOCKED: Hermes is not installed.'); process.exit(2); }
-const k = new Kano({ port: 18877, hermesPort: 18672, modelPort: 18889 });
+const k = new Kanto({ port: 18877, hermesPort: 18672, modelPort: 18889 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { void k.destroy().finally(() => process.exit(130)); });
 let failed = false;
 try {

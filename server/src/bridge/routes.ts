@@ -152,7 +152,7 @@ bridge.post('/turn-context', async (c) => {
 bridge.post('/policy', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as BridgeBody;
   const agent = identify(c, body);
-  if (!agent) return c.json({ action: 'block', message: 'Kano Bot did not recognise this agent.' }, 200);
+  if (!agent) return c.json({ action: 'block', message: 'Kanto Bot did not recognise this agent.' }, 200);
   const tool = String(body.tool ?? '');
   const args = body.args ?? {};
   const ctx: ToolCtx = { ...await contextFor(agent, String(body.session_id ?? '')), routineId: body.routine_id || undefined };
@@ -193,7 +193,7 @@ bridge.post('/policy', async (c) => {
     return c.json({ action: d.action, message: d.message, rule_key: d.ruleKey });
   } catch (e: any) {
     log.warn('bridge', `policy ${tool}: ${e?.message ?? e}`);
-    return c.json({ action: 'block', message: 'Kano Bot could not evaluate this action, so it was not run.' });
+    return c.json({ action: 'block', message: 'Kanto Bot could not evaluate this action, so it was not run.' });
   }
 });
 
@@ -203,16 +203,16 @@ const toolReply = (out: ToolOutput) => ({ result: out.result, ...(out.text ? { t
 bridge.post('/script', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as BridgeBody;
   const agent = identify(c, body);
-  if (!agent) return c.json({ error: 'Kano Bot did not recognise this agent.' });
+  if (!agent) return c.json({ error: 'Kanto Bot did not recognise this agent.' });
   return c.json(toolReply(await continueScript(agent, String(body.script ?? ''), body.results ?? {})));
 });
 
 bridge.post('/tool', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as BridgeBody;
   const agent = identify(c, body);
-  if (!agent) return c.json({ error: 'Kano Bot did not recognise this agent.' });
+  if (!agent) return c.json({ error: 'Kanto Bot did not recognise this agent.' });
   const def = getTool(String(body.tool ?? ''));
-  if (!def) return c.json({ error: `Unknown Kano tool ${body.tool}` });
+  if (!def) return c.json({ error: `Unknown Kanto tool ${body.tool}` });
   if (def.available && !def.available(agent)) return c.json({ error: `${def.name} is not available to this agent.` });
   const parsed = def.schema.safeParse(body.args ?? {});
   if (!parsed.success) return c.json({ error: `Invalid arguments for ${def.name}: ${parsed.error.issues.map((i: any) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}` });
@@ -244,7 +244,7 @@ bridge.post('/event', async (c) => {
       const ctx = await contextFor(agent, String(body.session_id ?? ''));
       const rel = path.relative(workspaceDir(agent.profile), snap.file);
       const tooBig = after === null && fs.existsSync(snap.file);
-      recordChange({ actor: ctx.actor, targetType: 'file', targetId: snap.file, targetLabel: `${agent.name}'s workspace: ${rel}`, action: snap.before === null ? 'create' : 'update', reason: tool === 'patch' ? 'Edited by the agent' : 'Written by the agent', runId: ctx.run?.id, chatId: ctx.chat.id, before: snap.before, after, restorable: !tooBig, restoreNote: tooBig ? 'The file is too large for Kano Bot to keep a copy of.' : null });
+      recordChange({ actor: ctx.actor, targetType: 'file', targetId: snap.file, targetLabel: `${agent.name}'s workspace: ${rel}`, action: snap.before === null ? 'create' : 'update', reason: tool === 'patch' ? 'Edited by the agent' : 'Written by the agent', runId: ctx.run?.id, chatId: ctx.chat.id, before: snap.before, after, restorable: !tooBig, restoreNote: tooBig ? 'The file is too large for Kanto Bot to keep a copy of.' : null });
     }
   }
   return c.json({ ok: true });
@@ -293,10 +293,10 @@ async function handleMcpRequest(agent: Agent, sessionHeader: string, req: JsonRp
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'kano-bridge', version: config.version },
         instructions: [
-          'Kano Bot workspace tools for this agent.',
+          'Kanto Bot workspace tools for this agent.',
           'Use run_code to make several tool calls in one script.',
           'Use kano_diagnostics for failures, list_routines and inspect_routine before manage_routine, and kano_settings before propose_settings_change.',
-          'Use list_agents and ask_agent to message or coordinate with other Kano bots on the team (do NOT use local subagent send_message for other Kano bots).',
+          'Use list_agents and ask_agent to message or coordinate with other Kanto bots on the team (do NOT use local subagent send_message for other Kanto bots).',
           'Use remember_fact, memory_update, forget_fact, recall_facts, and brain_recall for persistent shared/agent memory.',
           'Use vault_list, vault_read, vault_write, vault_search, and vault_delete for the Obsidian knowledge vault.',
           'Use show_briefing, show_cards, show_artifact, show_weather, draft_email, save_document, send_notification, clarify, and react_with_emoji to present rich results to the owner.',
@@ -344,7 +344,7 @@ bridge.delete('/mcp', (c) => c.body(null, 200));
 bridge.post('/mcp', async (c) => {
   const agent = identifyFromHeaders(c);
   if (!agent) {
-    return c.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Kano Bot did not recognise this agent.' } }, 401);
+    return c.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Kanto Bot did not recognise this agent.' } }, 401);
   }
   const body = await c.req.json().catch(() => null);
   if (!body || (typeof body !== 'object')) {

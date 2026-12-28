@@ -4,7 +4,7 @@ import { log } from './lib/log.js';
  * Per-turn context for the model (the time, recalled memory, which device is online, this run's own
  * instructions) travels with the user's message instead of in the agent's instructions.
  *
- * Hermes appends Kano's instructions to the system prompt and expects them to stay byte-identical
+ * Hermes appends Kanto's instructions to the system prompt and expects them to stay byte-identical
  * across a session, so that the provider can reuse its cached prefix (the system prompt and every
  * earlier turn). Anything that changes per message there makes the whole conversation uncached on
  * every turn: slower first tokens and full price for the history. Hermes's own channel for per-turn

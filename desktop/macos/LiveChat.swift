@@ -194,7 +194,7 @@ extension Model {
                     case .rows(let chatId, let rows):
                         dispatchChatRows(chatId, rows: rows)
                         if rows.contains(where: { ["email", "approval", "staged_action", "followup"].contains($0.body.card ?? "") }) {
-                            KanoQuickBar.shared.refreshReadyStatus()
+                            KantoQuickBar.shared.refreshReadyStatus()
                         }
                     case .queue(let chatId, let items):
                         queues[chatId] = items
@@ -223,8 +223,8 @@ extension Model {
                     case .pause(let value):
                         if paused != value { paused = value }
                     case .notification(let notification):
-                        KanoNotificationCenter.shared.deliver(notification)
-                        KanoQuickBar.shared.refreshReadyStatus()
+                        KantoNotificationCenter.shared.deliver(notification)
+                        KantoQuickBar.shared.refreshReadyStatus()
                         scheduleBootstrapRefresh()
                     case .changed(let what):
                         switch what {
@@ -249,17 +249,17 @@ extension Model {
                             scheduleBootstrapRefresh()
                         case "goals", "tasks", "routines", "watchers", "experiments", "feed":
                             workTick += 1
-                            if what == "tasks" { KanoQuickBar.shared.refreshReadyStatus() }
+                            if what == "tasks" { KantoQuickBar.shared.refreshReadyStatus() }
                         case "proactive":
-                            KanoQuickBar.shared.refreshReadyStatus()
+                            KantoQuickBar.shared.refreshReadyStatus()
                         case "notifications", "rules":
-                            KanoQuickBar.shared.refreshReadyStatus()
+                            KantoQuickBar.shared.refreshReadyStatus()
                             scheduleBootstrapRefresh()
                         default:
                             break
                         }
                     case .refresh:
-                        KanoQuickBar.shared.refreshReadyStatus()
+                        KantoQuickBar.shared.refreshReadyStatus()
                         scheduleBootstrapRefresh()
                     case .ignored:
                         break

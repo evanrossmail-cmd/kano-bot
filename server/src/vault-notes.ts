@@ -48,16 +48,16 @@ const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024; // 20 MB per attachment
 const SKIP_DIRS = new Set(['.obsidian', '.git', '.trash', 'node_modules', '.DS_Store']);
 
 const STARTER_README = `---
-title: Kano Knowledge Vault
+title: Kanto Knowledge Vault
 type: guide
 tags: [vault, obsidian, second-brain]
-summary: Local Obsidian-compatible Markdown knowledge base shared across Kano Bot.
+summary: Local Obsidian-compatible Markdown knowledge base shared across Kanto Bot.
 epistemic: user_explicit
 ---
 
-# Kano Knowledge Vault
+# Kanto Knowledge Vault
 
-This folder is your Obsidian-compatible Markdown knowledge base. Open it directly in **Obsidian** or edit notes natively inside Kano's **Second Brain → Knowledge** view.
+This folder is your Obsidian-compatible Markdown knowledge base. Open it directly in **Obsidian** or edit notes natively inside Kanto's **Second Brain → Knowledge** view.
 
 ## Suggested Structure
 
@@ -76,7 +76,7 @@ This folder is your Obsidian-compatible Markdown knowledge base. Open it directl
 
 ## Linking Notes
 
-Use standard Obsidian wikilinks like \`[[Projects/My Project]]\` or \`[[Decisions/Memory Engine|ADR-001]]\`. Kano automatically tracks backlinks, related documents, version history, and incremental Hindsight indexing.
+Use standard Obsidian wikilinks like \`[[Projects/My Project]]\` or \`[[Decisions/Memory Engine|ADR-001]]\`. Kanto automatically tracks backlinks, related documents, version history, and incremental Hindsight indexing.
 `;
 
 export interface VaultVersion {
@@ -674,7 +674,7 @@ export function startVaultWatcher(): void {
       try {
         if (removed) await removeVaultFileFromIndex(rel);
         else {
-          // Kano indexes its own edits as it writes them, so a different text here was written in Obsidian or by another program.
+          // Kanto indexes its own edits as it writes them, so a different text here was written in Obsidian or by another program.
           const known = db.prepare('SELECT content_sha256 FROM vault_index WHERE path=?');
           const before = (known.get(rel) as { content_sha256: string } | undefined)?.content_sha256;
           await indexSingleVaultFile(rel, { syncHindsight: true });
@@ -1035,7 +1035,7 @@ export function saveVaultAttachment(filename: string, data: Buffer): VaultAttach
 
 export function resolveVaultAttachmentPath(filename: string): { rel: string; abs: string } | null {
   const clean = normalizeAttachmentName(filename);
-  // Files put there by Obsidian keep names Kano would not give ("Año & plan, v2.png"), so the name as it stands comes first.
+  // Files put there by Obsidian keep names Kanto would not give ("Año & plan, v2.png"), so the name as it stands comes first.
   const own = path.basename(filename.trim().replace(/\\/g, '/'));
   for (const name of new Set([own, own.normalize('NFD'), own.normalize('NFC'), clean])) {
     const abs = path.join(vaultRoot(), 'Attachments', name);

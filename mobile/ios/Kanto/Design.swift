@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 #endif
 
-extension Workspace.Agent: KanoAgentAppearance {}
+extension Workspace.Agent: KantoAgentAppearance {}
 
 extension ColorScheme {
     var canvas: Color { .canvas }

@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 
-const kano = new Kano({ port: 19217, hermesPort: 19218, modelPort: 19219,
+const kano = new Kanto({ port: 19217, hermesPort: 19218, modelPort: 19219,
   env: { NODE_OPTIONS: '--import=' + new URL('../standins/recovery.mjs', import.meta.url).href } });
 let browser;
 try {

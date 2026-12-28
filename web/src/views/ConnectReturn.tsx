@@ -1,4 +1,4 @@
-// Where an app's sign-in window lands when it comes back to Kano Bot
+// Where an app's sign-in window lands when it comes back to Kanto Bot
 // (/?connect=<attempt>). It asks the server how that attempt really ended (the
 // server checks with the connection platform; nothing in the address is
 // trusted) and says so. The main window hears about it on its own.
@@ -52,7 +52,7 @@ export function ConnectReturn({ attemptId }: { attemptId: string }) {
         ) : (
           <><CircleAlert size={30} className="connect-return__icon is-bad" /><h1 className="auth__title">{app} was not connected</h1><p className="auth__text">{r!.detail ?? 'The sign-in did not complete.'} Nothing has been connected.</p></>
         )}
-        {!waiting && <Button variant="primary" className="auth__submit" onClick={back}>{inPopup ? 'Close this window' : 'Back to Kano Bot'}</Button>}
+        {!waiting && <Button variant="primary" className="auth__submit" onClick={back}>{inPopup ? 'Close this window' : 'Back to Kanto Bot'}</Button>}
       </div>
     </div>
   );

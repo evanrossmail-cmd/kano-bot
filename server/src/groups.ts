@@ -25,7 +25,7 @@ const WORD = /[\p{L}\p{N}_]/u;
 
 /**
  * Agents named with @ in the text, by full or first name. The longest name that fits wins, so "@Ada Lovelace" is not
- * also read as "@Ada". An @ inside a word (an email address) or a name that runs on ("@Kanobot") is not a mention.
+ * also read as "@Ada". An @ inside a word (an email address) or a name that runs on ("@Kantobot") is not a mention.
  */
 export function mentioned(text: string, members: Agent[]): Agent[] {
   const lower = text.toLowerCase();

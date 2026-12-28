@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 
-const k = new Kano({port:18878,hermesPort:18678,modelPort:18879});
+const k = new Kanto({port:18878,hermesPort:18678,modelPort:18879});
 let browser;
 try {
   await k.start();
@@ -24,7 +24,7 @@ try {
   await pins.getByText('Team plan').click();
   await p.locator(`.convo-pane [data-chat-id="${group.id}"]`).waitFor();
   await p.locator('.atile__main').first().click();
-  await p.locator('.pill').click();
+  await p.locator('.chat-topbar__id').click();
   await p.getByLabel('Open a tab').click();
   await p.locator('.action-panel').getByRole('button', {name:'Planning'}).click();
   const tab = p.locator(`[data-tab="chat:${specialist.id}"]`);

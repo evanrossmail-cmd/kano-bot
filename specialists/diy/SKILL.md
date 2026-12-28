@@ -2,7 +2,7 @@
 name: kano-diy
 description: "Home repairs and DIY: diagnose, plan, tools, safety, costs."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

@@ -69,7 +69,7 @@ Tailscale. No usability testing with people was done.
 | One owner for sessions, memory and task execution | Verified | See the ownership table in `ARCHITECTURE.md` |
 | Chat, voice, routines, cards, connections and delegation share one path | Verified | Each has an integration check that ends in a Hermes run |
 | Truthful runtime diagnostics | Verified | "runtime: diagnostics report the pinned Hermes and a reachable profile"; Settings → Runtime |
-| Recovery after a restart mid-run | Verified | "recovery: a run in progress when Kano restarts is picked up again, not duplicated" |
+| Recovery after a restart mid-run | Verified | "recovery: a run in progress when Kanto restarts is picked up again, not duplicated" |
 | Existing Hermes found: inspect, back up, offer import | Built | `~/.hermes` here is an empty cancelled install, so the import was not exercised with real content |
 
 ### Agents and chats
@@ -101,7 +101,7 @@ Tailscale. No usability testing with people was done.
 
 | Requirement | Status | Notes |
 |---|---|---|
-| Texting look with original Kano Bot branding | Verified | No upstream artwork is used; see `UPSTREAM.md` |
+| Texting look with original Kanto Bot branding | Verified | No upstream artwork is used; see `UPSTREAM.md` |
 | Sidebar, focused conversation, optional workspace panel | Verified | |
 | Avatar colour sets the bubble accent | Verified | |
 | Avatar activity states and the activity bubble, from real run events | Verified for thinking, tools, writing, messaging, waiting, queued | The computer path runs against the real VM; live speaking still needs xAI |
@@ -163,7 +163,7 @@ width the workspace is a drawer; on an iPhone it fills the screen. Screenshots i
 | Composio connected apps: health, scopes, per-agent access | Blocked (Composio key) | |
 | Composio is platform infrastructure, separate from connected apps | Verified for missing-key state | Settings → Platform holds the developer key; Connected apps explains setup and does not invent a catalogue |
 | X research | Blocked (xAI key) | Hermes's optional `x_search` tool group, per agent |
-| AgentMail | Not built | The key can be stored for Hermes skills. Kano Bot has no AgentMail feature |
+| AgentMail | Not built | The key can be stored for Hermes skills. Kanto Bot has no AgentMail feature |
 | iMessage and other messaging channels | Not built, by your decision | |
 
 ### Tasks, goals, feed, skills

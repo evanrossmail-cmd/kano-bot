@@ -51,7 +51,7 @@ struct WorkspaceHostSettings: View {
         VStack(alignment:.leading,spacing:14) {
             Text("Workspace connection").font(.title2.bold())
             SquareSegments(label:"Workspace",selection:$local,options:[(true,"This Mac"),(false,"Another Mac")])
-            if local { Text("Use the Kano service installed on this Mac.") }
+            if local { Text("Use the Kanto service installed on this Mac.") }
             else { Text("Enter your Mac mini’s private HTTPS address. You’ll sign in to the workspace on that Mac."); TextField("https://mac-mini.example.ts.net",text:$address) }
             HStack(spacing: 8) {
                 Button("Test connection") { testConnection() }.disabled(testing)
@@ -59,7 +59,7 @@ struct WorkspaceHostSettings: View {
                     if local { UserDefaults.standard.removeObject(forKey:WorkspaceHost.key) }
                     else if let url = WorkspaceHost.api(address) { UserDefaults.standard.set(url.deletingLastPathComponent().absoluteString,forKey:WorkspaceHost.key) }
                     else { note = "Enter an HTTPS address without a path or sign-in details."; return }
-                    note = "Saved. Quit and reopen Kano Bot to use this connection."
+                    note = "Saved. Quit and reopen Kanto Bot to use this connection."
                 }
             }
             if !note.isEmpty { Text(note).foregroundStyle(.secondary) }

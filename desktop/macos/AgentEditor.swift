@@ -308,16 +308,16 @@ struct AgentEditor:View {
                         TextEditor(text:$soul).scrollContentBackground(.hidden).padding(8).frame(minHeight:180).background(Color.floating).border(Color.primary.opacity(0.22))
                     }
                 case "Model":
-                    Toggle("Let Kano choose the model for each message", isOn: Binding(get: { autoModel }, set: { on in operate {
+                    Toggle("Let Kanto choose the model for each message", isOn: Binding(get: { autoModel }, set: { on in operate {
                         let _: Receipt = try await model.request("agents/" + agent.id, ["autoModel": on], method: "PATCH")
                         autoModel = on
                         await model.syncWorkspace()
                     } })).toggleStyle(TerminalToggle()).disabled(busy || (autoModel && agent.model.isEmpty))
-                    Text(autoModel ? "Kano picks from your linked providers by what the task needs, what is left of each allowance and what it costs." : agent.name + " always uses the model below.").font(.caption).foregroundStyle(.secondary)
+                    Text(autoModel ? "Kanto picks from your linked providers by what the task needs, what is left of each allowance and what it costs." : agent.name + " always uses the model below.").font(.caption).foregroundStyle(.secondary)
                     if !autoModel || agent.model.isEmpty { modelFields }
                 case "Access":
                     SquareChoices(label:"Execution target",selection:binding("execTarget"),options:[("remote","Remote desktop"),("local","Mac folder"),("host","This Mac (Host)"),("none","None")])
-                    if fields["execTarget"] == "host" { Text("Host grants Hermes terminal, file and desktop access on the Mac running Kano. Linux remains available separately.").font(.caption) }; if let sets = toolsets {
+                    if fields["execTarget"] == "host" { Text("Host grants Hermes terminal, file and desktop access on the Mac running Kanto. Linux remains available separately.").font(.caption) }; if let sets = toolsets {
                         let enabled = sets["enabled"].elements.map(\.display), local = sets["local"].elements.map(\.display)
                         ForEach(sets["base"].elements.map(\.display) + sets["optional"].elements.map(\.display) + local,id:\.self) { group in
                             Toggle(group,isOn:Binding(get:{enabled.contains(group)},set:{ on in operate {
@@ -377,7 +377,7 @@ struct AgentEditor:View {
                 default: break
                 }
             } catch { if !Task.isCancelled { model.report(error) } }
-        }.confirmationDialog("Allow this agent to use the selected Mac access? Host mode includes files, commands and desktop control on the Mac running Kano.",isPresented:$pendingLocal) {
+        }.confirmationDialog("Allow this agent to use the selected Mac access? Host mode includes files, commands and desktop control on the Mac running Kanto.",isPresented:$pendingLocal) {
             Button("Allow local execution") { Task { await save(true) } }
         }
     }

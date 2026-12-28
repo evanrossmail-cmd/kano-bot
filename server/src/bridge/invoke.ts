@@ -17,7 +17,7 @@ export async function permit(ctx: ToolCtx, tool: string, policy: ToolPolicy): Pr
   if (ok.ok) return null;
   if (pauseState().paused || evaluatePolicy(ctx.agent.id, tool, policy.risk, policy.facets ?? {}).action === 'deny') return ok.message;
   const decision = await requestInteractiveApproval(ctx, tool, policy);
-  if (decision === 'once' || decision === 'always' || decision === 'session') return pauseState().paused ? 'Kano Bot is paused by the owner.' : null;
+  if (decision === 'once' || decision === 'always' || decision === 'session') return pauseState().paused ? 'Kanto Bot is paused by the owner.' : null;
   return decision === 'expired'
     ? 'Approval request timed out before the owner responded.'
     : 'The owner denied this action. Do not retry it without asking.';
@@ -26,7 +26,7 @@ export async function permit(ctx: ToolCtx, tool: string, policy: ToolPolicy): Pr
 /** One tool call from start to finish, for callers Hermes does not check beforehand (MCP runtimes, Code Mode scripts). */
 export async function invokeTool(ctx: ToolCtx, name: string, args: unknown): Promise<{ ok: true; out: ToolOutput } | { ok: false; error: string }> {
   const def = getTool(name);
-  if (!def) return { ok: false, error: `Unknown Kano tool: ${name}` };
+  if (!def) return { ok: false, error: `Unknown Kanto tool: ${name}` };
   if (def.available && !def.available(ctx.agent)) return { ok: false, error: `${def.name} is not available to this agent.` };
   const parsed = def.schema.safeParse(args);
   if (!parsed.success) return { ok: false, error: `Invalid arguments for ${def.name}: ${parsed.error.issues.map((i: any) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}` };

@@ -18,7 +18,7 @@ function plan(ctx:ToolCtx) {
 
 defineTool({
   name:'lifeos_review',
-  description:'Use when the owner asks for LifeOS, TELOS, a LifeOS interview or a weekly LifeOS review. Read the current plan and this agent’s active Kano goals. Interview one question at a time.',
+  description:'Use when the owner asks for LifeOS, TELOS, a LifeOS interview or a weekly LifeOS review. Read the current plan and this agent’s active Kanto goals. Interview one question at a time.',
   schema:z.object({}),
   activity:() => ({kind:'working',text:'Reviewing your LifeOS plan'}),
   handler(_,ctx) {
@@ -28,7 +28,7 @@ defineTool({
       plan:doc ? {title:doc.title, document_id:doc.id, content:doc.content, version:doc.version} : null,
       sections,
       goals:listGoals().filter(g => g.agentId === ctx.agent.id && g.status === 'active').map(g => ({id:g.id,title:g.title,next_step:g.nextSteps.find(s => !s.done)?.text})),
-      guidance:doc ? 'Ask what changed since the last review. Compare current and desired state, identify evidence of progress and agree on one next step. Offer suggest_goal_step for a matching Kano goal.' :
+      guidance:doc ? 'Ask what changed since the last review. Compare current and desired state, identify evidence of progress and agree on one next step. Offer suggest_goal_step for a matching Kanto goal.' :
         'Start with one area the owner chooses. Ask where things stand, what a better outcome looks like and how they would recognise it. Skip irrelevant sections. Use only what they share. Offer to save their Markdown plan when ready.',
     }};
   },

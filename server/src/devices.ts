@@ -55,7 +55,7 @@ export function detectPlatform(userAgent: string, explicit?: string): string {
 export function sessionLabel(userAgent: string): string {
   const ua = userAgent.trim();
   if (!ua) return 'Unknown device';
-  if (/CFNetwork|KanoBot/i.test(ua)) return 'Kano app';
+  if (/CFNetwork|Kan(?:t)?oBot/i.test(ua)) return 'Kanto app';
   if (!/^Mozilla\//.test(ua)) return ua.slice(0, 60);
   const on = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
   const browser = /\bEdg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Version\/|Safari/.test(ua) ? 'Safari' : 'Browser';
@@ -527,7 +527,7 @@ export async function writeRemoteFile(
 }
 
 /**
- * Copy a file across ANY two Kano endpoints:
+ * Copy a file across ANY two Kanto endpoints:
  * - "host:/path/to/file" (or "workspace:relative/path")
  * - "remote:<device-id-or-name>:/remote/path"
  * - "vm:/path/in/agents-computer"
@@ -796,7 +796,7 @@ const onlineLine = (clients: ConnectedClient[]) => clients.length
 /** Everything about devices in one block: the whole picture as of this moment. */
 export function devicesPromptSummary(originDevice?: string | null): string {
   const remoteDevices = listRemoteDevices();
-  const lines: string[] = ['<devices>', `Kano host machine: ${os.hostname()} (${os.platform()}/${os.arch()})`];
+  const lines: string[] = ['<devices>', `Kanto host machine: ${os.hostname()} (${os.platform()}/${os.arch()})`];
   if (originDevice) lines.push(`Current message came from: ${originDevice}`);
   lines.push(onlineLine(listConnectedClients()));
   if (remoteDevices.length) {
@@ -817,7 +817,7 @@ export function devicesPromptSummary(originDevice?: string | null): string {
  */
 export function devicesPromptParts(originDevice?: string | null): { stable: string; live: string } {
   const remoteDevices = listRemoteDevices();
-  const stable = ['<devices>', `Kano host machine: ${os.hostname()} (${os.platform()}/${os.arch()})`];
+  const stable = ['<devices>', `Kanto host machine: ${os.hostname()} (${os.platform()}/${os.arch()})`];
   if (remoteDevices.length) {
     stable.push('Paired remote machines (SSH / Tailscale):');
     for (const d of remoteDevices) stable.push(pairedLine(d, false));

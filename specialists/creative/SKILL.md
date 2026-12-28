@@ -2,7 +2,7 @@
 name: kano-creative
 description: "Ideas, images, audio: brainstorm, concept, prompt, refine."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

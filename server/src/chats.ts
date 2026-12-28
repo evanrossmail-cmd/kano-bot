@@ -10,7 +10,7 @@ import type { Chat, ChatKind, LiveState, Row, RowBody, RowKind, SearchHit } from
  * conversation the model sees, and these rows are the timeline the owner sees.
  * Message and tool rows are only ever written from Hermes run events (runs.ts),
  * and carry the run id, so the two cannot drift apart silently. Cards, events
- * and notices are Kano-only presentation.
+ * and notices are Kanto-only presentation.
  */
 
 db.exec(`CREATE TABLE IF NOT EXISTS chat_pins (

@@ -150,7 +150,7 @@ export async function getUpdateStatus(opts: { fetch?: boolean; repoDir?: string 
 function scheduleGracefulRestart() {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
   const timer = setTimeout(() => {
-    log.info('updater', 'restarting Kano Bot server after update');
+    log.info('updater', 'restarting Kanto Bot server after update');
     if (uid != null && process.platform === 'darwin') {
       // If supervised by launchd com.kanobot.server, kickstart -k performs an atomic restart.
       const child = spawn('/bin/launchctl', ['kickstart', '-k', `gui/${uid}/com.kanobot.server`], {
@@ -185,7 +185,7 @@ export async function applyServerUpdate(opts: { repoDir?: string; restart?: bool
   if (updating) throw new Error('An update is already in progress.');
   const cwd = opts.repoDir ?? paths.repo;
   const st = await getUpdateStatus({ fetch: true, repoDir: cwd });
-  if (!st.isGitRepo) throw new Error('This Kano Bot installation is not a git clone. Re-clone from GitHub to enable in-app updates.');
+  if (!st.isGitRepo) throw new Error('This Kanto Bot installation is not a git clone. Re-clone from GitHub to enable in-app updates.');
   if (!st.remoteUrl) throw new Error('No GitHub remote ("origin") is configured on this server yet.');
   if (st.dirty) throw new Error('This server has uncommitted local code edits. Commit or stash them before updating.');
 
@@ -211,7 +211,7 @@ export async function applyServerUpdate(opts: { repoDir?: string; restart?: bool
       if (ci.code !== 0) throw new Error(`npm ci failed: ${(ci.stderr || ci.stdout).trim().slice(-300)}`);
     }
 
-    log.info('updater', `building Kano Bot (${fromCommit ?? '?'} -> ${toCommit ?? '?'})`);
+    log.info('updater', `building Kanto Bot (${fromCommit ?? '?'} -> ${toCommit ?? '?'})`);
     const built = await runCmd(npm, ['run', 'build'], cwd, 300_000);
     if (built.code !== 0) throw new Error(`npm run build failed: ${(built.stderr || built.stdout).trim().slice(-300)}`);
 

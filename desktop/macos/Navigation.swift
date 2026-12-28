@@ -153,7 +153,7 @@ struct TileOptions:ViewModifier {
     func body(content:Content) -> some View {
         content.background(hovering && !selected ? Color.floating.opacity(0.62) : .clear,in:RoundedRectangle(cornerRadius:0))
             .onSecondaryClickPoint { pt, win in
-                KanoDropdownController.shared.show(title: title, anchor: .windowPoint(pt, win), actions: actions())
+                KantoDropdownController.shared.show(title: title, anchor: .windowPoint(pt, win), actions: actions())
             }
             .overlay(alignment:.topTrailing) {
                 Button { open = true } label:{ Image(systemName:"ellipsis").font(.system(size:12,weight:.semibold)).frame(width:22,height:20).contentShape(Rectangle()) }

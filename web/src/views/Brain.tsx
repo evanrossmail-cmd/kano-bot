@@ -1558,7 +1558,7 @@ function ProjectsTab({
           {creating && (
             <form className="brain-composer" onSubmit={createProject}>
               <div className="brain-composer__row">
-                <input className="text-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name (e.g. Kano Second Brain)" required />
+                <input className="text-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name (e.g. Kanto Second Brain)" required />
                 <input className="text-input" value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Short summary (optional)" />
                 <Button type="submit" variant="primary" busy={act.busy}>Create project</Button>
                 <Button type="button" variant="ghost" onClick={() => setCreating(false)}>Cancel</Button>
@@ -2042,7 +2042,7 @@ function BrainSettingsTab() {
                         </Field>
                       </div>
 
-                      <Field label="External Obsidian Vault path (optional)" hint="Leave blank to use Kano's built-in ~/.kanobot/vault. Point at an existing Obsidian folder for two-way live sync.">
+                      <Field label="External Obsidian Vault path (optional)" hint="Leave blank to use Kanto's built-in ~/.kanobot/vault. Point at an existing Obsidian folder for two-way live sync.">
                         <input className="text-input" value={form.vaultPath} onChange={(e) => setForm({ ...form, vaultPath: e.target.value })} placeholder="~/.kanobot/vault (default)" />
                       </Field>
 
@@ -2087,7 +2087,7 @@ function BrainSettingsTab() {
             {settingsTab === 'mcp' && (
               <Section
                 title="Remote MCP access"
-                hint="Connect Claude Code, Cursor, Codex, or remote Hermes clients to Kano's shared Second Brain over Streamable HTTP MCP."
+                hint="Connect Claude Code, Cursor, Codex, or remote Hermes clients to Kanto's shared Second Brain over Streamable HTTP MCP."
                 action={
                   <Button size="sm" variant={mcpComposerOpen ? 'primary' : 'secondary'} icon={<Plus size={13} />} onClick={() => setMcpComposerOpen((o) => !o)}>
                     {mcpComposerOpen ? 'Close' : 'Create token'}

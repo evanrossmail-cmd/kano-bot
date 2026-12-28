@@ -12,11 +12,11 @@ import { log } from './lib/log.js';
  *
  * Three things are kept apart on purpose:
  *
- *   1. The Kano Bot account. There is one owner. It has a stable, random account
+ *   1. The Kanto Bot account. There is one owner. It has a stable, random account
  *      id (`uid`) that never changes and is not a name or an email address.
  *   2. Ways to prove you are that owner: the passphrase (auth.ts), and optionally
  *      "Sign in with Google". Google is used for identity only, through standard
- *      OpenID Connect with the scopes `openid email profile`. It gives Kano Bot
+ *      OpenID Connect with the scopes `openid email profile`. It gives Kanto Bot
  *      no access to mail, calendars or files.
  *   3. Connected apps (connections.ts). Those are separate consents, one app at a
  *      time, held by the connection platform under the account id from (1).
@@ -46,7 +46,7 @@ const issuer = () => (config.testMode && process.env.KANO_TEST_OIDC_ISSUER ? pro
  */
 export function ownerUid(): string {
   const row = db.prepare('SELECT uid FROM owner WHERE id=1').get() as { uid: string | null } | undefined;
-  if (!row) throw new Error('Kano Bot has not been set up yet.');
+  if (!row) throw new Error('Kanto Bot has not been set up yet.');
   if (row.uid) return row.uid;
   const uid = getSetting<string | null>('composio.sessionId', null) ? 'kano-owner' : `usr_${token(12)}`;
   db.prepare('UPDATE owner SET uid=? WHERE id=1').run(uid);
@@ -57,7 +57,7 @@ export function ownerUid(): string {
 
 const originOf = (u: string): string | null => { try { return new URL(u).origin; } catch { return null; } };
 
-/** Addresses Kano Bot may be opened from, and so may be sent back to after a sign-in. */
+/** Addresses Kanto Bot may be opened from, and so may be sent back to after a sign-in. */
 export function allowedOrigins(): string[] {
   const own = [config.publicUrl, `http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`];
   const extra = getSetting<string[]>('signin.origins', []);
@@ -73,7 +73,7 @@ export function removeAllowedOrigin(origin: string) {
   setSetting('signin.origins', getSetting<string[]>('signin.origins', []).filter((o) => o !== origin));
 }
 
-/** The address this request came in on, if it is one Kano Bot knows; otherwise the configured one. Never trusted beyond the allow-list. */
+/** The address this request came in on, if it is one Kanto Bot knows; otherwise the configured one. Never trusted beyond the allow-list. */
 export function requestOrigin(c: Context): string {
   const proto = c.req.header('x-forwarded-proto') ?? new URL(c.req.url).protocol.replace(':', '');
   const host = c.req.header('x-forwarded-host') ?? c.req.header('host') ?? '';

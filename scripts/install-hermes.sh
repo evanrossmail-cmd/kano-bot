@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Install the pinned Hermes Agent release that Kano Bot runs on.
+# Install the pinned Hermes Agent release that Kanto Bot runs on.
 #
-# Kano Bot keeps its own Hermes checkout and its own HERMES_HOME under
+# Kanto Bot keeps its own Hermes checkout and its own HERMES_HOME under
 # $KANO_HOME (default ~/.kanobot) so it never touches an existing ~/.hermes.
 # The upstream installer is run stage by stage so that it does not edit shell
 # rc files, does not publish a global `hermes` command, and does not install a

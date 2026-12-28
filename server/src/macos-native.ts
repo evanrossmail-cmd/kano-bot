@@ -81,7 +81,7 @@ export function isMacosCapabilityEnabled(cap: MacosCapability): boolean {
 
 function assertCapability(cap: MacosCapability) {
   const s = getMacosNativeSettings();
-  if (!s.supported) throw new Error('Native macOS integration is only available when Kano Bot runs on macOS.');
+  if (!s.supported) throw new Error('Native macOS integration is only available when Kanto Bot runs on macOS.');
   if (!s.enabled || !s[cap]) {
     throw new Error(`Native macOS "${cap}" integration is disabled. Enable it in Settings → Computer.`);
   }

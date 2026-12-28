@@ -117,7 +117,7 @@ struct AgentContextView: View {
     @ViewBuilder private var draftForm: some View {
         VStack(alignment: .leading, spacing: 8) {
             SquareSegments(label: "Draft from", selection: $draftSource, options: [(value: "chats", title: "Recent chats"), (value: "folder", title: "A folder")])
-            if draftSource == "folder" { LabelledField(label: "Folder on the Mac running Kano", text: $folder) }
+            if draftSource == "folder" { LabelledField(label: "Folder on the Mac running Kanto", text: $folder) }
             LabelledField(label: "Anything to change or keep (optional)", text: $note)
             Text(draftSource == "folder" ? "\(agent.name) reads the folder’s listing and a few key files (README, AGENTS.md, package files)." : "\(agent.name) reads your recent messages to it.")
                 .font(.caption).foregroundStyle(.secondary)

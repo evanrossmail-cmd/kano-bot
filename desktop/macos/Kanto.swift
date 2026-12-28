@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 typealias ChatStore = Model
 typealias ChatModel = EnvironmentObject<Model>
 
-struct Agent: Decodable, Identifiable, KanoAgentAppearance {
+struct Agent: Decodable, Identifiable, KantoAgentAppearance {
     let id, name, avatarShape, avatarColor, role, execTarget, description, provider, model, effort, voice, voiceLanguage: String
     let profile:String; let voiceSpeed:Double
     let status:String
@@ -55,7 +55,7 @@ final class GoogleSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
         let verifier = SymmetricKey(size: .bits256).withUnsafeBytes { $0.map { String(format:"%02x", $0) }.joined() }
         let challenge = SHA256.hash(data: Data(verifier.utf8)).map { String(format:"%02x", $0) }.joined()
         let result = try await authorize(model.endpoint("auth/google/start?desktop=" + challenge))
-        if let reason = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "error"})?.value { throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:"Google sign-in could not finish (" + reason + ")."]) }
+        if let reason = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "error"})?.value { throw NSError(domain:"Kanto",code:1,userInfo:[NSLocalizedDescriptionKey:"Google sign-in could not finish (" + reason + ")."]) }
         guard result.host == "signin", let code = URLComponents(url:result,resolvingAgainstBaseURL:false)?.queryItems?.first(where: { $0.name == "code" })?.value else { throw URLError(.badServerResponse) }
         let _: Receipt = try await model.request("auth/desktop/exchange",["code":code,"verifier":verifier])
         await model.connect()
@@ -171,11 +171,11 @@ final class Model: ObservableObject {
     var useVoiceProcessing: Bool { !MicDevices.headphonesOut }
     nonisolated static let supportsLocalMacSettings = true
     var localMacSettingsView: AnyView? { AnyView(YourMacSettingsView()) }
-    func openQuickBar() { KanoQuickBar.shared.show() }
-    func notificationAuthorizationLabel() async -> String { await KanoNotificationCenter.shared.authorizationLabel() }
-    func requestNotificationPermission() async -> String { await KanoNotificationCenter.shared.requestPermission() }
-    func setNotificationSoundEnabled(_ enabled: Bool) { KanoNotificationCenter.shared.setSoundEnabled(enabled) }
-    func refreshChatActions() { KanoQuickBar.shared.refreshReadyStatus() }
+    func openQuickBar() { KantoQuickBar.shared.show() }
+    func notificationAuthorizationLabel() async -> String { await KantoNotificationCenter.shared.authorizationLabel() }
+    func requestNotificationPermission() async -> String { await KantoNotificationCenter.shared.requestPermission() }
+    func setNotificationSoundEnabled(_ enabled: Bool) { KantoNotificationCenter.shared.setSoundEnabled(enabled) }
+    func refreshChatActions() { KantoQuickBar.shared.refreshReadyStatus() }
     func downloadChatFile(_ file: FileAttachment) async throws -> Data {
         let (data, response) = try await URLSession.shared.data(from: endpoint("attachments/" + file.id))
         try check(data, response)
@@ -248,8 +248,8 @@ final class Model: ObservableObject {
                 self.workspace = snapshot
                 if self.paused != snapshot.pause.paused { self.paused = snapshot.pause.paused }
                 if self.live != snapshot.live { self.live = snapshot.live }
-                KanoNotificationCenter.shared.updateDockBadge(from: snapshot)
-                KanoQuickBar.shared.refreshReadyStatus()
+                KantoNotificationCenter.shared.updateDockBadge(from: snapshot)
+                KantoQuickBar.shared.refreshReadyStatus()
             } catch {}
         }
     }
@@ -257,11 +257,11 @@ final class Model: ObservableObject {
         if let urlErr = err as? URLError {
             switch urlErr.code {
             case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet:
-                return "Couldn’t reach Kano Bot. Check that the server is running."
+                return "Couldn’t reach Kanto Bot. Check that the server is running."
             case .timedOut:
                 return "The request timed out. Please try again."
             case .badServerResponse:
-                return "Kano Bot returned an unexpected response."
+                return "Kanto Bot returned an unexpected response."
             default: break
             }
         }
@@ -269,7 +269,7 @@ final class Model: ObservableObject {
             return "That file is too large to upload."
         }
         if err is DecodingError {
-            return "Received an unexpected response from Kano Bot."
+            return "Received an unexpected response from Kanto Bot."
         }
         return err.localizedDescription
     }
@@ -302,11 +302,11 @@ final class Model: ObservableObject {
         // A wrong passphrase also answers 401, but there is no session to expire.
         if status == 401, response.url?.path.hasSuffix("/auth/login") != true {
             workspace = nil; login = true; live = []; voiceActivity = [:]
-            KanoNotificationCenter.shared.updateDockBadge(from: nil)
-            KanoQuickBar.shared.resetReadyStatus()
+            KantoNotificationCenter.shared.updateDockBadge(from: nil)
+            KantoQuickBar.shared.resetReadyStatus()
             throw AuthExpiredError()
         }
-        throw NSError(domain: "Kano", code: status, userInfo: [NSLocalizedDescriptionKey:
+        throw NSError(domain: "Kanto", code: status, userInfo: [NSLocalizedDescriptionKey:
             (try? Self.jsonDecoder.decode(Failure.self, from: data))?.error ?? "Request failed (\(status))"])
     }
     func connect() async {
@@ -321,13 +321,13 @@ final class Model: ObservableObject {
                 paused = snapshot.pause.paused
                 live = snapshot.live
                 error = ""
-                KanoNotificationCenter.shared.updateDockBadge(from: snapshot)
-                KanoNotificationCenter.shared.syncPreferences()
-                KanoQuickBar.shared.refreshReadyStatus()
+                KantoNotificationCenter.shared.updateDockBadge(from: snapshot)
+                KantoNotificationCenter.shared.syncPreferences()
+                KantoQuickBar.shared.refreshReadyStatus()
             } else {
                 workspace = nil; drafts = [:]; draftFiles = [:]; live = []; voiceActivity = [:]; paused = false
-                KanoNotificationCenter.shared.updateDockBadge(from: nil)
-                KanoQuickBar.shared.resetReadyStatus()
+                KantoNotificationCenter.shared.updateDockBadge(from: nil)
+                KantoQuickBar.shared.resetReadyStatus()
             }
         } catch { report(error) }
     }
@@ -355,8 +355,8 @@ final class Model: ObservableObject {
             }
             if changed {
                 workspace = ws
-                KanoNotificationCenter.shared.updateDockBadge(from: ws)
-                KanoQuickBar.shared.refreshReadyStatus()
+                KantoNotificationCenter.shared.updateDockBadge(from: ws)
+                KantoQuickBar.shared.refreshReadyStatus()
             }
         }
         Task { [weak self] in
@@ -1145,7 +1145,7 @@ struct Root: View {
     @State private var name = ""
     @State private var signing = false
     @State private var recovering = false
-    @State private var agentName = "Kano"
+    @State private var agentName = "Kanto"
     @State private var confirmation = ""
     let sections = ["Feed","Goals","Routines","Experiments","Brain"]
     @State private var search = ""
@@ -1258,7 +1258,7 @@ struct Root: View {
                                 TextField("Search conversations",text:$search).textFieldStyle(.plain).focused($searching)
                                     .padding(8).background(Color.floating).border(Color.primary.opacity(0.22)).onAppear { searching = true }
                             } else {
-                                let status = model.globalKanoStatus()
+                                let status = model.globalKantoStatus()
                                 Button {
                                     if status.needsApproval, let aid = status.agentId,
                                        let targetAgent = space.agents.first(where: { $0.id == aid }) {
@@ -1278,7 +1278,7 @@ struct Root: View {
                                         sidebarOpen = false
                                     }
                                 } label: {
-                                    KanoPixelMark(state: status.state, size: 52)
+                                    KantoPixelMark(state: status.state, size: 52)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -1449,8 +1449,8 @@ struct Root: View {
                 ZStack {
                     Color.canvas
                     VStack(alignment: .leading, spacing: 16) {
-                        HStack { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width:40,height:40); Text("Kano Bot").font(.headline) }
-                        Text(model.setup ? "Set up Kano Bot" : "Welcome back").font(.largeTitle.bold())
+                        HStack { Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width:40,height:40); Text("Kanto Bot").font(.headline) }
+                        Text(model.setup ? "Set up Kanto Bot" : "Welcome back").font(.largeTitle.bold())
                         if model.setup {
                             TextField("Your name", text: $name)
                             TextField("Name for your main agent", text: $agentName)
@@ -1486,15 +1486,15 @@ struct Root: View {
                     PassphraseRecovery { action, fields in
                         do { let _: Receipt = try await model.request("auth/recovery/" + action, fields) }
                         catch is AuthExpiredError {
-                            throw NSError(domain: "Kano", code: 401, userInfo: [NSLocalizedDescriptionKey: "Update Kano on the workspace Mac to use email recovery."])
+                            throw NSError(domain: "Kanto", code: 401, userInfo: [NSLocalizedDescriptionKey: "Update Kanto on the workspace Mac to use email recovery."])
                         }
                     }
                 }
-            } else { ProgressView("Opening Kano Bot…") }
+            } else { ProgressView("Opening Kanto Bot…") }
         }.font(.system(size:15,weight:.light)).onChange(of:model.workspace?.ui.string("theme"),initial:true) { _,value in if let value, ["system","light","dark"].contains(value) { appearance = value.capitalized } }.onChange(of:model.destination) { _,dest in if let dest { settingsSheet = nil; if let chat = model.workspace?.chats.values.joined().first(where:{$0.id == dest}) { show(chat) } else { selection = dest }; model.destination = nil } }.onChange(of:model.workspace == nil) { _,isNil in if isNil { settingsSheet = nil; group = false; creating = false; attentionAgent = nil; editingAgent = nil; pendingAgentEdit = nil } }.frame(minWidth:410,minHeight:480).environmentObject(model).task { await model.connect() }.task(id:model.workspace != nil) { if model.workspace != nil { await model.followRoster() } }
         .onChange(of:selection) { _,value in if let value { lastSelection = value } }
         .onChange(of: appearance == "Dark" ? true : appearance == "Light" ? false : (systemColorScheme == .dark), initial: true) { _, dark in
-            KanoDockIcon.apply(dark: dark)
+            KantoDockIcon.apply(dark: dark)
         }
         .onChange(of:model.settingsSection) { _,section in if let section { settingsSheet = SettingsSheetTarget(section:section); model.settingsSection = nil } }.onChange(of:model.workspace?.onboarding,initial:true) { _,pending in if pending != nil { settingsSheet = nil }; guide = pending != nil }.sheet(isPresented:$guide) { WelcomeGuide { guide = false }.environmentObject(model) }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -1518,15 +1518,15 @@ struct Root: View {
                 }
             }
         }
-        .overlay { KanoDropdownHost() }
+        .overlay { KantoDropdownHost() }
         .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
         .tint(Color.controlFocus)
         .fontDesign(.monospaced).buttonStyle(RoomControlStyle()).textFieldStyle(DetailField()).toggleStyle(TerminalToggle())
         .onAppear {
             BlockCaret.shared.start()
             #if !NATIVE_TEST
-            KanoNotificationCenter.shared.configure(model: model)
-            KanoQuickBar.shared.configure(model: model)
+            KantoNotificationCenter.shared.configure(model: model)
+            KantoQuickBar.shared.configure(model: model)
             YourMac.shared.configure(model: model)
             #endif
         }
@@ -1539,7 +1539,7 @@ struct Root: View {
             // Any web page can open these links, so the text waits in the Quick Bar for the owner to send it.
             case "quickbar", "ask":
                 #if !NATIVE_TEST
-                KanoQuickBar.shared.show(prefill: textParam)
+                KantoQuickBar.shared.show(prefill: textParam)
                 #endif
             case "chat":
                 let chatId = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -1553,14 +1553,14 @@ struct Root: View {
     }
 }
 #if !NATIVE_TEST
-@main struct KanoDesktop: App {
+@main struct KantoDesktop: App {
     init() {
         guard UserDefaults.standard.string(forKey:WorkspaceHost.key) == nil else { return }; let service = Process()
         service.executableURL = URL(fileURLWithPath: "/bin/launchctl")
         service.arguments = ["kickstart", "gui/\(getuid())/com.kanobot.server"]
         try? service.run()
     }
-    var body: some Scene { Window("Kano Bot", id: "main") { Root() }.defaultSize(width: 1120, height: 760); Settings { WorkspaceHostSettings().tint(Color.controlFocus).fontDesign(.monospaced).buttonStyle(RoomControlStyle()).textFieldStyle(DetailField()).toggleStyle(TerminalToggle()) } }
+    var body: some Scene { Window("Kanto Bot", id: "main") { Root() }.defaultSize(width: 1120, height: 760); Settings { WorkspaceHostSettings().tint(Color.controlFocus).fontDesign(.monospaced).buttonStyle(RoomControlStyle()).textFieldStyle(DetailField()).toggleStyle(TerminalToggle()) } }
 }
 
 #endif

@@ -4,17 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { testScreen } from './screen.mjs';
 import { chromium } from 'playwright';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 
 const directory = mkdtempSync(join(tmpdir(),'kano-native-test-'));
-const contents = join(directory,'Kano Native Test.app','Contents');
+const contents = join(directory,'Kanto Native Test.app','Contents');
 mkdirSync(join(contents,'MacOS'),{recursive:true});
 mkdirSync(join(contents,'Resources'),{recursive:true});
 cpSync('desktop/macos/Info.plist',join(contents,'Info.plist'));
 cpSync('assets/Brands',join(contents,'Resources','Brands'),{recursive:true});
 execFileSync('/usr/libexec/PlistBuddy',['-c','Set :CFBundleIdentifier com.kanobot.native-tests',join(contents,'Info.plist')]);
-const binary = join(contents,'MacOS','KanoBot');
-const k = new Kano({port:18864,hermesPort:18664,modelPort:18865});
+const binary = join(contents,'MacOS','KantoBot');
+const k = new Kanto({port:18864,hermesPort:18664,modelPort:18865});
 const screen = testScreen();
 try {
   execFileSync('node_modules/.bin/tsx',['--tsconfig','web/tsconfig.json','desktop/macos/artwork.tsx',join(contents,'Resources','Characters')]);

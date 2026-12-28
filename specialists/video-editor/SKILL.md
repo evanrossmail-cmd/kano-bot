@@ -2,7 +2,7 @@
 name: kano-video-editor
 description: "Edit video: cut, captions, sound, colour, export, Resolve."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

@@ -1,4 +1,4 @@
-// Unit tests for Kano Bot's Second Brain: managed Markdown vault, unified memory graph,
+// Unit tests for Kanto Bot's Second Brain: managed Markdown vault, unified memory graph,
 // FTS5 + 1-hop recall/reflect, and built-in Streamable HTTP MCP server.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -67,7 +67,7 @@ test('brain: typed entities, fact retain with credential guard, unified graph, F
     owner,
   );
   const macStudio = brain.upsertEntity(
-    { kind: 'device', name: 'Mac Studio', summary: 'Primary local host running Kano Bot and Ollama.', tags: ['hardware', 'homelab'] },
+    { kind: 'device', name: 'Mac Studio', summary: 'Primary local host running Kanto Bot and Ollama.', tags: ['hardware', 'homelab'] },
     owner,
   );
 
@@ -193,7 +193,7 @@ test('mcp: Streamable HTTP auth, scope enforcement, tool calls, and resources', 
     method: 'tools/call',
     params: {
       name: 'brain_retain',
-      arguments: { text: 'Remote agents connect to Kano Bot via Streamable HTTP MCP.', entities: ['Mac Studio'] },
+      arguments: { text: 'Remote agents connect to Kanto Bot via Streamable HTTP MCP.', entities: ['Mac Studio'] },
     },
   }, rw.secret);
   const retainJson = await retainRes.json();

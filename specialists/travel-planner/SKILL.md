@@ -2,7 +2,7 @@
 name: kano-travel-planner
 description: "Trips: itineraries, flights, stays, budgets, visas."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

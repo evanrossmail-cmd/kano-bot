@@ -11,7 +11,7 @@ import { defineTool } from './registry.js';
 
 defineTool({
   name: 'list_watchers',
-  description: 'List active Web and Local Folder Watchers configured in Kano, along with recent change events.',
+  description: 'List active Web and Local Folder Watchers configured in Kanto, along with recent change events.',
   schema: z.object({
     include_events: z.boolean().optional(),
   }),

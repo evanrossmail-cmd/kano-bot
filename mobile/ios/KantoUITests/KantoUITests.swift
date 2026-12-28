@@ -1,7 +1,7 @@
 import XCTest
 
 @MainActor
-final class KanoUITests: XCTestCase {
+final class KantoUITests: XCTestCase {
     private func capture(_ title: String) {
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = title
@@ -79,7 +79,7 @@ final class KanoUITests: XCTestCase {
         XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
 
         composer.tap()
-        composer.typeText("Draft for Kano")
+        composer.typeText("Draft for Kanto")
         XCTAssertFalse(latest.exists, "Opening the keyboard must keep the latest reply in view.")
         let keyboard = app.keyboards.firstMatch
         if keyboard.exists { XCTAssertLessThanOrEqual(composer.frame.maxY, keyboard.frame.minY) }
@@ -94,8 +94,8 @@ final class KanoUITests: XCTestCase {
         let row = regular.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         row.press(forDuration: 0.08, thenDragTo: row.withOffset(CGVector(dx: -215, dy: 0)))
         XCTAssertTrue(drawer.waitForNonExistence(timeout: 5), "A left swipe should close the drawer.")
-        XCTAssertEqual(composer.value as? String, "Draft for Kano", "Closing the drawer must not select the row under the swipe.")
-        XCTAssertTrue(app.buttons["Open Kano workspace"].exists)
+        XCTAssertEqual(composer.value as? String, "Draft for Kanto", "Closing the drawer must not select the row under the swipe.")
+        XCTAssertTrue(app.buttons["Open Kanto workspace"].exists)
         openSidebar()
         XCTAssertTrue(app.buttons["Goals"].exists)
         let pinned = app.buttons["SCOUT"].firstMatch

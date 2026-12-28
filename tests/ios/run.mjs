@@ -6,22 +6,22 @@ import { serveHTTPS } from './https.mjs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 
-const kano = new Kano({ port: 19187, hermesPort: 19188, modelPort: 19189 });
+const kano = new Kanto({ port: 19187, hermesPort: 19188, modelPort: 19189 });
 const file = name => join(kano.home, name);
 let proxy;
 try {
   // Compile exactly the SwiftUI files linked by the phone target, including the shared Mac views.
   const target = process.arch === 'arm64' ? 'arm64-apple-macos14' : 'x86_64-apple-macos14';
-  const project = 'mobile/ios/Kano.xcodeproj/project.pbxproj';
+  const project = 'mobile/ios/Kanto.xcodeproj/project.pbxproj';
   const { objects } = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', project]));
-  const app = Object.values(objects).find(item => item.isa === 'PBXNativeTarget' && item.name === 'Kano');
+  const app = Object.values(objects).find(item => item.isa === 'PBXNativeTarget' && item.name === 'Kanto');
   const phase = app.buildPhases.map(key => objects[key]).find(item => item.isa === 'PBXSourcesBuildPhase');
   const sources = phase.files.map(key => join('mobile/ios', objects[objects[key].fileRef].path));
   execFileSync('swiftc', ['-parse-as-library', '-target', target, '-typecheck', ...sources], { stdio: 'inherit' });
   console.log('Type-checked the phone target’s SwiftUI sources using the macOS SDK.');
-  const swift = sources.filter(path => !path.endsWith('/KanoApp.swift'));
+  const swift = sources.filter(path => !path.endsWith('/KantoApp.swift'));
   execFileSync('swiftc', ['-parse-as-library', '-target', target,
     ...swift, 'tests/ios/Smoke.swift', '-o', file('smoke')], { stdio: 'inherit' });
   await kano.start();
@@ -42,7 +42,7 @@ try {
   } finally { db.close(); }
   await kano.post('/rules', { agentId: workspace.agents[0].id, tool: 'save_document', effect: 'ask' });
   proxy = await serveHTTPS(kano, history);
-  writeFileSync(file('sample.txt'), 'Attached from Kano on iPhone.');
+  writeFileSync(file('sample.txt'), 'Attached from Kanto on iPhone.');
   await new Promise((resolve, reject) => {
     const child = spawn(file('smoke'), [String(proxy.address().port), file('cert.der'), file('sample.txt')],
       { stdio: 'inherit', timeout: 180_000 });

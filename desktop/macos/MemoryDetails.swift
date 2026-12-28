@@ -35,7 +35,7 @@ struct HonchoDetails:View {
             if let settings {
                 DisclosureGroup("Long-term memory with Honcho") {
                     VStack(alignment:.leading) {
-                        Text("When enabled, Kano sends memory and conversations to the configured Honcho workspace.").font(.caption)
+                        Text("When enabled, Kanto sends memory and conversations to the configured Honcho workspace.").font(.caption)
                         Toggle("Use Honcho",isOn:Binding(get:{settings["enabled"].display == "true"},set:{ enabled in
                             perform { let _:Receipt = try await model.request("memory/honcho",["enabled":enabled],method:"PUT") }
                         }))

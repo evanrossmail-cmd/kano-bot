@@ -201,7 +201,7 @@ struct Smoke {
               try await client.download(attachment) == Data(contentsOf: file) else {
             throw Failure(reason: "Attachment round trip failed " + store.message)
         }
-        let icon = URL(fileURLWithPath: "mobile/ios/Kano/Assets.xcassets/AppIcon.appiconset/Kano.png")
+        let icon = URL(fileURLWithPath: "mobile/ios/Kanto/Assets.xcassets/AppIcon.appiconset/Kanto.png")
         await store.attachPhoto(to: id) { try Data(contentsOf: icon) }
         guard let photo = store.drafts[id]?.attachments.last, photo.mime == "image/jpeg",
               try await client.download(photo).starts(with: [0xff, 0xd8]) else { throw Failure(reason: "Photo conversion failed") }

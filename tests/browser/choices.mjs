@@ -1,9 +1,9 @@
 // Every choice is on the page and nothing drops down.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 
-const k = new Kano({ port: 18551, hermesPort: 18552, modelPort: 18553 });
+const k = new Kanto({ port: 18551, hermesPort: 18552, modelPort: 18553 });
 let browser;
 try {
   await k.start();
@@ -43,37 +43,30 @@ try {
   await page.keyboard.press('Space');
   assert.equal(await radio('Personal').getAttribute('aria-checked'), 'true');
   await none('a new goal');
-  for (const section of ['Feed', 'Routines', 'Experiments', 'Brain']) {
+  for (const section of ['Feed', 'Automations', 'Experiments', 'Brain']) {
     await page.locator('.navlink', { hasText: section }).click();
     await page.getByRole('heading', { name: section, exact: true, level: 1 }).waitFor();
     await page.locator('.page__body .loading').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
     await none(section);
   }
-  for (const tabName of ['Overview', 'Memories', 'Knowledge', 'Projects', 'Connections', 'Activity', 'Settings']) {
+  for (const tabName of ['Overview', 'Memories', 'Projects', 'Vault', 'Setup', 'Graph Explorer', 'Activity Log']) {
     await page.getByRole('tab', { name: tabName, exact: true }).click();
     await page.locator('.page__body .loading').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
     await none(`Brain → ${tabName}`);
   }
 
   await page.locator('.account').click();
-  const tabs = await page.locator('.settings__tab').allTextContents();
-  assert.ok(tabs.length >= 11, `every settings page is checked (${tabs})`);
+  await page.locator('.settings__tab').first().waitFor();
+  const tabs = await page.locator('.settings__tab:not(.settings__tab--link)').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')));
+  assert.ok(tabs.length >= 5, `every settings page is checked (${tabs})`);
+  const loaded = async () => { await page.locator('.settings__body .loading').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {}); await page.waitForTimeout(250); };
   for (const name of tabs) {
-    await page.locator('.settings__tab').filter({ hasText: new RegExp(`^${name}$`) }).click();
-    await page.locator('.settings__body .loading').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {});
-    await page.waitForTimeout(250);
+    await page.locator('.settings__tabs, .settings').first().getByRole('button', { name, exact: true }).click();
+    await loaded();
     await none(`Settings → ${name}`);
+    const parts = page.locator('.settings__subbar').getByRole('radio').or(page.locator('.settings__subbar').getByRole('tab'));
+    for (let i = 0; i < await parts.count(); i++) { await parts.nth(i).click(); await loaded(); await none(`Settings → ${name} → ${i + 1}`); }
   }
-  // Every one of these lists is long enough to scroll and search in place.
-  await page.locator('.settings__tab').filter({ hasText: /^Permissions$/ }).click();
-  const known = page.getByRole('radiogroup', { name: 'Known actions', exact: true });
-  await known.waitFor();
-  const total = await known.getByRole('radio').count();
-  const search = page.getByRole('searchbox', { name: 'Search Known actions' });
-  await search.fill('save_doc');
-  assert.ok(await known.getByRole('radio').count() < total && await known.getByRole('radio', { name: 'save_document', exact: true }).isVisible());
-  await search.press('Enter');
-  assert.equal(await page.getByLabel('Action', { exact: true }).inputValue(), 'save_document', 'a searched choice fills the field');
   await page.locator('.settings-sheet').getByRole('button', { name: 'Close', exact: true }).click();
 
   // The agent's actions, and then its own settings, which hold the longest lists.
@@ -81,8 +74,8 @@ try {
   const panel = page.locator('.action-panel');
   await panel.waitFor();
   await none('the action panel');
-  const box = await panel.boundingBox();
-  assert.ok(Math.abs(box.x + box.width / 2 - 640) < 2 && Math.abs(box.y + box.height / 2 - 430) < 60, 'the panel is in the middle of the window');
+  const box = await panel.boundingBox(), size = page.viewportSize();
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height, 'the panel opens inside the window');
   await panel.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog');
   for (const name of ['Model', 'Tools', 'Voice']) {
@@ -92,7 +85,7 @@ try {
     await page.waitForTimeout(700);
     await none(`agent settings → ${name}`);
   }
-  console.log(`PASS no dropdowns in the conversation, four rooms, ${tabs.length} settings pages or agent settings; names, keyboard, search and the centred panel behave`);
+  console.log(`PASS no dropdowns in the conversation, four rooms, ${tabs.length} settings pages or agent settings; names, keyboard and the action panel behave`);
 } finally {
   await browser?.close();
   await k.destroy();

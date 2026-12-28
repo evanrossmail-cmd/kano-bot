@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Presentation formats, end to end: a real Kano server, the real pinned Hermes gateway, the scripted
+// Presentation formats, end to end: a real Kanto server, the real pinned Hermes gateway, the scripted
 // model and the speech stand-in. Rich cards, an agent's emoji reaction, a question card answered by
 // the owner, and a spoken voice memo.
 //
 //   node tests/integration/presentation.mjs
 import fs from 'node:fs';
-import { Kano, hermesAvailable, sleep } from './harness.mjs';
+import { Kanto, hermesAvailable, sleep } from './harness.mjs';
 
 if (!hermesAvailable()) { console.error('BLOCKED: Hermes is not installed.'); process.exit(2); }
-const k = new Kano({ port: 18957, hermesPort: 18958, modelPort: 18959, standins: true, standinPort: 18960 });
+const k = new Kanto({ port: 18957, hermesPort: 18958, modelPort: 18959, standins: true, standinPort: 18960 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { void k.destroy().finally(() => process.exit(130)); });
 const results = [];
 async function check(name, fn) {

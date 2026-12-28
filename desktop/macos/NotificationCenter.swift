@@ -22,8 +22,8 @@ struct NotificationEventDTO: Decodable {
 }
 
 @MainActor
-final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
-    static let shared = KanoNotificationCenter()
+final class KantoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = KantoNotificationCenter()
 
     private weak var model: Model?
     private var configured = false
@@ -140,7 +140,7 @@ final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
     func deliver(_ payload: LiveNotificationPayload) {
         let title = (payload.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
             ? payload.title!
-            : "Kano Bot"
+            : "Kanto Bot"
         let body = payload.text
 
         if isBundledApp {
@@ -179,11 +179,11 @@ final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// These buttons are pressed without opening Kano, so a failure has to say so outside it too.
+    /// These buttons are pressed without opening Kanto, so a failure has to say so outside it too.
     private func deliverFailure(_ title: String, _ error: Error) {
         let content = UNMutableNotificationContent()
         content.title = title
-        content.body = (error is AuthExpiredError ? "Sign in to Kano Bot and try again." : model?.friendlyError(error)) ?? error.localizedDescription
+        content.body = (error is AuthExpiredError ? "Sign in to Kanto Bot and try again." : model?.friendlyError(error)) ?? error.localizedDescription
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "kano-failure-" + UUID().uuidString, content: content, trigger: nil))
     }
 
@@ -242,7 +242,7 @@ final class KanoNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
                 for (k, v) in extra { body[k] = v }
                 do { let _: Receipt = try await model.request("proactive/notification-action", body) }
                 catch { if let failure { self.deliverFailure(failure, error) } }
-                KanoQuickBar.shared.refreshReadyStatus()
+                KantoQuickBar.shared.refreshReadyStatus()
             }
             @MainActor
             func answer(_ approvalId: String, _ choice: String, failure: String) async {

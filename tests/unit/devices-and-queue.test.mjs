@@ -193,7 +193,7 @@ test('connected client presence, targeted handoff, and devicesPromptSummary', ()
     id: 'mac-client-1',
     name: 'Evan MacBook App',
     platform: 'macos-app',
-    userAgent: 'KanoDesktop/1.0',
+    userAgent: 'KantoDesktop/1.0',
   });
   const dev = devices.createRemoteDevice({
     name: 'GPU Box',

@@ -17,7 +17,7 @@ import { handbookSkill, presetById, presetForRole, presetsByIds, type AgentPrese
  * With several, one more section tells the agent to follow only the one a request needs.
  *
  * Both belong to the agent once they are there: the owner can edit them, and an agent may improve its own
- * skills. So Kano remembers exactly what it wrote and only updates or removes what is still unchanged.
+ * skills. So Kanto remembers exactly what it wrote and only updates or removes what is still unchanged.
  */
 interface Installed { id: string; section: string; handbook: string | null }
 
@@ -79,7 +79,7 @@ function removeHandbook(profile: string, was: Installed) {
   if (fs.existsSync(dir) && folderHash(dir) === was.handbook) fs.rmSync(dir, { recursive: true, force: true });
 }
 
-/** Returns the hash of the version Kano last wrote, whether or not the folder still matches it. */
+/** Returns the hash of the version Kanto last wrote, whether or not the folder still matches it. */
 function syncHandbook(profile: string, preset: AgentPreset, known: string | null, restore: boolean): string | null {
   if (!preset.handbook) return null;
   if (!fs.existsSync(path.join(sourceDir(preset), 'SKILL.md'))) {
@@ -91,7 +91,7 @@ function syncHandbook(profile: string, preset: AgentPreset, known: string | null
   if (!fs.existsSync(dest)) {
     if (known && !restore) return known; // the owner removed it, or the curator archived it
   } else if (folderHash(dest) !== known) {
-    return known ?? latest; // changed since Kano wrote it: theirs now
+    return known ?? latest; // changed since Kanto wrote it: theirs now
   } else if (known === latest) return latest;
   copyHandbook(sourceDir(preset), dest);
   return latest;
@@ -102,7 +102,7 @@ const removeSection = (soul: string, section: string): string =>
 
 function syncSection(soul: string, section: string, was: Installed | undefined, restore: boolean): string {
   if (was?.section && soul.includes(was.section)) return section ? soul.replace(was.section, () => section) : removeSection(soul, was.section);
-  // Installed before, and not as Kano left it: the owner edited or deleted it.
+  // Installed before, and not as Kanto left it: the owner edited or deleted it.
   if (!section || (was && !restore) || soul.split('\n').includes(section.split('\n')[0])) return soul;
   return `${soul.trimEnd()}\n\n${section}\n`;
 }

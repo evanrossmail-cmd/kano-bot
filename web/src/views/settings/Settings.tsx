@@ -58,13 +58,13 @@ const PILLARS: Pillar[] = [
     icon: Sparkles,
     label: 'Models & AI',
     compactLabel: 'Models',
-    blurb: 'Link AI providers, let Kano choose between them, and platform keys',
+    blurb: 'Link AI providers, let Kanto choose between them, and platform keys',
     tabs: [
       {
         id: 'models',
         icon: Cpu,
         label: 'Model Providers & Auto',
-        blurb: 'Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter, and let Kano choose between them',
+        blurb: 'Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter, and let Kanto choose between them',
         keywords: 'auto automatic choose orchestrator models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in',
       },
       {

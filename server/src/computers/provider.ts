@@ -1,7 +1,7 @@
 import type { Agent } from '../types.js';
 
 /**
- * A computer backend. Kano Bot's screen leasing, input ownership, queueing,
+ * A computer backend. Kanto Bot's screen leasing, input ownership, queueing,
  * take-over and the VNC relay (computer.ts, vnc.ts) are the same for every
  * backend; a provider only knows how to run one machine and act on one of its
  * desktops.

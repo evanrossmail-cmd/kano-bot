@@ -24,9 +24,9 @@ import type {
 import { hasVaultChangedOnDisk, listVaultNotes, listVaultNotesWithContent, markVaultIndexed, vaultRoot } from './vault-notes.js';
 
 /**
- * Unified Second Brain engine built into Kano Bot.
+ * Unified Second Brain engine built into Kanto Bot.
  *
- * Combines Kano's explicit fact ledger, typed entities (people, places, topics,
+ * Combines Kanto's explicit fact ledger, typed entities (people, places, topics,
  * devices, preferences, standing mental models), projects, goals, decisions,
  * documents, and the local Markdown vault (~/.kanobot/vault) into one graph
  * with SQLite FTS5 BM25 + 1-hop graph-expanded recall and reflection.

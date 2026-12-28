@@ -11,8 +11,8 @@ import type { Agent, Budget, OrchestratorUsageBucket, OrchestratorUsageSummary, 
  *
  *   provider-reported  token counts returned by the model provider and recorded by Hermes;
  *                      a cost only when the provider itself reported one
- *   estimated          a cost Hermes (model pricing tables) or Kano (a rate you entered) worked out
- *   measured           durations Kano timed itself (voice calls, computer runtime)
+ *   estimated          a cost Hermes (model pricing tables) or Kanto (a rate you entered) worked out
+ *   measured           durations Kanto timed itself (voice calls, computer runtime)
  *   unavailable        no trustworthy number exists; shown as such, never as zero
  *
  * All money is stored in US dollars, the currency providers price in. It is
@@ -378,7 +378,7 @@ export function usageReport(days: number, agentNames: Map<string, string>): Usag
   if (totals.unpricedRuns) notes.push(`${totals.unpricedRuns} run${totals.unpricedRuns === 1 ? '' : 's'} had no price available (local, test or unpriced models). Their tokens are counted; their cost is not included in the total.`);
   if (getSetting<number | null>('usage.voiceUsdPerMinute', null) == null && totals.voiceSeconds) notes.push('Voice time is measured, but no per-minute rate is set, so voice cost is not included.');
   if (getSetting<number | null>('usage.computerUsdPerHour', null) == null && totals.computerSeconds) notes.push('Computer runtime is measured, but no hourly rate is set, so computer cost is not included.');
-  notes.push('Totals are what Kano Bot recorded or estimated. They are not a bill: check each provider\'s own billing page for what you are charged.');
+  notes.push('Totals are what Kanto Bot recorded or estimated. They are not a bill: check each provider\'s own billing page for what you are charged.');
   if (config.currency === 'GBP' && !showGbp) notes.push('Shown in US dollars, the currency providers price in. Enter a conversion rate to see pounds.');
   const sort = (m: Map<string, UsageBreakdown>) => [...m.values()].sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0) || b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens));
   return {

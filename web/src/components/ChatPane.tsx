@@ -576,7 +576,7 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
         ) : (imageMedia ?? audioMedia)}
         <div className="msg__side">
           <span className="msg__time">{clock(row.createdAt)}</span>
-          {body.model && <button type="button" className="msg__model" title={`${body.model.auto ? 'Chosen by Kano' : 'Fixed model'}${body.model.why ? `: ${body.model.why}` : ''}. Click to choose another for this chat.`} onClick={() => useStore.getState().openModal({ kind: 'chat-options', chatId, agentId: agent.id })}>
+          {body.model && <button type="button" className="msg__model" title={`${body.model.auto ? 'Chosen by Kanto' : 'Fixed model'}${body.model.why ? `: ${body.model.why}` : ''}. Click to choose another for this chat.`} onClick={() => useStore.getState().openModal({ kind: 'chat-options', chatId, agentId: agent.id })}>
             <ServiceMark id={body.model.provider} kind="provider" size={13} />{body.model.model.split('/').pop()}
           </button>}
           {!body.streaming ? (
@@ -1064,7 +1064,7 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
             <button
               type="button"
               onClick={() => useStore.getState().setView('settings', 'browser')}
-              title="Sign in once to websites in Kano's persistent browser"
+              title="Sign in once to websites in Kanto's persistent browser"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px', border: '1px solid var(--border)', background: 'transparent', color: 'inherit', opacity: 0.72, cursor: 'pointer', fontSize: 11.5 }}
             >
               <Globe size={11} />

@@ -16,7 +16,7 @@ export function Auth() {
   const auth = useStore((s) => s.auth);
   const init = useStore((s) => s.init);
   const [name, setName] = useState('');
-  const [agentName, setAgentName] = useState('Kano');
+  const [agentName, setAgentName] = useState('Kanto');
   const [pass, setPass] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,11 +51,11 @@ export function Auth() {
   return (
     <div className="auth">
       <form className="auth__card" onSubmit={submit}>
-        <div className="auth__brand"><BrandMark size={40} /><span>Kano Bot</span></div>
+        <div className="auth__brand"><BrandMark size={40} /><span>Kanto Bot</span></div>
         {setup ? (
           auth?.canSetupHere ? (
             <>
-              <h1 className="auth__title">Set up Kano Bot</h1>
+              <h1 className="auth__title">Set up Kanto Bot</h1>
               <p className="auth__text">This creates the one owner of this installation and your main agent. Everything stays on this Mac.</p>
               <Field label="Your name"><input className="text-input" value={name} onChange={(e) => setName(e.target.value)} autoFocus autoComplete="name" required maxLength={60} /></Field>
               <Field label="Name for your main agent" hint="You can rename it, and add more agents, later."><input className="text-input" value={agentName} onChange={(e) => setAgentName(e.target.value)} required maxLength={40} /></Field>
@@ -65,7 +65,7 @@ export function Auth() {
           ) : (
             <>
               <h1 className="auth__title">Finish setup on the Mac</h1>
-              <Notice tone="warn">Kano Bot has not been set up yet. For safety, first-run setup only works in a browser on the Mac that runs it (http://localhost:8787). Do that once, then sign in here.</Notice>
+              <Notice tone="warn">Kanto Bot has not been set up yet. For safety, first-run setup only works in a browser on the Mac that runs it (http://localhost:8787). Do that once, then sign in here.</Notice>
             </>
           )
         ) : (
@@ -132,12 +132,12 @@ function Recovery({ onBack }: { onBack: () => void }) {
   return (
     <div className="auth">
       <form className="auth__card" onSubmit={submit}>
-        <div className="auth__brand"><BrandMark size={40} /><span>Kano Bot</span></div>
+        <div className="auth__brand"><BrandMark size={40} /><span>Kanto Bot</span></div>
         <h1 className="auth__title">{step === 'done' ? 'Passphrase changed' : 'Reset passphrase'}</h1>
         {step === 'done' ? (
           <p role="status" className="auth__text">You’ve been signed out on every device. Sign in again with your new passphrase.</p>
         ) : step === 'start' ? (
-          <p className="auth__text">Kano will send an 8-digit code to the recovery email verified on your workspace Mac.</p>
+          <p className="auth__text">Kanto will send an 8-digit code to the recovery email verified on your workspace Mac.</p>
         ) : (
           <>
             <p role="status" className="auth__text">{step === 'sent' ? 'Check your recovery inbox. Your latest code expires in 10 minutes.' : 'Enter the latest code from your recovery email.'}</p>

@@ -1,4 +1,4 @@
-// The window.kano bridge for HTML artifacts. The artifact runs in a sandboxed frame served by Kano
+// The window.kano bridge for HTML artifacts. The artifact runs in a sandboxed frame served by Kanto
 // (server/src/artifact-frame.ts) with scripts on but no same-origin access and no network. The only
 // way out is postMessage to this page, which answers a fixed set of calls: saved state for a pinned
 // app, and a message to the agent when the owner allows it. Everything is checked again on the server.

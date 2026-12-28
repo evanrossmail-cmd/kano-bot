@@ -20,14 +20,14 @@ export async function requestBrowserNotificationPermission(): Promise<BrowserNot
 /**
  * Show a browser desktop notification when permitted and either the tab is
  * hidden or the notification is high priority. Clicking focuses the window and
- * invokes onOpen so Kano jumps straight to the relevant chat.
+ * invokes onOpen so Kanto jumps straight to the relevant chat.
  */
 export function deliverBrowserNotification(n: Notification, onOpen?: (n: Notification) => void) {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (window.Notification.permission !== 'granted') return;
   if (!document.hidden && n.priority !== 'high') return;
   try {
-    const title = n.title?.trim() || 'Kano Bot';
+    const title = n.title?.trim() || 'Kanto Bot';
     const note = new window.Notification(title, {
       body: n.text,
       tag: n.id,

@@ -462,7 +462,7 @@ versatilityApi.post('/notifications/test', async (c) => {
   const b = await body(c);
   const n = notify({
     kind: 'agent',
-    title: str(b.title, 100) || 'Kano Bot',
+    title: str(b.title, 100) || 'Kanto Bot',
     text: str(b.text || b.body, 300) || 'Notifications are working on this device.',
     priority: 'high',
   });

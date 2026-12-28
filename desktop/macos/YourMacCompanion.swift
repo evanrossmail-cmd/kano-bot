@@ -16,7 +16,7 @@ struct CompanionAgent: Equatable {
 final class CompanionState: ObservableObject {
     enum Mood: Equatable { case listening, thinking, working, pointing, done, problem, stopped }
     @Published var visible = false
-    @Published var agent = CompanionAgent(id: "", name: "Kano", shape: "circle", color: "slate")
+    @Published var agent = CompanionAgent(id: "", name: "Kanto", shape: "circle", color: "slate")
     /// Where the character's target is, in the overlay's top-left coordinates.
     @Published var target: CGPoint = .zero
     @Published var mood: Mood = .thinking

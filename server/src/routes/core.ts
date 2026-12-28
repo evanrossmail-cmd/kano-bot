@@ -135,14 +135,14 @@ authApi.get('/google/callback', async (c) => {
 });
 
 authApi.post('/setup', async (c) => {
-  if (ownerExists()) return bad(c, 'Kano Bot is already set up. Sign in instead.', 409);
-  if (!isLoopback(c)) return bad(c, 'First-run setup must be done in a browser on the Mac that runs Kano Bot.', 403);
+  if (ownerExists()) return bad(c, 'Kanto Bot is already set up. Sign in instead.', 409);
+  if (!isLoopback(c)) return bad(c, 'First-run setup must be done in a browser on the Mac that runs Kanto Bot.', 403);
   const b = await body(c);
   try { createOwner(str(b.name, 60), str(b.passphrase, 400)); } catch (e) { return fail(c, e, 400); }
   setSetting('onboarding.state', 'new');
   createSession(c, c.req.header('user-agent') ?? '');
   const m = defaultModel();
-  const agent = await createAgent({ name: str(b.agentName, 40) || 'Kano', role: 'Main assistant', description: 'Your main agent: handles everyday requests and brings in the other agents when their role fits better.', isMain: true, pinned: true, provider: m.provider, model: m.model });
+  const agent = await createAgent({ name: str(b.agentName, 40) || 'Kanto', role: 'Main assistant', description: 'Your main agent: handles everyday requests and brings in the other agents when their role fits better.', isMain: true, pinned: true, provider: m.provider, model: m.model });
   if (config.testMode) setSetting(`customBaseUrl:${agent.id}`, config.scriptedModelUrl);
   if (config.testMode) await provisionAgent(agent.id);
   return c.json({ ok: true });
@@ -164,7 +164,7 @@ authApi.post('/test-login', async (c) => {
   if (!ownerExists()) {
     createOwner('Test Owner', token(18));
     const m = defaultModel();
-    const agent = await createAgent({ name: 'Kano', role: 'Main assistant', isMain: true, pinned: true, provider: m.provider, model: m.model });
+    const agent = await createAgent({ name: 'Kanto', role: 'Main assistant', isMain: true, pinned: true, provider: m.provider, model: m.model });
     setSetting(`customBaseUrl:${agent.id}`, config.scriptedModelUrl);
     await provisionAgent(agent.id);
   }
@@ -373,7 +373,7 @@ coreApi.put('/agents/:id/specialists', async (c) => {
   if (!agent) return notFound(c);
   recordChange({
     actor: OWNER, targetType: 'agent', targetId: a.id, targetLabel: a.name, action: 'update', restorable: false,
-    reason: next.length ? `Set up as ${next.map((p) => p.role).join(', ')}${a.execTarget !== agent.execTarget ? ', with commands on the Mac running Kano' : ''}` : 'Removed its specialist setup',
+    reason: next.length ? `Set up as ${next.map((p) => p.role).join(', ')}${a.execTarget !== agent.execTarget ? ', with commands on the Mac running Kanto' : ''}` : 'Removed its specialist setup',
   });
   hub.emit({ type: 'roster' });
   return c.json(agent);
@@ -395,7 +395,7 @@ coreApi.patch('/agents/:id', async (c) => {
   if (!cur) return notFound(c);
   // Running local shell and file tools on this Mac is a broader permission, so it must be asked for explicitly.
   if (b.execTarget === 'local' && cur.execTarget !== 'local' && b.confirmLocal !== true) return bad(c, 'Local execution lets this agent run commands and edit files inside its workspace folder on this Mac. Confirm to allow it.', 409);
-  if (b.execTarget === 'host' && cur.execTarget !== 'host' && b.confirmLocal !== true) return bad(c, 'Confirm access to files, commands and the desktop on the Kano host Mac.', 409);
+  if (b.execTarget === 'host' && cur.execTarget !== 'host' && b.confirmLocal !== true) return bad(c, 'Confirm access to files, commands and the desktop on the Kanto host Mac.', 409);
   const patch: Parameters<typeof updateAgent>[1] = {};
   for (const k of ['name', 'role', 'description', 'avatarShape', 'avatarColor', 'provider', 'model', 'effort', 'voice', 'voiceLanguage', 'activeChatId'] as const) if (typeof b[k] === 'string') (patch as any)[k] = b[k];
   if (typeof b.autoModel === 'boolean' || b.autoModel === null) setAgentAuto(cur.id, b.autoModel);
@@ -532,7 +532,7 @@ coreApi.patch('/chats/:id', async (c) => {
   const b = await body(c);
   const o = b.modelOverride;
   const model = str(o?.model, 120);
-  // A model chosen for this chat is used as it is; without one, `mode` says whether Kano chooses.
+  // A model chosen for this chat is used as it is; without one, `mode` says whether Kanto chooses.
   const mode = ({ auto: 'auto', orchestrator: 'auto', fixed: 'fixed' } as const)[String(o?.mode)];
   const override = o === null ? null : o && typeof o === 'object' ? { ...(model && str(o.provider, 60) ? { provider: str(o.provider, 60) } : {}), ...(model && mode !== 'auto' ? { model } : {}), ...(str(o.effort, 12) ? { effort: str(o.effort, 12) as any } : {}), ...(mode && !(model && mode === 'fixed') ? { mode } : {}) } : undefined;
   if (override && mode === 'auto') delete (override as { provider?: string }).provider;
@@ -717,7 +717,7 @@ coreApi.post('/chats/:id/rows/:seq/react', async (c) => {
 
 /**
  * The backend trace for a chat: what Hermes itself holds for the session (its
- * transcript, including tool calls and results) next to Kano's run records.
+ * transcript, including tool calls and results) next to Kanto's run records.
  */
 coreApi.get('/chats/:id/trace', async (c) => {
   const chat = chatOf(c);

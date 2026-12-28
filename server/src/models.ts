@@ -7,7 +7,7 @@ import type { Agent, ProviderOption } from './types.js';
 /**
  * Providers and models come from Hermes itself (GET /api/model/options): the
  * list reflects the providers this Hermes release supports and, for each, the
- * model ids it can currently discover. Kano does not ship its own model list.
+ * model ids it can currently discover. Kanto does not ship its own model list.
  *
  * How each route is accessed is stated plainly:
  *   api-key-billing     you add a provider API key; usage is billed to that key

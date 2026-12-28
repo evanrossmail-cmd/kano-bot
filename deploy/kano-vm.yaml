@@ -1,7 +1,7 @@
-# Kano Bot's local computer: one Debian 13 virtual machine run by Lima on Apple's
+# Kanto Bot's local computer: one Debian 13 virtual machine run by Lima on Apple's
 # Virtualization framework (native arm64, no emulation).
 #
-# Created by Kano Bot (Computer tab → "Set up the local computer") or by hand with
+# Created by Kanto Bot (Computer tab → "Set up the local computer") or by hand with
 # scripts/kano-vm.sh create. CPU, memory and disk are passed on the command line.
 #
 # What this file guarantees:
@@ -104,7 +104,7 @@ provision:
     xauth -f "$HOME/.Xauthority" add ":$N" . "$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
     Xtigervnc ":$N" -geometry "$GEOM" -depth 24 -rfbport "$((5900 + N))" -localhost \
       -SecurityTypes VncAuth -PasswordFile "$HOME/.kano-vnc" -auth "$HOME/.Xauthority" \
-      -AlwaysShared -AcceptSetDesktopSize=0 -desktop "Kano desktop $N" &
+      -AlwaysShared -AcceptSetDesktopSize=0 -desktop "Kanto desktop $N" &
     XPID=$!
     trap 'kill $XPID 2>/dev/null' EXIT
     for _ in $(seq 1 50); do [ -S "/tmp/.X11-unix/X$N" ] && break; sleep 0.2; done
@@ -183,5 +183,5 @@ probes:
   hint: "See /var/log/cloud-init-output.log inside the machine."
 
 message: |
-  Kano Bot's local computer is ready. It is managed from the Computer tab in Kano Bot,
+  Kanto Bot's local computer is ready. It is managed from the Computer tab in Kanto Bot,
   or with scripts/kano-vm.sh.

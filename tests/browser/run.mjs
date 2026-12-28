@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser tests: drive the real web app in Chrome (through Playwright) against a
-// throwaway Kano Bot with the real pinned Hermes and the scripted test model.
+// throwaway Kanto Bot with the real pinned Hermes and the scripted test model.
 // They check the main flows on a desktop-sized window and an iPhone-sized one,
 // and save the screenshots used in the docs.
 //
@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { Kano, REPO, hermesAvailable, sleep } from '../integration/harness.mjs';
+import { Kanto, REPO, hermesAvailable, sleep } from '../integration/harness.mjs';
 
 const SHOTS = path.join(REPO, 'docs', 'screenshots');
 const results = [];
@@ -25,7 +25,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 // (Numbers from 50 up are the live-computer pictures written by tests/vm, which this suite cannot make.)
 for (const f of fs.readdirSync(SHOTS)) if (/^[0-4]\d-.*\.png$/.test(f)) fs.unlinkSync(path.join(SHOTS, f));
 
-const k = new Kano({ port: 18797, hermesPort: 18652, modelPort: 18809 });
+const k = new Kanto({ port: 18797, hermesPort: 18652, modelPort: 18809 });
 let browser;
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { void Promise.allSettled([browser?.close(), k.destroy()]).finally(() => process.exit(130)); });
 
@@ -42,7 +42,7 @@ async function check(name, fn) {
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
-console.log('Kano Bot browser tests');
+console.log('Kanto Bot browser tests');
 console.log(`  temp home: ${k.home}`);
 console.log('  starting server and Hermes gateway...');
 await k.start();
@@ -102,7 +102,7 @@ try {
 
   await check('setup: first run asks for an owner and a passphrase, then opens the main agent', async () => {
     await page.goto(k.base);
-    await page.getByRole('heading', { name: 'Set up Kano Bot' }).waitFor();
+    await page.getByRole('heading', { name: 'Set up Kanto Bot' }).waitFor();
     await shot(page, '01-setup');
     await page.getByLabel('Your name').fill('Alex');
     await page.getByLabel('Passphrase', { exact: true }).fill(PASS);
@@ -110,12 +110,12 @@ try {
     await page.getByRole('button', { name: 'Create and continue' }).click();
     await page.getByRole('dialog', { name: 'Welcome guide' }).waitFor({ timeout: 60_000 });
     await page.getByRole('button', { name: 'Skip the guide' }).click();
-    await page.locator('.pill__name', { hasText: 'Kano' }).waitFor({ timeout: 60_000 });
-    await page.getByText('This is your Main chat with Kano').waitFor();
+    await page.locator('.pill__name', { hasText: 'Kanto' }).waitFor({ timeout: 60_000 });
+    await page.getByText('This is your Main chat with Kanto').waitFor();
     assert(await page.locator('.banner.is-test').isVisible(), 'test mode is labelled on screen');
-    assert((await names(page, 'Pinned agents and conversations')).join() === 'Kano', 'one main agent, shown as a pinned tile');
-    assert(await tile(page, 'Kano').locator('.avatar__star').count() === 1, 'the main agent carries its star');
-    return 'owner created; main agent "Kano" with its permanent Main chat; test mode banner shown';
+    assert((await names(page, 'Pinned agents and conversations')).join() === 'Kanto', 'one main agent, shown as a pinned tile');
+    assert(await tile(page, 'Kanto').locator('.avatar__star').count() === 1, 'the main agent carries its star');
+    return 'owner created; main agent "Kanto" with its permanent Main chat; test mode banner shown';
   });
 
   await check('chat: a message runs through Hermes; live activity shows under the pill; a weather card arrives', async () => {
@@ -192,7 +192,7 @@ try {
     await toggle(/^Teacher/);
     await page.waitForTimeout(200);
     assert(await dlg.locator('.avatar-picker__preview .avatar').getAttribute('data-shape') === 'gem' && await drawn(dlg.locator('.avatar-picker__preview')) !== orb, 'the large preview is redrawn in the new shape');
-    await dlg.getByText('3D printing agents run commands on the Mac running Kano').waitFor();
+    await dlg.getByText('3D printing agents run commands on the Mac running Kanto').waitFor();
     await toggle(/^3D printing/);
     assert(await role() === '', 'nothing chosen leaves nothing of theirs behind');
     await toggle(/^Teacher/);
@@ -326,12 +326,12 @@ try {
 
   await check('state: each agent keeps its own tabs and selected tab, across agents and across a reload', async () => {
     const scoutTabs = (await tabs(page)).join(' | ');
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     await panel(page).waitFor({ state: 'detached' });
-    assert(await panel(page).count() === 0, 'Kano\'s workspace is closed, as it was left');
-    assert(await centre(page).locator('.email').count() >= 1, 'Kano\'s conversation is still there');
+    assert(await panel(page).count() === 0, 'Kanto\'s workspace is closed, as it was left');
+    assert(await centre(page).locator('.email').count() >= 1, 'Kanto\'s conversation is still there');
     await openPanel(page);
-    assert((await tabs(page)).join() === 'Activity', 'Kano has only its own tabs, not Scout\'s');
+    assert((await tabs(page)).join() === 'Activity', 'Kanto has only its own tabs, not Scout\'s');
     await plus(page, /^Terminal/);
     await pick(page, 'Scout');
     await panel(page).waitFor();
@@ -343,10 +343,10 @@ try {
     await panel(page).waitFor();
     assert((await tabs(page)).join(' | ') === scoutTabs && (await page.locator('.tab.is-on .tab__label').innerText()) === 'Trip planning', 'after a reload Scout has the same tabs and the same one selected');
     await panel(page).locator('.card', { hasText: 'Packing list' }).waitFor({ timeout: 30_000 });
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     await panel(page).waitFor();
-    assert((await tabs(page)).join(' | ') === 'Activity | Terminal' && (await page.locator('.tab.is-on .tab__label').innerText()) === 'Terminal', 'after a reload Kano has its own tabs back');
-    return `Scout: ${scoutTabs} (Trip planning selected); Kano: Main | Terminal (Terminal selected); both restored after switching agents and after reloading the page`;
+    assert((await tabs(page)).join(' | ') === 'Activity | Terminal' && (await page.locator('.tab.is-on .tab__label').innerText()) === 'Terminal', 'after a reload Kanto has its own tabs back');
+    return `Scout: ${scoutTabs} (Trip planning selected); Kanto: Main | Terminal (Terminal selected); both restored after switching agents and after reloading the page`;
   });
 
   await check('workspace: Tasks, Computer and Terminal tabs show real state, including what is not set up', async () => {
@@ -363,7 +363,7 @@ try {
     assert(state.provider === 'local' && state.status === 'absent' && state.computerId === null && state.screens.length === 0, `the server reports the local backend's real state (${state.provider}/${state.status})`);
     await shot(page, '11-computer-tab-not-set-up');
     await tab(page, 'Terminal').locator('.tab__main').click();
-    await panel(page).getByText(/Commands run in Kano's own folder on the agents' computer/).waitFor();
+    await panel(page).getByText(/Commands run in Kanto's own folder on the agents' computer/).waitFor();
     await send(page, 'Open https://example.com on your computer');
     await centre(page).locator('.card', { hasText: 'No computer has been set up yet' }).waitFor({ timeout: 60_000 });
     await idle(page);
@@ -380,16 +380,16 @@ try {
     await exchange.getByRole('button', { name: /^answered$/i }).waitFor({ timeout: 90_000 });
     await idle(page);
     await shot(page, '12-agent-asks-agent');
-    await exchange.getByRole('button', { name: 'View their conversation: Kano and Scout' }).click();
+    await exchange.getByRole('button', { name: 'View their conversation: Kanto and Scout' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.locator('.bubble', { hasText: /capital of France/ }).first().waitFor();
     await dialog.getByRole('button', { name: 'Close chat' }).click();
-    assert(await centre(page).locator('.chat-topbar__id').textContent().then(text => text.includes('Kano')), 'closing the exchange returns to the initiating conversation');
+    assert(await centre(page).locator('.chat-topbar__id').textContent().then(text => text.includes('Kanto')), 'closing the exchange returns to the initiating conversation');
     return 'answered request opened its own conversation and returned to the initiating chat';
   });
 
   await check('voice: without a voice key the call explains what is missing instead of pretending', async () => {
-    await centre(page).getByRole('button', { name: 'Call Kano' }).click();
+    await centre(page).getByRole('button', { name: 'Call Kanto' }).click();
     await page.locator('.vcall.is-error', { hasText: /needs an xAI or OpenAI key/ }).waitFor({ timeout: 20_000 });
     assert(await page.locator('.vcall').getByRole('button', { name: 'Open Platform settings' }).isVisible(), 'it leads to where the key goes');
     await shot(page, '13-voice-needs-key');
@@ -398,7 +398,7 @@ try {
   });
 
   await check('pinning: pin from the agent menu, reorder pinned agents, and keep both across a reload', async () => {
-    assert((await names(page, 'Pinned agents and conversations')).join() === 'Kano' && (await names(page, 'Other agents and conversations')).join() === 'Scout', 'Scout starts unpinned');
+    assert((await names(page, 'Pinned agents and conversations')).join() === 'Kanto' && (await names(page, 'Other agents and conversations')).join() === 'Scout', 'Scout starts unpinned');
     await agentMenu(page, 'Scout', 'Pin to the top');
     await page.waitForFunction(() => document.querySelectorAll('[aria-label="Pinned agents and conversations"] .atile').length === 2);
     await page.getByRole('button', { name: 'New agent' }).first().click();
@@ -411,30 +411,30 @@ try {
     await dlg.getByRole('button', { name: 'Create agent' }).click();
     await page.locator('.pill__name', { hasText: 'Quill' }).waitFor({ timeout: 60_000 });
     if (await page.getByRole('dialog').count()) await page.keyboard.press('Escape');
-    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kano Scout Quill', `pinned in the order they were pinned (${(await names(page, 'Pinned agents and conversations')).join(' ')})`);
+    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kanto Scout Quill', `pinned in the order they were pinned (${(await names(page, 'Pinned agents and conversations')).join(' ')})`);
     await tile(page, 'Quill').click({ button: 'right' });
     await shot(page, '14-agent-menu-pin');
     await page.locator('.action-panel').getByRole('button', { name: 'Move earlier' }).click();
-    await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Pinned agents and conversations"] .atile__name')].map((e) => e.textContent).join(' ') === 'Kano Quill Scout');
-    await tile(page, 'Kano').click({ button: 'right' });
+    await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Pinned agents and conversations"] .atile__name')].map((e) => e.textContent).join(' ') === 'Kanto Quill Scout');
+    await tile(page, 'Kanto').click({ button: 'right' });
     assert(await page.locator('.action-panel').getByRole('button', { name: 'Main agent, always pinned' }).isDisabled(), 'the main agent cannot be unpinned');
     await page.keyboard.press('Escape');
     await saved(page);
     await page.reload();
     await page.locator('.atile').first().waitFor({ timeout: 30_000 });
-    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kano Quill Scout', `pins and their order survived a reload (${(await names(page, 'Pinned agents and conversations')).join(' ')})`);
+    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kanto Quill Scout', `pins and their order survived a reload (${(await names(page, 'Pinned agents and conversations')).join(' ')})`);
     await agentMenu(page, 'Quill', 'Unpin');
     await page.waitForFunction(() => document.querySelectorAll('[aria-label="Pinned agents and conversations"] .atile').length === 2);
     assert((await names(page, 'Other agents and conversations')).join() === 'Quill', 'an unpinned agent goes back under Other agents and conversations');
     await page.reload();
     await page.locator('.atile').first().waitFor({ timeout: 30_000 });
-    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kano Scout' && (await names(page, 'Other agents and conversations')).join() === 'Quill', 'unpinning survived a reload too');
-    return 'Scout pinned from its menu; Quill created pinned and moved ahead of Scout; order Kano, Quill, Scout survived a reload; Quill unpinned and stayed unpinned; the main agent cannot be unpinned';
+    assert((await names(page, 'Pinned agents and conversations')).join(' ') === 'Kanto Scout' && (await names(page, 'Other agents and conversations')).join() === 'Quill', 'unpinning survived a reload too');
+    return 'Scout pinned from its menu; Quill created pinned and moved ahead of Scout; order Kanto, Quill, Scout survived a reload; Quill unpinned and stayed unpinned; the main agent cannot be unpinned';
   });
 
   await check('navigation: Feed, Automations, Goals, Experiments and Brain sit at the bottom of the sidebar; Related opens from a goal and History is in Settings', async () => {
     const nav = await page.locator('.sidebar__nav .navlink').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-    assert(await page.locator('.sidebar__top .brand, .sidebar__top [aria-label="Kano Bot"]').count() === 0, 'top-left branding removed');
+    assert(await page.locator('.sidebar__top .brand, .sidebar__top [aria-label="Kanto Bot"]').count() === 0, 'top-left branding removed');
     for (const label of nav) {
       const button = page.getByRole('button', { name: label, exact: true });
       await button.focus();
@@ -473,7 +473,7 @@ try {
     return `sidebar links: ${seen.join(', ')}; Related opened from the goal's related work; History opened from Settings and lists recorded changes; a goal can be added`;
   });
 
-  await check('connected apps: Kano Bot\'s own screen; the platform key behind it is set up separately and is not listed as an app', async () => {
+  await check('connected apps: Kanto Bot\'s own screen; the platform key behind it is set up separately and is not listed as an app', async () => {
     await closeSettings(page);
     await page.locator('.sidebar__foot').getByRole('button', { name: 'Connected apps' }).click();
     await page.getByText('Connected apps are not switched on yet').waitFor();
@@ -490,7 +490,7 @@ try {
     await row.locator('.badge', { hasText: 'Not added' }).waitFor();
     await shot(page, '19-settings-platform');
     // An agent that tries to use an app is told the same thing, on a card, with the server refusing the action.
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     const r = await desk.request.post(`${k.base}/api/apps/connect`, { data: { toolkit: 'gmail' }, headers: { origin: k.base } });
     assert(r.status() === 409 && (await r.json()).need === 'composio', `starting a sign-in without the platform is refused (${r.status()})`);
     return 'Connected apps explains that the platform is not switched on and points to Settings → Platform, where the key is listed as "Connected apps · provided by Composio"; no app catalogue is invented; the server refuses a sign-in';
@@ -538,14 +538,14 @@ try {
     await page.getByLabel('Tool or pattern', { exact: true }).fill('save_document');
     await body.getByRole('button', { name: 'Add rule' }).click();
     await page.locator('.compact-row', { hasText: 'save_document' }).locator('.badge', { hasText: /^Ask$/ }).waitFor();
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     await send(page, 'Write a note called Shopping about the weekend');
     const card = centre(page).locator('.card', { hasText: /Shopping/ }).filter({ has: page.getByRole('button', { name: 'Allow once' }) });
     await card.waitFor({ timeout: 60_000 });
     await page.locator('.bubble-now.is-waiting').waitFor();
     // The dot on the agent also covers ordinary notices, so open it and check that this approval is what it lists.
-    await tile(page, 'Kano').getByRole('button', { name: 'Notices for Kano' }).click();
-    const notices = page.getByRole('dialog', { name: 'Kano · Notices' });
+    await tile(page, 'Kanto').getByRole('button', { name: 'Notices for Kanto' }).click();
+    const notices = page.getByRole('dialog', { name: 'Kanto · Notices' });
     await notices.locator('.approval-item', { has: page.getByRole('button', { name: 'Allow once' }) }).waitFor();
     assert(await notices.locator('.approval-item').count() === 1, 'the notices on the agent list the one approval that is waiting');
     await notices.getByRole('button', { name: 'Close', exact: true }).click();
@@ -565,7 +565,7 @@ try {
   });
 
   await check('chat tools: attach a file, react to a message, find it again with search', async () => {
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     await centre(page).locator('.composer input[type=file]').setInputFiles({ name: 'itinerary.txt', mimeType: 'text/plain', buffer: Buffer.from('Depart 09:15 from Kings Cross\n') });
     await centre(page).locator('.file-chip', { hasText: 'itinerary.txt' }).waitFor();
     await send(page, 'Here is the itinerary for the quokka trip');
@@ -582,7 +582,7 @@ try {
     await page.getByRole('dialog').locator('.list__row', { hasText: 'quokka trip' }).first().waitFor();
     await shot(page, '25-search');
     await page.getByRole('dialog').locator('.list__row', { hasText: 'quokka trip' }).first().click();
-    await page.locator('.pill__name', { hasText: 'Kano' }).waitFor();
+    await page.locator('.pill__name', { hasText: 'Kanto' }).waitFor();
     await centre(page).locator('.msg.is-user', { hasText: 'quokka trip' }).waitFor();
     return 'file attached and shown on the message; reaction added; search (opened with the keyboard) from another agent jumped back to the message';
   });
@@ -604,7 +604,7 @@ try {
     await shot(page, '26-group-chat');
     await closePanel(page);
     assert(await page.locator('.atile--chat', { hasText: 'Weekend crew' }).count() === 1, 'the group is listed under Conversations');
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     return 'group created from the sidebar; a message mentioning @Scout was answered by Scout, labelled with its name; the pill opened the list of members';
   });
 
@@ -641,7 +641,7 @@ try {
   });
 
   await check('runtime trace: the conversation can show what Hermes itself holds', async () => {
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     await page.getByRole('button', { name: 'Conversation options' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Show runtime trace' }).click();
     const dlg = page.getByRole('dialog');
@@ -682,7 +682,7 @@ try {
     const when = await routine.locator('header .room-meta').innerText();
     await shot(page, '31-routines');
     // The same routine shows under "Routines" on the agent's Activity tab.
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     await openPanel(page);
     await tab(page, 'Activity').locator('.tab__main').click();
     await panel(page).locator('.ov-row', { hasText: 'Morning briefing' }).waitFor({ timeout: 30_000 });
@@ -714,7 +714,7 @@ try {
   await check('dark theme: the same screen renders in dark', async () => {
     await settings(page, 'Account');
     await page.getByRole('tab', { name: 'Dark' }).click();
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     await page.locator('.weather').waitFor();
     await openPanel(page);
     assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark theme applied');
@@ -722,7 +722,7 @@ try {
     await closePanel(page);
     await settings(page, 'Account');
     await page.getByRole('tab', { name: 'Match this device' }).click();
-    await pick(page, 'Kano');
+    await pick(page, 'Kanto');
     return 'dark theme applied and restored';
   });
 
@@ -772,7 +772,7 @@ try {
   });
 
   await check('iPhone: conversation, then the workspace as a full screen; state restored; a message can be sent', async () => {
-    await tile(m, 'Kano').locator('.atile__main').tap();
+    await tile(m, 'Kanto').locator('.atile__main').tap();
     await m.locator('.weather').first().waitFor();
     assert(await m.locator('.sidebar').count() === 0 && await m.locator('.wpanel').count() === 0, 'only the conversation is shown');
     await send(m, 'What is the weather in Edinburgh?');
@@ -818,7 +818,7 @@ try {
     await settings(m, 'History');
     await m.locator('.change').first().waitFor();
     assert(await noSideScroll(m), 'history fits');
-    // Kano choosing the models: the switches reach the server, and the card fits a phone.
+    // Kanto choosing the models: the switches reach the server, and the card fits a phone.
     // The card appears once a provider is linked; the test home has none, so mark one as linked for this page.
     const overview = /\/api\/model-providers(\?.*)?$/;
     await m.route(overview, async (route) => {
@@ -837,9 +837,9 @@ try {
     assert(await best.getAttribute('aria-pressed') === 'true', 'the goal is saved');
     await m.getByRole('button', { name: 'Balanced' }).click();
     await m.getByText('Light models for quick questions').waitFor();
-    assert(await m.getByRole('list', { name: 'What Kano would choose now' }).isVisible(), 'the current choices are listed');
+    assert(await m.getByRole('list', { name: 'What Kanto would choose now' }).isVisible(), 'the current choices are listed');
     assert(await noSideScroll(m), 'automatic model settings fit');
-    await m.getByRole('list', { name: 'What Kano would choose now' }).scrollIntoViewIfNeeded();
+    await m.getByRole('list', { name: 'What Kanto would choose now' }).scrollIntoViewIfNeeded();
     await shot(m, '48-iphone-auto-models');
     await m.unroute(overview);
     await settings(m, 'Computer');

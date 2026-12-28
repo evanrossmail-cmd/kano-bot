@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# Restore Kano Bot from a backup made by scripts/kano-backup.sh.
+# Restore Kanto Bot from a backup made by scripts/kano-backup.sh.
 #
 #   scripts/kano-restore.sh <kano-backup-YYYYMMDD-HHMMSS.tar.gz>
 #
 # What is there now is not deleted: it is moved to ~/.kanobot/pre-restore-<time>/
-# so a restore can itself be undone. Kano Bot must be stopped first; if the
+# so a restore can itself be undone. Kanto Bot must be stopped first; if the
 # launchd service is installed this script stops it and starts it again after.
 set -euo pipefail
 KANO_HOME="${KANO_HOME:-$HOME/.kanobot}"
 ARCHIVE="${1:-}"
 [ -n "$ARCHIVE" ] && [ -f "$ARCHIVE" ] || { echo "Usage: scripts/kano-restore.sh <backup.tar.gz>" >&2; exit 2; }
-/usr/bin/tar -tzf "$ARCHIVE" | grep -x 'kanobot/data/kano.db' >/dev/null || { echo "That file is not a Kano Bot backup (no kanobot/data/kano.db in it)." >&2; exit 1; }
+/usr/bin/tar -tzf "$ARCHIVE" | grep -x 'kanobot/data/kano.db' >/dev/null || { echo "That file is not a Kanto Bot backup (no kanobot/data/kano.db in it)." >&2; exit 1; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DOMAIN="gui/$(id -u)"
 SERVICE=0
 if /bin/launchctl print "$DOMAIN/com.kanobot.server" >/dev/null 2>&1; then
   SERVICE=1
-  echo "Stopping the Kano Bot service..."
+  echo "Stopping the Kanto Bot service..."
   /bin/launchctl bootout "$DOMAIN/com.kanobot.health" 2>/dev/null || true
   /bin/launchctl bootout "$DOMAIN/com.kanobot.server" 2>/dev/null || true
 fi
 for _ in $(seq 1 30); do "$HERE/kano-health.sh" >/dev/null 2>&1 || break; sleep 1; done
 if "$HERE/kano-health.sh" >/dev/null 2>&1; then
-  echo "Kano Bot is still running. Stop it, then run this again." >&2; exit 1
+  echo "Kanto Bot is still running. Stop it, then run this again." >&2; exit 1
 fi
 
 STAMP="$(date +%Y%m%d-%H%M%S)"

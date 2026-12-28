@@ -190,7 +190,7 @@ async function fetchWebSnapshot(url: string, selector: string): Promise<{ title:
   }
 
   const res = await fetch(checked.url, {
-    headers: { 'user-agent': 'KanoBot-Watcher/1.0 (+https://kanobot.local)' },
+    headers: { 'user-agent': 'KantoBot-Watcher/1.0 (+https://kanobot.local)' },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${checked.url}`);

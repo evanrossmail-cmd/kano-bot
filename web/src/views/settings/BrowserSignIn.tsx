@@ -151,7 +151,7 @@ export function BrowserSignInSettings() {
     <>
       <Section
         title="Sign in once (Persistent Browser)"
-        hint="Sign into any website — including 2FA or passkey prompts — in Kano’s shared browser profile. Your agents automatically reuse these sessions when using browser tools, without needing OAuth apps or API keys."
+        hint="Sign into any website — including 2FA or passkey prompts — in Kanto’s shared browser profile. Your agents automatically reuse these sessions when using browser tools, without needing OAuth apps or API keys."
       >
         {error && <Notice tone="error">{error}</Notice>}
         {info && <Notice tone="info">{info}</Notice>}
@@ -230,7 +230,7 @@ export function BrowserSignInSettings() {
 
       <Section
         title="Saved signed-in sites"
-        hint="Domains currently holding cookies in Kano’s persistent browser profile. Cookie values are never shown."
+        hint="Domains currently holding cookies in Kanto’s persistent browser profile. Cookie values are never shown."
         action={<Button size="sm" onClick={() => void loadSites()}><RefreshCw size={13} /> Refresh</Button>}
       >
         {sites.length === 0 ? (

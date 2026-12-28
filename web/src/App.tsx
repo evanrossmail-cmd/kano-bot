@@ -56,8 +56,8 @@ export function App() {
     return (
       <div className="boot">
         <BrandMark size={44} />
-        <div className="boot__title">Kano Bot is not answering</div>
-        <div className="boot__text">The app on your Mac could not be reached. Check that the Mac is awake and Kano Bot is running, then try again.</div>
+        <div className="boot__title">Kanto Bot is not answering</div>
+        <div className="boot__text">The app on your Mac could not be reached. Check that the Mac is awake and Kanto Bot is running, then try again.</div>
         <Button variant="primary" onClick={() => { useStore.setState({ phase: 'loading' }); void init(); }}>Try again</Button>
       </div>
     );
@@ -69,12 +69,12 @@ export function App() {
 
 /** What to say when a Google sign-in or link did not work. Shared with the sign-in screen. */
 export const SIGNIN_PROBLEM: Record<string, string> = {
-  'not-linked': 'That Google account is not linked to this Kano Bot. Sign in with your passphrase; you can link a Google account under Settings → Account.',
+  'not-linked': 'That Google account is not linked to this Kanto Bot. Sign in with your passphrase; you can link a Google account under Settings → Account.',
   'not-signed-in': 'Linking was not finished: it has to be completed in the same browser, still signed in. Nothing was changed.',
   cancelled: 'Google sign-in was cancelled. Nothing was changed.',
   expired: 'That sign-in took too long or was started somewhere else. Please try again.',
   unverified: 'That Google account has not confirmed its email address, so it cannot be used.',
-  unavailable: 'Signing in with Google is not set up on this Kano Bot. Use your passphrase.',
+  unavailable: 'Signing in with Google is not set up on this Kanto Bot. Use your passphrase.',
   failed: 'Google sign-in did not complete. Nothing was changed. Use your passphrase, or try again.',
 };
 
@@ -162,7 +162,7 @@ export function Shell({ phone = false }: { phone?: boolean }) {
           {(pause.paused || !connected || testMode || handoff) && (
             <div className="banners">
               {testMode && <div className="banner is-test">Test mode: scripted model, isolated data, no real accounts connected.</div>}
-              {!connected && <div className="banner is-warn"><WifiOff size={14} /> Reconnecting to Kano Bot… what you see may be out of date.</div>}
+              {!connected && <div className="banner is-warn"><WifiOff size={14} /> Reconnecting to Kanto Bot… what you see may be out of date.</div>}
               {pause.paused && (
                 <div className="banner is-pause">
                   <CircleAlert size={14} /> All agents are paused{pause.reason ? `: ${pause.reason}` : ''}. Nothing new will run.

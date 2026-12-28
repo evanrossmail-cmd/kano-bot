@@ -136,7 +136,7 @@ export function refreshNews() {
     const prefs=newsPreferences();
     const chosen=NEWS_SOURCES.filter(s=>prefs.sourceIds.includes(s.id)&&!prefs.hiddenSources.includes(s.name));
     await Promise.all(chosen.map(async s=>{try{
-      const r=await fetch(s.url,{signal:AbortSignal.timeout(12000),redirect:'error',headers:{Accept:'application/rss+xml, application/xml, text/xml','User-Agent':'KanoBot/0.1 personal RSS reader'}});
+      const r=await fetch(s.url,{signal:AbortSignal.timeout(12000),redirect:'error',headers:{Accept:'application/rss+xml, application/xml, text/xml','User-Agent':'KantoBot/0.1 personal RSS reader'}});
       if(!r.ok) throw new Error(`Source returned HTTP ${r.status}.`);
       if(!r.body) throw new Error('Source returned no feed.');
       const reader=r.body.getReader();let size=0;const chunks:Uint8Array[]=[];

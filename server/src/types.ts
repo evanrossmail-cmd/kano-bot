@@ -1,4 +1,4 @@
-// Shared API contract between the Kano server and the web app (the web app imports these as types only).
+// Shared API contract between the Kanto server and the web app (the web app imports these as types only).
 
 export const AVATAR_SHAPES = ['orb', 'pebble', 'drop', 'bloom', 'shield', 'spark', 'cloud', 'gem', 'leaf', 'tile', 'moon', 'peak'] as const;
 export type AvatarShape = (typeof AVATAR_SHAPES)[number];
@@ -39,7 +39,7 @@ export interface Agent {
   lastActivityAt: number;
   createdAt: number;
   autonomyMode?: AutonomyMode;
-  /** Kano chooses this agent's model for each message (auto-model.ts). `provider` and `model` are then only its own spare choice. */
+  /** Kanto chooses this agent's model for each message (auto-model.ts). `provider` and `model` are then only its own spare choice. */
   autoModel?: boolean;
   /** The specialists it is set up as (ids from presets.ts), main one first. */
   specialists?: string[];
@@ -47,7 +47,7 @@ export interface Agent {
   starters?: string[];
 }
 
-/** 'auto': Kano chooses. 'fixed': the chosen model, or the agent's own. Absent: as the agent is set. The last two are what older versions saved. */
+/** 'auto': Kanto chooses. 'fixed': the chosen model, or the agent's own. Absent: as the agent is set. The last two are what older versions saved. */
 export type ChatModelMode = 'auto' | 'fixed' | 'default' | 'orchestrator';
 export type ChatKind = 'main' | 'chat' | 'team' | 'routine' | 'experiment' | 'group';
 export type RunState = 'queued' | 'running' | 'waiting' | 'paused' | 'completed' | 'failed' | 'cancelled';
@@ -103,7 +103,7 @@ export interface MessageBody {
   reactions?: Reaction[];
   /** A voice memo: the attachment is the spoken audio and `text` is its transcript. */
   voice?: boolean;
-  /** Which model wrote a finished reply, and why it was chosen when Kano chose it. */
+  /** Which model wrote a finished reply, and why it was chosen when Kanto chose it. */
   model?: { provider: string; model: string; auto: boolean; why?: string };
 }
 
@@ -208,7 +208,7 @@ export type CardBody =
       summary: string; text: string; baseHash: string; status: 'pending' | 'applied' | 'discarded';
     }
   | {
-      /** A change to Kano's settings that an agent proposed; nothing changes until the owner applies it. */
+      /** A change to Kanto's settings that an agent proposed; nothing changes until the owner applies it. */
       type: 'card'; card: 'settings_change'; proposalId: string; agentId: string;
       title: string; summary: string; change: SettingsChange; lines: SettingsChangeLine[];
       /** True when applying it lets an agent do more without asking, or reach more. */
@@ -621,12 +621,12 @@ export interface NotificationPreferences {
 
 export interface SearchHit { chatId: string; agentId: string; seq: number; text: string; createdAt: number; chatTitle: string; role: string }
 
-// ---------- Your Mac: agents working on the owner's own Macs through the Kano app ----------
+// ---------- Your Mac: agents working on the owner's own Macs through the Kanto app ----------
 export type YourMacMode = 'look' | 'background' | 'drive';
 export interface YourMacStatus {
   deviceId: string;
   name: string;
-  /** Switched on in the Kano app on that Mac. Only that Mac can change it. */
+  /** Switched on in the Kanto app on that Mac. Only that Mac can change it. */
   enabled: boolean;
   mode: YourMacMode;
   permissions: { screen: boolean; accessibility: boolean; microphone: boolean };
@@ -929,7 +929,7 @@ export interface EventRoutineRun {
   runId: string | null;
   triggerType: EventRoutineTrigger;
   eventSummary: string;
-  /** Trigger dispatch and the resulting Kano run have separate lifecycles. */
+  /** Trigger dispatch and the resulting Kanto run have separate lifecycles. */
   status: string;
   runStatus: string | null;
   runError: string | null;

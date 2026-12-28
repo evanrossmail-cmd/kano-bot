@@ -558,7 +558,7 @@ export async function retainMemory(input: RetainMemoryInput, actor: AuthActor): 
       content,
       documentId,
       tags,
-      context: `Kano ${input.scope} memory (${epistemicType})${input.projectId ? ` project=${input.projectId}` : ''}`,
+      context: `Kanto ${input.scope} memory (${epistemicType})${input.projectId ? ` project=${input.projectId}` : ''}`,
       metadata: {
         kano_memory_id: id,
         scope: input.scope,
@@ -727,7 +727,7 @@ export async function updateMemory(
       content: nextContent,
       documentId: docId,
       tags: nextTags,
-      context: `Kano ${nextScope} memory (${nextEpistemic})${nextProjectId ? ` project=${nextProjectId}` : ''}`,
+      context: `Kanto ${nextScope} memory (${nextEpistemic})${nextProjectId ? ` project=${nextProjectId}` : ''}`,
       metadata: {
         kano_memory_id: id,
         scope: nextScope,
@@ -1436,7 +1436,7 @@ export function schedulePostTurnRetention(params: {
       ...(chatMeta.projectId ? [`project:${chatMeta.projectId}`] : []),
       'epistemic:agent_observed',
     ],
-    context: `Conversation exchange in Kano Bot (${scope}${chatMeta.projectId ? `, project ${chatMeta.projectId}` : ''})`,
+    context: `Conversation exchange in Kanto Bot (${scope}${chatMeta.projectId ? `, project ${chatMeta.projectId}` : ''})`,
     metadata: {
       chat_id: params.chatId,
       run_id: params.runId,

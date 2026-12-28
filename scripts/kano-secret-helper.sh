@@ -1,10 +1,10 @@
 #!/bin/sh
-# Hermes "command helper" secret source for Kano Bot.
+# Hermes "command helper" secret source for Kanto Bot.
 #
 # Hermes runs this once per profile when it loads that profile's credentials.
 # It prints KEY=VALUE lines for the environment variables listed in the
 # profile's kano-secrets.list, reading each value from:
-#   1. Kano's headless-safe encrypted store (~/.kanobot/data/secrets.enc)
+#   1. Kanto's headless-safe encrypted store (~/.kanobot/data/secrets.enc)
 #   2. Falling back to the macOS login Keychain (service "kanobot")
 # Nothing is written to disk and nothing is printed to stderr.
 #

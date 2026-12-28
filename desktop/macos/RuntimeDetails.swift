@@ -39,7 +39,7 @@ struct RuntimeDetails:View {
     private func agentRow(_ agent:Value) -> some View {
         let ok = agent["reachable"].display == "true"
         let modelLine = "\(agent.string("provider")) / \(agent.string("model"))"
-        let bridgeLine = agent["bridgeEnabled"].display == "true" ? "Kano tools connected" : "Kano tools unavailable"
+        let bridgeLine = agent["bridgeEnabled"].display == "true" ? "Kanto tools connected" : "Kanto tools unavailable"
         let errLine = agent.string("error")
         DisclosureGroup {
             VStack(alignment:.leading,spacing:4) {
@@ -99,7 +99,7 @@ struct RuntimeDetails:View {
             }
         }.detailSurface()
 
-        DisclosureGroup("Kano Bot installation") {
+        DisclosureGroup("Kanto Bot installation") {
             VStack(alignment:.leading,spacing:6) {
                 LabeledContent("Version",value:report["kano"].string("version"))
                 LabeledContent("Timezone",value:report["kano"].string("timezone"))
@@ -171,7 +171,7 @@ struct RuntimeDetails:View {
         VStack(alignment:.leading,spacing:10) {
             Text("# Logs").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
             ActionRow {
-                SquareSegments(label:"Log source",selection:$source,options:[("kano","Kano Bot"),("gateway","Hermes gateway")])
+                SquareSegments(label:"Log source",selection:$source,options:[("kano","Kanto Bot"),("gateway","Hermes gateway")])
                     .onChange(of:source) { _,_ in logs = nil }
             } actions: {
                 Button("Read recent log") { run {
@@ -212,8 +212,8 @@ struct RuntimeDetails:View {
         .confirmationDialog(
             confirm == "import" ? "Back up this installation and import its memory notes?"
             : confirm == "interrupt" ? "Interrupt working agents and restart Hermes?"
-            : confirm == "update-force" ? "Agents are working. Pull from GitHub, rebuild, and restart the Kano server anyway?"
-            : confirm == "update" ? "Pull latest code from GitHub, rebuild, and restart the Kano server?"
+            : confirm == "update-force" ? "Agents are working. Pull from GitHub, rebuild, and restart the Kanto server anyway?"
+            : confirm == "update" ? "Pull latest code from GitHub, rebuild, and restart the Kanto server?"
             : "Restart the Hermes gateway?",
             isPresented:Binding(get:{confirm != nil},set:{if !$0 { confirm = nil }}),
             presenting:confirm

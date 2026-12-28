@@ -65,7 +65,7 @@ export function ComputerPanel({ agent }: { agent: Agent }) {
           {computer.error && <span className="screen-error">Last attempt: {computer.error}</span>}
         </Empty>;
   } else if (computer.status === 'creating') {
-    stage = <div className="screen-state"><Spinner size={22} /><span>Setting up the computer</span><span className="screen-state__fine">{computer.progress ?? 'Working…'}</span><span className="screen-state__fine">{local ? 'The first time takes a few minutes. You can keep using Kano Bot meanwhile.' : 'This usually takes under a minute.'}</span></div>;
+    stage = <div className="screen-state"><Spinner size={22} /><span>Setting up the computer</span><span className="screen-state__fine">{computer.progress ?? 'Working…'}</span><span className="screen-state__fine">{local ? 'The first time takes a few minutes. You can keep using Kanto Bot meanwhile.' : 'This usually takes under a minute.'}</span></div>;
   } else if (busy) {
     stage = <div className="screen-state"><Spinner size={22} /><span>{computerStatusText(computer)}</span><span className="screen-state__fine">This usually takes under a minute.</span></div>;
   } else if (computer.status === 'suspended' || computer.status === 'stopped') {
@@ -181,7 +181,7 @@ function useBackgroundRelease(graceMs: number, onBack: () => void): boolean {
   return released;
 }
 
-/** noVNC over the Kano relay. The server decides whether input is accepted; `acceptInput` only stops the viewer sending it. */
+/** noVNC over the Kanto relay. The server decides whether input is accepted; `acceptInput` only stops the viewer sending it. */
 function LiveScreen({ agentId, acceptInput, agentName }: { agentId: string; acceptInput: boolean; agentName: string }) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<RFBType | null>(null);

@@ -20,7 +20,7 @@ struct CallView:View {
     }
 }
 
-/// Which provider transcribes dictation, and which OpenAI speech models Kano uses. Each agent's
+/// Which provider transcribes dictation, and which OpenAI speech models Kanto uses. Each agent's
 /// voice (in its settings) decides who speaks for it on calls and in voice memos.
 struct SpeechSetupView:View {
     @ChatModel var model: ChatStore

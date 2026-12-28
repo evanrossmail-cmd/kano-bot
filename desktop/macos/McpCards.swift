@@ -244,7 +244,7 @@ struct InstructionsDraftCardView: View {
     }
 }
 
-/// A change to Kano's settings that an agent proposed. Nothing changes until the owner applies it.
+/// A change to Kanto's settings that an agent proposed. Nothing changes until the owner applies it.
 struct SettingsChangeCardView: View {
     let chatId: String
     let seq: Int

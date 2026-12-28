@@ -6,7 +6,7 @@ import { readEnvFile } from './gateway.js';
 /**
  * The narrow adapter to Hermes's supported HTTP interface (the gateway's API
  * server). Every agent is a Hermes profile, addressed as /p/<profile>/... with
- * that profile's own bearer key. Nothing else in Kano talks to Hermes over HTTP.
+ * that profile's own bearer key. Nothing else in Kanto talks to Hermes over HTTP.
  */
 export class HermesError extends Error {
   constructor(public status: number, public code: string | undefined, message: string, public retryAfterSec?: number) { super(message); }
@@ -114,7 +114,7 @@ export class HermesClient {
 
   /**
    * Streams a run's events. Resumes from `afterSeq` so a dropped connection or a
-   * Kano restart never replays or loses events that Hermes still has buffered.
+   * Kanto restart never replays or loses events that Hermes still has buffered.
    */
   async *events(runId: string, afterSeq: number, signal: AbortSignal): AsyncGenerator<RunEvent> {
     const res = await fetch(this.url(`/v1/runs/${runId}/events${afterSeq >= 0 ? `?last_seq=${afterSeq}` : ''}`), {

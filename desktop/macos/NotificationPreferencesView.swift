@@ -95,7 +95,7 @@ struct NotificationPreferencesSection: View {
                                 defer { busy = false }
                                 do {
                                     let _: Receipt = try await model.request("notifications/test", [
-                                        "title": "Kano Bot",
+                                        "title": "Kanto Bot",
                                         "text": "Notifications are working."
                                     ])
                                     feedback = "Test notification sent."

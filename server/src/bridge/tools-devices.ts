@@ -23,7 +23,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s
 defineTool({
   name: 'devices_list',
   description:
-    'List all available devices and execution targets across the owner\'s setup: the Kano host machine, the Agents\' Computer VM, '
+    'List all available devices and execution targets across the owner\'s setup: the Kanto host machine, the Agents\' Computer VM, '
     + 'all paired remote SSH/Tailscale machines, and all currently connected live clients (MacBook app, iPhone, Web browsers). '
     + 'Set discover=true to also query Tailscale for online peers on the tailnet.',
   schema: z.object({
@@ -206,7 +206,7 @@ defineTool({
 defineTool({
   name: 'device_transfer_file',
   description:
-    'Copy a file directly between any two Kano endpoints: host:/abs/path, workspace:rel/path, remote:<device>:/path, vm:/path, attachment:<id>, or destination="chat" (attaches the file into this chat so the owner can open or download it on iPhone, Mac, or Web).',
+    'Copy a file directly between any two Kanto endpoints: host:/abs/path, workspace:rel/path, remote:<device>:/path, vm:/path, attachment:<id>, or destination="chat" (attaches the file into this chat so the owner can open or download it on iPhone, Mac, or Web).',
   schema: z.object({
     source: z.string().min(3).max(600).describe('Source endpoint, e.g. "remote:MacBook:/tmp/report.pdf", "host:/path/file", "workspace:out.csv", "vm:/home/agent/chart.png", or "attachment:att_..."'),
     destination: z.string().min(3).max(600).describe('Destination endpoint, e.g. "chat", "chat:report.pdf", "remote:VPS:/tmp/app.tar.gz", "vm:/tmp/input.bin", "workspace:file.txt", or "host:/path"'),

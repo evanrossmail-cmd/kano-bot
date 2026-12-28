@@ -6,7 +6,7 @@
 // Hermes run for that agent (same profile, same permission checks, same task record). This file
 // watches that run and tells the voice agent when the result has landed.
 //
-// Changed for Kano Bot: calls belong to an agent and one of its chats, hand-offs are tracked by
+// Changed for Kanto Bot: calls belong to an agent and one of its chats, hand-offs are tracked by
 // run id rather than by transcript position, and nothing here chooses or changes the agent's model.
 import { create } from 'zustand';
 import type { Row, RunRecord } from '@shared/types';

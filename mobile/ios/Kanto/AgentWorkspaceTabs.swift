@@ -675,7 +675,7 @@ struct WorkspaceContextTab: View {
                 (value: "folder", title: "A folder")
             ])
             if draftSource == "folder" {
-                Text("Folder on the Mac running Kano").font(.systemLabel).foregroundStyle(.secondary)
+                Text("Folder on the Mac running Kanto").font(.systemLabel).foregroundStyle(.secondary)
                 TextField("Folder path", text: $folder).verbatimInput()
             }
             Text("Anything to change or keep (optional)").font(.systemLabel).foregroundStyle(.secondary)
@@ -891,7 +891,7 @@ struct WorkspacePinnedAppTab: View {
     @State private var busy = false
     @State private var confirmUnpin = false
     #if os(iOS)
-    @State private var handler: KanoBridgeHandler?
+    @State private var handler: KantoBridgeHandler?
     #endif
 
     private var agentName: String {
@@ -935,10 +935,10 @@ struct WorkspacePinnedAppTab: View {
     }
 
     #if os(iOS)
-    private func makeBridge() -> KanoBridgeHandler {
+    private func makeBridge() -> KantoBridgeHandler {
         let store = self.store
         let appId = self.appId
-        return KanoBridgeHandler { op, args in
+        return KantoBridgeHandler { op, args in
             guard let api = store.api else { throw URLError(.notConnectedToInternet) }
             let key = args["key"] as? String ?? ""
             switch op {
@@ -1020,7 +1020,7 @@ struct WorkspacePinnedAppTab: View {
 
                 #if os(iOS)
                 if let handler {
-                    KanoAppWebView(html: KanoAppDocument.build(kind: app.string("kind"), content: app.string("content")), pinned: true, handler: handler)
+                    KantoAppWebView(html: KantoAppDocument.build(kind: app.string("kind"), content: app.string("content")), pinned: true, handler: handler)
                         .id(app["version"].display)
                         .frame(maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
                         .background(Color.floating).border(Color.primary.opacity(0.22))

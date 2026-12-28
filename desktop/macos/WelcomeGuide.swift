@@ -20,7 +20,7 @@ struct WelcomeGuide:View {
             } }
             Divider()
             if step == 0 {
-                Text("Your Kano Bot account").font(.title.bold())
+                Text("Your Kanto Bot account").font(.title.bold())
                 Text("Your passphrase signs you in on this Mac. You can also link your Google account.")
                 ScrollView { GoogleAccountPanel().frame(maxWidth:.infinity,alignment:.leading) }
             } else if step == 1 {

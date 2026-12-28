@@ -1,5 +1,5 @@
 import { changePin, pinMenuItem } from '../lib/chatPins';
-// The left sidebar (layout from the Grokbot clone's Sidebar, rebuilt for Kano Bot):
+// The left sidebar (layout from the Grokbot clone's Sidebar, rebuilt for Kanto Bot):
 // agents as avatar tiles, pinned ones first; shared conversations below; the four
 // sections in a compact block at the bottom; you and the global controls last.
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
@@ -12,7 +12,7 @@ import { useNow } from '../lib/hooks';
 import { activityLine } from '../lib/mood';
 import { agentLive, chatLive, sharedChats, workspaceOf, useStore, type View } from '../store';
 import { AgentAvatar } from '../avatar/AgentAvatar';
-import { deriveGlobalKanoState, KanoMark } from './KanoMark';
+import { deriveGlobalKantoState, KantoMark } from './KantoMark';
 import { ActionPanel, anchorFromEvent, type AnchorRect, type MenuEntry } from './Menu';
 import { IconButton } from './ui';
 
@@ -61,7 +61,7 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
     const timer = setTimeout(() => bumpDone((n) => n + 1), wait + 20);
     return () => clearTimeout(timer);
   }, [reactions]);
-  const globalStatus = deriveGlobalKanoState({
+  const globalStatus = deriveGlobalKantoState({
     agents,
     live,
     approvals,
@@ -242,7 +242,7 @@ export function Sidebar({ narrow }: { narrow: boolean }) {
             title={globalStatus.label}
             aria-label={globalStatus.label}
           >
-            <KanoMark state={globalStatus.state} size={52} />
+            <KantoMark state={globalStatus.state} size={52} />
           </button>
           <button type="button" className="sidebar__search" onClick={() => openModal({ kind: 'search' })} aria-label="Search conversations" title="Search conversations (⌘K)"><Search size={17} /></button>
           <IconButton label="New agent" onClick={() => openModal({ kind: 'new-agent' })}><Plus size={18} /></IconButton>

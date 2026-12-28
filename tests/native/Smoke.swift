@@ -56,7 +56,7 @@ import WebKit
         let chat:Chat = try await model.request("agents/" + owner.id + "/chats",["title":"Native smoke"])
         let _:Receipt = try await model.request("chats/" + chat.id + "/pin",["action":"pin"])
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
-        try Data("Kano native attachment test".utf8).write(to:file)
+        try Data("Kanto native attachment test".utf8).write(to:file)
         defer { try? FileManager.default.removeItem(at:file) }
         let files:[FileAttachment] = try await model.upload("chats/" + chat.id + "/attachments",file:file,limit:20*1024*1024)
         let _:Receipt = try await model.request("chats/" + chat.id + "/messages",["text":"Hello from native","attachmentIds":files.map(\.id)])

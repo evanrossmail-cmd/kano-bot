@@ -41,7 +41,7 @@ const deliver: Delivery = async ({ address, appPassword }, subject, text) => {
     disableFileAccess: true, disableUrlAccess: true,
   });
   // No recipient, header, sender or URL ever comes from an HTTP request.
-  await transport.sendMail({ from: { name: 'Kano Bot', address }, to: address, subject, text });
+  await transport.sendMail({ from: { name: 'Kanto Bot', address }, to: address, subject, text });
 };
 
 /** Host setup only. Never expose enrollment or replacement as a sign-in route. */
@@ -52,7 +52,7 @@ export async function enrollRecovery(uid: string, address: string, appPassword: 
   const code = makeCode();
   const expires = now() + TEN_MINUTES;
   try {
-    await send(account.data, 'Verify your Kano Bot recovery email',
+    await send(account.data, 'Verify your Kanto Bot recovery email',
       'Enter this code in the setup terminal on your Mac: ' + code +
       '\n\nIt expires in 10 minutes. Never share it. If you did not start setup, ignore this message.');
   } catch {
@@ -105,21 +105,21 @@ export function recoveryApi(send: Delivery = deliver) {
     const account = readEnrollment();
     const current = owner();
     if (!account || !current || current.uid !== account.uid) {
-      return c.json({ error: 'Email recovery is not set up. Run npm run setup:recovery in the Kano folder on the Mac hosting your workspace.' }, 409);
+      return c.json({ error: 'Email recovery is not set up. Run npm run setup:recovery in the Kanto folder on the Mac hosting your workspace.' }, 409);
     }
     sending = true;
     sentAt.push(t);
     const code = makeCode();
     try {
-      await send(account, 'Your Kano Bot passphrase reset code',
-        'Enter this code in Kano Bot: ' + code + '\n\nIt works once for 10 minutes. Never share it. ' +
+      await send(account, 'Your Kanto Bot passphrase reset code',
+        'Enter this code in Kanto Bot: ' + code + '\n\nIt works once for 10 minutes. Never share it. ' +
         'If you did not request a reset, ignore this email. Your passphrase is unchanged.');
       // A failed delivery does not invalidate a previously delivered code.
       pending = { digest: sha256(code), expires: t + TEN_MINUTES, tries: 5,
         revision: account.revision, passHash: current.pass_hash };
       return c.json({ ok: true });
     } catch {
-      return c.json({ error: 'Kano could not send the email. Try again later or check Gmail setup on the host Mac.' }, 503);
+      return c.json({ error: 'Kanto could not send the email. Try again later or check Gmail setup on the host Mac.' }, 503);
     } finally { sending = false; }
   });
 
@@ -143,8 +143,8 @@ export function recoveryApi(send: Delivery = deliver) {
     const account = readEnrollment();
     if (!account || account.revision !== challenge.revision || account.uid !== owner()?.uid ||
         !replacePassphrase(challenge.passHash, next)) return invalid();
-    void send(account, 'Your Kano Bot passphrase changed',
-      'Your passphrase was reset. All Kano sign-in sessions have ended. If this was not you, secure your Gmail account and check the Mac hosting Kano immediately.')
+    void send(account, 'Your Kanto Bot passphrase changed',
+      'Your passphrase was reset. All Kanto sign-in sessions have ended. If this was not you, secure your Gmail account and check the Mac hosting Kanto immediately.')
       .catch(() => log.warn('recovery', 'Could not deliver the passphrase change notification.'));
     return c.json({ ok: true });
   });

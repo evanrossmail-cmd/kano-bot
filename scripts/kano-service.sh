@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manage Kano Bot as a background service on the Mac (a per-user launchd agent).
+# Manage Kanto Bot as a background service on the Mac (a per-user launchd agent).
 #
 #   scripts/kano-service.sh check       validate ~/.kanobot/kano.env and show what would be used
 #   scripts/kano-service.sh install     install and start the service and its health check
@@ -13,7 +13,7 @@ DOMAIN="gui/$(id -u)"
 
 need_build() {
   if [ ! -f "$REPO/server/dist/index.js" ] || [ ! -f "$REPO/web/dist/index.html" ]; then
-    echo "Kano Bot is not built yet. Run: npm ci && npm run build" >&2; exit 1
+    echo "Kanto Bot is not built yet. Run: npm ci && npm run build" >&2; exit 1
   fi
 }
 check_config() {
@@ -55,7 +55,7 @@ case "${1:-}" in
     install_one com.kanobot.health
     # macOS can hold back the first start of a newly added background item, so ask for it explicitly.
     /bin/launchctl kickstart "$DOMAIN/com.kanobot.server" >/dev/null 2>&1 || true
-    echo "Installed. Kano Bot starts now and at every login."
+    echo "Installed. Kanto Bot starts now and at every login."
     echo "Waiting for it to answer..."
     for _ in $(seq 1 60); do "$REPO/scripts/kano-health.sh" >/dev/null 2>&1 && break; sleep 2; done
     "$REPO/scripts/kano-health.sh" || { echo "It has not become healthy yet. See: scripts/kano-service.sh logs" >&2; exit 1; }

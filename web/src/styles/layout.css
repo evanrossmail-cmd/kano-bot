@@ -2,7 +2,7 @@
  * The frame: sidebar · conversation · workspace panel.
  * Composition and proportions follow the Grokbot clone (sidebar, a floating
  * pill centred over the conversation, a details panel on the right); the
- * colours and component styling are Kano Bot's own.
+ * colours and component styling are Kanto Bot's own.
  */
 .app { display: flex; height: 100dvh; width: 100%; background: var(--color-bg-chrome); overflow: hidden; }
 .main { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; height: 100%; }

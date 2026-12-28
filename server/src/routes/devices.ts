@@ -120,7 +120,7 @@ const macDeviceId = (c: Context) => str(c.req.header('x-kano-device-id'), 80);
 
 devicesApi.get('/your-mac', (c) => c.json({ macs: listYourMacs() }));
 
-/** The Kano app on a Mac reports its switch, mode and permissions. */
+/** The Kanto app on a Mac reports its switch, mode and permissions. */
 devicesApi.post('/your-mac/status', async (c) => {
   const id = macDeviceId(c);
   if (!id) return bad(c, 'Missing X-Kano-Device-Id.');

@@ -97,7 +97,7 @@ export function SpecialistSection({ agent, onApplied }: { agent: Agent; onApplie
           <SpecialistGallery value={picked} onChange={setPicked} />
           <div className="specialist-apply">
             {presets.length ? <SpecialistDetail presets={presets} /> : <p className="muted">{current.length ? `With none chosen, ${agent.name} goes back to being a general agent.` : 'Choose one or more to see what they are good at.'}</p>}
-            {wantMac.length > 0 && <Notice>{specialistNames(wantMac)} {wantMac.length > 1 ? 'work' : 'works'} best when {agent.name} can run commands on the Mac running Kano. They start in {agent.name}'s own workspace folder, and its file tools stay inside that folder. {agent.name} does not have this now.</Notice>}
+            {wantMac.length > 0 && <Notice>{specialistNames(wantMac)} {wantMac.length > 1 ? 'work' : 'works'} best when {agent.name} can run commands on the Mac running Kanto. They start in {agent.name}'s own workspace folder, and its file tools stay inside that folder. {agent.name} does not have this now.</Notice>}
             <div className="form__row">
               {wantMac.length > 0 ? (
                 <>

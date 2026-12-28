@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Local-computer tests: drive the REAL Linux virtual machine through Kano Bot,
-// the same way agents and the Computer tab do. A throwaway Kano Bot (real pinned
+// Local-computer tests: drive the REAL Linux virtual machine through Kanto Bot,
+// the same way agents and the Computer tab do. A throwaway Kanto Bot (real pinned
 // Hermes, scripted test model) is pointed at the existing machine.
 //
 //   npm run test:vm          needs the machine to exist: scripts/kano-vm.sh create
 //
 // It uses the machine but does not create or delete it. It makes two temporary
-// Linux users inside it and removes them again. Stop the Kano Bot service first
+// Linux users inside it and removes them again. Stop the Kanto Bot service first
 // if it is using the computer, so two controllers do not share its desktops.
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { WebSocket } from 'ws';
-import { Kano, REPO, hermesAvailable, lastText, sleep, toolRows } from '../integration/harness.mjs';
+import { Kanto, REPO, hermesAvailable, lastText, sleep, toolRows } from '../integration/harness.mjs';
 
 const VM_HOME = process.env.KANO_VM_HOME ?? path.join(os.homedir(), '.kanobot', 'vm');
 const results = [];
@@ -29,7 +29,7 @@ if (!hermesAvailable()) { console.error('Hermes is not installed (run scripts/in
 const list = lima(['list', '--json']);
 if (list.error || !/"name":"kanobot"/.test(list.stdout ?? '')) { console.error(`There is no local computer in ${VM_HOME}. Create it first: scripts/kano-vm.sh create`); process.exit(2); }
 
-const k = new Kano({ port: 18807, hermesPort: 18662, modelPort: 18819, env: { KANO_VM_HOME: VM_HOME } });
+const k = new Kanto({ port: 18807, hermesPort: 18662, modelPort: 18819, env: { KANO_VM_HOME: VM_HOME } });
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { void k.destroy().finally(() => process.exit(130)); });
 
 async function check(name, fn) {
@@ -57,7 +57,7 @@ function openScreen(agentId, withCookie = true) {
 }
 const pointer = (ws, x, y) => { const b = Buffer.alloc(6); b[0] = 5; b[1] = 0; b.writeUInt16BE(x, 2); b.writeUInt16BE(y, 4); ws.send(b); };
 
-console.log('Kano Bot local-computer tests');
+console.log('Kanto Bot local-computer tests');
 console.log(`  machine: ${VM_HOME}/kanobot    temp home: ${k.home}`);
 const S = {};
 try {
@@ -107,7 +107,7 @@ try {
     assert(uid >= 3000 && uid < 4000, `runs as an agent user (uid ${uid})`);
     assert(/password is required|not allowed|sudoers/.test(out), 'no sudo');
     assert(/No such file|cannot access/.test(out), 'the Mac\'s /Users is not there');
-    assert(/mac=000/.test(out), `this Mac's own Kano Bot port cannot be reached from the agent (${out.match(/mac=\d+/)?.[0]})`);
+    assert(/mac=000/.test(out), `this Mac's own Kanto Bot port cannot be reached from the agent (${out.match(/mac=\d+/)?.[0]})`);
     assert(/net=200/.test(out), `the internet can (${out.match(/net=\d+/)?.[0]})`);
     assert(new RegExp(`/home/${userOf(S.a)}/work`).test(out), 'commands run in the agent\'s own folder');
     const other = await k.say(S.bChat.id, tool('computer_shell', { command: `whoami; cat /home/${userOf(S.a)}/work/note.txt 2>&1 | head -c 80; echo; ls /home/${userOf(S.a)} 2>&1 | head -c 80` }), { timeoutMs: 180_000 });
@@ -121,10 +121,10 @@ try {
     return `uid ${uid}, no sudo, no /Users, Mac unreachable (000), internet reachable (200); second agent is ${userOf(S.b)} and was refused the first one's file; desktops in the machine: ${running}`;
   });
 
-  await check('viewing: the desktop is only reachable through Kano Bot\'s signed-in relay, and the relay does the authentication', async () => {
+  await check('viewing: the desktop is only reachable through Kanto Bot\'s signed-in relay, and the relay does the authentication', async () => {
     let refused = null;
     try { await openScreen(S.a.id, false); } catch (e) { refused = e.status ?? String(e.message); }
-    assert(refused === 401, `without a Kano Bot session the screen is refused (${refused})`);
+    assert(refused === 401, `without a Kanto Bot session the screen is refused (${refused})`);
     const s = await openScreen(S.a.id);
     assert(s.width === 1280 && s.height === 800, `the relay delivered the desktop (${s.width}x${s.height})`);
     S.ws = s.ws;
@@ -183,7 +183,7 @@ try {
   await check('persistence: shutting the machine down and starting it again keeps files; it starts by itself when an agent needs it', async () => {
     await k.post('/computer/suspend');
     const stopped = await k.get('/computer?refresh=1');
-    assert(stopped.state.status === 'stopped', `Kano Bot reports it shut down (${stopped.state.status})`);
+    assert(stopped.state.status === 'stopped', `Kanto Bot reports it shut down (${stopped.state.status})`);
     assert(/"status":"Stopped"/.test(lima(['list', '--json']).stdout), 'and it really is stopped');
     const t0 = Date.now();
     const r = await k.say(S.aChat.id, tool('computer_shell', { command: 'cat note.txt; uptime -p' }), { timeoutMs: 300_000 });

@@ -3,7 +3,7 @@
 // request from Settings → Account.
 //
 // Three short steps: how you sign in, which apps your agents may use, done. Every
-// step can be skipped; nothing here is required for chatting. Signing in to Kano
+// step can be skipped; nothing here is required for chatting. Signing in to Kanto
 // Bot and connecting an app stay separate: each app is its own sign-in at that
 // app, and no agent can use one until you say so.
 import { useEffect, useRef, useState } from 'react';
@@ -65,7 +65,7 @@ export function Welcome({ kind }: { kind: 'new' | 'upgrade' | 'again' }) {
                 <p className="welcome__text">You are signed in, and this browser will stay signed in. Your passphrase always works, on this Mac and from your iPhone.</p>
               )}
               <div className="welcome__box"><GoogleSignIn compact /></div>
-              <p className="welcome__fine"><ShieldCheck size={13} /> Signing in to Kano Bot never connects an app or gives an agent access to anything.</p>
+              <p className="welcome__fine"><ShieldCheck size={13} /> Signing in to Kanto Bot never connects an app or gives an agent access to anything.</p>
             </>
           )}
           {step === 1 && <AppsStep />}
@@ -82,7 +82,7 @@ export function Welcome({ kind }: { kind: 'new' | 'upgrade' | 'again' }) {
           {step > 0 ? <Button variant="ghost" onClick={() => setStep(step - 1)}>Back</Button> : <span />}
           <div className="welcome__foot-end">
             {step < 2 && <Button variant="ghost" busy={act.busy} onClick={finish}>Skip the guide</Button>}
-            {step < 2 ? <Button variant="primary" onClick={() => setStep(step + 1)}>Continue</Button> : <Button variant="primary" busy={act.busy} onClick={finish}>Start using Kano Bot</Button>}
+            {step < 2 ? <Button variant="primary" onClick={() => setStep(step + 1)}>Continue</Button> : <Button variant="primary" busy={act.busy} onClick={finish}>Start using Kanto Bot</Button>}
           </div>
         </div>
       </div>
@@ -104,11 +104,11 @@ function AppsStep() {
       <p className="welcome__text">Each app opens its own sign-in page, at that app. Connecting one does not give any agent access to it: you choose which agents may use it afterwards, and anything that sends, changes or deletes still asks you first.</p>
       <Async state={apps}>{(a) => !a.configured ? (
         <div className="welcome__box">
-          <div className="rowitem__line"><span className="welcome__icon"><ServiceMark id="composio" size={20} /></span><div className="rowitem__main"><b>One step before apps can be connected</b><span>Connecting apps is built into Kano Bot and runs on a connection service (Composio). It needs one project key for this installation.</span></div></div>
+          <div className="rowitem__line"><span className="welcome__icon"><ServiceMark id="composio" size={20} /></span><div className="rowitem__main"><b>One step before apps can be connected</b><span>Connecting apps is built into Kanto Bot and runs on a connection service (Composio). It needs one project key for this installation.</span></div></div>
           <ol className="checklist__list">
             <li>Open <a className="link" href="https://dashboard.composio.dev" target="_blank" rel="noreferrer noopener">dashboard.composio.dev <ExternalLink size={11} /></a> and sign up or sign in (there is a free plan).</li>
             <li>Switch to <b>Platform</b>, select your project, then open <b>Settings → API Keys</b>. Create or copy a project key (<code>ak_…</code>). The <b>For You / Connect → Sessions &amp; API Key</b> key (<code>ck_…</code>) is for MCP clients and will not work here.</li>
-            <li>Paste it here. It is stored in the macOS Keychain, used only by Kano Bot on this Mac, and never shown again.</li>
+            <li>Paste it here. It is stored in the macOS Keychain, used only by Kanto Bot on this Mac, and never shown again.</li>
           </ol>
           <div className="row">
             <input className="text-input" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Project API key" aria-label="Connection service project API key" autoComplete="off" spellCheck={false} />

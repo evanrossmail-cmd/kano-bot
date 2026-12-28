@@ -193,7 +193,7 @@ struct Administration:View {
         if vaultTab == "vault" {
             ActionRow {
                 Text(data["store"].string("label")).font(.system(size:13,weight:.medium))
-                Text("Secrets stay in the Keychain. Agents never see the value: Kano fills it in on the login sites and API hosts you allow.")
+                Text("Secrets stay in the Keychain. Agents never see the value: Kanto fills it in on the login sites and API hosts you allow.")
                     .font(.caption).foregroundStyle(.secondary)
             } actions: {
                 Button(vaultAddOpen ? "Close" : "+ Add secret") { vaultAddOpen.toggle() }

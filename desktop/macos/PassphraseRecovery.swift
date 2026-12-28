@@ -21,8 +21,8 @@ struct PassphraseRecovery: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    KanoPixelMark(state: busy ? .thinking : .idle, size: 36)
-                    Text("Kano Bot").font(.headline)
+                    KantoPixelMark(state: busy ? .thinking : .idle, size: 36)
+                    Text("Kanto Bot").font(.headline)
                 }
                 Text(complete ? "Passphrase changed" : "Reset passphrase")
                     .font(.title2.bold())
@@ -49,7 +49,7 @@ struct PassphraseRecovery: View {
                     Text("Use at least 10 characters. Resetting signs out all devices and keeps your chats and agents.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("Kano will send an 8-digit code to the recovery email verified on your workspace Mac.")
+                    Text("Kanto will send an 8-digit code to the recovery email verified on your workspace Mac.")
                         .foregroundStyle(.secondary)
                 }
                 if !error.isEmpty {

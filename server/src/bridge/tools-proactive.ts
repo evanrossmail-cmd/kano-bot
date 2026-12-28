@@ -311,7 +311,7 @@ defineTool({
 defineTool({
   name: 'proactive_status',
   description:
-    'Inspect Kano\'s live proactive radar: upcoming meetings, cross-source correlations, Ready-for-You counts (drafts, staged actions, approvals, Brain proposals, follow-ups), '
+    'Inspect Kanto\'s live proactive radar: upcoming meetings, cross-source correlations, Ready-for-You counts (drafts, staged actions, approvals, Brain proposals, follow-ups), '
     + 'detected repeated workflows, attention budget, and optionally trigger a fresh background pulse scan right now.',
   schema: z.object({
     refresh: z.boolean().default(false).describe('Set true to run a fresh Pulse scan before returning status'),
@@ -367,7 +367,7 @@ defineTool({
 defineTool({
   name: 'proactive_tune',
   description:
-    'Adjust Kano\'s background proactive behavior directly from natural conversation — no settings panel required. '
+    'Adjust Kanto\'s background proactive behavior directly from natural conversation — no settings panel required. '
     + 'Use when the owner asks to pause/resume proactive alerts, change daily interrupt cap, mute/unmute categories, or dismiss/accept a spotted workflow pattern.',
   schema: z.object({
     enabled: z.boolean().optional(),

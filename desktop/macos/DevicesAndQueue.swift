@@ -25,7 +25,7 @@ enum ClientDeviceIdentity {
 
     private static let defaultHostName: String = {
         #if os(iOS)
-        return "Kano on iPhone"
+        return "Kanto on iPhone"
         #else
         let raw = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleaned = raw.hasSuffix(".local") ? String(raw.dropLast(6)) : raw
@@ -274,7 +274,7 @@ struct DevicesSettingsView: View {
                 let _: Receipt = try await model.request("devices/handoff", [
                     "target": client.id,
                     "action": "notify",
-                    "title": "Kano cross-device ping",
+                    "title": "Kanto cross-device ping",
                     "body": "Hello from \(ClientDeviceIdentity.name)! Cross-device handoff to \(client.name) is live.",
                 ])
                 statusMessage = "Ping sent to \(client.name)."
@@ -333,7 +333,7 @@ struct DevicesSettingsView: View {
                                     ClientDeviceIdentity.setCustomName(localName)
                                     localName = ClientDeviceIdentity.name
                                     renamingLocal = false
-                                    statusMessage = "This \(ClientDeviceIdentity.kind) is now called \"\(localName)\". Reopen Kano Bot to show the new name everywhere."
+                                    statusMessage = "This \(ClientDeviceIdentity.kind) is now called \"\(localName)\". Reopen Kanto Bot to show the new name everywhere."
                                 }.buttonStyle(RoomControlStyle(primary: true))
                             }
                         }

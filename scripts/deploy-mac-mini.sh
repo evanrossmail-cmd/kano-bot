@@ -3,16 +3,16 @@
 #
 # Usage:
 #   npm run deploy:mini                              # deploy server to Mac mini
-#   npm run deploy:all                               # deploy server + rebuild local Kano Bot.app
+#   npm run deploy:all                               # deploy server + rebuild local Kanto Bot.app
 #   scripts/deploy-mac-mini.sh [options]
 #
 # Options:
-#   --host <user@host>   SSH target (default: $KANO_REMOTE_HOST, else auto-discovered from Kano Bot app's saved server address or Evans-Mac-mini.local)
+#   --host <user@host>   SSH target (default: $KANO_REMOTE_HOST, else auto-discovered from Kanto Bot app's saved server address or Evans-Mac-mini.local)
 #   --user <username>    SSH username when auto-discovering host (default: $KANO_REMOTE_USER or evan)
 #   --dir <path>         Remote repo directory (default: auto-detected from launchd plist, ~/Kano-live, or ~/kanobot)
 #   --rsync              Sync code directly over SSH with rsync (skips git push/pull)
 #   --no-push            In GitHub mode, skip local `git push` before remote `git pull`
-#   --mac-app            Also rebuild and install /Applications/Kano Bot.app locally
+#   --mac-app            Also rebuild and install /Applications/Kanto Bot.app locally
 #   --skip-hindsight     Skip checking/setting up the Hindsight Python venv on the Mac mini
 #   -h, --help           Show this help
 #
@@ -53,7 +53,7 @@ while [ $# -gt 0 ]; do
 done
 
 # Auto-discover SSH host if not explicitly set:
-# 1) Kano Bot Mac app's configured remote server (e.g. Tailscale *.ts.net host — works on any network)
+# 1) Kanto Bot Mac app's configured remote server (e.g. Tailscale *.ts.net host — works on any network)
 # 2) Evans-Mac-mini.local (LAN fallback)
 if [ -z "$REMOTE_HOST" ]; then
   CANDIDATES=()
@@ -200,7 +200,7 @@ else
     "$REPO/" "$REMOTE_HOST:$REMOTE_DIR/"
 fi
 
-echo "==> Building and restarting Kano Bot on $REMOTE_HOST..."
+echo "==> Building and restarting Kanto Bot on $REMOTE_HOST..."
 ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" \
   "REMOTE_DIR=$(printf '%q' "$REMOTE_DIR") SKIP_HINDSIGHT=$(printf '%q' "$SKIP_HINDSIGHT") bash -s" <<'EOF'
 set -euo pipefail
@@ -302,7 +302,7 @@ bash "$REMOTE_DIR/scripts/kano-health.sh" || {
 EOF
 
 if [ "$BUILD_MAC_APP" -eq 1 ]; then
-  echo "==> Rebuilding and installing local /Applications/Kano Bot.app..."
+  echo "==> Rebuilding and installing local /Applications/Kanto Bot.app..."
   bash "$REPO/scripts/install-mac-app.sh"
 fi
 

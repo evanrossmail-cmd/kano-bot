@@ -6,7 +6,7 @@ import { extractFileContent } from './file-extract.js';
 import { newId } from './lib/ids.js';
 import type { Attachment } from './types.js';
 
-/** Files the owner attaches to a message. Stored under the Kano data folder, outside any agent workspace. */
+/** Files the owner attaches to a message. Stored under the Kanto data folder, outside any agent workspace. */
 const MAX_BYTES = 20 * 1024 * 1024;
 const TEXT_INLINE_LIMIT = 120_000;
 const IMAGE_INLINE_LIMIT = 5 * 1024 * 1024;

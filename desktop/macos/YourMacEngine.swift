@@ -194,7 +194,7 @@ final class YourMacEngine {
     // MARK: Looking
 
     func screenshot() async throws -> (dataURL: String, display: YourMacDisplay) {
-        guard YourMacPermissions.screen else { throw YourMacError("Kano on this Mac does not have Screen Recording permission yet. The owner allows it in Kano: Settings → Your Mac.") }
+        guard YourMacPermissions.screen else { throw YourMacError("Kanto on this Mac does not have Screen Recording permission yet. The owner allows it in Kanto: Settings → Your Mac.") }
         let geo = YourMacDisplay.main
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
@@ -230,7 +230,7 @@ final class YourMacEngine {
 
     /// Controls in the front window (or a named app's), with ids the agent can act on.
     func find(query: String, app: String) throws -> [String: Any] {
-        guard YourMacPermissions.accessibility else { throw YourMacError("Kano on this Mac does not have Accessibility permission yet. The owner allows it in Kano: Settings → Your Mac.") }
+        guard YourMacPermissions.accessibility else { throw YourMacError("Kanto on this Mac does not have Accessibility permission yet. The owner allows it in Kanto: Settings → Your Mac.") }
         let target: NSRunningApplication?
         if app.isEmpty { target = YourMacApps.front } else { target = YourMacApps.running(app) }
         guard let running = target else { throw YourMacError(app.isEmpty ? "No app is in front." : "\(app) is not open. Open it with your_mac_act open_app first.") }
@@ -324,7 +324,7 @@ final class YourMacEngine {
             scroll(at: point, direction: dir, amount: Int(a["amount"]?.double ?? 3), drive: drive)
             return ["scrolled": dir]
         case "drag":
-            guard drive else { throw YourMacError("Dragging moves the owner's pointer, so it needs Drive mode (Kano on that Mac: Settings → Your Mac).") }
+            guard drive else { throw YourMacError("Dragging moves the owner's pointer, so it needs Drive mode (Kanto on that Mac: Settings → Your Mac).") }
             guard let x = a["x"]?.double, let y = a["y"]?.double, let tx = a["to_x"]?.double, let ty = a["to_y"]?.double else { throw YourMacError("drag needs x, y, to_x and to_y.") }
             let geo = YourMacDisplay.main
             drag(from: geo.toScreen(x, y), to: geo.toScreen(tx, ty))

@@ -192,7 +192,7 @@ final class WorkspaceAPI {
 
     func events(_ receive: @MainActor (Event) async throws -> Void) async throws {
         let target = try url(["events"], query: [
-            .init(name: "deviceId", value: deviceID), .init(name: "deviceName", value: "Kano on iPhone"),
+            .init(name: "deviceId", value: deviceID), .init(name: "deviceName", value: "Kanto on iPhone"),
             .init(name: "platform", value: "ios")
         ])
         let (bytes, response) = try await session.bytes(from: target)

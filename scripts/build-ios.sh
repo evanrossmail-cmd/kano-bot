@@ -13,11 +13,11 @@ fi
 derived="${KANO_IOS_BUILD_DIR:-$PWD/mobile/ios/build}"
 # Xcode's local Simulator signature supplies the application identifier used by Keychain.
 # Disabling code signing produces a launchable app that cannot read or save sessions.
-xcodebuild -project mobile/ios/Kano.xcodeproj -scheme Kano \
+xcodebuild -project mobile/ios/Kanto.xcodeproj -scheme Kanto \
     -configuration Debug -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$derived" build
-app="$derived/Build/Products/Debug-iphonesimulator/Kano.app"
-test -x "$app/Kano"
+app="$derived/Build/Products/Debug-iphonesimulator/Kanto.app"
+test -x "$app/Kanto"
 codesign --verify "$app"
 test -s "$app/Characters/models.json"
 test -s "$app/Brands/marks.json"

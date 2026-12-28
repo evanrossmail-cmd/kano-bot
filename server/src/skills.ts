@@ -9,7 +9,7 @@ import type { Agent, SkillInfo } from './types.js';
 
 /**
  * Skills are Hermes skills, unchanged: SKILL.md folders in the agent's profile.
- * Kano reads their own metadata (what tools and credentials they need) and
+ * Kanto reads their own metadata (what tools and credentials they need) and
  * switches them on or off per agent through Hermes's `skills.disabled` setting.
  */
 function findSkillFiles(root: string, depth = 0, out: string[] = []): string[] {

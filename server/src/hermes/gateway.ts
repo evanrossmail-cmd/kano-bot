@@ -10,11 +10,11 @@ import { BoundedLog, log } from '../lib/log.js';
 import { hermesEnv, hermesInstalled } from './cli.js';
 
 /**
- * Supervises ONE Hermes gateway process for Kano's HERMES_HOME. That single
+ * Supervises ONE Hermes gateway process for Kanto's HERMES_HOME. That single
  * process serves every agent profile (Hermes's multi-profile routing), ticks
- * cron for all of them, and hosts the API server Kano talks to.
+ * cron for all of them, and hosts the API server Kanto talks to.
  *
- * The Kano server is the gateway's process manager: `--external-supervisor`
+ * The Kanto server is the gateway's process manager: `--external-supervisor`
  * tells Hermes to exit back to us on restarts instead of detaching.
  */
 type State = 'starting' | 'running' | 'stopped' | 'error' | 'external';
@@ -150,7 +150,7 @@ export const gateway = {
   async start(): Promise<void> {
     stopping = false;
     if (config.externalGateway) {
-      setState((await waitHealthy(30_000)) ? 'external' : 'error', 'KANO_EXTERNAL_GATEWAY is set; Kano does not manage the gateway process.');
+      setState((await waitHealthy(30_000)) ? 'external' : 'error', 'KANO_EXTERNAL_GATEWAY is set; Kanto does not manage the gateway process.');
     } else if (!hermesInstalled()) {
       setState('error', `Hermes is not installed at ${hermesBin}. Run scripts/install-hermes.sh.`);
       return;
@@ -203,10 +203,10 @@ export const gateway = {
 /**
  * Hermes re-reads a profile's config when its files change, but only on a
  * 30-second watcher. Its own CLI nudges the running gateway over a local
- * control socket ("rescan-profiles") after creating a profile; Kano sends the
+ * control socket ("rescan-profiles") after creating a profile; Kanto sends the
  * same verb after it changes a profile, so a message sent straight after an
  * agent is edited runs with the new settings. If the verb is not answered,
- * Kano simply waits out the watcher interval instead.
+ * Kanto simply waits out the watcher interval instead.
  */
 function controlSocketPath(): string | null {
   const direct = path.join(paths.hermesHome, 'gateway.sock');
@@ -247,7 +247,7 @@ export function profileChanged(profile: string): Promise<void> {
     if (state !== 'running' && state !== 'external') return; // a gateway that is not up yet reads fresh files when it starts
     const r = await controlVerb('rescan-profiles');
     const seen = !!r && [...(r.rescanned ?? []), ...(r.added ?? []), ...(r.served_profiles ?? [])].includes(profile);
-    // A rescan re-reads config and credentials but not plugins; the bridge plugin (Kano's tools) needs Hermes's own reload verb.
+    // A rescan re-reads config and credentials but not plugins; the bridge plugin (Kanto's tools) needs Hermes's own reload verb.
     const p2 = await controlVerb('reload-plugins', { home: path.join(paths.hermesHome, 'profiles', profile) });
     if (seen && p2?.reloaded !== false && p2) return;
     log.info('hermes', `profile ${profile}: gateway did not confirm an immediate rescan; waiting for its ${WATCHER_INTERVAL_MS / 1000}s watcher`);

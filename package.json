@@ -2,7 +2,7 @@
   "name": "kanobot",
   "private": true,
   "version": "0.1.0",
-  "description": "Kano Bot: a personal AI agent platform. Hermes Agent is the runtime; this repo is the app around it.",
+  "description": "Kanto Bot: a personal AI agent platform. Hermes Agent is the runtime; this repo is the app around it.",
   "workspaces": [
     "server",
     "web"

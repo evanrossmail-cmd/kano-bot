@@ -193,12 +193,12 @@ if (fs.existsSync(indexHtmlPath)) {
   app.use('/*', serveStatic({ root: path.relative(process.cwd(), webDist) || '.' }));
   app.get('*', (c) => {
     const html = readIndexHtml();
-    if (!html) return c.text('The Kano Bot web app has not been built yet. Run: npm run build', 503);
+    if (!html) return c.text('The Kanto Bot web app has not been built yet. Run: npm run build', 503);
     c.header('cache-control', 'no-cache');
     return c.html(html);
   });
 } else {
-  app.get('*', (c) => c.text('The Kano Bot web app has not been built yet. Run: npm run build', 503));
+  app.get('*', (c) => c.text('The Kanto Bot web app has not been built yet. Run: npm run build', 503));
 }
 
 // Work only a running server drives. After a crash or a power cut it would otherwise show as running for ever.
@@ -206,7 +206,7 @@ shutdownSlashRunners();
 recoverPlaybookRuns();
 
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
-  log.info('kano', `Kano Bot ${config.version} listening on http://${config.host}:${info.port}${config.testMode ? ' (TEST MODE)' : ''}`);
+  log.info('kano', `Kanto Bot ${config.version} listening on http://${config.host}:${info.port}${config.testMode ? ' (TEST MODE)' : ''}`);
 });
 attachVncRelay(server as unknown as Server);
 attachTerminal(server as unknown as Server);
@@ -219,7 +219,7 @@ async function boot() {
     log.warn('kano', `secret migration check skipped: ${e?.message ?? e}`);
   }
   if (!hermesInstalled() && !config.externalGateway) {
-    log.error('kano', 'Hermes is not installed. Run scripts/install-hermes.sh, then restart Kano Bot. The app will open, but agents cannot work.');
+    log.error('kano', 'Hermes is not installed. Run scripts/install-hermes.sh, then restart Kanto Bot. The app will open, but agents cannot work.');
   }
   // Hermes registers plugin tools at startup. Publish schemas before it snapshots them.
   for (const a of listAgentsCore()) { ensureMainChat(a.id); writeHonchoConfig(a); }

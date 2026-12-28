@@ -13,7 +13,7 @@ import {
 import { defineTool, type ToolCtx, type ToolOutput } from './registry.js';
 
 /**
- * Your Mac tools: the owner's own Macs, reached through the Kano app running on each one
+ * Your Mac tools: the owner's own Macs, reached through the Kanto app running on each one
  * (your-mac.ts). Offered once any Mac has been switched on.
  */
 const available = () => yourMacEverEnabled();
@@ -164,7 +164,7 @@ defineTool({
     const needsTarget = ['click', 'double_click', 'right_click', 'type', 'key'].includes(a.action);
     const target = needsTarget ? await describeTarget(mac, a, ctx) : null;
     const { risk, reason } = needsTarget && !target && a.action !== 'key'
-      ? { risk: 'external-send' as const, reason: 'Kano could not check what is there' }
+      ? { risk: 'external-send' as const, reason: 'Kanto could not check what is there' }
       : classifyMacAction(a, target ?? { app: mac.frontApp });
     const app = target?.app ?? mac.frontApp ?? '';
     return {

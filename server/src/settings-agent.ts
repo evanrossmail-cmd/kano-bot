@@ -21,7 +21,7 @@ import { listBudgets, saveBudget } from './usage.js';
 import type { ModelGoal, Agent, AutonomyMode, AutonomyProfile, CardBody, CategoryPermission, Effort, NotificationPreferences, SettingsChange, SettingsChangeLine, SettingsChangeTab, ToolCategory } from './types.js';
 
 /**
- * Kano's settings as an agent sees them. Agents can read a summary of every
+ * Kanto's settings as an agent sees them. Agents can read a summary of every
  * settings area so they can explain what is set up and what is missing, and can
  * propose a change as a card. Nothing an agent proposes takes effect until the
  * owner applies the card: the change is stored on the card server-side, and the
@@ -67,7 +67,7 @@ const names = (ids: string[]) => (ids.length ? ids.map((id) => agentName(id)).jo
 function agentsSection() {
   return listAgents().map((a) => ({
     id: a.id, name: a.name, role: a.role, isMain: a.isMain, status: a.status, statusDetail: a.statusDetail ? diagnosticText(a.statusDetail) : null,
-    modelChoice: a.autoModel ? 'auto (Kano chooses for each message)' : 'fixed', provider: a.provider, model: a.model, effort: a.effort, autonomy: MODE_LABEL[effectiveAutonomy(a.id).mode],
+    modelChoice: a.autoModel ? 'auto (Kanto chooses for each message)' : 'fixed', provider: a.provider, model: a.model, effort: a.effort, autonomy: MODE_LABEL[effectiveAutonomy(a.id).mode],
   }));
 }
 
@@ -175,7 +175,7 @@ async function aboutSection() {
 async function overview(self: Agent) {
   const issues: { area: SettingsSection; issue: string; fix: string }[] = [];
   const p = pauseState();
-  if (p.paused) issues.push({ area: 'permissions', issue: `Kano is paused${p.reason ? ` (${p.reason})` : ''}; every agent action is blocked.`, fix: 'The owner resumes it from the pause switch.' });
+  if (p.paused) issues.push({ area: 'permissions', issue: `Kanto is paused${p.reason ? ` (${p.reason})` : ''}; every agent action is blocked.`, fix: 'The owner resumes it from the pause switch.' });
   for (const a of listAgents()) {
     // The agent's most recent finished run, if it failed in the last day.
     const last = db.prepare(`SELECT r.status, r.error, r.ended_at FROM runs r JOIN chats c ON c.id=r.chat_id
@@ -194,7 +194,7 @@ async function overview(self: Agent) {
   for (const b of listBudgets()) if (b.state !== 'ok') issues.push({ area: 'usage', issue: `The ${b.period}ly budget for ${agentName(b.agentId)} is ${b.state} ($${b.spentUsd.toFixed(2)} of $${b.limitUsd}).`, fix: b.action === 'stop' ? 'Work stops at the limit until the owner raises it.' : 'It only warns.' });
   const about = await aboutSection();
   if (about.hermes.gateway !== 'running') issues.push({ area: 'about', issue: `The Hermes gateway is ${about.hermes.gateway}.`, fix: 'Settings → Advanced → Runtime can restart it.' });
-  if (about.hermes.installed && about.hermes.version && !about.hermes.matchesPin) issues.push({ area: 'about', issue: 'The installed Hermes does not match the version Kano is pinned to.', fix: 'Settings → Advanced → Runtime.' });
+  if (about.hermes.installed && about.hermes.version && !about.hermes.matchesPin) issues.push({ area: 'about', issue: 'The installed Hermes does not match the version Kanto is pinned to.', fix: 'Settings → Advanced → Runtime.' });
   return {
     you: { id: self.id, name: self.name, provider: self.provider, model: self.model, autonomy: MODE_LABEL[effectiveAutonomy(self.id).mode] },
     agents: listAgents().length,
@@ -281,7 +281,7 @@ async function routineModelTarget(agentId: string, id: string, revision: string,
   if (routineRevision(routine) !== revision) throw new Error('The routine changed. Use inspect_routine again before proposing a model.');
   if (routine.noAgent) throw new Error('This script-only routine does not use a model.');
   if (routine.execution || routine.manualRunPending) throw new Error('Wait for the active or pending run to finish first.');
-  if (pauseState().paused) throw new Error('Kano is paused by the owner.');
+  if (pauseState().paused) throw new Error('Kanto is paused by the owner.');
   if (pin && (!agent.model.trim() || !agent.provider.trim() || ['auto', 'antigravity'].includes(agent.provider)
     || diagnosticText(agent.model) !== agent.model || diagnosticText(agent.provider) !== agent.provider)) {
     throw new Error('Choose a model with a linked Hermes provider for this agent in Settings → Models & AI first.');
@@ -350,7 +350,7 @@ async function plan(input: SettingsChangeInput, self: Agent): Promise<Plan> {
         const o = await within(8000, listModelProviders(false));
         if (o.hermesReachable) {
           const p = o.providers.find((x) => x.slug === provider);
-          if (!p) throw new Error(`"${provider}" is not a provider Kano knows. Linked providers: ${o.providers.filter((x) => x.authenticated).map((x) => x.slug).join(', ') || 'none yet'}.`);
+          if (!p) throw new Error(`"${provider}" is not a provider Kanto knows. Linked providers: ${o.providers.filter((x) => x.authenticated).map((x) => x.slug).join(', ') || 'none yet'}.`);
           if (!p.authenticated) throw new Error(`${p.name} is not linked yet, so no agent can use it. The owner links it under Settings → Models & AI first.`);
           if (p.models.length && !p.models.includes(model)) throw new Error(`${p.name} has no model "${model}". Some it does have: ${p.models.slice(0, 15).join(', ')}.`);
         }
@@ -366,21 +366,21 @@ async function plan(input: SettingsChangeInput, self: Agent): Promise<Plan> {
         if (input.enabled === undefined) throw new Error('For an agent, say whether Auto is enabled. The goal and the spending limit are the same for everyone: use agent "global".');
         const targets = who === 'all' ? listAgents() : [resolveAgentRef(input.agent, self)];
         if (!input.enabled && targets.some((a) => !a.model)) throw new Error('An agent without a model of its own needs Auto. Propose an agent_model for it instead.');
-        const lines = targets.filter((a) => !!a.autoModel !== input.enabled).map((a) => ({ label: `${a.name}: Kano chooses the model`, before: onOff(!!a.autoModel), after: input.enabled ? 'on' : `off (${a.provider}/${a.model})` }));
+        const lines = targets.filter((a) => !!a.autoModel !== input.enabled).map((a) => ({ label: `${a.name}: Kanto chooses the model`, before: onOff(!!a.autoModel), after: input.enabled ? 'on' : `off (${a.provider}/${a.model})` }));
         if (!lines.length) throw new Error('It is already set that way; nothing would change.');
-        return { change: { kind: 'auto_model', agentIds: targets.map((a) => a.id), enabled: input.enabled }, title: `${input.enabled ? 'Let Kano choose' : 'Stop Kano choosing'} the model for ${targets.length > 1 ? 'every agent' : targets[0].name}`, lines, elevates: false, tab: 'models', key: `auto:${targets.map((a) => a.id).join(',')}` };
+        return { change: { kind: 'auto_model', agentIds: targets.map((a) => a.id), enabled: input.enabled }, title: `${input.enabled ? 'Let Kanto choose' : 'Stop Kanto choosing'} the model for ${targets.length > 1 ? 'every agent' : targets[0].name}`, lines, elevates: false, tab: 'models', key: `auto:${targets.map((a) => a.id).join(',')}` };
       }
       const cur = getAutoConfig();
       const next = { enabled: input.enabled ?? cur.enabled, goal: input.goal ?? cur.goal, allowPaid: input.allow_paid ?? cur.allowPaid, paidDailyUsd: input.paid_daily_usd ?? cur.paidDailyUsd };
       const goals = { save: 'save money', balanced: 'balanced', best: 'best quality' };
       const lines: SettingsChangeLine[] = [];
-      if (next.enabled !== cur.enabled) lines.push({ label: 'Kano chooses the model (default for agents)', before: onOff(cur.enabled), after: onOff(next.enabled) });
+      if (next.enabled !== cur.enabled) lines.push({ label: 'Kanto chooses the model (default for agents)', before: onOff(cur.enabled), after: onOff(next.enabled) });
       if (next.goal !== cur.goal) lines.push({ label: 'Goal', before: goals[cur.goal], after: goals[next.goal] });
       if (next.allowPaid !== cur.allowPaid) lines.push({ label: 'May use providers billed per use', before: onOff(cur.allowPaid), after: onOff(next.allowPaid) });
       if (next.paidDailyUsd !== cur.paidDailyUsd) lines.push({ label: 'Most to spend on those in a day', before: `$${cur.paidDailyUsd}`, after: `$${next.paidDailyUsd}` });
       if (!lines.length) throw new Error('It is already set that way; nothing would change.');
       const spendsMore = (next.allowPaid && !cur.allowPaid) || (next.allowPaid && next.paidDailyUsd > cur.paidDailyUsd);
-      return { change: { kind: 'auto_model', agentIds: null, enabled: input.enabled, goal: input.goal, allowPaid: input.allow_paid, paidDailyUsd: input.paid_daily_usd }, title: 'Change how Kano chooses models', lines, elevates: spendsMore, tab: 'models', key: 'auto' };
+      return { change: { kind: 'auto_model', agentIds: null, enabled: input.enabled, goal: input.goal, allowPaid: input.allow_paid, paidDailyUsd: input.paid_daily_usd }, title: 'Change how Kanto chooses models', lines, elevates: spendsMore, tab: 'models', key: 'auto' };
     }
     case 'app_access': {
       const toolkit = input.toolkit.toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -500,7 +500,7 @@ async function applyChange(c: SettingsChange): Promise<void> {
       for (const id of live) setAgentAuto(id, c.enabled!);
       return;
     }
-    case 'fallback_model': throw new Error('Kano chooses backup models by itself now, so there is no such setting any more. Discard this card.');
+    case 'fallback_model': throw new Error('Kanto chooses backup models by itself now, so there is no such setting any more. Discard this card.');
     case 'app_access': {
       const cur = grantsFor(c.toolkit);
       setGrants(c.toolkit, c.access === 'grant' ? [...cur, ...c.agentIds] : cur.filter((id) => !c.agentIds.includes(id)));

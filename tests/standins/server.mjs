@@ -1,13 +1,13 @@
-// Test stand-ins for two outside services, so Kano Bot's sign-in and app-connection
+// Test stand-ins for two outside services, so Kanto Bot's sign-in and app-connection
 // flows can be exercised end to end on this Mac without real accounts.
 //
 //   Identity provider   a small OpenID Connect provider standing in for Google
-//   Connection platform the handful of platform endpoints Kano Bot calls, standing in for Composio
+//   Connection platform the handful of platform endpoints Kanto Bot calls, standing in for Composio
 //
 // They speak the same wire formats as the real services (discovery, PKCE, signed ID
 // tokens; the session, link and connected-account endpoints), which is what lets
-// Kano Bot's real code run against them unchanged. They prove Kano Bot's side of
-// each flow. They do not prove anything about the real services. Kano Bot only
+// Kanto Bot's real code run against them unchanged. They prove Kanto Bot's side of
+// each flow. They do not prove anything about the real services. Kanto Bot only
 // talks to them in test mode (KANO_TEST_OIDC_ISSUER, KANO_TEST_COMPOSIO_URL).
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -55,7 +55,7 @@ const acctOut = (a) => ({
 });
 const sessionOut = (id) => ({ session_id: id, mcp: { type: 'http', url: `${BASE}/mcp/${id}` }, tool_router_tools: [], config: { user_id: sessions.get(id) } });
 
-const spoken = []; // what Kano asked the speech stand-in to say
+const spoken = []; // what Kanto asked the speech stand-in to say
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, BASE);
   const p = url.pathname;
@@ -81,7 +81,7 @@ const server = http.createServer(async (req, res) => {
       const back = (extra) => { const u = new URL(q.get('redirect_uri')); u.searchParams.set('state', q.get('state') ?? ''); for (const [k, v] of Object.entries(extra)) u.searchParams.set(k, v); return u.href; };
       const code = b64u(crypto.randomBytes(18));
       codes.set(code, { challenge: q.get('code_challenge'), nonce: q.get('nonce'), redirect: q.get('redirect_uri'), scope: q.get('scope') ?? '', person: { ...person } });
-      return page(res, 'Sign in', `<h1>Sign in as ${person.name}</h1><p>${person.email}</p><p>Kano Bot is asking for: <b id="scope">${q.get('scope')}</b></p><p><a id="allow" href="${back({ code })}">Continue</a> &nbsp; <a id="cancel" href="${back({ error: 'access_denied' })}">Cancel</a></p>`);
+      return page(res, 'Sign in', `<h1>Sign in as ${person.name}</h1><p>${person.email}</p><p>Kanto Bot is asking for: <b id="scope">${q.get('scope')}</b></p><p><a id="allow" href="${back({ code })}">Continue</a> &nbsp; <a id="cancel" href="${back({ error: 'access_denied' })}">Cancel</a></p>`);
     }
     if (p === '/idp/token' && req.method === 'POST') {
       const f = new URLSearchParams(await readBody(req));

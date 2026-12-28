@@ -9,13 +9,13 @@ import { vncAuthResponse } from './lib/des.js';
 import { log } from './lib/log.js';
 
 /**
- * VNC relay: browser <-> Kano server <-> the desktop's VNC server (from the Grokbot clone).
+ * VNC relay: browser <-> Kanto server <-> the desktop's VNC server (from the Grokbot clone).
  * Upstream is whatever the computer backend provides: Orgo's websockify, or a loopback
  * TCP port forwarded from the local virtual machine. The server performs the RFB
  * handshake upstream with the desktop's VNC password (which never reaches the browser), then offers the browser
  * an unauthenticated RFB session over the owner's authenticated connection.
  *
- * Changed for Kano Bot: whether the browser may send input is decided here, per
+ * Changed for Kanto Bot: whether the browser may send input is decided here, per
  * message, from the server-side takeover state. Keyboard, pointer and clipboard
  * messages are dropped unless the owner currently holds control of that screen,
  * so "Take control" and "Hand back" need no reconnect and cannot be bypassed by

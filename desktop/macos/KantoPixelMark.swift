@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum KanoMarkState: String, Equatable {
+enum KantoMarkState: String, Equatable {
     case idle
     case thinking
     case working
@@ -9,8 +9,8 @@ enum KanoMarkState: String, Equatable {
     case error
 }
 
-struct KanoPixelMark: View {
-    let state: KanoMarkState
+struct KantoPixelMark: View {
+    let state: KantoMarkState
     var size: CGFloat = 52
 
     @Environment(\.colorScheme) private var colorScheme

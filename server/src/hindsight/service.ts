@@ -120,7 +120,7 @@ export async function resolveRemoteApiKey(): Promise<string | null> {
  * - Binds strictly to 127.0.0.1 (never exposed externally)
  * - Uses hindsight-api-slim with local ONNX embeddings/reranker & embedded pg0
  * - Auto-restarts with exponential backoff if it crashes
- * - Degrades gracefully without blocking ordinary Kano chats
+ * - Degrades gracefully without blocking ordinary Kanto chats
  */
 class HindsightService {
   private child: ChildProcess | null = null;
@@ -282,7 +282,7 @@ class HindsightService {
 
     const logFile = path.join(paths.logs, 'hindsight.log');
     const out = fs.createWriteStream(logFile, { flags: 'a', mode: 0o600 });
-    out.on('error', (e) => log.warn('hindsight', `log file: ${e.message}`)); // e.g. a full disk must not take Kano down
+    out.on('error', (e) => log.warn('hindsight', `log file: ${e.message}`)); // e.g. a full disk must not take Kanto down
 
     const child = spawn(
       hindsightBin,

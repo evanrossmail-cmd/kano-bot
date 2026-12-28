@@ -1,7 +1,7 @@
-# Kano Bot: architecture
+# Kanto Bot: architecture
 
-Kano Bot is the app around the agents. **Hermes Agent is the runtime for every
-agent**: Kano Bot has no model loop of its own. This note explains how a request
+Kanto Bot is the app around the agents. **Hermes Agent is the runtime for every
+agent**: Kanto Bot has no model loop of its own. This note explains how a request
 travels, who owns each kind of state, and where the safety checks sit.
 
 ## The four layers
@@ -11,20 +11,20 @@ Browser (Mac or iPhone)             web/        React, one page, no server-side 
    │  same-origin HTTPS or loopback; session cookie; SSE for live updates;
    │  two WebSockets (computer screen, terminal)
    ▼
-Kano server (Node, Hono, SQLite)    server/     presentation data, policy, vault, cards
+Kanto server (Node, Hono, SQLite)    server/     presentation data, policy, vault, cards
    │  REST + SSE to the gateway, one bearer key per agent       ▲
    ▼                                                            │ loopback, one token per agent
 Hermes gateway  (one process, pinned v0.23.1, unmodified)  ── kano-bridge plugin
    │  one Hermes profile per agent: SOUL.md, config.yaml, state.db, cron, skills, memory
    ▼
-Model providers · web tools · Honcho · (through Kano tools) the agents' computer, connected apps
+Model providers · web tools · Honcho · (through Kanto tools) the agents' computer, connected apps
 ```
 
 The agents' computer is a Linux virtual machine on this Mac by default, or Orgo's
 cloud computer if you choose it. Connected apps run on a connection platform
-(Composio) that Kano Bot uses behind its own screens.
+(Composio) that Kanto Bot uses behind its own screens.
 
-Kano Bot starts and supervises its own Hermes gateway under `~/.kanobot`. It never
+Kanto Bot starts and supervises its own Hermes gateway under `~/.kanobot`. It never
 reads or writes `~/.hermes`.
 
 ## One request, end to end
@@ -39,12 +39,12 @@ Typing "What is the weather in London?" to an agent:
 2. **Backend → Hermes.** The run is queued (one run per Hermes session at a time,
    and a global concurrency limit), then started with `POST /p/<profile>/v1/runs`
    on the gateway, with an idempotency key and the chat's session key. The agent's
-   profile, provider and model are Hermes's own; Kano only names the session.
+   profile, provider and model are Hermes's own; Kanto only names the session.
 3. **Hermes → tools.** Hermes runs its loop. Before **every** tool call (its own
-   tools included) the kano-bridge plugin's `pre_tool_call` hook asks the Kano
+   tools included) the kano-bridge plugin's `pre_tool_call` hook asks the Kanto
    server for a decision (`POST /bridge/policy`): allow, block, or escalate to
    Hermes's human-approval gate. If the server cannot be reached the call is
-   blocked. Kano's own tools (cards, documents, tasks, memory, other agents, the
+   blocked. Kanto's own tools (cards, documents, tasks, memory, other agents, the
    computer, connected apps) are registered by the same plugin and executed by
    `POST /bridge/tool`, which checks the permission a second time at execution.
 4. **Hermes → backend → UI.** The server reads the run's event stream
@@ -58,17 +58,17 @@ session, transcript and run ids straight from Hermes.
 
 ## Who owns what
 
-| State | Authoritative owner | Kano Bot's role |
+| State | Authoritative owner | Kanto Bot's role |
 |---|---|---|
 | Conversation context, transcripts, tool calls and results | Hermes `state.db`, per profile | Timeline rows written only from Hermes run events, linked by session and run id |
 | Persona (SOUL.md), model, effort, tool groups, skills | The Hermes profile's files | Edits them through the Hermes CLI and files; shows what is read back |
 | Schedules and their runs | Hermes cron, per profile | Lists and controls through the jobs API; shows each run's result once |
-| Explicit facts about you | Kano's fact ledger (scope, basis, provenance) | Renders them into each agent's Hermes memory files; sends them to Honcho when it is on |
+| Explicit facts about you | Kanto's fact ledger (scope, basis, provenance) | Renders them into each agent's Hermes memory files; sends them to Honcho when it is on |
 | Derived long-term context | Honcho (when on) | Shows Honcho's conclusions read-only, with delete |
 | Approvals | Hermes's approval gate holds the run | Renders the card, binds the answer to a hash of the exact payload, keeps standing rules |
 | Secrets | macOS Keychain (service `kanobot`) | Stores only the item's name; serves provider keys to Hermes through its command-helper secret source |
-| Agents list (with pins and order), chats list, cards, tasks, goals, feed, links, change history, usage ledger, budgets | Kano's SQLite database | — |
-| Which workspace tabs each agent has open, the selected tab, panel width, theme | Kano's SQLite database, per install | So the layout follows you between the Mac and the iPhone |
+| Agents list (with pins and order), chats list, cards, tasks, goals, feed, links, change history, usage ledger, budgets | Kanto's SQLite database | — |
+| Which workspace tabs each agent has open, the selected tab, panel width, theme | Kanto's SQLite database, per install | So the layout follows you between the Mac and the iPhone |
 
 There is deliberately no second copy of a conversation that could disagree with
 Hermes, and no second scheduler or memory store competing with it.
@@ -102,13 +102,13 @@ number of them; `agents.specialists` holds their ids, main one first:
   one a request needs. The role, purpose and first questions are combined
   (`combinedRole` and friends in `presets.ts`; `AgentForm.swift` fills in the same
   words). The first specialist gives a new agent its look and suggested name.
-- What Kano wrote is recorded. An update replaces a habit section or handbook only
+- What Kanto wrote is recorded. An update replaces a habit section or handbook only
   while it is still exactly that; anything you or the agent changed or deleted
   stays that way until you set the agent up again.
 - An agent that already exists keeps its name, look, chats, memory and wording. It
   gains tools and never loses any. Commands on the Mac are given only by the button
   that says so.
-- An open chat would otherwise keep the instructions it started with, so Kano asks
+- An open chat would otherwise keep the instructions it started with, so Kanto asks
   Hermes to rebuild them once (`hermes sessions refresh-prompts`), on each chat's
   next message. The same goes for edits under Personality and for skills. An
   Antigravity chat has no skills, so it gets the persona and handbooks as text when
@@ -165,7 +165,7 @@ model stays fixed unless Auto is turned on for that agent by name.
 
 ## Troubleshooting from chat
 
-Kano offers the same tools through the Hermes plugin and the local MCP bridge.
+Kanto offers the same tools through the Hermes plugin and the local MCP bridge.
 An agent can use them even when it has no terminal or file access on the Mac.
 
 - `kano_diagnostics` reports scheduler and watcher problems, failures on MCP
@@ -179,7 +179,7 @@ An agent can use them even when it has no terminal or file access on the Mac.
   a trigger can fire successfully and its run still fail.
 - `manage_routine` edits, pauses, resumes or requests a run of that same
   routine. It checks the owning profile and revision again before execution.
-  A changed prompt or schedule requires a fresh inspection. It uses Kano's
+  A changed prompt or schedule requires a fresh inspection. It uses Kanto's
   normal approval rules and records the agent, run and change in History.
   Background jobs cannot call it to start or change routines. Webhook signing
   secrets, provider changes and deletion stay outside this tool.
@@ -191,7 +191,7 @@ An agent can use them even when it has no terminal or file access on the Mac.
 - A schedule that fails for lack of a model can be repaired with a
   `routine_model` proposal. It pins one of the agent's own schedules to that
   agent's current model, or removes the pin. Only the owner can apply the card.
-  Kano checks the routine's revision again at that point, and applying it does
+  Kanto checks the routine's revision again at that point, and applying it does
   not start a run.
 
 ## Permissions
@@ -214,7 +214,7 @@ An agent can use them even when it has no terminal or file access on the Mac.
 - **Cards.** The server chooses the card type and validates every action. The UI
   renders fixed components; model-written markup never runs in the app's own page.
   Saved pages are shown in a sandboxed frame with scripts disabled.
-- **HTML artifacts and pinned apps.** An HTML or SVG artifact runs in a frame Kano
+- **HTML artifacts and pinned apps.** An HTML or SVG artifact runs in a frame Kanto
   serves from its own URL (`/api/frames/…`, `server/src/artifact-frame.ts`) with its
   own policy: its scripts run, but it has no network, cannot navigate or submit forms,
   and has an opaque origin (`sandbox allow-scripts`), so it never holds the owner's
@@ -237,7 +237,7 @@ An agent can use them even when it has no terminal or file access on the Mac.
 
 ## The interface
 
-Three columns, after the Grokbot clone (see `UPSTREAM.md`), with Kano Bot's own
+Three columns, after the Grokbot clone (see `UPSTREAM.md`), with Kanto Bot's own
 colours and characters:
 
 - **Sidebar.** Agents as avatar tiles: the main agent and pinned agents first, in
@@ -287,19 +287,19 @@ and all motion is switched off under the system's reduced-motion setting.
 ## Connected apps
 
 Connecting Gmail, Calendar and similar apps needs something to run each app's
-official sign-in, keep the resulting tokens and carry out actions. Kano Bot uses
+official sign-in, keep the resulting tokens and carry out actions. Kanto Bot uses
 **Composio** for that, as built-in infrastructure: one developer key for the whole
 installation, entered once under Settings → Platform and kept in the Keychain (a
 `COMPOSIO_API_KEY` environment variable is also honoured when the server is run by
 hand). Composio is never presented as an app to connect.
 
-What you see is Kano Bot's own **Connected apps** screen: the list of supported
+What you see is Kanto Bot's own **Connected apps** screen: the list of supported
 apps (read live from the platform; there is no built-in fake list), a Connect
 button that opens the app's own sign-in page, each connection's health and
 granted permissions, and which agents may use it. In chat, app results and
-requests arrive as Kano Bot cards.
+requests arrive as Kanto Bot cards.
 
-What Kano Bot adds on top, on its own server:
+What Kanto Bot adds on top, on its own server:
 
 - **Per-agent access.** A connection can be used only by agents you selected for
   it. The check is made when the tool runs, not just when it is listed.
@@ -307,7 +307,7 @@ What Kano Bot adds on top, on its own server:
   change, delete) goes through the same approval gate as every other action, bound
   to the exact arguments. Email is stricter: only you send, from the card.
 
-Three sign-ins stay separate and none unlocks another: your passphrase for Kano
+Three sign-ins stay separate and none unlocks another: your passphrase for Kanto
 Bot, each agent's model provider (held by Hermes), and each connected app account
 (held by the platform).
 
@@ -317,7 +317,7 @@ Bot, each agent's model provider (held by Hermes), and each connected app accoun
 |---|---|---|
 | The agents' computer (default) | One machine shared by your agents; each active agent has its own desktop, folder and browser profile on it | Set up only by you, never silently; a limit on desktops queues work instead of starting another machine |
 | A folder on this Mac | Hermes's terminal and file tools, working directory set to the agent's workspace | Off by default; needs an explicit confirmation per agent |
-| Your Mac | The screen and apps of any Mac running the Kano app, through `your_mac_*` tools | Off until you turn it on in Kano on that Mac; see below |
+| Your Mac | The screen and apps of any Mac running the Kanto app, through `your_mac_*` tools | Off until you turn it on in Kanto on that Mac; see below |
 | Nowhere | Chat, web and connected apps only | |
 
 ### Two backends, one interface
@@ -347,7 +347,7 @@ Chat, voice, connected apps and everything else work with neither set up.
 
 - **From your Mac.** It is a separate machine. No Mac folder is mounted into it,
   your SSH keys and agent are not shared with it, and the only ports forwarded are
-  the desktops' VNC ports, to `127.0.0.1` on the Mac (15901 to 15908). Kano Bot
+  the desktops' VNC ports, to `127.0.0.1` on the Mac (15901 to 15908). Kanto Bot
   runs it with a private Lima home (`~/.kanobot/vm`), apart from any other Lima
   machines.
 - **Between agents.** Each agent has its own Linux user (uid 3000 to 3999) with a
@@ -368,7 +368,7 @@ security boundary.
 
 Local execution (the second row of the table above) runs as your macOS user; file
 tools are kept to the workspace folder and outside paths are refused, but a shell
-command is not a sandbox. Agents are never given control of the Kano host's own desktop, except
+command is not a sandbox. Agents are never given control of the Kanto host's own desktop, except
 through Your Mac when you turn it on there.
 
 **Take control.** Input ownership of a desktop is exclusive and decided on the
@@ -379,13 +379,13 @@ browser never receives the VNC password.
 
 ### Your Mac
 
-Agents can look at, and work on, the owner's own Macs: any Mac running the Kano app. It is off until
-it is turned on in Kano on that Mac (Settings → Your Mac). The switch, the mode and the macOS
+Agents can look at, and work on, the owner's own Macs: any Mac running the Kanto app. It is off until
+it is turned on in Kanto on that Mac (Settings → Your Mac). The switch, the mode and the macOS
 permissions stay on that Mac; the server only hears what the Mac reports (`POST /api/your-mac/status`
 every minute), so neither the server nor an agent can turn it on. Agents are not offered the tools
 until some Mac has been switched on.
 
-- **Path.** A `your_mac_*` tool call reaches the server like any Kano tool. `server/src/your-mac.ts`
+- **Path.** A `your_mac_*` tool call reaches the server like any Kanto tool. `server/src/your-mac.ts`
   picks the Mac (the one named, else the one the message came from, else the only one ready) and sends
   the request over the live event stream that Mac's app already holds. The app does it and posts the
   answer to `POST /api/your-mac/result`. A Mac that is closed, asleep or switched off is reported as
@@ -398,7 +398,7 @@ until some Mac has been switched on.
   the owner touches either.
 - **Approvals.** Before a click, typed text or key, the server asks the Mac what is there (the
   control's name, its app, whether it is a password field) and rates the step: sending, deleting,
-  paying and anything to do with passwords are risky, everything else is ordinary computer work. Kano's
+  paying and anything to do with passwords are risky, everything else is ordinary computer work. Kanto's
   usual permission engine then decides, so standing rules and autonomy presets apply (facets: `mac`,
   `app`, `action`). The approval is bound to the exact step.
 - **What the Mac refuses.** Typing into a password field or a password manager, under any approval.
@@ -434,7 +434,7 @@ key-shaped strings). Known exposures, stated plainly:
 Hermes's default of adopting logins from other tools on the same Mac (Claude
 Code, Codex and others) is switched off in the root config and in every profile
 (`auth.adopt_external_logins: false`). An agent uses only a credential added for
-Kano Bot; without one it shows the setup flow.
+Kanto Bot; without one it shows the setup flow.
 
 ## Access
 

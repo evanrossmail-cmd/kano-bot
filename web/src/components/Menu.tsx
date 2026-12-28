@@ -1,4 +1,4 @@
-// Kano-styled action menu: drops down directly from its trigger button (or cursor on right-click)
+// Kanto-styled action menu: drops down directly from its trigger button (or cursor on right-click)
 // with crisp square edges, keyboard navigation, Escape/outside-click dismissal, and viewport clamping.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -32,10 +32,17 @@ export function ActionPanel({
   const ref = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   const width = 236;
 
   const buttons = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])];
   useEffect(() => { buttons()[0]?.focus({ preventScroll: true }); }, []);
+  // The anchored panel gives focus back to what opened it, unless the chosen action moved it. (Modal does its own.)
+  const anchored = !!anchor;
+  useEffect(() => {
+    if (!anchored) return;
+    return () => { if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true }); };
+  }, [anchored, opener]);
   useEffect(() => {
     if (!anchor) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -65,10 +72,11 @@ export function ActionPanel({
   }, [anchor, align, items.length]);
 
   const key = (e: KeyboardEvent) => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const tab = anchored && e.key === 'Tab';
+    if (!tab && !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
     const list = buttons(), at = list.indexOf(document.activeElement as HTMLButtonElement);
-    (e.key === 'Home' ? list[0] : e.key === 'End' ? list.at(-1) : list[(at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length])?.focus();
+    (e.key === 'Home' ? list[0] : e.key === 'End' ? list.at(-1) : list[(at + (e.key === 'ArrowDown' || (tab && !e.shiftKey) ? 1 : -1) + list.length) % list.length])?.focus();
   };
   const list = (
     <div ref={ref} className="action-panel__list" onKeyDown={key}>

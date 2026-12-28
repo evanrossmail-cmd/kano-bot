@@ -41,7 +41,7 @@ export function AccountSettings() {
 
   const testNotif = () => {
     void act.run(async () => {
-      await api.post('/notifications/test', { title: 'Kano Bot', text: 'Kano notifications are live.' });
+      await api.post('/notifications/test', { title: 'Kanto Bot', text: 'Kanto notifications are live.' });
       setNote({ tone: 'ok', text: 'Sent a test notification.' });
     }, (msg) => setNote({ tone: 'error', text: msg }));
   };
@@ -90,7 +90,7 @@ export function AccountSettings() {
             <div className="setting">
               <div>
                 <b>{phone ? 'Live workspace alerts' : 'Desktop & browser alerts'}</b>
-                <p>{phone ? 'Show alerts while Kano is open. These preferences also apply to the Mac and browser.' : 'Push live notifications when Kano needs your attention or finishes longer work.'}</p>
+                <p>{phone ? 'Show alerts while Kanto is open. These preferences also apply to the Mac and browser.' : 'Push live notifications when Kanto needs your attention or finishes longer work.'}</p>
               </div>
               <Toggle label={phone ? "Enable live alerts" : "Enable desktop notifications"} checked={prefs.desktopEnabled} onChange={(v) => updateNotif({ desktopEnabled: v })} />
             </div>
@@ -168,14 +168,14 @@ export function AccountSettings() {
       <ApnsPushSection />
 
       <details className="autonomy-more">
-        <summary>Using Kano Bot from your iPhone</summary>
+        <summary>Using Kanto Bot from your iPhone</summary>
         <p className="muted" style={{ marginTop: 8 }}>
-          Kano Bot listens only on this Mac. Use Tailscale to give this Mac a private HTTPS address reachable only from your own devices, then sign in with the same passphrase. See <code>docs/OPERATIONS.md</code>. Never expose it directly on the public internet.
+          Kanto Bot listens only on this Mac. Use Tailscale to give this Mac a private HTTPS address reachable only from your own devices, then sign in with the same passphrase. See <code>docs/OPERATIONS.md</code>. Never expose it directly on the public internet.
         </p>
       </details>
 
       <div className="clean-bar" style={{ marginTop: 12 }}>
-        <span className="card__fine">Kano Bot {config?.version}</span>
+        <span className="card__fine">Kanto Bot {config?.version}</span>
         <Button
           size="sm"
           variant="ghost"
@@ -239,13 +239,13 @@ function ApnsPushSection() {
     <Section
       icon={Smartphone}
       title="iPhone & native push alerts"
-      hint="Kano delivers native notifications with one-tap Allow / Deny approval buttons on iPhone and Mac. iPhone works automatically while open or via Background Refresh; add an optional Apple APNs key for instant lock-screen push even when the app is closed."
+      hint="Kanto delivers native notifications with one-tap Allow / Deny approval buttons on iPhone and Mac. iPhone works automatically while open or via Background Refresh; add an optional Apple APNs key for instant lock-screen push even when the app is closed."
       action={
         <div className="row" style={{ gap: 6 }}>
           <Button
             size="sm"
             onClick={() => void act.run(async () => {
-              await api.post('/notifications/test', { title: 'Kano Bot', text: 'Native notifications are active.' });
+              await api.post('/notifications/test', { title: 'Kanto Bot', text: 'Native notifications are active.' });
               setMsg({ tone: 'ok', text: 'Test alert sent.' });
             }, (err) => setMsg({ tone: 'error', text: err }))}
           >

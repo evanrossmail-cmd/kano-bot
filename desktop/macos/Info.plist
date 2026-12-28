@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>KanoBot</string>
+	<string>KantoBot</string>
 	<key>CFBundleIconFile</key>
-	<string>Kano</string>
+	<string>Kanto</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.kanobot.desktop</string>
 	<key>CFBundleName</key>
-	<string>Kano Bot</string>
+	<string>Kanto Bot</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -22,7 +22,7 @@
 		<true/>
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Use the microphone for voice conversations in Kano Bot.</string>
+	<string>Use the microphone for voice conversations in Kanto Bot.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -7,11 +7,11 @@ import type { Risk } from './policy.js';
 import type { YourMacMode, YourMacRequest, YourMacStatus } from './types.js';
 
 /**
- * Your Mac: agents look at and work on the owner's own Macs, through the Kano app running there.
+ * Your Mac: agents look at and work on the owner's own Macs, through the Kanto app running there.
  *
  * The app on each Mac decides whether it can be worked on: the switch, the mode and the macOS
  * permissions live on that Mac and are only reported here, so nothing on the server (or an agent)
- * can turn the feature on. A request travels to the Mac over the live event stream every Kano app
+ * can turn the feature on. A request travels to the Mac over the live event stream every Kanto app
  * already holds, and the Mac posts the answer back. If the Mac is asleep, closed or switched off,
  * the agent is told so instead of waiting.
  *
@@ -63,7 +63,7 @@ let onFirstEnable: (() => void) | null = null;
 /** Called once, the first time any Mac is switched on (index.ts reprovisions agents so they get the tools). */
 export function setYourMacFirstEnableHook(fn: () => void) { onFirstEnable = fn; }
 
-/** The Kano app on a Mac reports its switch, mode and permissions (on launch, on change, and every minute). */
+/** The Kanto app on a Mac reports its switch, mode and permissions (on launch, on change, and every minute). */
 export function reportMacStatus(deviceId: string, input: Record<string, any>): YourMacStatus {
   const id = clean(deviceId, 80);
   if (!id) throw new Error('This Mac did not say who it is.');
@@ -109,9 +109,9 @@ export interface YourMacListing extends YourMacStatus { online: boolean; ready: 
 function describe(s: YourMacStatus): YourMacListing {
   const online = isStreaming(s.deviceId) && now() - s.lastSeenAt < ONLINE_GRACE_MS;
   let problem: string | null = null;
-  if (!online) problem = `${s.name} is not online (the Kano app there is closed, or the Mac is asleep).`;
-  else if (!s.enabled) problem = `${s.name} has not been opened to agents. The owner turns it on in the Kano app on that Mac: Settings → Your Mac.`;
-  else if (!s.permissions.screen) problem = `${s.name} has not given Kano Screen Recording permission yet.`;
+  if (!online) problem = `${s.name} is not online (the Kanto app there is closed, or the Mac is asleep).`;
+  else if (!s.enabled) problem = `${s.name} has not been opened to agents. The owner turns it on in the Kanto app on that Mac: Settings → Your Mac.`;
+  else if (!s.permissions.screen) problem = `${s.name} has not given Kanto Screen Recording permission yet.`;
   return { ...s, online, ready: problem === null, problem };
 }
 
@@ -125,7 +125,7 @@ export function listYourMacs(): YourMacListing[] {
       ...describe({ deviceId: k.deviceId, name: k.name, enabled: k.enabled, mode: k.mode, permissions: { screen: false, accessibility: false, microphone: false }, display: null, frontApp: null, talkAgentId: null, appVersion: null, lastSeenAt: k.lastSeenAt }),
       online: false,
       ready: false,
-      problem: `${k.name} is not online (the Kano app there is closed, or the Mac is asleep).`,
+      problem: `${k.name} is not online (the Kanto app there is closed, or the Mac is asleep).`,
     });
   }
   return [...out.values()].sort((a, b) => Number(b.ready) - Number(a.ready) || b.lastSeenAt - a.lastSeenAt);
@@ -162,7 +162,7 @@ export function resolveMac(query?: string | null, originDevice?: string | null):
   if (ready.length === 1) return ready[0];
   if (!ready.length) {
     const first = all[0];
-    throw new Error(first?.problem ?? 'No Mac is open to agents. The owner turns this on in the Kano app on the Mac they want you to use: Settings → Your Mac.');
+    throw new Error(first?.problem ?? 'No Mac is open to agents. The owner turns this on in the Kanto app on the Mac they want you to use: Settings → Your Mac.');
   }
   throw new Error(`Several Macs are open to you: ${ready.map((m) => m.name).join(', ')}. Pass mac with the one the owner means, or ask them.`);
 }
@@ -289,7 +289,7 @@ const DELETING_KEYS = /^(cmd\+)(delete|backspace)$|^(cmd\+shift\+)(delete|backsp
 
 export interface MacRisk { risk: Risk; reason: string | null }
 
-/** Freefall's rule, in Kano's terms: ask before sending, deleting, paying, or anything to do with passwords. */
+/** Freefall's rule, in Kanto's terms: ask before sending, deleting, paying, or anything to do with passwords. */
 export function classifyMacAction(a: MacActionArgs, target: MacTarget | null): MacRisk {
   const app = target?.app ?? '';
   const name = (target?.name ?? '').replace(/\s+/g, ' ').trim();

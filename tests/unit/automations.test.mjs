@@ -174,7 +174,7 @@ test('a queued side question is asked as an ordinary one', async () => {
   assert.ok(shown(chat).some((b) => b.role === 'user' && b.text === 'how many are there?'));
 });
 
-test('a loop whose next turn is due while Kano is paused is stopped, not left waiting for ever', async () => {
+test('a loop whose next turn is due while Kanto is paused is stopped, not left waiting for ever', async () => {
   hermes.reply = () => answer('Nothing new.');
   const chat = newChat();
   const realTimeout = globalThis.setTimeout;

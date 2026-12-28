@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 import { serveHTTPS } from './https.mjs';
 
 const developer = '/Applications/Xcode.app/Contents/Developer';
@@ -18,7 +18,7 @@ const runtime = runtimes.filter(r => r.isAvailable && r.identifier.includes('.iO
   .find(r => r.supportedDeviceTypes.some(matches));
 const phone = runtime?.supportedDeviceTypes.find(matches);
 if (!phone) throw new Error('Install an iOS Simulator runtime supporting ' + (model || 'iPhone') + ' in Xcode first.');
-const kano = new Kano({ port: 19190, hermesPort: 19191, modelPort: 19192,
+const kano = new Kanto({ port: 19190, hermesPort: 19191, modelPort: 19192,
   env: { NODE_OPTIONS: '--import=' + new URL('../standins/recovery.mjs', import.meta.url).href } });
 let id, proxy;
 
@@ -73,7 +73,7 @@ async function seed() {
 }
 
 try {
-  id = sim('create', 'Kano UI Tests', phone.identifier, runtime.identifier);
+  id = sim('create', 'Kanto UI Tests', phone.identifier, runtime.identifier);
   console.log('Running on', phone.name, runtime.version, id);
   sim('bootstatus', id, '-b');
   await kano.start();
@@ -85,11 +85,11 @@ try {
   sim('keychain', id, 'add-root-cert', join(kano.home, 'cert.der'));
   const build = resolve('mobile/ios/build');
   mkdirSync(build, { recursive: true });
-  const result = join(mkdtempSync(join(build, 'ui-')), 'Kano.xcresult');
+  const result = join(mkdtempSync(join(build, 'ui-')), 'Kanto.xcresult');
   const code = await new Promise((done, fail) => {
-    const child = spawn('xcodebuild', ['test', '-project', 'mobile/ios/Kano.xcodeproj', '-scheme', 'Kano',
+    const child = spawn('xcodebuild', ['test', '-project', 'mobile/ios/Kanto.xcodeproj', '-scheme', 'Kanto',
       '-jobs', '1',
-      ...(workspaceOnly ? ['-only-testing:KanoUITests/KanoUITests/testWorkspace'] : []),
+      ...(workspaceOnly ? ['-only-testing:KantoUITests/KantoUITests/testWorkspace'] : []),
       '-destination', 'platform=iOS Simulator,id=' + id, '-derivedDataPath', build,
       '-parallel-testing-enabled', 'NO', '-resultBundlePath', result], {
       stdio: 'inherit', timeout: 1200000, // The first build alone can take five minutes.
@@ -99,7 +99,7 @@ try {
     child.once('error', fail);
     child.once('exit', done);
   });
-  if (code !== 0) throw Error('Kano UI tests failed. See ' + result);
+  if (code !== 0) throw Error('Kanto UI tests failed. See ' + result);
   const summary = JSON.parse(execFileSync('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', result]));
   if (summary.skippedTests || summary.passedTests < (workspaceOnly ? 1 : 2)) throw Error('The full workspace test did not run. See ' + result);
 } finally {

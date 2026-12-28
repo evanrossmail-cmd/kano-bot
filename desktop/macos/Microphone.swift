@@ -12,8 +12,8 @@ enum MicChoice: String, CaseIterable, Hashable {
     var title: String { self == .builtInWithHeadphones ? "Built-in with headphones" : "Same as macOS" }
     var detail: String {
         self == .builtInWithHeadphones
-            ? "When AirPods or other Bluetooth headphones are the Mac's microphone, Kano listens through the built-in one instead. No delay, and your headphones keep their sound quality."
-            : "Kano always listens through the microphone chosen in System Settings → Sound."
+            ? "When AirPods or other Bluetooth headphones are the Mac's microphone, Kanto listens through the built-in one instead. No delay, and your headphones keep their sound quality."
+            : "Kanto always listens through the microphone chosen in System Settings → Sound."
     }
     static let key = "kano.mic.choice"
     static var current: MicChoice { MicChoice(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .builtInWithHeadphones }
@@ -104,13 +104,13 @@ final class MicRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate 
             device = builtIn; usedBuiltIn = true
         }
         guard let mic = device ?? AVCaptureDevice.default(for: .audio) else {
-            throw NSError(domain: "Kano", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone is connected."])
+            throw NSError(domain: "Kanto", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone is connected."])
         }
         let input = try AVCaptureDeviceInput(device: mic)
         session.beginConfiguration()
         guard session.canAddInput(input), session.canAddOutput(output) else {
             session.commitConfiguration()
-            throw NSError(domain: "Kano", code: 1, userInfo: [NSLocalizedDescriptionKey: "The microphone is not available."])
+            throw NSError(domain: "Kanto", code: 1, userInfo: [NSLocalizedDescriptionKey: "The microphone is not available."])
         }
         session.addInput(input)
         output.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 24000, AVNumberOfChannelsKey: 1,
@@ -171,7 +171,7 @@ final class MicRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate 
     func stop() throws -> Clip {
         cancel()
         lock.lock(); let pcm = samples, loudest = peak, sampleRate = rate; lock.unlock()
-        guard !pcm.isEmpty else { throw NSError(domain: "Kano", code: 2, userInfo: [NSLocalizedDescriptionKey: "The microphone did not start."]) }
+        guard !pcm.isEmpty else { throw NSError(domain: "Kanto", code: 2, userInfo: [NSLocalizedDescriptionKey: "The microphone did not start."]) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("kano-mic-\(UUID().uuidString).m4a")
         guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(pcm.count)), let dest = buffer.int16ChannelData?[0] else { throw CocoaError(.fileWriteUnknown) }

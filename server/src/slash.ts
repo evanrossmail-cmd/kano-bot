@@ -29,7 +29,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until the desired outcome is verified complete', category: 'execution' },
   { name: 'research', usage: '/research <topic> [--pdf] [--deep]', description: 'Run multi-source deep research, synthesize a cited brief in Knowledge Vault, and optionally export PDF', category: 'execution' },
   { name: 'btw', usage: '/btw <question>', description: 'Ask a quick side question in a temporary floating pop-out using this chat\'s context', category: 'chat', insertsOnly: true },
-  { name: 'auto', usage: '/auto [on|off|status|reset]', description: 'Let Kano choose the model for each message in this chat', category: 'chat' },
+  { name: 'auto', usage: '/auto [on|off|status|reset]', description: 'Let Kanto choose the model for each message in this chat', category: 'chat' },
   { name: 'curator', usage: '/curator [status|dry-run|run|consolidate|pause|resume|backup]', description: 'Inspect or run Hermes Skill Curator maintenance for this agent', category: 'workflow' },
   { name: 'playbook', usage: '/playbook [list | <name> [input]]', description: 'Run a saved multi-step Playbook workflow or list available playbooks', category: 'workflow' },
   { name: 'grill-me', usage: '/grill-me [topic]', description: 'Interview you one sharp question at a time to clarify requirements before acting', category: 'workflow' },
@@ -40,7 +40,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'recall', usage: '/recall <query>', description: 'Search Second Brain memories and Knowledge Vault notes inline', category: 'memory' },
   { name: 'vault', usage: '/vault [new Title | body] or <query>', description: 'Search Knowledge Vault notes or create a new note in Inbox/', category: 'memory' },
   { name: 'private', usage: '/private [on|off]', description: 'Toggle Private Chat mode (pauses automatic memory retention in this chat)', category: 'memory' },
-  { name: 'model', usage: '/model [auto|provider/model|reset]', description: 'Fix a model for this chat, or let Kano choose', category: 'chat' },
+  { name: 'model', usage: '/model [auto|provider/model|reset]', description: 'Fix a model for this chat, or let Kanto choose', category: 'chat' },
   { name: 'summarize', usage: '/summarize', description: 'Summarize this conversation concisely', category: 'chat' },
   { name: 'clear', usage: '/clear', description: 'Start a fresh context window in this chat', category: 'chat' },
 ];
@@ -435,7 +435,7 @@ async function executeSwarm(swarmId: string, chat: Chat, coordinator: ReturnType
           ...(await turnModel(workerAgent)),
           usage: { label: 'Swarm workers', agentId: workerAgent.id, chatId: chat.id },
           input: `Swarm Objective: ${objective}\n\nYour Worker Role: ${w.role}\nYour Subtask: ${w.subtask}\n\nDeliver a thorough, concrete, self-contained report for the Swarm Coordinator.`,
-          instructions: `You are ${workerAgent.name} acting as the "${w.role}" worker inside a Kano Bot /swarm run. Focus tightly on your subtask, be concrete and actionable, and keep your output clear and structured.`,
+          instructions: `You are ${workerAgent.name} acting as the "${w.role}" worker inside a Kanto Bot /swarm run. Focus tightly on your subtask, be concrete and actionable, and keep your output clear and structured.`,
           timeoutMs: 120_000,
           sessionPrefix: `swarm_${swarmId.slice(-6)}`,
           signal: swarm.abort.signal,
@@ -511,7 +511,7 @@ export async function runBtwQuery(chat: Chat, question: string, history: { role:
   const res = await runEphemeralHermesTurn({
     profile: agent.profile,
     input,
-    instructions: `You are ${agent.name} answering a quick, ephemeral /btw side question in Kano Bot. Use the read-only <current_chat_context> to answer directly and concisely. Do NOT modify files, run side-effect tools, or assume this exchange will be saved to the main conversation.`,
+    instructions: `You are ${agent.name} answering a quick, ephemeral /btw side question in Kanto Bot. Use the read-only <current_chat_context> to answer directly and concisely. Do NOT modify files, run side-effect tools, or assume this exchange will be saved to the main conversation.`,
     provider: use.provider,
     model: use.model,
     effort: chat.modelOverride?.effort || 'low',
@@ -680,7 +680,7 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       };
       if (arg === 'status') {
         const last = db.prepare("SELECT provider, model FROM runs WHERE chat_id=? AND agent_id=? AND status='completed' AND model IS NOT NULL ORDER BY ended_at DESC LIMIT 1").get(chat.id, agent.id) as { provider: string; model: string } | undefined;
-        return say(`Auto is ${on ? 'ON' : 'OFF'} for this chat${cur.mode || cur.model ? ' (set here)' : ` (as ${agent.name} is set)`}. ${on ? 'Kano chooses the model for each message.' : `It uses ${cur.model ?? own}.`}${last ? ` The last reply came from ${last.model}.` : ''} Change it with /auto on, off or reset.`);
+        return say(`Auto is ${on ? 'ON' : 'OFF'} for this chat${cur.mode || cur.model ? ' (set here)' : ` (as ${agent.name} is set)`}. ${on ? 'Kanto chooses the model for each message.' : `It uses ${cur.model ?? own}.`}${last ? ` The last reply came from ${last.model}.` : ''} Change it with /auto on, off or reset.`);
       }
       if (['reset', 'inherit', 'default'].includes(arg)) {
         const next = cur.effort ? { effort: cur.effort } : null;
@@ -691,7 +691,7 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       if (next === null) return say('Usage: /auto [on|off|status|reset]');
       if (!next && !agent.model) return say(`${agent.name} has no model of its own. Choose one with /model <provider/model>.`);
       updateChat(chat.id, { modelOverride: { ...(cur.effort ? { effort: cur.effort } : {}), mode: next ? 'auto' : 'fixed' } });
-      return say(next ? 'Auto is ON for this chat: Kano chooses the model for each message.' : `Auto is OFF for this chat: every message uses ${own}.`, true);
+      return say(next ? 'Auto is ON for this chat: Kanto chooses the model for each message.' : `Auto is OFF for this chat: every message uses ${own}.`, true);
     }
     case 'curator': {
       const sub = parsed.args.trim().toLowerCase();
@@ -767,7 +767,7 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       const arg = parsed.args.trim();
       if (!arg) {
         const cur = chat.modelOverride;
-        const label = chatUsesAuto(agent, chat) ? 'Auto (Kano chooses for each message)'
+        const label = chatUsesAuto(agent, chat) ? 'Auto (Kanto chooses for each message)'
           : cur?.model ? `${cur.provider ? `${cur.provider}/` : ''}${cur.model}` : `${agent.provider}/${agent.model} (${agent.name}'s own)`;
         const msg = `Current chat model: ${label}. Use /auto, /model <provider/model>, or /model reset.`;
         appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });

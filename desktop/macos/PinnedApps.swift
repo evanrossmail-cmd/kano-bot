@@ -2,10 +2,10 @@ import AppKit
 import SwiftUI
 import WebKit
 
-extension KanoBridgeHandler {
+extension KantoBridgeHandler {
     /// A pinned app: state on the server, and asking (when allowed) as a turn in the app's own chat.
-    static func pinned(appId: String, model: Model) -> KanoBridgeHandler {
-        KanoBridgeHandler { op, args in
+    static func pinned(appId: String, model: Model) -> KantoBridgeHandler {
+        KantoBridgeHandler { op, args in
             let key = args["key"] as? String ?? ""
             switch op {
             case "state.get":
@@ -54,7 +54,7 @@ struct PinnedAppView: View {
     @State private var loadError = ""
     @State private var busy = false
     @State private var confirmUnpin = false
-    @State private var handler: KanoBridgeHandler?
+    @State private var handler: KantoBridgeHandler?
 
     private var agentName: String { model.workspace?.agents.first(where: { $0.id == app?.string("agentId") })?.name ?? "its agent" }
 
@@ -93,7 +93,7 @@ struct PinnedAppView: View {
                 }.toggleStyle(TerminalToggle()).disabled(busy)
                     .padding(8).background(Color.primary.opacity(0.03)).overlay { Rectangle().strokeBorder(Color.primary.opacity(0.18)) }
                 if let handler {
-                    KanoAppWebView(html: KanoAppDocument.build(kind: app.string("kind"), content: app.string("content")), pinned: true, handler: handler)
+                    KantoAppWebView(html: KantoAppDocument.build(kind: app.string("kind"), content: app.string("content")), pinned: true, handler: handler)
                         .id(app["version"].display)
                         .frame(maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
                         .background(Color.floating).border(Color.primary.opacity(0.22))

@@ -2,7 +2,7 @@
 name: kano-researcher
 description: "Research: find, check, compare and cite sources."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

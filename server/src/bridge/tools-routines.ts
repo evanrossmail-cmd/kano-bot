@@ -327,7 +327,7 @@ defineTool({
 
 const repairField = (limit: number) => z.string().trim().min(1).max(limit).refine(
   (s) => diagnosticText(s, limit) === s && !/\[redacted/i.test(s),
-  'Keep credentials and redaction placeholders out of the repair. The owner manages secrets in Kano.',
+  'Keep credentials and redaction placeholders out of the repair. The owner manages secrets in Kanto.',
 );
 
 const repair = z.object({
@@ -374,7 +374,7 @@ const actionLabel = { update: 'Update', pause: 'Pause', resume: 'Resume', run_no
 
 defineTool({
   name: 'manage_routine',
-  description: 'Repair one of your existing Kano routines in place. Inspect it first. Use update for instructions, schedule, continuity or event filters and cooldowns. Pause or resume explicitly. Only run_now when requested: this starts real work (a synthetic test event for triggers), never a dry run. Check inspect_routine afterwards. Cannot delete, reassign or change webhook secrets.',
+  description: 'Repair one of your existing Kanto routines in place. Inspect it first. Use update for instructions, schedule, continuity or event filters and cooldowns. Pause or resume explicitly. Only run_now when requested: this starts real work (a synthetic test event for triggers), never a dry run. Check inspect_routine afterwards. Cannot delete, reassign or change webhook secrets.',
   schema: repair,
   activity: (a) => ({ kind: 'working', text: a.action === 'run_now' ? 'Requesting a routine run' : 'Updating a routine' }),
   async policy(a, ctx) {
@@ -398,7 +398,7 @@ defineTool({
     try {
       if (isRoutineCtx(ctx)) throw new Error('Open a chat to repair routines. Background jobs cannot change or start routines.');
       const r = await ownRoutine(ctx.agent, a);
-      if (pauseState().paused) throw new Error('Kano is paused by the owner.');
+      if (pauseState().paused) throw new Error('Kanto is paused by the owner.');
       if (routineRevision(r) !== a.revision) throw new Error('This routine has changed. Use inspect_routine again before making a change.');
       const audit = {
         actor: ctx.actor, targetType: 'routine' as const, targetId: r.id, targetLabel: diagnosticText(r.name),
@@ -410,7 +410,7 @@ defineTool({
         if ('triggerType' in r) {
           if (eventRoutineRunning(r.id)) throw new Error('This event already has an active run.');
           const started = fireEventRoutine(r, {
-            eventSummary: 'Manual test from Kano chat',
+            eventSummary: 'Manual test from Kanto chat',
             payload: { test: true, triggerType: r.triggerType, firedAt: new Date().toISOString() },
           });
           if (!started.fired) throw new Error('Event test did not start: ' + started.reason);

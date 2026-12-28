@@ -2,11 +2,11 @@
 //   node depth-shots.mjs <out-dir>
 import fs from 'node:fs';
 import { chromium } from 'playwright';
-import { Kano } from '../integration/harness.mjs';
+import { Kanto } from '../integration/harness.mjs';
 
 const OUT = process.argv[2];
 fs.mkdirSync(OUT, { recursive: true });
-const k = new Kano({ port: 18837, hermesPort: 18682, modelPort: 18839 });
+const k = new Kanto({ port: 18837, hermesPort: 18682, modelPort: 18839 });
 const PASS = 'correct horse battery staple';
 let browser;
 try {
@@ -31,7 +31,7 @@ try {
   await page.getByLabel('Passphrase again').fill(PASS);
   await page.getByRole('button', { name: 'Create and continue' }).click();
   await page.getByRole('button', { name: 'Skip the guide' }).click({ timeout: 60000 });
-  await page.locator('.pill__name', { hasText: 'Kano' }).waitFor({ timeout: 60_000 });
+  await page.locator('.pill__name', { hasText: 'Kanto' }).waitFor({ timeout: 60_000 });
   const agents = await api('GET', '/agents');
   await api('PATCH', `/agents/${agents[0].id}`, { avatarColor: 'rose', avatarShape: 'orb' });
   const mk = (name, role, shape, color, pinned) => api('POST', '/agents', { name, role, avatarShape: shape, avatarColor: color, pinned });
@@ -42,7 +42,7 @@ try {
   await mk('Arthur', 'Sales', 'moon', 'clay', false);
   await page.waitForTimeout(1500);
   await page.reload();
-  await page.locator('.pill__name', { hasText: 'Kano' }).waitFor({ timeout: 30_000 });
+  await page.locator('.pill__name', { hasText: 'Kanto' }).waitFor({ timeout: 30_000 });
 
   await both('01-empty-chat');
   await send('What is the weather in London?');
@@ -123,7 +123,7 @@ try {
   await both('14-search');
   await page.keyboard.press('Escape');
 
-  await page.locator('.atile', { hasText: 'Kano' }).locator('.atile__main').click();
+  await page.locator('.atile', { hasText: 'Kanto' }).locator('.atile__main').click();
   await page.setViewportSize({ width: 1040, height: 800 });
   await page.waitForTimeout(500);
   await both('15-medium-drawer');
@@ -136,7 +136,7 @@ try {
   await pp.goto(k.base);
   await pp.locator('.sidebar').waitFor({ timeout: 30_000 });
   await both('20-phone-list', pp);
-  await pp.locator('.atile', { hasText: 'Kano' }).locator('.atile__main').tap();
+  await pp.locator('.atile', { hasText: 'Kanto' }).locator('.atile__main').tap();
   await pp.waitForTimeout(800);
   if (await pp.locator('.wpanel').count()) { await both('22-phone-workspace', pp); await pp.getByRole('button', { name: 'Close workspace' }).tap(); await pp.waitForTimeout(400); }
   await both('21-phone-chat', pp);

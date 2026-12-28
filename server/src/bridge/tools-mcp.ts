@@ -7,7 +7,7 @@ import { defineTool } from './registry.js';
 
 defineTool({
   name: 'mcp_list_servers',
-  description: 'List external MCP servers connected to Kano Bot that you are allowed to use, along with their cached tools.',
+  description: 'List external MCP servers connected to Kanto Bot that you are allowed to use, along with their cached tools.',
   schema: z.object({}),
   activity: () => ({ kind: 'working', text: 'Checking connected MCP servers' }),
   handler: (_a, ctx) => {
@@ -74,7 +74,7 @@ defineTool({
 
 defineTool({
   name: 'mcp_call_tool',
-  description: 'Call a tool on an external MCP server connected in Kano Bot Settings → MCP Hub. Use mcp_search_tools first to inspect its exact arguments.',
+  description: 'Call a tool on an external MCP server connected in Kanto Bot Settings → MCP Hub. Use mcp_search_tools first to inspect its exact arguments.',
   schema: z.object({
     server: z.string().min(1).describe('MCP server name or id'),
     tool: z.string().min(1).describe('Tool name exposed by that MCP server'),

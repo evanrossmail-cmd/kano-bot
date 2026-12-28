@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Kano Bot's local computer: one Linux virtual machine on this Mac, run by Lima.
-# Kano Bot normally manages it from the Computer tab; this script does the same
+# Kanto Bot's local computer: one Linux virtual machine on this Mac, run by Lima.
+# Kanto Bot normally manages it from the Computer tab; this script does the same
 # things by hand, for setup, recovery and looking inside.
 #
 #   scripts/kano-vm.sh status     is it there, is it running, which desktops are up
@@ -43,7 +43,7 @@ case "${1:-status}" in
     echo "Creating the local computer: $CPUS cores, $MEM GB memory, $DISK GB disk. This downloads Debian and installs a desktop and browser."
     limactl create --name="$NAME" --cpus="$CPUS" --memory="$MEM" --disk="$DISK" --tty=false "$REPO/deploy/kano-vm.yaml"
     limactl start --tty=false --timeout 40m "$NAME"
-    echo "Ready. Kano Bot will find it by itself (Computer tab, or Settings → Computer → Check again)."
+    echo "Ready. Kanto Bot will find it by itself (Computer tab, or Settings → Computer → Check again)."
     ;;
   start)  need; limactl start --tty=false "$NAME" ;;
   stop)   need; limactl stop "$NAME" ;;
@@ -60,7 +60,7 @@ case "${1:-status}" in
     [ "$answer" = delete ] || { echo "Nothing was deleted."; exit 1; }
     limactl stop --force "$NAME" 2>/dev/null || true
     limactl delete --force "$NAME"
-    echo "Deleted. In Kano Bot, open Settings → Computer and choose Check again."
+    echo "Deleted. In Kanto Bot, open Settings → Computer and choose Check again."
     ;;
   *) echo "Usage: scripts/kano-vm.sh status|create|start|stop|shell|logs|delete" >&2; exit 2 ;;
 esac

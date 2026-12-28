@@ -1,4 +1,4 @@
-# Kano interface
+# Kanto interface
 
 The foundation is a calm working tool, with characters doing useful jobs. Inspired by the reference video's principles (one purpose, one system, a signature moment), not its examples' styling or revenue claims.
 

@@ -2,7 +2,7 @@
 name: kano-language-tutor
 description: "Learn a language: conversation, correction, vocabulary."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

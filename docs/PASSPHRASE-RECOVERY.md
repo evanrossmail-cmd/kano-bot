@@ -1,15 +1,15 @@
-# Reset your Kano passphrase with Gmail
+# Reset your Kanto passphrase with Gmail
 
 You can set this up after forgetting your passphrase. You need access to the
 Mac account running the workspace and a Gmail inbox you control. Only that Mac
 account can set or replace the recovery inbox. Someone who reaches the sign-in
-page cannot choose where Kano sends the code.
+page cannot choose where Kanto sends the code.
 
 ## 1. Update the workspace Mac
 
-Use the Mac running the Kano service. If your iPhone connects to a Mac mini,
+Use the Mac running the Kanto service. If your iPhone connects to a Mac mini,
 run these steps on that mini. Use a private Terminal window there or your
-usual trusted SSH session. Keep an existing signed-in Kano session open until
+usual trusted SSH session. Keep an existing signed-in Kanto session open until
 you finish setup.
 
 For the standard background service, this command opens its project folder.
@@ -45,10 +45,10 @@ or the [Mac app](MAC-APP.md). Older clients can sign in with the new passphrase.
 ## 2. Verify your Gmail inbox once
 
 1. Choose a private Gmail account. Anyone who can read your recovery email
-   can reset Kano. Use a dedicated inbox that your agents cannot read.
+   can reset Kanto. Use a dedicated inbox that your agents cannot read.
 2. Turn on [Google 2-Step Verification](https://myaccount.google.com/security)
    if necessary. Go to [Google App Passwords](https://myaccount.google.com/apppasswords),
-   create one named **Kano recovery**, and keep the 16-character value private.
+   create one named **Kanto recovery**, and keep the 16-character value private.
    Some accounts cannot create app passwords. See [Google's eligibility guidance](https://support.google.com/accounts/answer/185833?hl=en).
 3. In the same project folder on the workspace Mac, run the command below.
 
@@ -60,22 +60,22 @@ or the [Mac app](MAC-APP.md). Older clients can sign in with the new passphrase.
    address and paste the dedicated Google app password when prompted. The
    password stays hidden while you type. Never enter your regular Google
    password or share passwords or verification codes in chat.
-5. Check Gmail for **Verify your Kano Bot recovery email**. Type its 8-digit
+5. Check Gmail for **Verify your Kanto Bot recovery email**. Type its 8-digit
    code into that same Terminal window. Wait for **Email verified**. Setup
    leaves the current passphrase and active sessions unchanged.
 
 If you use a custom `KANO_HOME`, run the command with the same value as your
 service. If you see “No workspace here”, check you are on the right Mac and
-signed in to the account that runs Kano. Keep the existing database in place.
+signed in to the account that runs Kanto. Keep the existing database in place.
 
 ## 3. Reset and sign in
 
-1. Open Kano's sign-in page. Select **Forgot passphrase?** → **Email me a code**.
-2. Find **Your Kano Bot passphrase reset code** in Gmail. Use this fresh
+1. Open Kanto's sign-in page. Select **Forgot passphrase?** → **Email me a code**.
+2. Find **Your Kanto Bot passphrase reset code** in Gmail. Use this fresh
    code in the app. The earlier Terminal code only verifies the inbox.
 3. Enter a new passphrase of 10 to 400 characters twice and select **Reset
    passphrase**. This ends all existing sign-in sessions and preserves your
-   chats, agents and settings. Kano also emails a change notification.
+   chats, agents and settings. Kanto also emails a change notification.
 4. Select **Back to sign in** and use the new passphrase on each device.
 
 Codes work once, last 10 minutes and allow five attempts. Only the newest
@@ -90,7 +90,7 @@ mailbox remains active until the new code is verified. To turn recovery off,
 run `npm run setup:recovery -- --disable` and type `DISABLE`. Revoke the
 old app password in Google when it is no longer needed.
 
-Kano sends mail to the verified account through Gmail over TLS. It stores the
+Kanto sends mail to the verified account through Gmail over TLS. It stores the
 address and app password in an encrypted file under `$KANO_HOME/data/recovery`.
 The same Mac account has the encryption key. Protect the host account and
 backups, which include both files. If you suspect someone else has access,

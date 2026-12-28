@@ -1,7 +1,7 @@
 name: kano-bridge
 version: 1.1.0
-description: "Connects a Hermes profile to the Kano Bot server on this machine: Kano's tools (cards, agent requests, the Orgo computer, connected apps, memory scopes, goals, feed) and its permission checks."
-author: "Kano Bot"
+description: "Connects a Hermes profile to the Kanto Bot server on this machine: Kanto's tools (cards, agent requests, the Orgo computer, connected apps, memory scopes, goals, feed) and its permission checks."
+author: "Kanto Bot"
 provides_tools:
   - kano
 provides_hooks:

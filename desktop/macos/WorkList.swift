@@ -118,6 +118,8 @@ struct WorkList: View {
                 }
                 if let execution = item.execution {
                     Label(execution.string("status"), systemImage: "clock").font(.caption)
+                } else if item.enabled == true, item.manualRunPending == true {
+                    Label("starting", systemImage: "clock").font(.caption)
                 }
             }
             if let error = item.lastError { Text(error).font(.caption).foregroundStyle(.red) }
@@ -337,7 +339,7 @@ struct WorkList: View {
                 let ok = await load()
                 if !routines && section != "Experiments" { break }
                 let hasActive = routines
-                    ? (items?.contains { $0.execution != nil } == true)
+                    ? (items?.contains { $0.execution != nil || ($0.enabled == true && $0.manualRunPending == true) } == true)
                     : (items?.contains { $0.status == "running" } == true)
                 let baseInterval = hasActive ? 5.0 : 30.0
                 interval = ok ? baseInterval : min(30.0, max(5.0, interval * 2))

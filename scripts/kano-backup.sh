@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Back up Kano Bot: its database, files, agent workspaces and every agent's
+# Back up Kanto Bot: its database, files, agent workspaces and every agent's
 # Hermes profile (conversations, personality, schedules, skills, memory files).
 #
 #   scripts/kano-backup.sh [destination-folder]     default: ~/.kanobot/backups
 #
-# Safe to run while Kano Bot is running: each SQLite database is copied with
+# Safe to run while Kanto Bot is running: each SQLite database is copied with
 # SQLite's own online backup, so the copy is consistent.
 #
 # NOT included, on purpose:
-#   - macOS Keychain items (separate from Kano Bot's headless encrypted store at
+#   - macOS Keychain items (separate from Kanto Bot's headless encrypted store at
 #     ~/.kanobot/data/secrets.enc and .secrets.key, which ARE included). Keep
 #     this archive private (mode 0600).
 #   - the Hermes program and its Python toolchain (~/.kanobot/hermes-agent, and
@@ -17,7 +17,7 @@
 #     rebuilds its environment the first time it starts.
 #   - the agents' local computer (~/.kanobot/vm): a virtual machine's disk, tens of
 #     gigabytes. Anything agents saved inside it that matters should be saved as a
-#     Kano Bot document, which IS backed up. scripts/kano-vm.sh create rebuilds an
+#     Kanto Bot document, which IS backed up. scripts/kano-vm.sh create rebuilds an
 #     empty machine.
 #   - logs and earlier backups.
 set -euo pipefail
@@ -51,7 +51,7 @@ done < <(find "$KANO_HOME" -name '*.db' -type f \
   -not -path "$KANO_HOME/backups/*" -not -path "$KANO_HOME/logs/*" -not -path "$KANO_HOME/pre-restore-*" -not -path "$KANO_HOME/vm/*")
 
 {
-  echo "Kano Bot backup $STAMP"
+  echo "Kanto Bot backup $STAMP"
   echo "from: $KANO_HOME"
   echo "databases: $count"
   [ -f "$(dirname "${BASH_SOURCE[0]}")/hermes-pin.env" ] && grep '^HERMES_PIN' "$(dirname "${BASH_SOURCE[0]}")/hermes-pin.env"

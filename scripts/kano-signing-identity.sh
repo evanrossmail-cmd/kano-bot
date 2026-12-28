@@ -1,5 +1,5 @@
 #!/bin/sh
-# Print the SHA-1 of a stable, self-signed code signing identity for Kano Bot.app, creating it on
+# Print the SHA-1 of a stable, self-signed code signing identity for Kanto Bot.app, creating it on
 # first use. Adapted from Freefall's app/scripts/local-identity.sh (github.com/walidboulanouar/freefall, MIT).
 #
 # Why: an ad-hoc signature changes with every build, and macOS ties Screen Recording and Accessibility

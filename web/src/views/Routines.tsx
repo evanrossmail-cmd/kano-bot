@@ -94,6 +94,9 @@ function fmtInTz(t: number, tz: string, kind: 'full' | 'hm' = 'full') {
   return f.format(t);
 }
 
+/** Run now was accepted, and Hermes has not started it yet. */
+const runPending = (r: Routine) => r.enabled && !r.execution && !!r.manualRunPending;
+
 export function Routines({ onBack }: { onBack?: () => void }) {
   const agents = useStore((s) => s.agents), approvals = useStore((s) => s.approvals), tz = useStore((s) => s.config?.timezone ?? 'Europe/London');
   const list = useLoad(() => api.get<RoutineList>('/routines'), [], ['routines']);
@@ -108,14 +111,14 @@ export function Routines({ onBack }: { onBack?: () => void }) {
   const [pollMsg, setPollMsg] = useState<string | null>(null);
   const loadingRef = useRef(list.loading);
   loadingRef.current = mode === 'scheduled' ? list.loading : events.loading;
-  const hasActiveRoutine = (list.data?.routines ?? []).some((r) => !!r.execution);
+  const hasActiveRoutine = (list.data?.routines ?? []).some((r) => !!r.execution || runPending(r));
   useEffect(() => {
     if (mode !== 'scheduled' || !hasActiveRoutine) return;
     const t = setInterval(() => {
       if (!document.hidden && !loadingRef.current) {
         list.reload();
       }
-    }, 5000);
+    }, 2500);
     return () => clearInterval(t);
   }, [list.reload, mode, hasActiveRoutine]);
 
@@ -776,7 +779,7 @@ function RoutineEntry({
   useEffect(() => { if (focus?.section === 'routines' && focus.id === r.id) { setOpen(true); useStore.setState({ roomFocus: undefined }); } }, [focus, r.id]);
   const runs = useLoad(() => open ? api.get<RoutineRun[]>(`/routines/${r.id}/runs?agentId=${r.agentId}`) : Promise.resolve<RoutineRun[]>([]), [open, r.id, r.lastRunAt, r.execution?.id], ['routines']);
   const q = `?agentId=${r.agentId}`;
-  const st = r.execution ? (r.execution.status === 'running' ? 'Running' : 'Queued') : !r.enabled ? 'Paused' : failed(r) ? 'Needs attention' : 'Scheduled';
+  const st = r.execution ? (r.execution.status === 'running' ? 'Running' : 'Queued') : runPending(r) ? 'Starting' : !r.enabled ? 'Paused' : failed(r) ? 'Needs attention' : 'Scheduled';
   const pollingGuess = guessConversionDefaults(r);
   return (
     <article className={`routine-entry ${r.execution ? 'is-live' : ''}`}>
@@ -802,7 +805,7 @@ function RoutineEntry({
         </div>
       )}
       <div className="room-toolbar">
-        <Button size="sm" icon={<Play size={13} />} busy={act.busy} disabled={!!r.execution} onClick={() => act.run(async () => { await api.post(`/routines/${r.id}/run${q}`); reload(); useStore.getState().notify('Run requested. Waiting for Hermes to confirm execution.'); })}>
+        <Button size="sm" icon={<Play size={13} />} busy={act.busy} disabled={!!r.execution || runPending(r)} onClick={() => act.run(async () => { await api.post(`/routines/${r.id}/run${q}`); reload(); useStore.getState().notify('Run requested. Waiting for Hermes to confirm execution.'); })}>
           {failed(r) ? 'Retry run' : 'Run now'}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide details' : 'Details & history'} <ArrowRight size={13} /></Button>

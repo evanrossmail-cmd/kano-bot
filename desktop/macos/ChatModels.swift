@@ -36,6 +36,8 @@ struct Item: Decodable, Identifiable {
     let nextRunAt: Double?
     let lastError: String?
     let execution: Value?
+    /// Run now was accepted, and Hermes has not started it yet.
+    let manualRunPending: Bool?
     let pollingHint: Value?
     struct Step: Decodable, Identifiable { let id, text: String; let done: Bool; let evidence, suggestedBy: String? }
     struct Variant: Decodable, Identifiable {
@@ -149,7 +151,7 @@ extension ChatStore {
                 continue
             }
             if result.status == "connected" { return }
-            if result.status == "failed" { throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:result.detail ?? "Connection failed."]) }
+            if result.status == "failed" { throw NSError(domain:"Kanto",code:1,userInfo:[NSLocalizedDescriptionKey:result.detail ?? "Connection failed."]) }
         }
         throw URLError(.timedOut)
     }

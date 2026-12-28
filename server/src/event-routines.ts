@@ -685,7 +685,7 @@ export function fireEventRoutine(
   return runId ? { fired: true, runId, logId } : { fired: false, reason: 'failed', logId };
 }
 
-/** Broadcast an internal Kano event to all enabled matching event-driven routines. Never throws. */
+/** Broadcast an internal Kanto event to all enabled matching event-driven routines. Never throws. */
 export function emitRoutineEvent(
   triggerType: EventRoutineTrigger,
   ctx: { summary: string; fields?: Record<string, string>; payload?: unknown },

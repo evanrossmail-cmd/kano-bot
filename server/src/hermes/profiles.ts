@@ -11,9 +11,9 @@ import { patchEnvFile, readEnvFile } from './gateway.js';
 import { handbookSkill, presetForRole, type AgentPreset } from '../presets.js';
 
 /**
- * One Hermes profile per Kano agent. The profile directory is Hermes's own
+ * One Hermes profile per Kanto agent. The profile directory is Hermes's own
  * state and stays authoritative for persona (SOUL.md), model and effort,
- * toolsets, skills, sessions, cron jobs and memory files. Kano only writes the
+ * toolsets, skills, sessions, cron jobs and memory files. Kanto only writes the
  * handful of keys below and never keeps a second copy that could drift:
  * the Settings screens read these files back.
  */
@@ -43,7 +43,7 @@ export const USER_CHAR_LIMIT = 4000;
  * "assume plain text. No markdown formatting (no asterisks, bullets, headers, code fences)".
  */
 export const KANO_API_SERVER_PLATFORM_HINT =
-  "You're responding inside Kano Bot (native macOS and web chat UI). The chat renders full GitHub-flavored Markdown — including fenced code blocks (which automatically display a Copy button at the top), inline code, headings, lists, blockquotes, tables, LaTeX math, and Mermaid diagrams. Use fenced code blocks (with a language tag when helpful) for commands, code, configs, and copyable text, unless the turn explicitly says it is a live voice call. Keep replies concise and conversational. For file/media delivery, use Kano's tools or state plain file paths rather than raw MEDIA: tags.";
+  "You're responding inside Kanto Bot (native macOS and web chat UI). The chat renders full GitHub-flavored Markdown — including fenced code blocks (which automatically display a Copy button at the top), inline code, headings, lists, blockquotes, tables, LaTeX math, and Mermaid diagrams. Use fenced code blocks (with a language tag when helpful) for commands, code, configs, and copyable text, unless the turn explicitly says it is a live voice call. Keep replies concise and conversational. For file/media delivery, use Kanto's tools or state plain file paths rather than raw MEDIA: tags.";
 const PLUGIN_SRC = path.join(paths.repo, 'hermes-plugin', 'kano-bridge');
 const HELPER = path.join(paths.repo, 'scripts', 'kano-secret-helper.sh');
 
@@ -204,7 +204,7 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
   setPath(doc, ['platform_toolsets', 'cron'], spec.toolsets);
   // Replace Hermes's default plain-text api_server hint so agents render Markdown & fenced code blocks with Copy buttons.
   setPath(doc, ['platform_hints', 'api_server', 'replace'], KANO_API_SERVER_PLATFORM_HINT);
-  // Kano's tools must be visible to the model up front (cards, approvals, agent requests).
+  // Kanto's tools must be visible to the model up front (cards, approvals, agent requests).
   setPath(doc, ['tools', 'tool_search', 'enabled'], 'off');
   // Dangerous actions always ask the owner; no auxiliary model decides on their behalf.
   setPath(doc, ['approvals', 'mode'], 'manual');
@@ -220,7 +220,7 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
   if (spec.honcho) enabled.add('honcho'); else enabled.delete('honcho');
   setPath(doc, ['plugins', 'enabled'], [...enabled].sort());
   setPath(doc, ['memory', 'provider'], spec.honcho ? 'honcho' : '');
-  // Room for the facts Kano renders into the profile's memory files (see memory.ts).
+  // Room for the facts Kanto renders into the profile's memory files (see memory.ts).
   setPath(doc, ['memory', 'memory_char_limit'], MEMORY_CHAR_LIMIT);
   setPath(doc, ['memory', 'user_char_limit'], USER_CHAR_LIMIT);
   setPath(doc, ['secrets', 'command', 'enabled'], true);
@@ -253,7 +253,7 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
  */
 export function hardenRootConfig(): boolean {
   const file = path.join(paths.hermesHome, 'config.yaml');
-  if (yamlBroken(file)) { log.warn('hermes', `${file} is not valid YAML, so Kano leaves it as it is`); return false; }
+  if (yamlBroken(file)) { log.warn('hermes', `${file} is not valid YAML, so Kanto leaves it as it is`); return false; }
   const before = readYaml(file);
   const doc = structuredClone(before);
   setPath(doc, ['cli', 'expose_on_path'], false);

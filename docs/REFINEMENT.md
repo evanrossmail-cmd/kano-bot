@@ -1,6 +1,6 @@
 # Interface and connection refinement
 
-Implemented 15–16 November 2026 in the existing Kano Bot application.
+Implemented 15–16 November 2026 in the existing Kanto Bot application.
 
 ## What changed
 
@@ -26,7 +26,7 @@ Implemented 15–16 November 2026 in the existing Kano Bot application.
   are removed; search and add controls occupy that space.
 - Google OIDC sign-in, deliberate local-owner linking and a persistent session
   are separate from native app connections. Composio manages app consent and
-  tool access behind Kano Bot. The callback verifies ownership server-side;
+  tool access behind Kanto Bot. The callback verifies ownership server-side;
   connecting from a chat card can resume the requesting agent through Hermes.
   Per-agent permissions and mutating-action approvals remain in force.
 
@@ -45,7 +45,7 @@ and the Account tab; the depth and layouts are the finished design.
   laptop, writing, audio-level response, approval, success, error and offline.
   It demonstrates rendering, not a real service or task completing.
 - [Browser sign-in and connection recording](screenshots/refinement/signin-and-connect-test.webm):
-  real Kano Bot UI with local, labelled OIDC/Composio stand-ins. No real account
+  real Kanto Bot UI with local, labelled OIDC/Composio stand-ins. No real account
   is connected. The recording includes onboarding, linking, sign-out/sign-in
   and returning from app consent.
 - [Sign-in](screenshots/refinement/sign-in.png),
@@ -82,7 +82,7 @@ it never uses the test providers or development animation events.
 ## Applied to this Mac
 
 The launchd service was stopped cleanly and started with the verified build on
-16 November. `/api/health` reports Kano and Hermes up in normal mode. Existing
+16 November. `/api/health` reports Kanto and Hermes up in normal mode. Existing
 passphrase sessions remain valid. The migration backup is
 `~/.kanobot/backups/kano-db-before-signin-20261116-072549.db`.
 SQLite's integrity check passed. Comparing to that snapshot showed unchanged

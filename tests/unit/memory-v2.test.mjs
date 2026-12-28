@@ -1,4 +1,4 @@
-// Comprehensive unit tests for Kano Bot's upgraded Memory & Second Brain architecture (v2):
+// Comprehensive unit tests for Kanto Bot's upgraded Memory & Second Brain architecture (v2):
 // - Multi-scope isolated memory banks (global / agent / project)
 // - Backend-enforced access control policies
 // - Secret scrubbing, credential hard-blocking, and custom privacy exclusions
@@ -322,12 +322,12 @@ test('v2: Obsidian Knowledge Vault folders, frontmatter, versions/restore, relat
 test('v2: Librarian detects duplicates, contradictions, stale memories, link suggestions, and executes approve/reject', async () => {
   // 1. Near-duplicate pair in global scope
   await orchestrator.retainMemory({
-    content: 'Kano Bot stores its Obsidian knowledge vault inside ~/.kanobot/vault as plain markdown files.',
+    content: 'Kanto Bot stores its Obsidian knowledge vault inside ~/.kanobot/vault as plain markdown files.',
     scope: 'global',
     epistemicType: 'agent_observed',
   }, ownerActor);
   await orchestrator.retainMemory({
-    content: 'Kano Bot stores its Obsidian knowledge vault inside ~/.kanobot/vault as plain markdown documents.',
+    content: 'Kanto Bot stores its Obsidian knowledge vault inside ~/.kanobot/vault as plain markdown documents.',
     scope: 'global',
     epistemicType: 'agent_observed',
   }, ownerActor);

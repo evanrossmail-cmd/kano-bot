@@ -102,7 +102,7 @@ struct ModelProvidersView: View {
                 ActionRow {
                     Text("\(connectedCount) connected · \(max(0, providers.count - connectedCount)) available")
                         .font(.system(size: 13, weight: .medium))
-                    Text("API keys are kept in the Keychain of the Mac running Kano. Providers with an account sign in with a one-time code.")
+                    Text("API keys are kept in the Keychain of the Mac running Kanto. Providers with an account sign in with a one-time code.")
                         .font(.caption).foregroundStyle(.secondary)
                 } actions: {
                     Button(addingCustom ? "Close custom key" : "+ Custom key") {

@@ -332,7 +332,7 @@ async function dispatchApnsPush(item: Notification): Promise<void> {
   const payload = JSON.stringify({
     aps: {
       alert: {
-        title: item.title || 'Kano Bot',
+        title: item.title || 'Kanto Bot',
         body: item.text,
       },
       ...(getNotificationPreferences().soundEnabled ? { sound: 'default' } : {}),

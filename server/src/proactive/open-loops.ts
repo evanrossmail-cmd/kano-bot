@@ -409,7 +409,7 @@ function extractCounterparty(snippet: string): string {
   const m = snippet.match(/\b(?:with|to|from|on|ping|email|call|chase|ask)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/);
   if (!m) return '';
   const name = m[1];
-  if (/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Today|Tomorrow|The|This|That|My|Our|Your|Kano)$/.test(name)) {
+  if (/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Today|Tomorrow|The|This|That|My|Our|Your|Kano|Kanto)$/.test(name)) {
     return '';
   }
   return name.slice(0, 60);
@@ -493,7 +493,7 @@ export function extractOpenLoopsFromTurn(params: {
   const seenTitles = new Set<string>();
 
   for (const line of lines) {
-    // Ignore questions directed at Kano unless explicitly saying "remind me" or "waiting on"
+    // Ignore questions directed at Kanto unless explicitly saying "remind me" or "waiting on"
     const isDirectQuestion = /\?\s*$/.test(line) && !/\b(remind me|waiting on|don'?t let me forget)\b/i.test(line);
     if (isDirectQuestion) continue;
 

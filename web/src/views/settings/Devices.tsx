@@ -132,7 +132,7 @@ export function DevicesSettings() {
       await api.post('/devices/handoff', {
         target: clientId,
         action: 'notify',
-        title: 'Kano cross-device ping',
+        title: 'Kanto cross-device ping',
         body: `Hello from ${getClientDevice().name}! Cross-device handoff to ${name} is working.`,
       });
       useStore.getState().notify(`Ping sent to ${name}`);

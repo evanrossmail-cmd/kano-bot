@@ -35,7 +35,7 @@ struct WorkspaceView: View {
 
     private var pending: Int { workspace.pendingApprovals.count }
     private var unread: Bool { pending > 0 || workspace.notifications.contains { !$0.read } }
-    private var status: KanoMarkState {
+    private var status: KantoMarkState {
         guard visible else { return .idle }
         if store.offline { return .error }
         if unread { return .needsYou }
@@ -47,7 +47,7 @@ struct WorkspaceView: View {
         VStack(spacing: 10) {
             HStack(spacing: 0) {
                 Button { panel = .inbox } label: {
-                    KanoPixelMark(state: status, size: 52).contentShape(Rectangle())
+                    KantoPixelMark(state: status, size: 52).contentShape(Rectangle())
                 }.accessibilityLabel(unread ? "Inbox, needs attention" : "Inbox")
                 Spacer()
                 SquareControl(searching ? "Close search" : "Search conversations", searching ? "xmark" : "magnifyingglass") {
@@ -310,7 +310,7 @@ struct WorkspaceView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             if !note.read { Rectangle().fill(scheme.attention).frame(width: 7, height: 7) }
-                            Text(note.title ?? workspace.agent(note.agentId)?.name ?? "Kano").font(.subheadline.bold())
+                            Text(note.title ?? workspace.agent(note.agentId)?.name ?? "Kanto").font(.subheadline.bold())
                             Spacer()
                             TimeLabel(milliseconds: note.createdAt)
                             if chat != nil { Image(systemName: "chevron.right").font(.caption) }

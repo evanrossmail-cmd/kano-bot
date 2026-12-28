@@ -1,7 +1,7 @@
 /** Never expose SDK response bodies: authentication errors can echo key material. */
-export const COMPOSIO_KEY_HELP = 'Use a Composio Platform project API key (ak_…), from Platform → select your project → Settings → API Keys. Replace it in Kano Bot under Settings → Platform → Connected apps.';
+export const COMPOSIO_KEY_HELP = 'Use a Composio Platform project API key (ak_…), from Platform → select your project → Settings → API Keys. Replace it in Kanto Bot under Settings → Platform → Connected apps.';
 export function validateComposioKey(key: string) {
-  if (key.trim().startsWith('ck_')) throw new Error(`This is a Connect/MCP consumer key, which Kano Bot cannot use. ${COMPOSIO_KEY_HELP}`);
+  if (key.trim().startsWith('ck_')) throw new Error(`This is a Connect/MCP consumer key, which Kanto Bot cannot use. ${COMPOSIO_KEY_HELP}`);
 }
 export async function composioRequest<T>(request: () => Promise<T>): Promise<T> {
   try { return await request(); }

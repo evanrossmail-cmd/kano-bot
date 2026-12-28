@@ -93,7 +93,7 @@ export function TerminalPanel({ agent }: { agent: Agent }) {
       </div>
       <div className="term" ref={scroll} onClick={() => { if (!window.getSelection()?.toString()) field.current?.focus(); }}>
         <div className="term__note">
-          {target === 'remote' ? `Commands run in ${agent.name}'s own folder on the agents' computer (${remoteLabel}), not on this Mac. The first command starts the computer if it is not running.` : target === 'host' ? `Commands run directly on the Kano host Mac as your user.` : target === 'local' ? `Commands run on this Mac, starting in ${agent.name}'s workspace folder. They run as you, so take the same care as in Terminal.` : 'Connecting…'}
+          {target === 'remote' ? `Commands run in ${agent.name}'s own folder on the agents' computer (${remoteLabel}), not on this Mac. The first command starts the computer if it is not running.` : target === 'host' ? `Commands run directly on the Kanto host Mac as your user.` : target === 'local' ? `Commands run on this Mac, starting in ${agent.name}'s workspace folder. They run as you, so take the same care as in Terminal.` : 'Connecting…'}
           {' '}One command at a time: editors and other full-screen programs will not work here.
         </div>
         {entries.map((e) => (

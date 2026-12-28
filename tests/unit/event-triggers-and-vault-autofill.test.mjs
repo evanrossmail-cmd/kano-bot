@@ -360,7 +360,7 @@ test('Feature #3: Owner Contact Profile CRUD, secret-scrubbing guard, per-agent 
     preferredName: 'Evan',
     email: 'evan@example.com',
     phone: '+44 7700 900123',
-    company: 'Kano Labs',
+    company: 'Kanto Labs',
     city: 'London',
     country: 'United Kingdom',
     shareWithAllAgents: false,

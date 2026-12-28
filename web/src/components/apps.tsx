@@ -1,8 +1,8 @@
 // The shared function every Connect button uses.
 //
-// Connecting always goes: Kano Bot records the attempt, the app's own sign-in
+// Connecting always goes: Kanto Bot records the attempt, the app's own sign-in
 // opens in a small window (run by the connection platform), and that window
-// comes back to Kano Bot, where the server checks with the platform that the
+// comes back to Kanto Bot, where the server checks with the platform that the
 // connection really exists before anything is shown as connected.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, errorText, openPopup } from '../lib/api';

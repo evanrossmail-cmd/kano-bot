@@ -403,7 +403,7 @@ const EAGER_KANO_TOOLS = [
   'react_with_emoji',
 ];
 
-/** Unique MCP server name per Kano agent profile so concurrent workspaces never collide. */
+/** Unique MCP server name per Kanto agent profile so concurrent workspaces never collide. */
 export function antigravityMcpServerName(profile: string): string {
   const safe = profile.toLowerCase().replace(/[^a-z0-9_-]/g, '_').replace(/^_+|_+$/g, '') || 'agent';
   return `kano_${safe}`;
@@ -422,7 +422,7 @@ export function normalizeAgyToolName(name: string, mcpServerName?: string | null
 }
 
 /**
- * Ensures `<workspace>/.agents/mcp_config.json` registers Kano's loopback Streamable HTTP MCP
+ * Ensures `<workspace>/.agents/mcp_config.json` registers Kanto's loopback Streamable HTTP MCP
  * bridge for this agent profile, preserving any other workspace MCP servers.
  */
 export function syncAntigravityMcpConfig(
@@ -431,7 +431,7 @@ export function syncAntigravityMcpConfig(
 ): string | null {
   const bridgeToken = opts?.bridgeToken ?? readEnvFile(path.join(profileDir(profile), '.env')).KANO_BRIDGE_TOKEN;
   if (!bridgeToken) {
-    log.warn('antigravity', `no KANO_BRIDGE_TOKEN found for profile ${profile}; Kano MCP tools will be unavailable`);
+    log.warn('antigravity', `no KANO_BRIDGE_TOKEN found for profile ${profile}; Kanto MCP tools will be unavailable`);
     return null;
   }
   const cwd = opts?.cwd ?? workspaceDir(profile);

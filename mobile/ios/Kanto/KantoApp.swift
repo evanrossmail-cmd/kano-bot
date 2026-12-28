@@ -1,9 +1,9 @@
 import SwiftUI
 
 @main
-struct KanoApp: App {
+struct KantoApp: App {
     #if os(iOS)
-    @UIApplicationDelegateAdaptor(KanoAppDelegate.self) private var appDelegate
+    @UIApplicationDelegateAdaptor(KantoAppDelegate.self) private var appDelegate
     #endif
 
     var body: some Scene {
@@ -33,7 +33,7 @@ struct RootView: View {
             if let workspace = store.workspace {
                 PhoneWorkspace(workspace: workspace)
             } else if restoring {
-                ProgressView("Opening Kano…")
+                ProgressView("Opening Kanto…")
             } else {
                 ConnectView(address: $address, remember: $remember)
             }
@@ -58,11 +58,11 @@ struct RootView: View {
         #if os(iOS)
         .onChange(of: phase) { _, next in
             if next == .background && store.workspace != nil {
-                KanoNotificationManager.shared.scheduleBackgroundRefresh()
+                KantoNotificationManager.shared.scheduleBackgroundRefresh()
             }
         }
         #endif
-        .alert("Kano", isPresented: Binding(get: { !store.message.isEmpty }, set: { if !$0 { store.message = "" } })) {
+        .alert("Kanto", isPresented: Binding(get: { !store.message.isEmpty }, set: { if !$0 { store.message = "" } })) {
             Button("OK") { store.message = "" }
         } message: { Text(store.message) }
     }
@@ -166,7 +166,7 @@ struct PhoneWorkspace: View {
                     Task { await store.markRead([item]) }
                 } label: {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(item.title ?? workspace.agent(item.agentId)?.name ?? "Kano").font(.caption.bold())
+                        Text(item.title ?? workspace.agent(item.agentId)?.name ?? "Kanto").font(.caption.bold())
                         Text(item.text).font(.callout).lineLimit(3)
                     }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
                 }
@@ -314,13 +314,13 @@ struct ConnectView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        KanoPixelMark(state: busy ? .thinking : .idle, size: 40)
-                        Text("Kano Bot").font(.system(size: 13, weight: .bold))
+                        KantoPixelMark(state: busy ? .thinking : .idle, size: 40)
+                        Text("Kanto Bot").font(.system(size: 13, weight: .bold))
                     }
-                    Text(store.api == nil ? "Connect to Kano" : "Welcome back")
+                    Text(store.api == nil ? "Connect to Kanto" : "Welcome back")
                         .font(.system(size: 26, weight: .bold)).fixedSize(horizontal: false, vertical: true)
                     if store.api == nil {
-                        Text("Use the private HTTPS address of the Mac running Kano.")
+                        Text("Use the private HTTPS address of the Mac running Kanto.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Text("Mac address").font(.system(size: 13, weight: .bold))
                         TextField("https://mac.example.ts.net", text: $input)
@@ -390,7 +390,7 @@ struct ConnectView: View {
                 PassphraseRecovery { action, fields in
                     do { try await api.post(["auth", "recovery", action], fields.mapValues(Value.string)) }
                     catch let error as ServerError where [401, 404].contains(error.status) {
-                        throw ServerError(status: error.status, message: "Update Kano on your workspace Mac to use email recovery.")
+                        throw ServerError(status: error.status, message: "Update Kanto on your workspace Mac to use email recovery.")
                     }
                 }.kanoStyle()
             }

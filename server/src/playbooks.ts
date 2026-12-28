@@ -41,7 +41,7 @@ export const PLAYBOOK_TEMPLATES: PlaybookTemplate[] = [
         id: 'gather',
         title: 'Gather schedule & tasks',
         kind: 'agent',
-        prompt: 'Check my Apple Calendar for the next 2 days, my open Apple Reminders, and my open Kano tasks. Summarize the top priorities, time blocks, and anything urgent. Focus: {{input}}',
+        prompt: 'Check my Apple Calendar for the next 2 days, my open Apple Reminders, and my open Kanto tasks. Summarize the top priorities, time blocks, and anything urgent. Focus: {{input}}',
       },
       {
         id: 'save',
@@ -592,11 +592,11 @@ export function cancelPlaybookRun(runId: string): PlaybookRun | null {
   return getPlaybookRun(runId);
 }
 
-/** Nothing drives a run that was under way when Kano last stopped. One waiting for approval can still go on. */
+/** Nothing drives a run that was under way when Kanto last stopped. One waiting for approval can still go on. */
 export function recoverPlaybookRuns() {
   for (const run of (db.prepare("SELECT * FROM playbook_runs WHERE status='running'").all() as any[]).map(toRun)) {
     const sr = run.stepResults[run.currentStepIndex];
-    const error = 'Kano restarted before this playbook had finished. Start it again.';
+    const error = 'Kanto restarted before this playbook had finished. Start it again.';
     if (sr?.status === 'running') Object.assign(sr, { status: 'failed', error, endedAt: now() });
     Object.assign(run, { status: 'failed', error, endedAt: now() });
     saveRunState(run);

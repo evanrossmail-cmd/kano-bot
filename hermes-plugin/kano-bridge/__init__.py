@@ -1,20 +1,20 @@
-"""kano-bridge: the supported-extension seam between Hermes and Kano Bot.
+"""kano-bridge: the supported-extension seam between Hermes and Kanto Bot.
 
 Hermes stays unmodified. This plugin does three things for the profile it is
 enabled in:
 
-1. Registers Kano Bot's tools (read from ``tools.json`` beside this file, which
-   the Kano server writes when it installs the plugin). Each handler forwards the
-   call to the Kano server on loopback and returns its answer.
-2. Asks the Kano server for a permission decision before EVERY tool call
-   (built-in Hermes tools included) through the ``pre_tool_call`` hook. Kano can
+1. Registers Kanto Bot's tools (read from ``tools.json`` beside this file, which
+   the Kanto server writes when it installs the plugin). Each handler forwards the
+   call to the Kanto server on loopback and returns its answer.
+2. Asks the Kanto server for a permission decision before EVERY tool call
+   (built-in Hermes tools included) through the ``pre_tool_call`` hook. Kanto can
    allow it, block it, or escalate it to Hermes's own human-approval gate.
-3. Reports finished tool calls so Kano can record change history and activity.
-4. Adds each turn's context from Kano (the time, devices online, recalled memory) to the
+3. Reports finished tool calls so Kanto can record change history and activity.
+4. Adds each turn's context from Kanto (the time, devices online, recalled memory) to the
    user message through the ``pre_llm_call`` hook, so the instructions Hermes puts in the
    system prompt stay identical from turn to turn and the provider's prompt cache holds.
 
-If the Kano server cannot be reached the hook blocks the call: permission
+If the Kanto server cannot be reached the hook blocks the call: permission
 checks fail closed.
 
 Credentials: ``KANO_BRIDGE_URL`` and ``KANO_BRIDGE_TOKEN`` come from the
@@ -82,7 +82,7 @@ def _post(path: str, payload: dict, timeout: float) -> dict:
             body = response.read().decode("utf-8") or "{}"
     except urllib.error.HTTPError as err:
         detail = err.read().decode("utf-8", "replace")[:500]
-        raise RuntimeError(f"Kano server answered {err.code}: {detail}") from None
+        raise RuntimeError(f"Kanto server answered {err.code}: {detail}") from None
     return json.loads(body)
 
 
@@ -108,7 +108,7 @@ def _context(kwargs: dict) -> dict:
 
 
 def _run_host_calls(plugin, calls: list, kwargs: dict) -> dict:
-    """Run the Hermes tools a Code Mode script asked for, side by side. Kano has already checked permission."""
+    """Run the Hermes tools a Code Mode script asked for, side by side. Kanto has already checked permission."""
     passed = {k: kwargs[k] for k in ("task_id", "session_id") if kwargs.get(k)}
 
     def one(call: dict):
@@ -138,7 +138,7 @@ def _make_handler(tool_name: str, plugin=None):
                 results = _run_host_calls(plugin, asked["calls"], kwargs)
                 reply = _post("/bridge/script", {**_context(kwargs), "script": asked["id"], "results": results}, _TOOL_TIMEOUT_S)
         except Exception as err:  # never raise into the agent loop
-            return json.dumps({"error": f"Kano Bot could not run {tool_name}: {err}"})
+            return json.dumps({"error": f"Kanto Bot could not run {tool_name}: {err}"})
         image = reply.get("image")
         if isinstance(image, dict) and image.get("data_url"):
             text = reply.get("text") or json.dumps(reply.get("result", {}))
@@ -170,12 +170,12 @@ def _on_pre_tool_call(tool_name: str = "", args: dict | None = None, **kwargs: A
         logger.warning("kano-bridge policy check failed for %s: %s", tool_name, err)
         return {
             "action": "block",
-            "message": "Kano Bot's permission service could not be reached, so this action was not run. "
+            "message": "Kanto Bot's permission service could not be reached, so this action was not run. "
             "Tell the user and wait; do not retry in a loop.",
         }
     action = decision.get("action")
     if action == "block":
-        return {"action": "block", "message": decision.get("message") or "Blocked by Kano Bot policy."}
+        return {"action": "block", "message": decision.get("message") or "Blocked by Kanto Bot policy."}
     if action == "approve":
         directive = {"action": "approve", "message": decision.get("message") or f"Approve {tool_name}?"}
         if decision.get("rule_key"):
@@ -206,8 +206,8 @@ def _on_post_tool_call(tool_name: str = "", args: dict | None = None, result: An
 
 
 def _on_pre_llm_call(session_id: str = "", **kwargs: Any):
-    """This turn's context from Kano, added to the user message. Never blocks a turn: without it,
-    Kano notices the context was not collected and puts it back in the instructions."""
+    """This turn's context from Kanto, added to the user message. Never blocks a turn: without it,
+    Kanto notices the context was not collected and puts it back in the instructions."""
     try:
         reply = _post(
             "/bridge/turn-context",
@@ -226,7 +226,7 @@ def _load_tools() -> list[dict]:
     try:
         data = json.loads(path.read_text("utf-8"))
     except FileNotFoundError:
-        logger.warning("kano-bridge: %s is missing; no Kano tools registered", path)
+        logger.warning("kano-bridge: %s is missing; no Kanto tools registered", path)
         return []
     except Exception as err:
         logger.warning("kano-bridge: could not read %s: %s", path, err)

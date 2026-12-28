@@ -138,7 +138,7 @@ export function Knowledge({ onBack }: { onBack?: () => void }) {
                             {l.status === 'suggested' && <Badge tone="warn">Suggested</Badge>}
                           </div>
                           <div className="compact-row__meta">
-                            {l.reason || 'No reason given'} · {l.source.kind === 'owner' ? 'you' : l.source.kind === 'agent' ? (agents.find((a) => a.id === l.source.agentId)?.name ?? 'agent') : 'Kano Bot'} · {ago(l.createdAt)}
+                            {l.reason || 'No reason given'} · {l.source.kind === 'owner' ? 'you' : l.source.kind === 'agent' ? (agents.find((a) => a.id === l.source.agentId)?.name ?? 'agent') : 'Kanto Bot'} · {ago(l.createdAt)}
                           </div>
                         </div>
                         <div className="compact-row__right">

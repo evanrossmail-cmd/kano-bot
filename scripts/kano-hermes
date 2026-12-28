@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the Hermes command line that Kano Bot uses, against Kano Bot's own Hermes
+# Run the Hermes command line that Kanto Bot uses, against Kanto Bot's own Hermes
 # home (not ~/.hermes). Useful for one-off jobs the app points you to, such as
 # signing in to a model provider:
 #

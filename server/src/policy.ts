@@ -24,7 +24,7 @@ import type { Agent, Approval, ApprovalChoice, AutonomyMode, AutonomyProfile, Au
 export type Risk = 'read' | 'internal' | 'external-send' | 'destructive' | 'purchase' | 'secret' | 'access';
 /** Shell commands that could wipe or stop a machine. They need the owner's approval everywhere except in Full Auto. */
 export const DESTRUCTIVE_COMMAND = /\brm\s+(?:-\S+\s+)*-[a-z]*r[a-z]*\s+(?:-\S+\s+)*["']?(?:\/|~\/?|\$\{?HOME\}?\/?)\*?["']?(?=\s|$|[;&|])|\bmkfs\b|\bdiskutil\s+(?:\S+\s+)?erase|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b|:\(\)\s*\{|\bchmod\s+-R\s+0?00\b|>\s*\/dev\/(?:sd|nvme|r?disk)/i;
-/** Kano's own shell tools report such a command as 'destructive'; Hermes's terminal sends the command itself. */
+/** Kanto's own shell tools report such a command as 'destructive'; Hermes's terminal sends the command itself. */
 const SHELL_TOOLS = ['computer_shell', 'device_exec'];
 const ASK: Risk[] = ['external-send', 'destructive', 'purchase', 'secret', 'access'];
 const WORKSPACE_AUTO_CATEGORIES: ToolCategory[] = ['terminal', 'files', 'computer', 'web', 'vault'];
@@ -215,7 +215,7 @@ export interface Decision { action: 'allow' | 'block' | 'approve'; message?: str
 
 interface Pending { tool: string; hash: string; policy: ToolPolicy; agentId: string; at: number }
 const PENDING_TTL_MS = 15 * 60_000;
-/** Queued Kano tool calls each Hermes session is currently asking approval for. */
+/** Queued Kanto tool calls each Hermes session is currently asking approval for. */
 const pendingBySession = new Map<string, Pending[]>();
 
 function prunePending(ts: number) {
@@ -233,7 +233,7 @@ const named = (command: string | undefined, tool: string) => new RegExp(`(^|[^A-
 
 export function decide(agent: Agent, sessionId: string, tool: string, policy: ToolPolicy | null): Decision {
   const p = pauseState();
-  if (p.paused) return { action: 'block', message: `Kano Bot is paused by the owner${p.reason ? ` (${p.reason})` : ''}. Nothing was run. Stop here and tell the owner you will continue when they resume.` };
+  if (p.paused) return { action: 'block', message: `Kanto Bot is paused by the owner${p.reason ? ` (${p.reason})` : ''}. Nothing was run. Stop here and tell the owner you will continue when they resume.` };
   const facets = policy?.facets ?? {};
   const evalResult = evaluatePolicy(agent.id, tool, policy?.risk ?? 'read', facets);
   if (evalResult.action === 'deny') return { action: 'block', message: `The owner has blocked ${tool}${evalResult.reason ? ` (${evalResult.reason})` : ''}. Do not try another route to the same result.` };
@@ -259,7 +259,7 @@ const hasUnusedApproval = (agentId: string, tool: string, hash: string) =>
  * standing rule / autonomy preset covers it or an approval for exactly this payload exists.
  */
 export function authorize(agent: Agent, tool: string, policy: ToolPolicy): { ok: true } | { ok: false; message: string } {
-  if (pauseState().paused) return { ok: false, message: 'Kano Bot is paused by the owner.' };
+  if (pauseState().paused) return { ok: false, message: 'Kanto Bot is paused by the owner.' };
   const evalResult = evaluatePolicy(agent.id, tool, policy.risk, policy.facets ?? {});
   if (evalResult.action === 'deny') return { ok: false, message: `Blocked: ${evalResult.reason ?? 'not permitted'}.` };
   if (evalResult.action === 'allow') return { ok: true };
@@ -270,7 +270,7 @@ export function authorize(agent: Agent, tool: string, policy: ToolPolicy): { ok:
   return { ok: true };
 }
 
-/** Marks a one-time approval as used (for tools Hermes runs itself, where Kano only sees the result). */
+/** Marks a one-time approval as used (for tools Hermes runs itself, where Kanto only sees the result). */
 export function consumeApproval(agent: Agent, tool: string, payload: unknown) {
   db.prepare("UPDATE approvals SET consumed=1 WHERE agent_id=? AND tool=? AND payload_hash=? AND status IN ('allowed','always') AND consumed=0").run(agent.id, tool, payloadHash({ tool, payload }));
 }
@@ -292,10 +292,10 @@ export function autoDecisionForHermesApproval(
   ctx: { agent: Agent; sessionId: string },
   ev: { command?: string; description?: string },
 ): { action: 'allow' | 'deny'; reason: string } | null {
-  if (pauseState().paused) return { action: 'deny', reason: 'Kano Bot is paused by the owner' };
+  if (pauseState().paused) return { action: 'deny', reason: 'Kanto Bot is paused by the owner' };
   const queue = pendingBySession.get(ctx.sessionId);
   if (queue?.length && /plugin approval rule/.test(ev.command ?? '')) {
-    // Kano plugin approval already ran through decide(); do not bypass it here.
+    // Kanto plugin approval already ran through decide(); do not bypass it here.
     return null;
   }
   const facets: Record<string, string> = {};
@@ -344,18 +344,18 @@ export function openApproval(ctx: { run: { id: string }; chat: Chat; agent: Agen
       if (!queue.length) pendingBySession.delete(ctx.sessionId);
     }
   }
-  const isKano = !!pending;
+  const isKanto = !!pending;
   const id = newId('apr');
-  const tool = isKano ? pending!.tool : 'terminal';
-  const title = isKano ? pending!.policy.title : (ev.description ? `Run a command (${ev.description})` : 'Run a command');
-  const detail = isKano ? pending!.policy.detail : (ev.command ?? '');
-  const payload = isKano ? pending!.policy.payload : { command: ev.command ?? '', flagged: ev.description ?? '' };
-  const hash = isKano ? pending!.hash : null;
-  const choices: ApprovalChoice[] = isKano ? ['once', 'always', 'deny'] : ((ev.choices ?? ['once', 'deny']).filter((c) => ['once', 'session', 'always', 'deny'].includes(c)) as ApprovalChoice[]);
+  const tool = isKanto ? pending!.tool : 'terminal';
+  const title = isKanto ? pending!.policy.title : (ev.description ? `Run a command (${ev.description})` : 'Run a command');
+  const detail = isKanto ? pending!.policy.detail : (ev.command ?? '');
+  const payload = isKanto ? pending!.policy.payload : { command: ev.command ?? '', flagged: ev.description ?? '' };
+  const hash = isKanto ? pending!.hash : null;
+  const choices: ApprovalChoice[] = isKanto ? ['once', 'always', 'deny'] : ((ev.choices ?? ['once', 'deny']).filter((c) => ['once', 'session', 'always', 'deny'].includes(c)) as ApprovalChoice[]);
   const card: CardBody = { type: 'card', card: 'approval', approvalId: id, title, detail, tool, payload, payloadHash: hash, choices, status: 'pending', runId: ctx.run.id };
   const row = appendRow(ctx.chat.id, 'card', card, { unread: true });
   db.prepare('INSERT INTO approvals(id,run_id,chat_id,agent_id,row_seq,tool,title,detail,payload,payload_hash,facets,status,hermes_prompt_id,hermes_generation,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .run(id, ctx.run.id, ctx.chat.id, ctx.agent.id, row.seq, tool, title, detail, JSON.stringify(payload), hash, isKano && pending!.policy.facets ? JSON.stringify(pending!.policy.facets) : null, 'pending', ev.prompt_id, ev.execution_generation, ts);
+    .run(id, ctx.run.id, ctx.chat.id, ctx.agent.id, row.seq, tool, title, detail, JSON.stringify(payload), hash, isKanto && pending!.policy.facets ? JSON.stringify(pending!.policy.facets) : null, 'pending', ev.prompt_id, ev.execution_generation, ts);
   notify({
     kind: 'approval',
     title: `${ctx.agent.name} needs approval`,
@@ -464,7 +464,7 @@ export async function resolveApproval(id: string, choice: ApprovalChoice, profil
   const profile = profileOf(r.agent_id);
   const hermesRun = hermesRunOf(r.run_id);
   if (!profile || !hermesRun) { setApprovalStatus(id, 'expired'); return { ok: false, error: 'The run this approval belonged to is no longer active.' }; }
-  // For Kano tools Hermes is always told "once": Kano, not a Hermes allowlist, remembers standing rules,
+  // For Kanto tools Hermes is always told "once": Kanto, not a Hermes allowlist, remembers standing rules,
   // and the executor re-checks the payload hash, so "always" can never cover a different payload.
   const hermesChoice = choice === 'deny' ? 'deny' : kano ? 'once' : choice;
   // Atomically claim the pending approval before releasing it to Hermes so double-clicks cannot race.

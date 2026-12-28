@@ -1,4 +1,4 @@
-// Calls to the Kano server's voice routes (adapted from the Grokbot clone). No provider key ever
+// Calls to the Kanto server's voice routes (adapted from the Grokbot clone). No provider key ever
 // reaches the browser: the server mints a short-lived client secret (xAI or OpenAI) for each call.
 import type { VoiceOption } from '@shared/types';
 import { ApiError } from '../lib/api';

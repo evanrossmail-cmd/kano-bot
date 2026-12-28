@@ -2,7 +2,7 @@
 name: kano-data-analyst
 description: "Analyse data: spreadsheets, CSVs, statistics, charts."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

@@ -23,7 +23,7 @@ import type { BrainEntityKind, BrainNodeType, EntityType, McpTokenInfo } from '.
 import { deleteVaultNote, listVaultNotes, readVaultNote, searchVaultNotes, writeVaultNote } from './vault-notes.js';
 
 /**
- * Built-in MCP (Model Context Protocol) Streamable HTTP server for Kano Bot's
+ * Built-in MCP (Model Context Protocol) Streamable HTTP server for Kanto Bot's
  * Second Brain. Mounts at /mcp so external AI clients (Claude Desktop, Claude
  * Code, Cursor, Codex, remote Hermes clients) can share the same unified memory
  * graph and local Markdown vault over localhost or Tailscale.
@@ -131,7 +131,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'brain_retain',
-    description: 'Store one durable shared fact in the unified second brain so every connected agent (Kano Hermes agents, Claude, Cursor, etc.) knows it. Never store passwords, API keys, or secrets.',
+    description: 'Store one durable shared fact in the unified second brain so every connected agent (Kanto Hermes agents, Claude, Cursor, etc.) knows it. Never store passwords, API keys, or secrets.',
     write: true,
     inputSchema: {
       type: 'object',
@@ -182,7 +182,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'brain_forget',
-    description: 'Delete a memory record by id from Kano Second Brain and Hindsight.',
+    description: 'Delete a memory record by id from Kanto Second Brain and Hindsight.',
     write: true,
     inputSchema: {
       type: 'object',
@@ -235,7 +235,7 @@ const MCP_TOOLS: McpToolDef[] = [
       type: 'object',
       required: ['from', 'to'],
       properties: {
-        from: { type: 'string', description: 'e.g. "entity:Spencer" or "project:Kano Bot"' },
+        from: { type: 'string', description: 'e.g. "entity:Spencer" or "project:Kanto Bot"' },
         to: { type: 'string', description: 'e.g. "vault:Guides/Video Editing.md" or "goal:Ship v2"' },
         relation: { type: 'string', default: 'related to', maxLength: 40 },
         reason: { type: 'string', default: '', maxLength: 300 },
@@ -370,7 +370,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'kano_list_agents',
-    description: 'List Kano Bot agents so external tools (Claude Code, Cursor, Codex, or remote Hermes) can see who is available.',
+    description: 'List Kanto Bot agents so external tools (Claude Code, Cursor, Codex, or remote Hermes) can see who is available.',
     inputSchema: { type: 'object', properties: {} },
     run() {
       return {
@@ -387,7 +387,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'kano_list_chats',
-    description: 'List recent Kano Bot conversations so external tools on another device can continue a thread.',
+    description: 'List recent Kanto Bot conversations so external tools on another device can continue a thread.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -415,7 +415,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'kano_send_message',
-    description: 'Send a message into a Kano Bot chat from an external device/agent (Claude Code, Cursor, Codex, etc.) to trigger or coordinate with a Kano agent.',
+    description: 'Send a message into a Kanto Bot chat from an external device/agent (Claude Code, Cursor, Codex, etc.) to trigger or coordinate with a Kanto agent.',
     write: true,
     inputSchema: {
       type: 'object',
@@ -436,7 +436,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'kano_devices_list',
-    description: 'List Kano Bot connected client devices and paired remote SSH/Tailscale devices.',
+    description: 'List Kanto Bot connected client devices and paired remote SSH/Tailscale devices.',
     inputSchema: { type: 'object', properties: {} },
     run() {
       return {
@@ -467,7 +467,7 @@ async function handleRpc(msg: any, tok: McpTokenInfo): Promise<{ response?: unkn
       protocolVersion: requested || PROTOCOL_VERSION,
       capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
       serverInfo: { name: 'kano-second-brain', version: config.version },
-      instructions: 'Kano Bot unified Second Brain & cross-device bridge. Use brain_recall and brain_reflect for compact context, brain_retain to save durable shared facts, vault_* tools for Obsidian Markdown manuals, and kano_* tools to coordinate across devices and chats.',
+      instructions: 'Kanto Bot unified Second Brain & cross-device bridge. Use brain_recall and brain_reflect for compact context, brain_retain to save durable shared facts, vault_* tools for Obsidian Markdown manuals, and kano_* tools to coordinate across devices and chats.',
     });
   }
   if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
@@ -558,7 +558,7 @@ mcpRoute.post('/', async (c) => {
   const tok = verifyMcpToken(bearer);
   if (!tok) {
     c.header('www-authenticate', 'Bearer realm="kano-second-brain"');
-    return c.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Unauthorized. Supply a valid Kano MCP bearer token.' } }, 401);
+    return c.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Unauthorized. Supply a valid Kanto MCP bearer token.' } }, 401);
   }
   let payload: unknown;
   try { payload = await c.req.json(); }

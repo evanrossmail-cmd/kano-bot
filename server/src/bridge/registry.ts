@@ -5,7 +5,7 @@ import type { ToolPolicy } from '../policy.js';
 import type { Agent, Chat } from '../types.js';
 
 /**
- * Kano's tools, as Hermes sees them through the kano-bridge plugin. Each tool
+ * Kanto's tools, as Hermes sees them through the kano-bridge plugin. Each tool
  * declares its argument schema (validated here on the server, never trusted
  * from the model), how risky a given call is, and what the owner should be
  * shown while it runs.
@@ -14,7 +14,7 @@ export interface ToolCtx {
   agent: Agent;
   /** The chat this call belongs to (the agent's Main chat for scheduled work). */
   chat: Chat;
-  /** The Kano run, when the call comes from one (null for Hermes cron jobs). */
+  /** The Kanto run, when the call comes from one (null for Hermes cron jobs). */
   run: any | null;
   sessionId: string;
   actor: Actor;

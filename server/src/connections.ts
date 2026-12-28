@@ -14,14 +14,14 @@ import type { Connection, EmailDraft, Toolkit } from './types.js';
  *
  * Composio is the infrastructure underneath, not something the owner "connects":
  * it supplies the catalogue of supported apps, runs each app's official sign-in,
- * holds the resulting tokens, and executes app actions. Kano Bot presents all of
+ * holds the resulting tokens, and executes app actions. Kanto Bot presents all of
  * that as its own Connected apps screen and its own chat cards, and adds what
  * Composio does not have: which agent may use which connection, and approval
  * before anything is sent, changed or deleted.
  *
- * Three kinds of sign-in stay separate: signing in to Kano Bot itself (auth.ts,
+ * Three kinds of sign-in stay separate: signing in to Kanto Bot itself (auth.ts,
  * identity.ts), each agent's model provider (Hermes), and these app accounts.
- * Signing in to Kano Bot connects nothing here; each app is its own consent.
+ * Signing in to Kanto Bot connects nothing here; each app is its own consent.
  *
  * What the platform needs from this install: one project API key, held in the
  * Keychain and used only by this server. Apps that the platform signs in with
@@ -76,7 +76,7 @@ export async function catalog(): Promise<CatalogItem[]> {
       const managedAuth = (t.composio_managed_auth_schemes ?? []).length > 0, noAuth = !!t.no_auth;
       const schemes: string[] = (t.auth_schemes ?? []).map((x: any) => String(x).toUpperCase());
       // An app that only offers OAuth, and that the platform has no managed credentials for, needs a developer app of
-      // your own registered with the platform first. Kano Bot does not pretend it can connect those.
+      // your own registered with the platform first. Kanto Bot does not pretend it can connect those.
       const needsOwnApp = !managedAuth && !noAuth && schemes.length > 0 && schemes.every((x) => x.startsWith('OAUTH'));
       items.push({ slug: t.slug, name: t.name, logo: t.meta?.logo, description: t.meta?.description, categories: (t.meta?.categories ?? []).map((c: any) => c.name ?? c.id), managedAuth, noAuth, needsOwnApp });
     }
@@ -129,7 +129,7 @@ async function sessionFor(): Promise<any> {
   const savedFor = getSetting<string | null>('composio.sessionUser', 'kano-owner');
   if (saved && savedFor === uid) { try { session = await composioRequest<any>(() => c.use(saved)); } catch { session = null; } }
   if (!session) {
-    // manageConnections off: Kano Bot's own screens and chat cards do the connecting, not the platform's in-chat tool.
+    // manageConnections off: Kanto Bot's own screens and chat cards do the connecting, not the platform's in-chat tool.
     session = await composioRequest<any>(() => c.create(uid, { manageConnections: false } as any));
     setSetting('composio.sessionId', session.sessionId);
     setSetting('composio.sessionUser', uid);
@@ -144,13 +144,13 @@ async function sessionFor(): Promise<any> {
 export async function startConnect(toolkit: string, callbackUrl: string): Promise<{ redirectUrl: string; connectedAccountId: string | null }> {
   const s = await sessionFor();
   const req = await composioRequest<any>(() => s.authorize(toolkit, { callbackUrl }));
-  if (!req?.id) throw new Error('The connection service did not return an account ID. Nothing has been authorised in Kano Bot.');
+  if (!req?.id) throw new Error('The connection service did not return an account ID. Nothing has been authorised in Kanto Bot.');
   if (!req?.redirectUrl) throw new Error('The connection service did not return a sign-in page for this app.');
   return { redirectUrl: req.redirectUrl, connectedAccountId: req.id ?? null };
 }
 export async function disconnect(connectionId: string, toolkit: string) {
   const owned = (await listConnections()).find((a) => a.id === connectionId && a.toolkit === toolkit);
-  if (!owned) throw new Error('That connection does not belong to this Kano Bot account.');
+  if (!owned) throw new Error('That connection does not belong to this Kanto Bot account.');
   const c = await client();
   await composioRequest(() => c.connectedAccounts.delete(connectionId));
   db.prepare('DELETE FROM connection_grants WHERE toolkit=?').run(toolkit);

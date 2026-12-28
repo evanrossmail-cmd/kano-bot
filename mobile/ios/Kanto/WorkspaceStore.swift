@@ -85,7 +85,7 @@ final class WorkspaceStore {
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             if granted {
-                await KanoNotificationManager.shared.requestPermissionAndRegister()
+                await KantoNotificationManager.shared.requestPermissionAndRegister()
                 return "Notifications enabled."
             }
             return "Notifications are turned off in iOS Settings."
@@ -96,7 +96,7 @@ final class WorkspaceStore {
         return "Notifications are configured on iPhone."
         #endif
     }
-    func setNotificationSoundEnabled(_ enabled: Bool) { KanoNotificationManager.shared.setSoundEnabled(enabled) }
+    func setNotificationSoundEnabled(_ enabled: Bool) { KantoNotificationManager.shared.setSoundEnabled(enabled) }
     func openConversation(_ chatId: String, sequence: Int? = nil) { showChat(chatId, sequence: sequence) }
     func signOutAccount() async { await signOut() }
     func linkGoogleAccount(passphrase: String) async throws {
@@ -239,7 +239,7 @@ final class WorkspaceStore {
             disconnect()
             message = "Your session expired. Sign in again."
         } else if error is DecodingError {
-            message = "This server returned an unexpected response. Check the Kano address and server version."
+            message = "This server returned an unexpected response. Check the Kanto address and server version."
         } else {
             message = error.localizedDescription
         }
@@ -262,7 +262,7 @@ final class WorkspaceStore {
         googleAvailable = state.methods?.google == true
         if state.authenticated {
             try await refresh(client)
-            KanoNotificationManager.shared.attach(store: self)
+            KantoNotificationManager.shared.attach(store: self)
         } else if rememberedUntil != nil {
             try vault.clear()
             rememberedUntil = nil
@@ -291,7 +291,7 @@ final class WorkspaceStore {
     func signOut() async {
         let client = api
         disconnect()
-        if let client { await KanoNotificationManager.shared.detach(from: client) }
+        if let client { await KantoNotificationManager.shared.detach(from: client) }
         do { try await client?.post(["auth", "logout"]) }
         catch { message = "Signed out on this phone. The Mac couldn’t confirm session revocation." }
         client?.session.invalidateAndCancel()
@@ -340,8 +340,8 @@ final class WorkspaceStore {
         try Task.checkCancellation()
         guard api === client, version == refreshVersion else { return }
         workspace = next
-        KanoNotificationManager.shared.attach(store: self)
-        KanoNotificationManager.shared.updateBadge(from: next)
+        KantoNotificationManager.shared.attach(store: self)
+        KantoNotificationManager.shared.updateBadge(from: next)
         if remember, let entry = client.savedSession, rememberedUntil != entry.expires {
             do {
                 try vault.save(entry)
@@ -490,7 +490,7 @@ final class WorkspaceStore {
                         // Nothing to announce about the chat already on screen.
                         if !notice.read && (notice.chatId == nil || notice.chatId != self.chatID) {
                             self.banner = notice
-                            KanoNotificationManager.shared.deliver(notice)
+                            KantoNotificationManager.shared.deliver(notice)
                         }
                         self.scheduleRefresh()
                     case .queue(let id, let items):

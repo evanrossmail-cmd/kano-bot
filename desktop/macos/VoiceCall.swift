@@ -39,7 +39,7 @@ import SwiftUI
     func start(_ model:ChatStore,chat:Chat) async {
         agentID = chat.agentId
         do {
-            guard await AVCaptureDevice.requestAccess(for:.audio) else { throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:"Microphone access is required."]) }
+            guard await AVCaptureDevice.requestAccess(for:.audio) else { throw NSError(domain:"Kanto",code:1,userInfo:[NSLocalizedDescriptionKey:"Microphone access is required."]) }
             try Task.checkCancellation()
             let s:Session = try await model.request("voice/session",["agentId":chat.agentId,"chatId":chat.id])
             session = s
@@ -123,7 +123,7 @@ import SwiftUI
                     let code = (err?["code"] as? String ?? "") + " " + (err?["message"] as? String ?? "")
                     // Harmless races (cancelling a reply that already ended, asking while one is running) do not end the call.
                     if code.localizedCaseInsensitiveContains("cancel") || code.localizedCaseInsensitiveContains("active response") || code.localizedCaseInsensitiveContains("active_response") { continue }
-                    throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:err?["message"] as? String ?? "Voice service error"])
+                    throw NSError(domain:"Kanto",code:1,userInfo:[NSLocalizedDescriptionKey:err?["message"] as? String ?? "Voice service error"])
                 default: break
                 }
             }

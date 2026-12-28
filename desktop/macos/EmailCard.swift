@@ -18,7 +18,7 @@ struct NativeEmail:View {
     @State private var subject = ""
     @State private var message = ""
     private var editable:Bool { status == "draft" || status == "failed" || status == "unknown" }
-    /// Kano stopped, or lost the connection, while it was being sent.
+    /// Kanto stopped, or lost the connection, while it was being sent.
     private var unconfirmed:Bool { status == "unknown" }
     private var statusLabel:String {
         switch status {

@@ -53,7 +53,7 @@ test('Workspace Auto still asks before a command that could wipe or stop a machi
   try {
     for (const c of ['rm -rf /', 'rm -r -f ~', 'sudo rm -Rf "$HOME"', 'rm -rf --no-preserve-root /*', 'cd /tmp && rm -fr ~/; ls', 'diskutil eraseDisk JHFS+ X disk2', 'sudo shutdown -h now']) assert.equal(ask(c), 'ask', c);
     for (const c of ['rm -rf ./build', 'rm -rf ~/projects/app/dist', 'npm test', 'git clean -fd']) assert.equal(ask(c), 'allow', c);
-    assert.equal(policy.evaluatePolicy(ada.id, 'computer_shell', 'destructive').action, 'ask', "Kano's own shell tools say so themselves");
+    assert.equal(policy.evaluatePolicy(ada.id, 'computer_shell', 'destructive').action, 'ask', "Kanto's own shell tools say so themselves");
     policy.setGlobalAutonomy({ mode: 'full_auto', categories: {} });
     assert.equal(ask('rm -rf /'), 'allow', 'Full Auto is the owner saying do not ask');
   } finally { policy.setGlobalAutonomy({ mode: 'ask', categories: {} }); }
@@ -101,7 +101,7 @@ test("main chats are told apart by their agent when they are linked", async () =
   assert.ok(allEntities().some((e) => e.id === main.id && e.label.startsWith('Bo · ')));
 });
 
-test('a run is shown and reviewed by what was asked, not by what Kano put in front of it', async () => {
+test('a run is shown and reviewed by what was asked, not by what Kanto put in front of it', async () => {
   const { askedText } = await import('../../server/src/runs.ts');
   assert.equal(askedText({ input: '<plan>…</plan>\nDo it', request: 'Do it' }), 'Do it');
   assert.equal(askedText({ input: 'Do it', request: null }), 'Do it');
@@ -131,7 +131,7 @@ test('a hand-off to a device that is away waits as a notification and acts on no
 test('signed-in sessions have names a person can read', () => {
   assert.equal(devices.sessionLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'.slice(0, 120)), 'Safari on iPhone');
   assert.equal(devices.sessionLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36 Edg/139.0'), 'Edge on Windows');
-  assert.equal(devices.sessionLabel('Kano/1 CFNetwork/3860 Darwin/27.0'), 'Kano app');
+  assert.equal(devices.sessionLabel('Kanto/1 CFNetwork/3860 Darwin/27.0'), 'Kanto app');
   assert.equal(devices.sessionLabel(''), 'Unknown device');
 });
 

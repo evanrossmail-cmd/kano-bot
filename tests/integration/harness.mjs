@@ -1,6 +1,6 @@
 // Shared harness for the integration and browser tests.
 //
-// It starts a throwaway Kano Bot (its own KANO_HOME in a temp folder, its own
+// It starts a throwaway Kanto Bot (its own KANO_HOME in a temp folder, its own
 // ports) against the REAL pinned Hermes install, with agents pointed at the
 // scripted test model. Nothing here touches the real ~/.kanobot data, the
 // Keychain, or any outside account.
@@ -20,7 +20,7 @@ export function hermesAvailable() {
 
 class StartFailed extends Error {}
 
-export class Kano {
+export class Kanto {
   constructor(opts = {}) {
     this.port = opts.port ?? 18787;
     this.hermesPort = opts.hermesPort ?? 18642;
@@ -63,7 +63,7 @@ export class Kano {
 
   /** A leftover server from an interrupted run would silently answer in place of the new one, so refuse to start over it. */
   async assertPortsFree() {
-    for (const [what, url] of [['Kano test server', `${this.base}/api/health`], ['Hermes test gateway', `http://127.0.0.1:${this.hermesPort}/health`], ['scripted model', `http://127.0.0.1:${this.modelPort}/health`]]) {
+    for (const [what, url] of [['Kanto test server', `${this.base}/api/health`], ['Hermes test gateway', `http://127.0.0.1:${this.hermesPort}/health`], ['scripted model', `http://127.0.0.1:${this.modelPort}/health`]]) {
       const r = await fetch(url, { signal: AbortSignal.timeout(1500) }).catch(() => null);
       if (r) throw new Error(`Something is already listening where the ${what} should start (${url}). A previous test run was probably interrupted; stop that process and try again.`);
     }
@@ -88,10 +88,10 @@ export class Kano {
     let exited = null;
     proc.on('exit', (code) => { exited = code ?? -1; if (this.server === proc) this.server = null; });
     await this.waitUntil(async () => {
-      if (exited !== null) throw new StartFailed(`The Kano server exited (code ${exited}) while starting:\n${fs.readFileSync(this.logFile, 'utf8').slice(-1500)}`);
+      if (exited !== null) throw new StartFailed(`The Kanto server exited (code ${exited}) while starting:\n${fs.readFileSync(this.logFile, 'utf8').slice(-1500)}`);
       const r = await fetch(`${this.base}/api/health`).catch(() => null);
       return r && (await r.json()).ok === true;
-    }, 150_000, 'Kano server and Hermes gateway to become healthy');
+    }, 150_000, 'Kanto server and Hermes gateway to become healthy');
   }
 
   async stop() {

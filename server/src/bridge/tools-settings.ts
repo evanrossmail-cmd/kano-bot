@@ -4,7 +4,7 @@ import { TOOL_CATEGORIES } from '../policy.js';
 import { defineTool, isRoutineCtx } from './registry.js';
 
 /**
- * Kano's own settings, for agents. Reading is open; changing is a proposal card
+ * Kanto's own settings, for agents. Reading is open; changing is a proposal card
  * the owner applies. Keys, tokens and passwords are never readable here, and
  * signing in to providers or apps stays with the owner.
  */
@@ -12,15 +12,15 @@ import { defineTool, isRoutineCtx } from './registry.js';
 defineTool({
   name: 'kano_settings',
   description:
-    "Read Kano's own settings so you can explain what is set up, find what is missing, and help the owner set things up. "
+    "Read Kanto's own settings so you can explain what is set up, find what is missing, and help the owner set things up. "
     + "Start with section 'overview' (what needs attention, and a summary). Other sections: agents, models (linked providers, their models, automatic choice), "
     + 'permissions (autonomy modes, tool categories, standing rules), connections (connected apps and MCP servers, and who may use each), '
-    + 'platform (which platform keys are present and working), computer, usage (budgets), notifications, about (Kano and Hermes versions, gateway). '
+    + 'platform (which platform keys are present and working), computer, usage (budgets), notifications, about (Kanto and Hermes versions, gateway). '
     + 'Key and password values are never shown. For failed runs and tools, use kano_diagnostics. For schedules, use list_routines. To change a setting, use propose_settings_change.',
   schema: z.object({
     section: z.enum(SETTINGS_SECTIONS).default('overview'),
   }),
-  activity: (a) => ({ kind: 'working', text: a.section === 'overview' ? 'Checking Kano settings' : `Checking ${a.section} settings` }),
+  activity: (a) => ({ kind: 'working', text: a.section === 'overview' ? 'Checking Kanto settings' : `Checking ${a.section} settings` }),
   async handler(a, ctx) {
     return { result: await readSettings(a.section, ctx.agent) };
   },
@@ -107,7 +107,7 @@ const flatChange = z.object({
   provider: z.string().optional().describe("agent_model: a linked provider slug."),
   model: z.string().optional().describe('agent_model'),
   effort: effort.optional().describe('agent_model'),
-  enabled: z.boolean().optional().describe('auto_model: whether Kano chooses the model for each message'),
+  enabled: z.boolean().optional().describe('auto_model: whether Kanto chooses the model for each message'),
   goal: z.enum(['save', 'balanced', 'best']).optional().describe('auto_model with agent global: spend least, balance, or best quality'),
   allow_paid: z.boolean().optional().describe('auto_model with agent global: may use providers billed per use once subscriptions run out'),
   paid_daily_usd: z.number().optional().describe('auto_model with agent global: the most that may cost in a day'),
@@ -129,9 +129,9 @@ const flatChange = z.object({
 defineTool({
   name: 'propose_settings_change',
   description:
-    "Propose a change to Kano's settings. The owner sees it as a card showing exactly what changes (before and after) and applies or discards it; "
+    "Propose a change to Kanto's settings. The owner sees it as a card showing exactly what changes (before and after) and applies or discards it; "
     + 'nothing changes until they do. Use it when the owner asks you to set something up or change a setting, or when kano_settings shows something you can fix. '
-    + 'Kinds: autonomy (permission mode and tool categories, globally or for one agent), agent_model, routine_model (one of your schedules, after inspect_routine), auto_model (Kano chooses the model for each message, for everyone or one agent; choosing an agent_model turns it off for that agent), app_access (which agents may use a connected app), '
+    + 'Kinds: autonomy (permission mode and tool categories, globally or for one agent), agent_model, routine_model (one of your schedules, after inspect_routine), auto_model (Kanto chooses the model for each message, for everyone or one agent; choosing an agent_model turns it off for that agent), app_access (which agents may use a connected app), '
     + 'mcp_access, budget (add a spending limit), notifications. Read the relevant kano_settings section first so the change is based on what is set now. '
     + 'You cannot add keys, passwords or sign-ins; for those, tell the owner where in Settings to go. One card per setting: a newer proposal for the same setting replaces your older one.',
   schema: z.object({

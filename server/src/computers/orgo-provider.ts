@@ -82,7 +82,7 @@ export const orgoProvider: ComputerProvider = {
   },
   async sleep(id) { await orgo.suspend(id); },
   async remove() {
-    return { deleted: false, note: 'It was removed from Kano Bot only. Delete it in Orgo\'s dashboard to stop any charges.' };
+    return { deleted: false, note: 'It was removed from Kanto Bot only. Delete it in Orgo\'s dashboard to stop any charges.' };
   },
 
   async allocateScreen(id, taken, agent, anyLeased) {

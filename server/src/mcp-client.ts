@@ -14,8 +14,8 @@ import { resolveOwnerSecretRef } from './vault.js';
  * Client-Side MCP Hub.
  *
  * Lets the owner connect any external MCP server (stdio command or Streamable
- * HTTP endpoint) to Kano Bot. Env vars and HTTP headers support `vault:<name>`
- * placeholders which are resolved server-side from Kano's encrypted Vault
+ * HTTP endpoint) to Kanto Bot. Env vars and HTTP headers support `vault:<name>`
+ * placeholders which are resolved server-side from Kanto's encrypted Vault
  * immediately before launching or calling the server — raw secrets never enter
  * agent prompts, logs, or API responses.
  */
@@ -402,14 +402,14 @@ class RpcError extends Error {
 class SessionGone extends Error {}
 
 const RPC_TIMEOUT_MS = 30_000;
-/** Kano's bridge waits up to 930s for a tool; a call stays well inside that. */
+/** Kanto's bridge waits up to 930s for a tool; a call stays well inside that. */
 const CALL_MAX_MS = 14 * 60_000;
 const IDLE_TTL_MS = 5 * 60_000;
 export const MCP_PROTOCOL_VERSION = '2025-11-25';
 const CLIENT_CAPABILITIES = { elicitation: { form: {}, url: {} } };
 const CLIENT_INFO = { name: 'kano-bot', version: '1.0.0' };
 
-/** Handlers for requests a server sends to Kano, filled in by mcp-interactive.ts (no import cycle). */
+/** Handlers for requests a server sends to Kanto, filled in by mcp-interactive.ts (no import cycle). */
 export interface ServerRequestHandlers {
   elicit: (server: McpServerRecord, params: any, ctx: McpCallContext | null) => Promise<{ action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }>;
   taskStatus: (serverId: string, task: any) => void;
@@ -428,7 +428,7 @@ const relatedTaskId = (params: any): string | null => {
 
 abstract class BaseConnection {
   serverCaps: Record<string, any> = {};
-  /** What the server agreed to speak, which can be older than what Kano offered. */
+  /** What the server agreed to speak, which can be older than what Kanto offered. */
   protected protocolVersion: string | null = null;
   lastUsed = Date.now();
   protected initialized = false;
@@ -548,7 +548,7 @@ abstract class BaseConnection {
         }
         return;
       }
-      throw new RpcError(-32601, `Kano Bot does not support ${String(msg.method).slice(0, 60)}.`);
+      throw new RpcError(-32601, `Kanto Bot does not support ${String(msg.method).slice(0, 60)}.`);
     } catch (e: any) {
       await reply({ error: { code: e instanceof RpcError ? e.code : -32603, message: String(e?.message ?? e).slice(0, 300) } });
     }
@@ -601,7 +601,7 @@ class StdioMcpConnection extends BaseConnection {
       this.proc = null;
     };
 
-    // A server that quits while we write to it: its exit is handled below, but the broken pipe must not bring Kano down.
+    // A server that quits while we write to it: its exit is handled below, but the broken pipe must not bring Kanto down.
     child.stdin.on('error', () => {});
     child.on('error', (err) => failAll(`MCP server "${this.server.name}" failed to start: ${err.message}`));
     child.on('exit', (code, sig) => {

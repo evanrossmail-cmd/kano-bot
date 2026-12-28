@@ -1,4 +1,4 @@
-// Connected apps: Kano Bot's own screen for the apps your agents can use on your
+// Connected apps: Kanto Bot's own screen for the apps your agents can use on your
 // behalf (the Grokbot clone's "Connect apps" dialog, rebuilt as a page).
 //
 // The platform underneath (Composio) supplies the list of supported apps, runs
@@ -169,7 +169,7 @@ export function ConnectedAppsSettings() {
         <details className="autonomy-more">
           <summary>What is not supported</summary>
           <p className="muted" style={{ marginTop: 8 }}>
-            Only apps with an official connection are listed. iMessage, WhatsApp, personal iCloud, and networks without official OAuth are not available; Kano Bot does not scrape sites or use unofficial logins. Optional X research is available via the <code>x_search</code> tool group in an agent's settings.
+            Only apps with an official connection are listed. iMessage, WhatsApp, personal iCloud, and networks without official OAuth are not available; Kanto Bot does not scrape sites or use unofficial logins. Optional X research is available via the <code>x_search</code> tool group in an agent's settings.
           </p>
         </details>
       </>

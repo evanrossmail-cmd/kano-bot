@@ -20,7 +20,7 @@ import type { Experiment, ExperimentVariant } from './types.js';
  * worktree and branch, then compare them on things that were actually measured.
  *
  *   - Nothing touches the project's own working tree until you pick a winner.
- *   - Evidence is limited to what Kano itself observed: the diff size from git,
+ *   - Evidence is limited to what Kanto itself observed: the diff size from git,
  *     the exit code, duration and output of the check command, and the tokens
  *     the run used. There are no invented scores and no "usability" claims.
  *   - Merging is your decision, and is refused if the project moved on since the
@@ -163,7 +163,7 @@ async function measure(e: Experiment, v: ExperimentVariant) {
   const dirty = await git(v.workdir, 'status', '--porcelain');
   if (dirty.out.trim()) {
     await git(v.workdir, 'add', '-A');
-    await git(v.workdir, '-c', 'user.name=Kano Bot', '-c', 'user.email=kanobot@localhost', 'commit', '-m', `Experiment variant "${v.label}": uncommitted work`);
+    await git(v.workdir, '-c', 'user.name=Kanto Bot', '-c', 'user.email=kanobot@localhost', 'commit', '-m', `Experiment variant "${v.label}": uncommitted work`);
   }
   const stat = await git(v.workdir, 'diff', '--shortstat', `${e.baseCommit}..HEAD`);
   const m = stat.out.match(/(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/);
@@ -245,7 +245,7 @@ export async function mergeExperiment(id: string, variantId: string): Promise<{ 
   const head = (await git(repo, 'rev-parse', 'HEAD')).out.trim();
   if (head !== e.baseCommit) return { ok: false, error: `The project has new commits since this experiment started (it was at ${e.baseCommit?.slice(0, 8)}, it is now at ${head.slice(0, 8)}). Nothing was merged. Merge the branch ${v.branch} yourself after reviewing, or rerun the experiment.` };
   if ((await git(repo, 'status', '--porcelain', '--untracked-files=no')).out.trim()) return { ok: false, error: 'The project has uncommitted changes. Commit or stash them first; nothing was merged.' };
-  const merge = await git(repo, '-c', 'user.name=Kano Bot', '-c', 'user.email=kanobot@localhost', 'merge', '--no-ff', '--no-edit', '-m', `Merge experiment "${e.title}" (${v.label})`, v.branch);
+  const merge = await git(repo, '-c', 'user.name=Kanto Bot', '-c', 'user.email=kanobot@localhost', 'merge', '--no-ff', '--no-edit', '-m', `Merge experiment "${e.title}" (${v.label})`, v.branch);
   if (merge.code !== 0) {
     await git(repo, 'merge', '--abort');
     return { ok: false, error: `Git could not merge cleanly, so the merge was abandoned and the project is unchanged: ${clip((merge.err || merge.out).trim(), 300)}` };
@@ -271,12 +271,12 @@ export async function deleteExperiment(id: string) {
   changed();
 }
 
-/** After a restart: experiments whose runs ended while Kano was down are settled by the run recovery; ones with no live run are closed. */
+/** After a restart: experiments whose runs ended while Kanto was down are settled by the run recovery; ones with no live run are closed. */
 export function recoverExperiments() {
   for (const e of listExperiments().filter((x) => x.status === 'running')) {
     const going = (v: ExperimentVariant) => !!v.runId && ['queued', 'running', 'waiting'].includes(getRunRow(v.runId)?.status);
     // Those still going settle themselves when their run ends; nothing else will come of the others.
-    for (const v of e.variants) if ((v.status === 'running' || v.status === 'measuring') && !going(v)) { v.status = 'failed'; v.error = 'Kano Bot restarted before this variant was measured.'; }
+    for (const v of e.variants) if ((v.status === 'running' || v.status === 'measuring') && !going(v)) { v.status = 'failed'; v.error = 'Kanto Bot restarted before this variant was measured.'; }
     if (!e.variants.some(going)) {
       e.status = e.variants.some((v) => v.status === 'done') ? 'ready' : 'failed';
       save(e);

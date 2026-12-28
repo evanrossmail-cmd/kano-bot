@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Sign-in and app-connection tests.
 //
-// A real Kano server and the real pinned Hermes gateway, with two local stand-ins
+// A real Kanto server and the real pinned Hermes gateway, with two local stand-ins
 // (tests/standins/server.mjs): an OpenID Connect provider in place of Google and
-// the connection platform's endpoints in place of Composio. Kano Bot's real code
-// runs against them unchanged, so these checks prove Kano Bot's side of each
+// the connection platform's endpoints in place of Composio. Kanto Bot's real code
+// runs against them unchanged, so these checks prove Kanto Bot's side of each
 // flow: what it asks for, what it refuses, and what it stores. They do not prove
 // anything about the real Google or Composio services.
 //
@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { Kano, REPO, filesContaining, hermesAvailable, toolRows } from './harness.mjs';
+import { Kanto, REPO, filesContaining, hermesAvailable, toolRows } from './harness.mjs';
 
 if (!hermesAvailable()) {
   console.error('BLOCKED: Hermes is not installed (expected under ~/.kanobot/hermes-agent). Run scripts/install-hermes.sh first.');
@@ -21,7 +21,7 @@ if (!hermesAvailable()) {
 }
 
 const filter = process.argv[2]?.toLowerCase();
-const k = new Kano({ port: 18827, hermesPort: 18672, modelPort: 18829, standins: true, standinPort: 18911 });
+const k = new Kanto({ port: 18827, hermesPort: 18672, modelPort: 18829, standins: true, standinPort: 18911 });
 const results = [];
 const S = {};
 const PASS = 'correct horse battery staple';
@@ -42,7 +42,7 @@ async function check(name, fn) {
 }
 const tool = (name, args = {}) => `[[tool:${name} ${JSON.stringify(args)}]]`;
 
-/** A minimal browser: follows nothing by itself, keeps Kano Bot's cookies, and lets a test walk a redirect chain one step at a time. */
+/** A minimal browser: follows nothing by itself, keeps Kanto Bot's cookies, and lets a test walk a redirect chain one step at a time. */
 class Jar {
   constructor(cookies = {}) { this.cookies = { ...cookies }; }
   async get(url) {
@@ -57,7 +57,7 @@ class Jar {
 const href = (html, id) => { const m = new RegExp(`id="${id}" href="([^"]+)"`).exec(html); assert(m, `the stand-in page has a "${id}" link`); return m[1].replace(/&amp;/g, '&'); };
 const ownerJar = () => new Jar({ kano_session: k.cookie.split('=')[1] });
 
-console.log(`Kano Bot sign-in and connection tests\n  temp home: ${k.home}\n  starting server, Hermes gateway and stand-ins...`);
+console.log(`Kanto Bot sign-in and connection tests\n  temp home: ${k.home}\n  starting server, Hermes gateway and stand-ins...`);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { void k.destroy().finally(() => process.exit(130)); });
 await k.start();
 
@@ -211,7 +211,7 @@ try {
     assert(names.includes('Gmail') && names.includes('Google Calendar'), `apps listed by name: ${names}`);
     assert(a.catalog.find((t) => t.slug === 'twitter').needsOwnApp, 'an app without managed sign-in is marked, not offered');
     assert(a.featured.some((t) => t.slug === 'gmail') && !a.featured.some((t) => t.slug === 'twitter'), 'featured apps come from the catalogue');
-    eq(a.connections.length, 0, 'signing in to Kano Bot connected nothing');
+    eq(a.connections.length, 0, 'signing in to Kanto Bot connected nothing');
     const refuse = await k.api('POST', '/apps/connect', { toolkit: 'twitter' });
     eq(refuse.status, 409, 'connect for an app that needs its own developer app');
     return `${names.join(', ')}; X marked "needs its own developer app"; no connections after sign-in`;
@@ -220,7 +220,7 @@ try {
   const connectVia = async (bodyExtra, { finish = 'allow', jar = ownerJar() } = {}) => {
     const r = await k.post('/apps/connect', bodyExtra);
     const html = (await new Jar().get(r.redirectUrl)).text;
-    const back = await new Jar().get(new URL(href(html, finish), r.redirectUrl).href); // the platform's redirect back to Kano Bot
+    const back = await new Jar().get(new URL(href(html, finish), r.redirectUrl).href); // the platform's redirect back to Kanto Bot
     const landed = await jar.get(back.location);
     return { ...r, back, landed };
   };
@@ -314,7 +314,7 @@ try {
     const no = await k.say(scoutChat.id, tool('apps_run', { tool: 'GOOGLECALENDAR_FETCH_ITEMS', arguments: {} }));
     assert(toolRows(no.rows, 'apps_run').length === 1 && JSON.stringify(no.rows.map((x) => x.body)).includes('not been given access'), `Scout is refused: ${JSON.stringify(no.rows.map((x) => x.body)).slice(0, 500)}`);
     eq((await k.standinState()).executed.length, st.executed.length, 'Scout\'s call never reached the platform');
-    return 'main agent: tool ran at the platform under the owner id; Scout: refused before leaving Kano Bot';
+    return 'main agent: tool ran at the platform under the owner id; Scout: refused before leaving Kanto Bot';
   });
 
   // ------------------------------------------------------------------ secrets

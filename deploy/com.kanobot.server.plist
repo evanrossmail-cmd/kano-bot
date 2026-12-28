@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Kano Bot server, as a per-user launchd agent. It runs while you are logged in
+  Kanto Bot server, as a per-user launchd agent. It runs while you are logged in
   on the Mac mini (it needs your login Keychain), starts at login, and is
   restarted if it crashes. Installed by scripts/kano-service.sh, which replaces
   __REPO__ and __HOME__.

@@ -110,7 +110,7 @@ struct NativeDocumentTab: View {
     }
 }
 
-// Only an authored HTML document uses the system HTML renderer. It has no Kano
+// Only an authored HTML document uses the system HTML renderer. It has no Kanto
 // session, script handlers, local file access or navigation to application URLs.
 import WebKit
 struct HTMLDocumentPreview:NSViewRepresentable {

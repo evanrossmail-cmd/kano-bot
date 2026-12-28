@@ -255,7 +255,7 @@ extension Model {
     @Published var recording = false
     private var recorder: MicRecorder?
     func start() async throws {
-        guard await AVCaptureDevice.requestAccess(for:.audio) else { throw NSError(domain:"Kano",code:1,userInfo:[NSLocalizedDescriptionKey:"Allow Kano Bot to use the microphone in System Settings."]) }
+        guard await AVCaptureDevice.requestAccess(for:.audio) else { throw NSError(domain:"Kanto",code:1,userInfo:[NSLocalizedDescriptionKey:"Allow Kanto Bot to use the microphone in System Settings."]) }
         // The built-in microphone when the Mac's input is Bluetooth headphones (see Microphone.swift).
         let r = MicRecorder()
         try r.start()
@@ -269,7 +269,7 @@ extension Model {
         recording = false; recorder = nil
         let clip = try r.stop()
         defer { try? FileManager.default.removeItem(at:clip.url) }
-        guard clip.peak >= MicRecorder.quiet else { throw NSError(domain:"Kano",code:3,userInfo:[NSLocalizedDescriptionKey:"Kano couldn't hear anything. Check the microphone in Settings → Your Mac."]) }
+        guard clip.peak >= MicRecorder.quiet else { throw NSError(domain:"Kanto",code:3,userInfo:[NSLocalizedDescriptionKey:"Kanto couldn't hear anything. Check the microphone in Settings → Your Mac."]) }
         let transcript: Transcription = try await model.upload("voice/stt",file:clip.url,limit:25*1024*1024)
         return transcript.text
     }

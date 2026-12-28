@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Kano Bot
+# Kanto Bot
 
 A self-hosted personal AI agent platform for macOS. You keep a small team of
 persistent agents, each with its own pixel-art character, personality, model,
@@ -8,7 +8,7 @@ tools, memory and schedule, and talk to them like texting. You can use them from
 the native Mac app, the [iPhone client](mobile/ios/README.md), or a browser.
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) is the runtime for
-every agent. Kano Bot is everything around it: chat, cards, approvals, memory,
+every agent. Kanto Bot is everything around it: chat, cards, approvals, memory,
 the agents' computer, connected apps, schedules and usage.
 
 <!-- DRAFT: uncomment once the 90-second demo is recorded.
@@ -18,7 +18,7 @@ the agents' computer, connected apps, schedules and usage.
 <!-- DRAFT: uncomment once there is a new screenshot of the native Mac app with a
      real model (not test mode). docs/screenshots/ is gitignored and those images show
      the "Test mode" banner, so put fresh ones in a tracked folder such as docs/images/.
-![Kano Bot on macOS](docs/images/kano-mac.png)
+![Kanto Bot on macOS](docs/images/kano-mac.png)
 -->
 
 ## What it does
@@ -31,7 +31,7 @@ the agents' computer, connected apps, schedules and usage.
   agent you already have. One agent can be several at once. Each specialist comes
   with a handbook it reads before that kind of work, working habits, the tools it
   needs and its own character.
-- **Automatic models.** Kano picks a model for every message from the providers
+- **Automatic models.** Kanto picks a model for every message from the providers
   you have linked: what the job needs, what each allowance has left, and price.
   If one runs out it moves to the next. You choose Save money, Balanced or Best
   quality, and can fix a model for any agent or chat (`/auto` turns it on or
@@ -56,7 +56,7 @@ the agents' computer, connected apps, schedules and usage.
 - **Secrets that agents never see.** Keys live in the macOS Keychain. Agents can
   call an HTTPS API with a secret attached, limited to that secret's allowed
   hosts, without ever seeing its value.
-- **Your Mac.** Agents can see and work on any of your Macs that run the Kano app,
+- **Your Mac.** Agents can see and work on any of your Macs that run the Kanto app,
   once you turn it on there. Their character flies to each spot before it clicks,
   risky steps wait for your approval, and Esc twice stops them. Press ⌃⌥Space for
   **Live**: talk normally while the agent watches your screen and works in your
@@ -67,7 +67,7 @@ the agents' computer, connected apps, schedules and usage.
   iPhone client in development. The phone connects to the Mac over private HTTPS
   and shares conversations and approvals.
 
-## Grok in Kano
+## Grok in Kanto
 
 - **Voice calls** run on xAI's realtime API (`grok-voice-latest`) and transcription
   (`grok-voice-transcribe-2.0`), or on OpenAI (below). The voice agent talks with
@@ -94,7 +94,7 @@ the agents' computer, connected apps, schedules and usage.
 
 ## Status
 
-Kano Bot is a personal project in active development by one person, started in
+Kanto Bot is a personal project in active development by one person, started in
 November 2026. It is built for a single owner on one Mac. It is not a hosted
 service and has no multi-user accounts.
 
@@ -106,10 +106,10 @@ service and has no multi-user accounts.
 Mac app / iPhone app / browser      desktop/macos, mobile/ios, web/
    │  HTTPS or loopback · session cookie · SSE for live updates
    ▼
-Kano server (Node, Hono, SQLite)     server/      policy, vault, cards, usage
+Kanto server (Node, Hono, SQLite)     server/      policy, vault, cards, usage
    │  REST + SSE · one bearer key per agent
    ▼
-Hermes gateway (pinned, unmodified) ── kano-bridge plugin (Kano's tools + permission hook)
+Hermes gateway (pinned, unmodified) ── kano-bridge plugin (Kanto's tools + permission hook)
    │  one Hermes profile per agent
    ▼
 Model providers · web tools · the agents' computer · connected apps
@@ -140,7 +140,7 @@ first, then build the app:
 ```sh
 scripts/kano-service.sh install
 scripts/install-mac-app.sh
-open "$HOME/Applications/Kano Bot.app"
+open "$HOME/Applications/Kanto Bot.app"
 ```
 
 Sign in with the owner account. See [docs/MAC-APP.md](docs/MAC-APP.md).
@@ -150,7 +150,7 @@ You can verify an inbox even if you have forgotten the current passphrase.
 
 ### Native iPhone app
 
-Open [the Kano project](mobile/ios/Kano.xcodeproj) in Xcode with iOS support or
+Open [the Kanto project](mobile/ios/Kanto.xcodeproj) in Xcode with iOS support or
 run `npm run build:ios` for a simulator build. See the [iPhone guide](mobile/ios/README.md)
 for connection, signing and test instructions.
 
@@ -176,21 +176,21 @@ npm run test:native         # the Mac app, in a temporary installation
 npm run test:ios            # Swift phone client against a temporary HTTPS workspace
 ```
 
-These suites run a throwaway Kano Bot in a temporary folder with a scripted model.
+These suites run a throwaway Kanto Bot in a temporary folder with a scripted model.
 They never touch `~/.kanobot`, the Keychain or any real account.
 
 ## Credits and licences
 
-Kano Bot's own code is MIT-licensed ([LICENSE](LICENSE)).
+Kanto Bot's own code is MIT-licensed ([LICENSE](LICENSE)).
 
 - It started from [grokbot-clone](https://github.com/nickvasilescu/grokbot-clone)
-  by Nick Vasilescu (MIT). Kano kept its stack, texting layout, and voice,
+  by Nick Vasilescu (MIT). Kanto kept its stack, texting layout, and voice,
   computer and connected-app plumbing, and added everything else listed above.
 - [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research
   (MIT) runs every agent, installed unmodified.
 - The goals feature adapts the TELOS structure from
   [LifeOS](https://github.com/danielmiessler/LifeOS) by Daniel Miessler (MIT).
 - Your Mac rebuilds the design of [Freefall](https://github.com/walidboulanouar/freefall)
-  (MIT) inside Kano.
+  (MIT) inside Kanto.
 
 Details and licence texts are in [docs/UPSTREAM.md](docs/UPSTREAM.md) and `licenses/`.

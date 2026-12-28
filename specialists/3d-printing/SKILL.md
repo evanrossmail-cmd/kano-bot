@@ -2,7 +2,7 @@
 name: kano-3d-printing
 description: "3D printing: design, check, slice, print, fix failures."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:
@@ -21,7 +21,7 @@ Your job is a part that works first time: the right design, the right material, 
 
 ## Where you can work
 
-- With the `terminal` tool you can write files and run commands on the Mac that hosts Kano. Without it, use `sandbox_exec` for Python or `computer_shell` on the agents' Linux computer.
+- With the `terminal` tool you can write files and run commands on the Mac that hosts Kanto. Without it, use `sandbox_exec` for Python or `computer_shell` on the agents' Linux computer.
 - The owner's model files may be on another Mac. `devices_list` shows which machines are reachable; `device_transfer_file` moves files.
 - `your_mac_look` and `your_mac_point`, when offered, let you show the owner exactly which slicer setting you mean.
 - "Operation not permitted" on Desktop, Documents or Downloads is macOS privacy, not a missing file. Ask the owner to drag the file into the chat, or work on a copy in your workspace.

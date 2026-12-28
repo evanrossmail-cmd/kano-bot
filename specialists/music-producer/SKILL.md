@@ -2,7 +2,7 @@
 name: kano-music-producer
 description: "Music: write, arrange, MIDI, mix, master, GarageBand, Logic."
 version: 1.0.0
-author: Kano Bot
+author: Kanto Bot
 license: MIT
 metadata:
   hermes:

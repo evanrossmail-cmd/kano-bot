@@ -721,7 +721,7 @@ struct Composer: View {
                     return
                 }
                 guard await AVCaptureDevice.requestAccess(for: .audio) else {
-                    throw ServerError(status: 0, message: "Allow microphone access for Kano in Settings.")
+                    throw ServerError(status: 0, message: "Allow microphone access for Kanto in Settings.")
                 }
                 try Task.checkCancellation()
                 #if os(iOS)

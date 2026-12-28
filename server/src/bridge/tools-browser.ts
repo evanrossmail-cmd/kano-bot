@@ -18,7 +18,7 @@ const available = () => browserStatus().available;
 
 defineTool({
   name: 'browser_open',
-  description: 'Open a URL in Kano\'s fast structured headless browser (persistent profile with cookies). Returns the page title, text excerpt, and numbered interactive element refs (e1, e2, ...) you can click or fill.',
+  description: 'Open a URL in Kanto\'s fast structured headless browser (persistent profile with cookies). Returns the page title, text excerpt, and numbered interactive element refs (e1, e2, ...) you can click or fill.',
   schema: z.object({
     url: z.string().min(1).describe('Full http:// or https:// URL to open'),
   }),

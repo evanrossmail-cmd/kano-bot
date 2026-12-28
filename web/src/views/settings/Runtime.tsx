@@ -9,7 +9,7 @@ import { Async, Badge, Button, ConfirmButton, Notice, Section, Segmented } from 
 interface Existing { found: boolean; home: string; note: string; hasConfig?: boolean; hasSessions?: boolean; hasSoul?: boolean; memoryFiles?: string[]; profiles?: string[]; lastBackup?: string | null }
 type RuntimeTab = 'status' | 'updates';
 
-/** What is actually running: read from the Hermes install and its gateway, not from Kano Bot's own settings. */
+/** What is actually running: read from the Hermes install and its gateway, not from Kanto Bot's own settings. */
 export function RuntimeSettings() {
   const [tab, setTab] = useState<RuntimeTab>('status');
   const rt = useLoad(() => api.get<RuntimeStatus>('/runtime'), [], ['runtime']);
@@ -102,7 +102,7 @@ export function RuntimeSettings() {
                 title="Hermes gateway"
                 action={<ConfirmButton confirm="Restart the gateway" busy={act.busy} onConfirm={() => restart(false)}>Restart gateway</ConfirmButton>}
               >
-                {!r.hermes.installed && <Notice tone="error">Hermes is not installed. Run <code>scripts/install-hermes.sh</code> in the Kano Bot folder, then restart.</Notice>}
+                {!r.hermes.installed && <Notice tone="error">Hermes is not installed. Run <code>scripts/install-hermes.sh</code> in the Kanto Bot folder, then restart.</Notice>}
                 {r.hermes.installed && !r.hermes.pinMatches && <Notice tone="warn">Installed Hermes ({r.hermes.commit ?? 'unknown'}) differs from pinned release ({r.hermes.pinnedTag}).</Notice>}
                 <dl className="kv">
                   <dt>Gateway</dt>
@@ -128,7 +128,7 @@ export function RuntimeSettings() {
               <Section title={`Agents in Hermes (${r.agents.length})`}>
                 <div className="table-wrap">
                   <table className="table">
-                    <thead><tr><th>Agent</th><th>Profile</th><th>Provider / model</th><th>Reachable</th><th>Kano tools</th><th>Active</th></tr></thead>
+                    <thead><tr><th>Agent</th><th>Profile</th><th>Provider / model</th><th>Reachable</th><th>Kanto tools</th><th>Active</th></tr></thead>
                     <tbody>{r.agents.map((a) => (
                       <tr key={a.agentId}>
                         <td>{a.name}</td>
@@ -146,7 +146,7 @@ export function RuntimeSettings() {
                 )}
               </Section>
 
-              <Section title="Kano Bot">
+              <Section title="Kanto Bot">
                 <dl className="kv">
                   <dt>Version</dt><dd>{r.kano.version}{r.kano.testMode && <> <Badge tone="warn">Test mode</Badge></>} · up {duration(r.kano.uptimeSec)} · {r.kano.timezone}</dd>
                   <dt>Data folder</dt><dd><code>{r.kano.home}</code></dd>
@@ -170,7 +170,7 @@ export function RuntimeSettings() {
           )}</Async>
 
           {existing.data?.found ? (
-            <Section title="Another Hermes on this Mac" hint="Kano Bot runs its own private copy and never alters your standalone installation.">
+            <Section title="Another Hermes on this Mac" hint="Kanto Bot runs its own private copy and never alters your standalone installation.">
               <p className="muted">{existing.data.note}</p>
               <dl className="kv">
                 <dt>Folder</dt><dd><code>{existing.data.home}</code></dd>
@@ -220,7 +220,7 @@ export function RuntimeSettings() {
                 {u.lastResult && <p className="muted">Last update: {u.lastResult.message}</p>}
                 <div className="form__row">
                   <ConfirmButton
-                    confirm="Pull from GitHub, rebuild, and restart Kano server"
+                    confirm="Pull from GitHub, rebuild, and restart Kanto server"
                     busy={act.busy || u.updating}
                     disabled={!u.isGitRepo || !u.remoteUrl || u.dirty}
                     onConfirm={() => applyUpdate(false)}
@@ -234,7 +234,7 @@ export function RuntimeSettings() {
 
           <Section title="Logs" hint="Most recent lines with secrets redacted.">
             <div className="toolbar">
-              <Segmented label="Log" value={which} onChange={(w) => void loadLogs(w)} options={[{ value: 'kano', label: 'Kano Bot' }, { value: 'gateway', label: 'Hermes gateway' }]} />
+              <Segmented label="Log" value={which} onChange={(w) => void loadLogs(w)} options={[{ value: 'kano', label: 'Kanto Bot' }, { value: 'gateway', label: 'Hermes gateway' }]} />
               <Button size="sm" busy={act.busy} onClick={() => loadLogs(which)}>{logs == null ? 'Show' : 'Refresh'}</Button>
             </div>
             {logs != null && <pre className="code code--log">{logs}</pre>}

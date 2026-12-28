@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Settings -> Models & AI: whether and how Kano chooses the model for each message. Shared by the Mac and iPhone apps.
+// Settings -> Models & AI: whether and how Kanto chooses the model for each message. Shared by the Mac and iPhone apps.
 
 struct AutoModelStateDTO: Decodable {
     struct Config: Decodable { let enabled: Bool; let goal: String; let allowPaid: Bool; let paidDailyUsd: Double; let rescueFixed: Bool }
@@ -21,7 +21,7 @@ struct AutoModelStateDTO: Decodable {
     let onlyPaid: Bool
 }
 
-/// Whether Kano chooses the model in this chat: the same rule as chatUsesAuto on the server.
+/// Whether Kanto chooses the model in this chat: the same rule as chatUsesAuto on the server.
 func chatUsesAuto(agentAuto: Bool?, override: Value?) -> Bool {
     let mode = override?.string("mode") ?? ""
     if !(override?.string("model") ?? "").isEmpty || mode == "fixed" { return false }
@@ -78,7 +78,7 @@ struct AutoModelsCard: View {
 
     private func detail(_ p: AutoModelStateDTO.Provider) -> String {
         if let note = p.note { return note }
-        guard let used = p.usedPercent else { return "Does not say how much is left; Kano notices when it runs out" }
+        guard let used = p.usedPercent else { return "Does not say how much is left; Kanto notices when it runs out" }
         guard let at = p.resetsAt else { return "\(Int(used))% used" }
         return "\(Int(used))% used, resets " + Date(timeIntervalSince1970: at / 1000).formatted(.dateTime.weekday().hour().minute())
     }
@@ -87,7 +87,7 @@ struct AutoModelsCard: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Automatic model choice").font(.headline)
-                Text("Kano picks the model for each message from the providers you have linked: what the task needs, what is left of each allowance, and what it costs. If one cannot answer, the next best takes over.")
+                Text("Kanto picks the model for each message from the providers you have linked: what the task needs, what is left of each allowance, and what it costs. If one cannot answer, the next best takes over.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
@@ -109,7 +109,7 @@ struct AutoModelsCard: View {
             Text(Self.hints[s.config.goal] ?? "").font(.caption).foregroundStyle(.secondary)
         }
         toggle("Pay per use when subscriptions run out",
-               s.onlyPaid ? "No subscription is signed in, so your API keys are used either way." : "Off: when every allowance is used up, Kano waits for it to reset instead of spending on API keys.",
+               s.onlyPaid ? "No subscription is signed in, so your API keys are used either way." : "Off: when every allowance is used up, Kanto waits for it to reset instead of spending on API keys.",
                s.config.allowPaid, "allowPaid")
         if s.config.allowPaid {
             VStack(alignment: .leading, spacing: 6) {
@@ -166,7 +166,7 @@ struct AutoModelsCard: View {
                     HStack {
                         Text(agent.name).font(.system(size: 13, weight: .medium)).layoutPriority(1)
                         Spacer(minLength: 8)
-                        Text(mine?.active == true ? "Kano chooses" : agent.model.isEmpty ? "No model yet" : agent.model).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(mine?.active == true ? "Kanto chooses" : agent.model.isEmpty ? "No model yet" : agent.model).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     SquareSegments(
                         label: "Automatic choice for " + agent.name,

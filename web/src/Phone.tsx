@@ -34,7 +34,7 @@ async function open() {
   const { page, chat, sequence } = launch;
   try {
     localStorage.setItem('kano.client.deviceId', launch.device);
-    localStorage.setItem('kano.client.deviceName', 'Kano on iPhone');
+    localStorage.setItem('kano.client.deviceName', 'Kanto on iPhone');
   } catch { /* Storage may be unavailable in private browsing. */ }
   const auth = await api.get<AuthState>('/auth/state');
   if (!auth.authenticated) return send('expired');

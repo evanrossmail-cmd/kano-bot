@@ -1,4 +1,4 @@
-// Every choice in Kano is visible on the page: there are no dropdown menus. This takes the same value, onChange and
+// Every choice in Kanto is visible on the page: there are no dropdown menus. This takes the same value, onChange and
 // <option> children as a <select>. A few options sit side by side; a longer list scrolls in place and can be searched.
 import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 

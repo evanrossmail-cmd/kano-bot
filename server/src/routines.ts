@@ -48,9 +48,9 @@ export function applyContinuityRefs(contextFrom: unknown, jobId: string | undefi
  * arithmetic (the profile's `timezone` is Europe/London, so 09:00 stays 09:00
  * across the clock changes), locking, and what happens to runs missed while the
  * machine was off (one catch-up run, never a backlog). The jobs live in the
- * agent's profile, so they survive restarts of both Kano and Hermes.
+ * agent's profile, so they survive restarts of both Kanto and Hermes.
  *
- * Kano lists and controls them through Hermes's jobs API and shows each
+ * Kanto lists and controls them through Hermes's jobs API and shows each
  * meaningful result once in the agent's Main chat.
  */
 const toRoutine = (agent: Agent, j: any): Routine => ({

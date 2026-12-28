@@ -115,7 +115,7 @@ struct BrowserSignInView: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Sign in once (Persistent Browser)").font(.headline)
-                    Text("Sign into any website — including 2FA prompts — inside Kano's persistent browser profile. Agents automatically reuse these sessions when using browser tools.")
+                    Text("Sign into any website — including 2FA prompts — inside Kanto's persistent browser profile. Agents automatically reuse these sessions when using browser tools.")
                         .font(.caption).foregroundStyle(.secondary)
 
                     if !errorMsg.isEmpty { Text(errorMsg).font(.caption).foregroundStyle(.red) }
@@ -355,7 +355,7 @@ struct ComposerQuickPillsView: View {
                 .border(Color.primary.opacity(0.14))
             }
             .buttonStyle(.plain)
-            .help("Sign into websites once in Kano's persistent browser")
+            .help("Sign into websites once in Kanto's persistent browser")
 
             Spacer(minLength: 0)
         }

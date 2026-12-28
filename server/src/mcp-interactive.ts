@@ -139,7 +139,7 @@ export async function requestElicitation(server: McpServerRecord, params: any, c
   if (mode === 'form') {
     const parsed = parseElicitSchema(params?.requestedSchema ?? { type: 'object', properties: {} });
     if (!parsed) {
-      appendRow(ctx.chatId, 'notice', { type: 'notice', tone: 'warn', text: `${server.name} asked for input in a form Kano Bot cannot show, so it was declined.` });
+      appendRow(ctx.chatId, 'notice', { type: 'notice', tone: 'warn', text: `${server.name} asked for input in a form Kanto Bot cannot show, so it was declined.` });
       return { action: 'decline' };
     }
     fields = parsed;
@@ -180,7 +180,7 @@ export function answerElicitation(chatId: string, seq: number, action: string, c
   const w = waiting.get(card.elicitationId);
   if (!w) {
     patchRow<ElicitCard>(chatId, seq, (b) => ({ ...b, status: 'expired' }));
-    return { ok: false, error: 'The server is no longer waiting for this (the call ended or Kano restarted).', status: 409 };
+    return { ok: false, error: 'The server is no longer waiting for this (the call ended or Kanto restarted).', status: 409 };
   }
   if (action === 'decline' || action === 'cancel') {
     patchRow<ElicitCard>(chatId, seq, (b) => ({ ...b, status: action === 'decline' ? 'declined' : 'cancelled' }));
@@ -300,7 +300,7 @@ export function recoverMcpInteractive() {
     const b = JSON.parse(r.body) as TaskCard;
     const server = getMcpServer(b.serverId);
     if (!server || server.transport !== 'http') {
-      patchRow<TaskCard>(r.chat_id, r.seq, (x) => ({ ...x, status: 'failed', updatedAt: now(), error: 'Kano Bot restarted while this ran, and the server does not keep tasks across restarts. Ask again to rerun it.' }));
+      patchRow<TaskCard>(r.chat_id, r.seq, (x) => ({ ...x, status: 'failed', updatedAt: now(), error: 'Kanto Bot restarted while this ran, and the server does not keep tasks across restarts. Ask again to rerun it.' }));
       continue;
     }
     taskRows.set(b.taskId, { chatId: r.chat_id, seq: r.seq });

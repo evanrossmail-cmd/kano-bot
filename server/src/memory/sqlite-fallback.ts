@@ -37,7 +37,7 @@ export function syncMemoryRecordFts(record: { id: string; bankId: string; conten
 
 /**
  * Graceful local fallback MemoryProvider using SQLite memory_records + FTS5.
- * Never replaces Hindsight as primary engine; ensures ordinary Kano workflows
+ * Never replaces Hindsight as primary engine; ensures ordinary Kanto workflows
  * remain responsive if Hindsight is temporarily unavailable.
  */
 export class SqliteFallbackProvider implements MemoryProvider {

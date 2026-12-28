@@ -9,7 +9,7 @@ import { log, registerRedaction } from './log.js';
  * Headless-safe secret storage.
  *
  * Why this exists:
- *   On a headless Mac mini running Kano Bot under launchd, the macOS login Keychain
+ *   On a headless Mac mini running Kanto Bot under launchd, the macOS login Keychain
  *   auto-locks after reboots, sleep, or idle timeouts. When locked, Apple's `security`
  *   CLI fails with exit code 36 (errSecInteractionNotAllowed), which previously made
  *   every API key and Connected Apps integration look wiped.
@@ -154,7 +154,7 @@ function noteKeychainLock(r: { code: number; stderr: string }) {
   if (r.code === 36 || /interaction is not allowed|keychain.*locked/i.test(r.stderr)) {
     if (!warnedKeychainLocked) {
       warnedKeychainLocked = true;
-      log.warn('keychain', 'macOS login Keychain is locked; using ~/.kanobot/data/secrets.enc. Re-save any missing keys once or unlock Keychain so Kano can migrate them permanently.');
+      log.warn('keychain', 'macOS login Keychain is locked; using ~/.kanobot/data/secrets.enc. Re-save any missing keys once or unlock Keychain so Kanto can migrate them permanently.');
     }
   }
 }
@@ -187,7 +187,7 @@ async function writeMacKeychainBestEffort(account: string, value: string): Promi
       child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`Keychain write failed (${code}) ${err.slice(0, 200)}`))));
       const q = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
       child.stdin.on('error', () => { /* 'close' reports why it ended */ });
-      child.stdin.end(`add-generic-password -U -s ${q(SERVICE)} -a ${q(account)} -l ${q(`Kano Bot: ${account}`)} -w ${q(value)}\n`);
+      child.stdin.end(`add-generic-password -U -s ${q(SERVICE)} -a ${q(account)} -l ${q(`Kanto Bot: ${account}`)} -w ${q(value)}\n`);
     });
   } catch (e: any) {
     // Do not fail saving a secret just because the headless login Keychain is locked.

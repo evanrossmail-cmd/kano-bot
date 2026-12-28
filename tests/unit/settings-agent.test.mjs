@@ -1,4 +1,4 @@
-// Agents can read Kano's settings and propose changes; only the owner applies them.
+// Agents can read Kanto's settings and propose changes; only the owner applies them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -115,7 +115,7 @@ export async function sendDraft(id: string, approvedHash: string, actor: Actor =
 /** On startup: a send that was in flight when the server stopped has an unknown outcome. */
 export function recoverDrafts() {
   for (const r of db.prepare("SELECT id FROM email_drafts WHERE status='sending'").all() as any[]) {
-    db.prepare("UPDATE email_drafts SET status='unknown', error='Kano Bot restarted while this was being sent, so it is not known whether it went.' WHERE id=?").run(r.id);
+    db.prepare("UPDATE email_drafts SET status='unknown', error='Kanto Bot restarted while this was being sent, so it is not known whether it went.' WHERE id=?").run(r.id);
     refresh(r.id);
   }
 }

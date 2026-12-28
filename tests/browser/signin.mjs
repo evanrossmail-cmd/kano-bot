@@ -1,11 +1,11 @@
-// Real browser + Kano/Hermes; local, explicitly labelled OAuth/Composio stand-ins.
+// Real browser + Kanto/Hermes; local, explicitly labelled OAuth/Composio stand-ins.
 // No user data or real external account is used.
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { Kano, REPO } from '../integration/harness.mjs';
+import { Kanto, REPO } from '../integration/harness.mjs';
 const out = path.join(REPO, 'docs/screenshots/refinement');
-const k = new Kano({ port: 18847, hermesPort: 18692, modelPort: 18849, standins: true, standinPort: 18912 });
+const k = new Kanto({ port: 18847, hermesPort: 18692, modelPort: 18849, standins: true, standinPort: 18912 });
 const pass = 'correct horse battery staple';
 const assert = (ok, msg) => { if (!ok) throw Error(msg); };
 let browser;
@@ -32,10 +32,10 @@ try {
   await page.getByLabel('Client ID', { exact: true }).fill(fixture.client.id);
   await page.getByLabel('Client secret', { exact: true }).fill(fixture.client.secret);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByLabel('Your Kano Bot passphrase').fill(pass);
+  await page.getByLabel('Your Kanto Bot passphrase').fill(pass);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Link my Google account' }).click();
-  await page.getByLabel('Your Kano Bot passphrase').fill(pass);
+  await page.getByLabel('Your Kanto Bot passphrase').fill(pass);
   await page.getByRole('button', { name: 'Continue to Google' }).click();
   await page.locator('#scope').waitFor();
   assert(await page.locator('#scope').innerText() === 'openid email profile', 'identity-only consent');

@@ -254,7 +254,7 @@ export function ComputerSettings() {
             <div style={{ marginTop: 8 }}>
               {local ? (
                 <ul className="plain muted">
-                  <li>Separate Linux VM: none of this Mac's folders are shared, and desktops are reachable only from this Mac through Kano Bot.</li>
+                  <li>Separate Linux VM: none of this Mac's folders are shared, and desktops are reachable only from this Mac through Kanto Bot.</li>
                   <li>Each agent has its own non-root Linux account, files, browser profile, and desktop, blocked from reaching this Mac or LAN devices.</li>
                   <li>When you take control of a desktop, agents are locked out until you hand it back.</li>
                 </ul>
@@ -267,11 +267,11 @@ export function ComputerSettings() {
           {exists && state.status !== 'creating' && (
             <div className="clean-bar" style={{ marginTop: 12 }}>
               <span className="card__fine">
-                {local ? 'Deletes the local VM and everything inside it.' : 'Forgets it in Kano Bot (does not delete it at Orgo).'}
+                {local ? 'Deletes the local VM and everything inside it.' : 'Forgets it in Kanto Bot (does not delete it at Orgo).'}
               </span>
               <ConfirmButton
                 variant="ghost"
-                confirm={local ? 'Delete it and every file in it' : 'Forget it in Kano Bot only'}
+                confirm={local ? 'Delete it and every file in it' : 'Forget it in Kanto Bot only'}
                 busy={act.busy}
                 onConfirm={() => act.run(async () => {
                   setError(null);

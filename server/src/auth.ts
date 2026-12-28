@@ -6,10 +6,10 @@ import { db, now } from './db.js';
 import { sha256, token } from './lib/ids.js';
 
 /**
- * Kano Bot has one owner. The passphrase is the sign-in that always works; it is
+ * Kanto Bot has one owner. The passphrase is the sign-in that always works; it is
  * kept only as a scrypt hash (Node's built-in crypto; nothing home-grown). The
  * owner may also link "Sign in with Google" (identity.ts). Either way, signing
- * in to Kano Bot is completely separate from any connected app account.
+ * in to Kanto Bot is completely separate from any connected app account.
  *
  * - The first-run setup that creates the owner is only accepted from this
  *   machine itself (loopback), so the install cannot be claimed over a network.

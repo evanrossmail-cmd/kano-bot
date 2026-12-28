@@ -410,7 +410,7 @@ settingsApi.post('/computer/wake', async (c) => { try { await ensureComputer(); 
 settingsApi.post('/computer/suspend', async (c) => { try { await suspendComputer('manual'); return c.json(await computerState()); } catch (e) { return fail(c, e, 502); } });
 settingsApi.post('/computer/forget', async (c) => {
   const p = provider();
-  if ((await body(c)).confirm !== true) return bad(c, p.id === 'local' ? 'This deletes the Linux computer on this Mac and every file the agents saved in it.' : 'This only removes the computer from Kano Bot. It is not deleted at Orgo and may keep costing money until you delete it there.', 409);
+  if ((await body(c)).confirm !== true) return bad(c, p.id === 'local' ? 'This deletes the Linux computer on this Mac and every file the agents saved in it.' : 'This only removes the computer from Kanto Bot. It is not deleted at Orgo and may keep costing money until you delete it there.', 409);
   try { const r = await removeComputer(); return c.json({ ...r.state, note: r.note }); } catch (e) { return fail(c, e, 502); }
 });
 settingsApi.put('/computer/provider', async (c) => {
@@ -515,7 +515,7 @@ settingsApi.post('/runtime/update/check', async (c) => {
 settingsApi.post('/runtime/update/apply', async (c) => {
   const b = await body(c);
   if (activeRuns().some((r) => r.status === 'running' || r.status === 'waiting') && b.force !== true) {
-    return bad(c, 'Agents are working right now. Updating restarts the Kano server and interrupts active runs.', 409);
+    return bad(c, 'Agents are working right now. Updating restarts the Kanto server and interrupts active runs.', 409);
   }
   try { return c.json(await applyServerUpdate()); }
   catch (e) { return fail(c, e, 400); }
@@ -542,7 +542,7 @@ settingsApi.put('/limits', async (c) => {
 
 // ---------- an existing Hermes installation ----------
 /**
- * Kano runs its own private Hermes (under ~/.kanobot) and never touches
+ * Kanto runs its own private Hermes (under ~/.kanobot) and never touches
  * ~/.hermes. If one is already there, this reports what it holds and can copy
  * its notes across, after backing it up. The original is only ever read.
  */
@@ -556,7 +556,7 @@ function inspectExisting() {
   const mem = (dir: string) => ['MEMORY.md', 'USER.md'].filter((f) => fs.existsSync(path.join(dir, 'memories', f)));
   return {
     found: true, home, hasConfig: has('config.yaml'), hasSessions: has('state.db'), hasSoul: has('SOUL.md'), memoryFiles: mem(home), profiles,
-    note: 'Found another Hermes installation. Kano Bot does not use or change it. You can copy its memory notes into Kano as facts to review; sessions, credentials and settings are not copied, and whether that installation works has not been checked.',
+    note: 'Found another Hermes installation. Kanto Bot does not use or change it. You can copy its memory notes into Kanto as facts to review; sessions, credentials and settings are not copied, and whether that installation works has not been checked.',
     lastBackup: getSetting<string | null>('hermesImport.lastBackup', null),
   };
 }
@@ -564,7 +564,7 @@ settingsApi.get('/runtime/existing-hermes', (c) => c.json(inspectExisting()));
 settingsApi.post('/runtime/existing-hermes/import', async (c) => {
   const info = inspectExisting();
   if (!info.found) return bad(c, info.note, 409);
-  if ((await body(c)).confirm !== true) return bad(c, 'This backs up ~/.hermes, then copies its memory notes into Kano Bot as facts for you to review. Nothing in ~/.hermes is changed.', 409);
+  if ((await body(c)).confirm !== true) return bad(c, 'This backs up ~/.hermes, then copies its memory notes into Kanto Bot as facts for you to review. Nothing in ~/.hermes is changed.', 409);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const dest = path.join(paths.backups, `existing-hermes-${stamp}.tar.gz`);
   const tar = await new Promise<{ code: number; err: string }>((resolve) =>

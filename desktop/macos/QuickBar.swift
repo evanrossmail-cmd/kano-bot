@@ -29,8 +29,8 @@ private struct QuickBarHeightKey: PreferenceKey {
 }
 
 @MainActor
-final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
-    static let shared = KanoQuickBar()
+final class KantoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
+    static let shared = KantoQuickBar()
 
     private weak var model: Model?
     private var panel: QuickBarPanel?
@@ -60,7 +60,7 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
     private static let sensitiveApps: Set<String> = [
         "1password", "1password 7", "1password 8", "keychain access", "passwords",
         "bitwarden", "lastpass", "dashlane", "keepassxc", "enpass", "nordpass",
-        "system settings", "system preferences", "kano bot",
+        "system settings", "system preferences", "kano bot", "kanto bot",
     ]
     nonisolated private static let sensitiveUrlTokens = [
         "login", "signin", "sign-in", "auth", "oauth", "password", "vault",
@@ -93,7 +93,7 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
         updateStatusIcon()
     }
 
-    /// Crisp 18x18 template pixel Kano mark; overlays a dedicated 5x5 square amber CALayer ONLY when proactive items are ready.
+    /// Crisp 18x18 template pixel Kanto mark; overlays a dedicated 5x5 square amber CALayer ONLY when proactive items are ready.
     private func updateStatusIcon() {
         guard let button = statusItem?.button else { return }
         let hasReady = readyCount > 0
@@ -137,8 +137,8 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
             CATransaction.commit()
         }
         button.toolTip = hasReady
-            ? "Kano Bot · \(readyCount) ready (\(readyHeadline)) · ⌘⇧Space"
-            : "Kano Bot Quick-Bar (⌘⇧Space)"
+            ? "Kanto Bot · \(readyCount) ready (\(readyHeadline)) · ⌘⇧Space"
+            : "Kanto Bot Quick-Bar (⌘⇧Space)"
     }
 
     func resetReadyStatus() {
@@ -208,14 +208,14 @@ final class KanoQuickBar: NSObject, ObservableObject, NSWindowDelegate {
     private func registerGlobalHotKey() {
         var eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let handler: EventHandlerUPP = { _, event, _ in
-            // Other Kano hotkeys (push to talk) share this event target; only answer our own.
+            // Other Kanto hotkeys (push to talk) share this event target; only answer our own.
             var id = EventHotKeyID()
             if let event {
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
                 if id.signature != 0x4B414E4F { return OSStatus(eventNotHandledErr) }
             }
             Task { @MainActor in
-                KanoQuickBar.shared.toggle()
+                KantoQuickBar.shared.toggle()
             }
             return noErr
         }
@@ -527,7 +527,7 @@ private struct QuickContextItem: Identifiable {
 
 private struct QuickBarView: View {
     @EnvironmentObject private var model: Model
-    @ObservedObject var quickBar: KanoQuickBar
+    @ObservedObject var quickBar: KantoQuickBar
     let close: () -> Void
     let openMainWindow: (String?) -> Void
     let captureScreenshot: () async -> URL?
@@ -739,7 +739,7 @@ private struct QuickBarView: View {
         guard !busy, (!trimmed.isEmpty || !contextItems.isEmpty || screenshotURL != nil) else { return }
         guard let agent = activeAgent,
               let mainChat = model.workspace?.chats[agent.id]?.first(where: { $0.kind == "main" }) else {
-            statusMessage = "Sign in to Kano Bot first."
+            statusMessage = "Sign in to Kanto Bot first."
             return
         }
 
@@ -786,7 +786,7 @@ private struct QuickBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("# KANO QUICK-BAR").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                Text("# KANTO QUICK-BAR").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
                 Text("⌘⇧Space").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(Color.canvas).border(Color.primary.opacity(0.2))
                 Spacer()
@@ -843,7 +843,7 @@ private struct QuickBarView: View {
                 }
             }
 
-            TextField("Ask \(activeAgent?.name ?? "Kano") anything…", text: $prompt, axis: .vertical)
+            TextField("Ask \(activeAgent?.name ?? "Kanto") anything…", text: $prompt, axis: .vertical)
                 .lineLimit(2...4)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, design: .monospaced))

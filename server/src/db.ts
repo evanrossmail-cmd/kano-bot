@@ -52,7 +52,7 @@ export let upgradedAccount: string | null = null;
 snapshotBeforeAccountChange();
 
 /**
- * Kano's own database holds presentation and product data. It does NOT hold the
+ * Kanto's own database holds presentation and product data. It does NOT hold the
  * model's conversation context (Hermes state.db per profile) or any secret value
  * (macOS Keychain). See docs/ARCHITECTURE.md "Who owns what".
  */
@@ -947,7 +947,7 @@ CREATE INDEX IF NOT EXISTS remote_devices_name ON remote_devices(name);
 try { db.exec('ALTER TABLE runs ADD COLUMN origin_device TEXT'); } catch { /* already exists */ }
 // How the run's model was chosen (Route in orchestrator.ts), as JSON.
 try { db.exec('ALTER TABLE runs ADD COLUMN route TEXT'); } catch { /* already exists */ }
-// What was asked, kept when Kano puts notes or earlier turns in front of it in `input`.
+// What was asked, kept when Kanto puts notes or earlier turns in front of it in `input`.
 try { db.exec('ALTER TABLE runs ADD COLUMN request TEXT'); } catch { /* already exists */ }
 db.prepare("INSERT OR IGNORE INTO schema_migrations(id, applied_at) VALUES ('004_cross_device_and_queue', ?)").run(Date.now());
 

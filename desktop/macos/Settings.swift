@@ -129,8 +129,8 @@ private let nativeSettingsPillars: [SettingsPillar] = {
             label: "Models & AI",
             subtitle: "Link AI model providers, automatic model choice, and platform keys",
             items: [
-                SettingsSubItem(tab: "Model Providers", symbol: "cpu", label: "Model Providers & Auto", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter, and let Kano choose between them", keywords: "auto automatic choose orchestrator models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
-                SettingsSubItem(tab: "Platform", symbol: "key", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai openai voice speech dictation transcription tts realtime honcho orgo agentmail"),
+                SettingsSubItem(tab: "Model Providers", symbol: "cpu", label: "Model Providers & Auto", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter, and let Kanto choose between them", keywords: "auto automatic choose orchestrator models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
+                SettingsSubItem(tab: "Platform", symbol: "key", label: "Platform & Keys", subtitle: "Keys for the services Kanto Bot is built on", keywords: "platform api keys composio xai openai voice speech dictation transcription tts realtime honcho orgo agentmail"),
             ]
         ),
         SettingsPillar(
@@ -556,14 +556,14 @@ struct AccountPanel:View {
                 }.padding(14).detailSurface()
 
                 if ChatStore.supportsLocalMacSettings {
-                    DisclosureGroup("Using Kano Bot from your iPhone") {
+                    DisclosureGroup("Using Kanto Bot from your iPhone") {
                         Text("With Tailscale configured, open this Mac’s private HTTPS address on your iPhone and sign in with the same passphrase.")
                             .font(.caption).foregroundStyle(.secondary).padding(.top,6)
                     }.padding(14).detailSurface()
                 }
 
                 ActionRow {
-                    Text("Kano Bot " + (model.workspace?.config.version ?? "")).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("Kanto Bot " + (model.workspace?.config.version ?? "")).font(.caption.monospaced()).foregroundStyle(.secondary)
                 } actions: {
                     Button("Show welcome guide") {
                         busy = true
@@ -742,7 +742,7 @@ struct StructuredBrowserAndMacosPanel: View {
 
                 if let m = macos {
                     if !m.supported {
-                        Text("Native macOS tools are only available when running Kano Server on macOS.")
+                        Text("Native macOS tools are only available when running Kanto Server on macOS.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         Toggle("Enable native macOS tools", isOn: Binding(

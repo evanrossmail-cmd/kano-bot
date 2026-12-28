@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Integration tests: a real Kano server, the real pinned Hermes gateway, and
+// Integration tests: a real Kanto server, the real pinned Hermes gateway, and
 // the scripted test model standing in for a provider. Every check drives the
 // product through its HTTP API the way the web app does.
 //
@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Kano, REPO, cards, filesContaining, hermesAvailable, lastText, sleep, toolRows } from './harness.mjs';
+import { Kanto, REPO, cards, filesContaining, hermesAvailable, lastText, sleep, toolRows } from './harness.mjs';
 
 if (!hermesAvailable()) {
   console.error('BLOCKED: Hermes is not installed (expected under ~/.kanobot/hermes-agent). Run scripts/install-hermes.sh first.');
@@ -17,7 +17,7 @@ if (!hermesAvailable()) {
 }
 
 const filter = process.argv[2]?.toLowerCase();
-const k = new Kano();
+const k = new Kanto();
 const results = [];
 const S = {}; // shared state between checks
 
@@ -39,7 +39,7 @@ async function check(name, fn, { always = false } = {}) {
 
 const tool = (name, args = {}) => `[[tool:${name} ${JSON.stringify(args)}]]`;
 
-console.log(`Kano Bot integration tests\n  temp home: ${k.home}\n  starting server and Hermes gateway...`);
+console.log(`Kanto Bot integration tests\n  temp home: ${k.home}\n  starting server and Hermes gateway...`);
 // Ctrl-C or a kill still tears the test server down.
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { void k.destroy().finally(() => process.exit(130)); });
 await k.start();
@@ -70,7 +70,7 @@ try {
   await check('security: a cross-site POST is refused even with a valid session', async () => {
     const r = await k.api('POST', '/agents', { name: 'Evil' }, { headers: { origin: 'https://attacker.example' } });
     eq(r.status, 403, 'status');
-    const wrong = await new Kano({ port: k.port }).api('POST', '/auth/login', { passphrase: 'not the passphrase' });
+    const wrong = await new Kanto({ port: k.port }).api('POST', '/auth/login', { passphrase: 'not the passphrase' });
     eq(wrong.status, 401, 'wrong passphrase');
     return 'foreign Origin -> 403; wrong passphrase -> 401';
   });
@@ -106,7 +106,7 @@ try {
     const result = trace.messages.find((m) => m.role === 'tool');
     assert(call && result, 'Hermes session transcript contains the tool call and tool result');
     assert(runs[0].inputTokens > 0 && runs[0].outputTokens > 0, 'token usage recorded from Hermes');
-    return `Kano run ${runs[0].id} = Hermes ${runs[0].hermesRunId}; Hermes session ${trace.sessionId} has ${trace.messages.length} messages incl. tool call; tokens in/out ${runs[0].inputTokens}/${runs[0].outputTokens}`;
+    return `Kanto run ${runs[0].id} = Hermes ${runs[0].hermesRunId}; Hermes session ${trace.sessionId} has ${trace.messages.length} messages incl. tool call; tokens in/out ${runs[0].inputTokens}/${runs[0].outputTokens}`;
   });
 
   await check('chat: activity shown comes from real tool events', async () => {
@@ -124,8 +124,8 @@ try {
     S.scoutChat = (await k.get(`/agents/${S.scout.id}/chats`))[0];
     S.quillChat = (await k.get(`/agents/${S.quill.id}/chats`))[0];
     const { rows } = await k.say(S.scoutChat.id, `${tool('list_agents')} [[say:Checked the team.]]`);
-    assert(toolRows(rows, 'list_agents')[0]?.body.status === 'done', 'Kano tool available immediately after creation');
-    return `Scout -> ${S.scout.profile}, Quill -> ${S.quill.profile}; first message used a Kano tool`;
+    assert(toolRows(rows, 'list_agents')[0]?.body.status === 'done', 'Kanto tool available immediately after creation');
+    return `Scout -> ${S.scout.profile}, Quill -> ${S.quill.profile}; first message used a Kanto tool`;
   });
 
   await check('models: logins from other tools on this Mac are never adopted', async () => {
@@ -155,7 +155,7 @@ try {
 
   // ------------------------------------------------------------------ memory
   await check('memory: shared facts reach every agent, private facts stay with one', async () => {
-    await k.say(S.mainChat.id, `${tool('remember_fact', { text: 'The owner drinks oolong tea, never coffee.', scope: 'shared', basis: 'stated', quote: 'I only drink oolong' })} ${tool('remember_fact', { text: 'Kano keeps the surprise party plan for March confidential.', scope: 'private', basis: 'inferred' })} [[say:Noted.]]`);
+    await k.say(S.mainChat.id, `${tool('remember_fact', { text: 'The owner drinks oolong tea, never coffee.', scope: 'shared', basis: 'stated', quote: 'I only drink oolong' })} ${tool('remember_fact', { text: 'Kanto keeps the surprise party plan for March confidential.', scope: 'private', basis: 'inferred' })} [[say:Noted.]]`);
     const all = (await k.get('/memory')).facts;
     const shared = all.find((f) => f.text.includes('oolong'));
     const priv = all.find((f) => f.text.includes('surprise party'));
@@ -166,11 +166,11 @@ try {
     const { rows } = await k.say(S.scoutChat.id, tool('recall_facts', {}));
     const said = lastText(rows);
     assert(said.includes('oolong'), 'Scout can recall the shared fact');
-    assert(!said.includes('surprise party'), 'Scout cannot see Kano\'s private fact');
+    assert(!said.includes('surprise party'), 'Scout cannot see Kanto\'s private fact');
     const scoutFiles = await k.get(`/memory/files/${S.scout.id}`);
     const kanoFiles = await k.get(`/memory/files/${S.main.id}`);
     assert((scoutFiles.user + scoutFiles.memory).includes('oolong') && !(scoutFiles.user + scoutFiles.memory).includes('surprise party'), 'Scout\'s Hermes memory files hold only the shared fact');
-    assert((kanoFiles.user + kanoFiles.memory).includes('surprise party'), 'Kano\'s Hermes memory files hold its private fact');
+    assert((kanoFiles.user + kanoFiles.memory).includes('surprise party'), 'Kanto\'s Hermes memory files hold its private fact');
     return `shared fact visible to Scout; private fact only in ${S.main.profile}'s memory files; provenance chat=${shared.source.chatId}`;
   });
 
@@ -230,7 +230,7 @@ try {
     eq(child.origin, 'agent', 'child origin');
     assert(lastText(rows).includes('tallest mountain'), 'A received B\'s answer');
     // Bound: B is told to ask A back, which would be a loop.
-    const loop = await k.say(S.mainChat.id, tool('ask_agent', { agent: 'Scout', request: '<<tool:ask_agent {"agent":"Kano","request":"ping"}>>' }));
+    const loop = await k.say(S.mainChat.id, tool('ask_agent', { agent: 'Scout', request: '<<tool:ask_agent {"agent":"Kanto","request":"ping"}>>' }));
     const all = await k.get(`/requests?agentId=${S.main.id}`);
     const back = all.find((r) => r.fromAgentId === S.scout.id && r.toAgentId === S.main.id);
     const teamAfter = await k.get(`/chats/${card.teamChatId}`);
@@ -419,7 +419,7 @@ try {
     const changes = await k.get('/history?targetType=file');
     const created = changes.find((c) => c.targetLabel.includes('draft.md') && c.action === 'create');
     assert(created && created.restorable && created.actor.id === S.quill.id && created.runId, 'file creation recorded with agent and run');
-    // A later edit by the owner, outside Kano.
+    // A later edit by the owner, outside Kanto.
     fs.writeFileSync(path.join(ws, 'notes', 'draft.md'), 'first draft\nedited later by the owner\n');
     const preview = await k.post('/history/preview-undo', { ids: [created.id] });
     assert(preview[0].conflict === true, 'preview reports the later edit');
@@ -582,7 +582,7 @@ try {
       await k.waitRuns([test.run_id]);
       const checked = await ask('inspect_routine', ref);
       eq(checked.runs.length, 1, 'one event test');
-      eq(checked.runs[0].run_id, test.run_id, 'matched by Kano run id');
+      eq(checked.runs[0].run_id, test.run_id, 'matched by Kanto run id');
       eq(checked.runs[0].status, 'completed', 'actual outcome, not dispatch status');
     } finally {
       await k.del(`/rules/${rule.id}`);
@@ -829,7 +829,7 @@ try {
     assert(connect.status === 409 && connect.json.need === 'composio' && /Settings → Platform/.test(connect.json.error), `a sign-in cannot start (${connect.status})`);
     const { rows } = await k.say(S.mainChat.id, tool('request_connection', { app: 'gmail', reason: 'To read the inbox' }));
     const setup = cards(rows, 'setup');
-    assert(setup.length === 1 && setup[0].need === 'composio' && /Settings → Platform/.test(setup[0].detail) && !/Composio key/.test(setup[0].detail), 'the agent\'s request produced a Kano Bot setup card pointing at Platform');
+    assert(setup.length === 1 && setup[0].need === 'composio' && /Settings → Platform/.test(setup[0].detail) && !/Composio key/.test(setup[0].detail), 'the agent\'s request produced a Kanto Bot setup card pointing at Platform');
     const listed = await k.say(S.mainChat.id, tool('apps_list', {}));
     assert(!/"connected"\s*:\s*\[\s*\{/.test(JSON.stringify(listed.rows)), 'no connected apps are reported');
     return 'no app catalogue and no connections without the platform key; starting a sign-in is refused; an agent asking for Gmail got a setup card';
@@ -928,7 +928,7 @@ try {
     const after = (await k.rows(chatId)).filter((r) => r.seq > before);
     assert(after.some((r) => r.body.type === 'notice' && /Auto is (ON|OFF) for this chat/.test(r.body.text)), 'the command answered in the chat');
     assert(!after.some((r) => r.body.type === 'message' && r.body.role === 'user'), 'it was not sent to the agent as a message');
-    // An armed prompt waits while Kano is paused, and goes out when the owner resumes.
+    // An armed prompt waits while Kanto is paused, and goes out when the owner resumes.
     await k.post('/pause', { paused: true });
     let armed;
     try {
@@ -954,14 +954,14 @@ try {
     eq(none.runs[0].agentId, S.main.id, 'no mention goes to the lead agent');
     const rows = await k.rows(g.id);
     const speakers = new Set(rows.filter((r) => r.body.type === 'message' && r.body.role === 'assistant').map((r) => r.body.from?.name));
-    assert(speakers.has('Scout') && speakers.has('Quill') && speakers.has('Kano'), `speakers: ${[...speakers]}`);
+    assert(speakers.has('Scout') && speakers.has('Quill') && speakers.has('Kanto'), `speakers: ${[...speakers]}`);
     const t = await k.get(`/chats/${g.id}/trace?agentId=${S.scout.id}`);
     assert(t.sessionId.endsWith(S.scout.id) && t.profile === S.scout.profile, 'Scout\'s part of the group is its own session in its own profile');
     return `runs routed by mention; speakers ${[...speakers].join(', ')}; Scout session ${t.sessionId}`;
   });
 
   // ------------------------------------------------------------------ recovery
-  await check('recovery: a run in progress when Kano restarts is picked up again, not duplicated', async () => {
+  await check('recovery: a run in progress when Kanto restarts is picked up again, not duplicated', async () => {
     const r = await k.say(S.quillChat.id, `${tool('terminal', { command: 'sleep 8; echo survived' })}`, { wait: false });
     await k.waitRunState(r.runs[0].id, ['running']);
     await k.restart();

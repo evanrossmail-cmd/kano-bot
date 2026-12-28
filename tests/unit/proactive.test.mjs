@@ -270,7 +270,7 @@ test('pulse engine: prepares pre-flight meeting brief, syncs reminders, sends mo
 
 test('silent overnight goal prep: writes Vault prep note without posting to chat', async () => {
   const goal = tasksMod.createGoal(
-    { title: 'Ship Kano v2 Docs', detail: 'Complete migration guide', kind: 'work', agentId: mainAgent.id },
+    { title: 'Ship Kanto v2 Docs', detail: 'Complete migration guide', kind: 'work', agentId: mainAgent.id },
     { kind: 'owner', id: null, name: 'Owner' },
   );
   tasksMod.suggestStep(goal.id, 'Draft architecture overview section', mainAgent.name, { kind: 'agent', id: mainAgent.id, name: mainAgent.name });
@@ -291,7 +291,7 @@ test('silent overnight goal prep: writes Vault prep note without posting to chat
   });
   assert.equal(res.goalPrepsSaved, 1);
   assert.equal(chatsMod.listRows(mainChat.id).length, rowsBefore, 'overnight prep must be silent (Vault only, zero chat spam)');
-  const prepNote = vaultNotesMod.readVaultNote('Goals/Ship Kano v2 Docs - Prep.md');
+  const prepNote = vaultNotesMod.readVaultNote('Goals/Ship Kanto v2 Docs - Prep.md');
   assert.ok(prepNote, 'Goal prep note should exist in Vault');
   assert.ok(prepNote.content.includes('Draft architecture overview section'));
 });
@@ -732,7 +732,7 @@ test('reminders: ticking one off, moving it or repeating it in Apple Reminders c
 
   loopsMod.resolveOpenLoop(loop('Put the bins out').id, 'done');
   sync([bins]);
-  assert.equal(loop('Put the bins out').status, 'done', 'finished in Kano stays finished');
+  assert.equal(loop('Put the bins out').status, 'done', 'finished in Kanto stays finished');
   sync([{ ...bins, due: iso(24) }]);
   assert.equal(loop('Put the bins out').status, 'open', 'until it comes round again');
   sync([]);

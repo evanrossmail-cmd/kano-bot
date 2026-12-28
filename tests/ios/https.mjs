@@ -1,4 +1,4 @@
-// Ephemeral HTTPS endpoint for the isolated Kano test server. Never change trust on the host.
+// Ephemeral HTTPS endpoint for the isolated Kanto test server. Never change trust on the host.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';

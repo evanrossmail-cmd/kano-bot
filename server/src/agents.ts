@@ -147,7 +147,7 @@ export async function provisionAgent(id: string, opts: { restoreSpecialists?: bo
   }
   try {
     const agent = toAgent(r);
-    // With Auto on, the profile carries what it chose for schedules, which Hermes runs without asking Kano.
+    // With Auto on, the profile carries what it chose for schedules, which Hermes runs without asking Kanto.
     const route = agentUsesAuto(r) ? getAutoRoute(id) : null;
     const wrote = getSetting(`auto.wrote:${id}`, false); // so that a chain written by hand is never removed
     if (route?.fallbacks.length && !wrote) setSetting(`auto.wrote:${id}`, true);
@@ -267,7 +267,7 @@ export async function applySpecialists(id: string, ids: string[], opts: { allowL
   const r = getAgentRow(id);
   if (!r) return null;
   const next = presetsByIds(ids);
-  // Only words Kano filled in follow the specialists; the owner's own stay.
+  // Only words Kanto filled in follow the specialists; the owner's own stay.
   const role = next.length && filledRole(r.role) ? combinedRole(next) : r.role;
   const description = next.length && filledDescription(r.description) ? combinedDescription(next) : r.description;
   const stored: string[] = JSON.parse(r.toolsets || '[]');

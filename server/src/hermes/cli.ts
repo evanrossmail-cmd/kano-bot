@@ -8,7 +8,7 @@ export interface CliResult { code: number; stdout: string; stderr: string }
 
 export const hermesInstalled = () => fs.existsSync(hermesBin);
 
-/** Environment for every Hermes child process: Kano's private HERMES_HOME, nothing inherited that could leak keys. */
+/** Environment for every Hermes child process: Kanto's private HERMES_HOME, nothing inherited that could leak keys. */
 export function hermesEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const keep = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'TZ', 'SSL_CERT_FILE', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY'];
   const env: NodeJS.ProcessEnv = {};
@@ -49,7 +49,7 @@ export async function hermesVersion(): Promise<{ version: string | null; commit:
   return versionCache;
 }
 
-/** The release this build of Kano Bot was tested against (scripts/hermes-pin.env). */
+/** The release this build of Kanto Bot was tested against (scripts/hermes-pin.env). */
 export function hermesPin(): { tag: string; commit: string } {
   try {
     const text = fs.readFileSync(path.join(paths.repo, 'scripts', 'hermes-pin.env'), 'utf8');

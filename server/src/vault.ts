@@ -12,7 +12,7 @@ import { forgetModelCache } from './models.js';
 import type { Agent, OwnerProfile, SecretRef } from './types.js';
 
 /**
- * The vault. Kano's database holds only references: a name, what it is for, who
+ * The vault. Kanto's database holds only references: a name, what it is for, who
  * may use it, and the Keychain account that holds the value. Values are in the
  * macOS Keychain and are read at the moment of use, by the tool that needs them.
  *
@@ -325,7 +325,7 @@ export async function listEnvKeys(): Promise<EnvKey[]> {
   for (const k of envList()) out.push({ ...k, present: await keychain.has(envAccount(k.name, k.scope)) });
   return out;
 }
-/** The value of a provider key as this profile gets it: its own before the shared one. For Kano's own calls to that provider. */
+/** The value of a provider key as this profile gets it: its own before the shared one. For Kanto's own calls to that provider. */
 export const providerKeyFor = async (profile: string, name: string): Promise<string | null> =>
   (await keychain.get(envAccount(name, profile))) ?? (await keychain.get(envAccount(name, 'shared'))) ?? process.env[name] ?? null;
 
@@ -488,7 +488,7 @@ export function ownerProfileForAgent(agentId: string): { allowed: boolean; field
 /**
  * Best-effort migration of any existing macOS Keychain items (platform keys,
  * Google Sign-in secret, Vault secrets, and Hermes provider env keys) into
- * Kano's headless-safe encrypted store (`~/.kanobot/data/secrets.enc`).
+ * Kanto's headless-safe encrypted store (`~/.kanobot/data/secrets.enc`).
  * Safe to run on every boot: reading via `keychain.get()` is a no-op once stored.
  */
 export async function migrateSecretsFromKeychain(): Promise<number> {

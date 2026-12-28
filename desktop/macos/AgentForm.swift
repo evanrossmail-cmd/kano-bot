@@ -283,7 +283,7 @@ struct SpecialistChooser: View {
             if !chosen.isEmpty {
                 SpecialistDetail(presets:chosen,described:compact ? 1 : 4)
                 if !wantMac.isEmpty {
-                    Text("\(wantMac.names) \(wantMac.count > 1 ? "work" : "works") best when \(name) can run commands on the Mac running Kano. They start in \(name)’s own workspace folder, and its file tools stay inside that folder. \(name) does not have this now.")
+                    Text("\(wantMac.names) \(wantMac.count > 1 ? "work" : "works") best when \(name) can run commands on the Mac running Kanto. They start in \(name)’s own workspace folder, and its file tools stay inside that folder. \(name) does not have this now.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }
             } else if !current.isEmpty {
@@ -450,7 +450,7 @@ struct AgentForm: View {
             }
             let onMac = chosen.filter { $0.execTarget == "local" }
             if !onMac.isEmpty {
-                Text("\(onMac.names) agents run commands on the Mac running Kano, starting in their own workspace folder. Their file tools can only read and write inside that folder.")
+                Text("\(onMac.names) agents run commands on the Mac running Kanto, starting in their own workspace folder. Their file tools can only read and write inside that folder.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
         }

@@ -1,8 +1,8 @@
-// "Sign in with Google" for Kano Bot itself: setting it up, linking the owner's
-// Google account to this Kano Bot account, and removing it again.
+// "Sign in with Google" for Kanto Bot itself: setting it up, linking the owner's
+// Google account to this Kanto Bot account, and removing it again.
 //
 // This is identity only. Google is asked who you are (openid, email, profile) and
-// nothing else, so it gives Kano Bot no access to mail, calendars or files. Those
+// nothing else, so it gives Kanto Bot no access to mail, calendars or files. Those
 // are connected separately, one app at a time, under Connected apps.
 //
 // Used in Settings → Account and in the welcome guide.
@@ -66,7 +66,7 @@ function Inner({ g, compact, onChange }: { g: GoogleStatus; compact?: boolean; o
 
   const passphrasePrompt = ask && (
     <form className="confirm-pass" onSubmit={(e) => { e.preventDefault(); void confirm(); }}>
-      <Field label="Your Kano Bot passphrase" hint={ask === 'link' ? 'Asked again because this adds a new way to sign in. You will then be sent to Google to choose the account.' : 'Asked again because this changes how you sign in.'}>
+      <Field label="Your Kanto Bot passphrase" hint={ask === 'link' ? 'Asked again because this adds a new way to sign in. You will then be sent to Google to choose the account.' : 'Asked again because this changes how you sign in.'}>
         <input className="text-input" type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete="current-password" autoFocus required />
       </Field>
       <div className="form__row">
@@ -87,11 +87,11 @@ function Inner({ g, compact, onChange }: { g: GoogleStatus; compact?: boolean; o
         <Badge tone={g.linked ? 'ok' : 'neutral'}>{g.linked ? 'On' : 'Off'}</Badge>
       </div>
 
-      {!compact && <p className="rowitem__text">One click instead of typing the passphrase. Google is asked only who you are; it gives Kano Bot no access to your mail, calendar or files, and it connects no apps. Only the one account you link here can sign in.</p>}
+      {!compact && <p className="rowitem__text">One click instead of typing the passphrase. Google is asked only who you are; it gives Kanto Bot no access to your mail, calendar or files, and it connects no apps. Only the one account you link here can sign in.</p>}
 
       {(!g.configured || editing) && !ask && (
         <div className="checklist">
-          <p className="checklist__lead">This needs a Google sign-in client of your own, because it has to name the address your Kano Bot runs at. Set it up once:</p>
+          <p className="checklist__lead">This needs a Google sign-in client of your own, because it has to name the address your Kanto Bot runs at. Set it up once:</p>
           <ol>
             <li>Open <a className="link" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer noopener">Google Cloud console → Google Auth Platform → Clients <ExternalLink size={11} /></a> (create a project first if asked, and fill in the short consent-screen form: app name, your email).</li>
             <li>Create a client of type <b>Web application</b>.</li>
@@ -111,7 +111,7 @@ function Inner({ g, compact, onChange }: { g: GoogleStatus; compact?: boolean; o
 
       {g.unlistedOrigin && g.configured && !ask && (
         <Notice tone="info" action={<Button size="sm" busy={act.busy} onClick={allowOrigin}>Allow this address</Button>}>
-          You are using Kano Bot at <b>{g.unlistedOrigin}</b>, which is not set up for Google sign-in yet. Allow it here, then add <code>{g.unlistedOrigin}/api/auth/google/callback</code> to the redirect URIs at Google.
+          You are using Kanto Bot at <b>{g.unlistedOrigin}</b>, which is not set up for Google sign-in yet. Allow it here, then add <code>{g.unlistedOrigin}/api/auth/google/callback</code> to the redirect URIs at Google.
         </Notice>
       )}
 
