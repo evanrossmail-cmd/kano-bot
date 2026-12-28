@@ -24,6 +24,10 @@ struct UsageDetails:View {
         guard case .number(let price) = usd else { return "Unavailable" }
         return (price * multiplier).formatted(.currency(code:currency))
     }
+    /// Budgets are set and counted in US dollars, whatever currency the report is shown in.
+    func dollars(_ usd:Value) -> String { (Double(usd.display) ?? 0).formatted(.currency(code:"USD")) }
+    /// Also accepts a decimal comma, which is what many iPhone keyboards type.
+    func amount(_ text:String) -> Double? { Double(text.trimmingCharacters(in:.whitespaces).replacingOccurrences(of:",",with:".")) }
     func save(_ path:String,_ body:[String:Any],method:String = "POST") {
         busy = true
         Task { defer { busy = false }; do {
@@ -46,10 +50,7 @@ struct UsageDetails:View {
     var body:some View {
         let hasCost = totals.string("costBasis") != "unavailable"
         VStack(alignment:.leading,spacing:12) {
-            HStack {
-                SquareSegments(label:"Period",selection:$days,options:[7,30,90].map { ($0,"\($0) days") })
-                Spacer()
-            }
+            SquareSegments(label:"Period",selection:$days,options:[7,30,90].map { ($0,"\($0) days") })
 
             VStack(alignment:.leading,spacing:6) {
                 LabeledContent("Recorded cost",value:hasCost ? money(totals["costUsd"]) : "Unavailable")
@@ -99,9 +100,9 @@ struct UsageDetails:View {
             }
 
             VStack(alignment:.leading,spacing:10) {
-                HStack {
+                ActionRow {
                     Text("# Breakdown").font(.systemLabel).foregroundStyle(.secondary)
-                    Spacer()
+                } actions: {
                     SquareSegments(label:"Breakdown",selection:$breakdown,options:[("byAgent","Agent"),("byModel","Model"),("byKind","Kind"),("byTask","Task")])
                 }
                 let rows = report[breakdown].elements
@@ -110,16 +111,16 @@ struct UsageDetails:View {
                 } else {
                     ForEach(Array(rows.enumerated()),id:\.offset) { idx, row in
                         if idx > 0 { Divider() }
-                        LabeledContent(row.string("label"),value:row["runs"].display + " runs · " + money(row["costUsd"]))
+                        LabeledContent(row.string("label"),value:row["runs"].display + (row["runs"].display == "1" ? " run · " : " runs · ") + money(row["costUsd"]))
                     }
                 }
             }.padding(14).detailSurface()
 
             VStack(alignment:.leading,spacing:10) {
                 let budgets = report["budgets"].elements
-                HStack {
+                ActionRow {
                     Text("# Budgets (\(budgets.count))").font(.systemLabel).foregroundStyle(.secondary)
-                    Spacer()
+                } actions: {
                     Button(addBudgetOpen ? "Close" : "+ Add budget") { addBudgetOpen.toggle() }
                         .buttonStyle(RoomControlStyle(primary:!addBudgetOpen))
                 }
@@ -129,9 +130,9 @@ struct UsageDetails:View {
                         TextField("Limit in US dollars",text:$limit)
                         SquareChoices(label:"Period",selection:$period,options:[("month","Each month"),("day","Each day")])
                         SquareChoices(label:"At the limit",selection:$action,options:[("warn","Warn me"),("stop","Stop new work")])
-                        Button("Save budget") { save("usage/budgets",["scope":owner.isEmpty ? "all" : "agent","agentId":owner,"limitUsd":Double(limit) ?? 0,"period":period,"action":action]) }
+                        Button("Save budget") { save("usage/budgets",["scope":owner.isEmpty ? "all" : "agent","agentId":owner,"limitUsd":amount(limit) ?? 0,"period":period,"action":action]) }
                             .buttonStyle(RoomControlStyle(primary:true))
-                            .disabled((Double(limit) ?? 0) <= 0)
+                            .disabled((amount(limit) ?? 0) <= 0)
                     }.padding(12).background(Color.canvas).border(Color.primary.opacity(0.15))
                 }
                 if budgets.isEmpty {
@@ -139,12 +140,10 @@ struct UsageDetails:View {
                 } else {
                     ForEach(Array(budgets.enumerated()),id:\.element.identifier) { idx, row in
                         if idx > 0 { Divider() }
-                        HStack {
-                            VStack(alignment:.leading,spacing:2) {
-                                Text(row["limitUsd"].display + " USD per " + row.string("period")).font(.system(size:13.5,weight:.medium))
-                                Text(row["spentUsd"].display + " USD recorded · " + row.string("state")).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
+                        ActionRow {
+                            Text(dollars(row["limitUsd"]) + " per " + row.string("period")).font(.system(size:13.5,weight:.medium))
+                            Text(dollars(row["spentUsd"]) + " recorded · " + row.string("state")).font(.caption).foregroundStyle(.secondary)
+                        } actions: {
                             Button("Remove") { removing = row.identifier }
                         }
                     }
@@ -155,15 +154,15 @@ struct UsageDetails:View {
                 VStack(alignment:.leading,spacing:8) {
                     ForEach(["usdToGbp","voiceUsdPerMinute","computerUsdPerHour"],id:\.self) { field in
                         let label = ["usdToGbp":"Pounds per US dollar","voiceUsdPerMinute":"Voice USD per minute","computerUsdPerHour":"Cloud computer USD per hour"][field]!
-                        LabeledContent(label) { TextField(label,text:Binding(get:{
+                        LabelledField(label:label,text:Binding(get:{
                             rates[field] ?? (data["settings"][field].display == "null" ? "" : data["settings"][field].display)
-                        },set:{ rates[field] = $0 })) }
+                        },set:{ rates[field] = $0 }))
                     }
                     Button("Save rates") {
                         var input:[String:Any] = [:]
                         for (field,value) in rates {
                             if value.isEmpty { input[field] = NSNull() }
-                            else if let rate = Double(value), rate > 0 && rate.isFinite { input[field] = rate }
+                            else if let rate = amount(value), rate > 0 && rate.isFinite { input[field] = rate }
                             else { model.error = "Enter a positive rate or leave it empty."; return }
                         }
                         if input["usdToGbp"] is Double { input["rateBasis"] = "rate entered on " + Date.now.formatted(date:.abbreviated,time:.omitted) }

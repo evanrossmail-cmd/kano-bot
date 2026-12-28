@@ -2,7 +2,7 @@
 // fields, notices and empty states across the whole app.
 import { FieldLabel } from './Choices';
 import { createContext, useContext, useId, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { AlertTriangle, CircleAlert, Info, LoaderCircle, X } from 'lucide-react';
+import { AlertTriangle, CircleAlert, Info, LoaderCircle, X, type LucideIcon } from 'lucide-react';
 import type { Loaded } from '../lib/hooks';
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'agent'; size?: 'sm' | 'md'; busy?: boolean; icon?: ReactNode };
@@ -123,11 +123,29 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
   );
 }
 
-export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; title?: string }[]; label: string }) {
+/** Brings the chosen item of a row that scrolls sideways into sight, without moving the page. */
+export function useChosenInSight<E extends HTMLElement = HTMLDivElement>(value: unknown) {
+  const box = useRef<E>(null);
+  useEffect(() => {
+    const on = box.current?.querySelector<HTMLElement>('.is-on');
+    let row = on?.parentElement;
+    while (row && row !== box.current && row.scrollWidth <= row.clientWidth) row = row.parentElement;
+    if (!row || !on) return;
+    const a = row.getBoundingClientRect(), b = on.getBoundingClientRect();
+    if (b.left < a.left) row.scrollLeft -= a.left - b.left + 12;
+    else if (b.right > a.right) row.scrollLeft += b.right - a.right + 12;
+  }, [value]);
+  return box;
+}
+
+export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; title?: string; icon?: LucideIcon }[]; label: string }) {
+  const box = useChosenInSight(value);
   return (
-    <div className="seg" role="tablist" aria-label={label}>
+    <div className="seg" role="tablist" aria-label={label} ref={box}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="tab" aria-selected={o.value === value} title={o.title} className={`seg__item${o.value === value ? ' is-on' : ''}`} onClick={() => onChange(o.value)}>{o.label}</button>
+        <button key={o.value} type="button" role="tab" aria-selected={o.value === value} title={o.title} className={`seg__item${o.value === value ? ' is-on' : ''}`} onClick={() => onChange(o.value)}>
+          {o.icon && <o.icon size={14} aria-hidden />}{o.label}
+        </button>
       ))}
     </div>
   );
@@ -137,11 +155,11 @@ export function Badge({ tone = 'neutral', children, title }: { tone?: 'neutral' 
   return <span className={`badge is-${tone}`} title={title}>{children}</span>;
 }
 
-export function Section({ title, hint, action, children }: { title: string; hint?: ReactNode; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, icon: Icon, hint, action, children }: { title: ReactNode; icon?: LucideIcon; hint?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="section">
       <div className="section__head">
-        <div><h3 className="section__title">{title}</h3>{hint && <p className="section__hint">{hint}</p>}</div>
+        <div><h3 className="section__title">{Icon && <Icon size={16} aria-hidden />}{title}</h3>{hint && <p className="section__hint">{hint}</p>}</div>
         {action}
       </div>
       {children}

@@ -58,6 +58,7 @@ struct AgentContextView: View {
                 }
                 if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
             }.font(.system(size: 13)).textFieldStyle(DetailField()).padding(.horizontal, 14).padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: agent.id) { await load() }
         .onChange(of: model.contextTick) { _, _ in Task { await load() } }

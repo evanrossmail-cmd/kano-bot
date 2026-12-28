@@ -213,6 +213,13 @@ export function listBudgets(): Budget[] {
 }
 export function saveBudget(b: { id?: string; scope: 'all' | 'agent'; agentId?: string | null; period: 'day' | 'month'; limitUsd: number; warnAt?: number; action: 'warn' | 'stop' }) {
   const id = b.id ?? newId('bud');
+  // A new limit is worth a new warning, even in the same day or month.
+  const warned = getSetting<Record<string, string>>('usage.budgetWarned', {});
+  const old = db.prepare('SELECT limit_usd, warn_at, period FROM budgets WHERE id=?').get(id) as { limit_usd: number; warn_at: number; period: string } | undefined;
+  if (warned[id] && old && (old.limit_usd !== b.limitUsd || old.period !== b.period || (b.warnAt !== undefined && old.warn_at !== b.warnAt))) {
+    delete warned[id];
+    setSetting('usage.budgetWarned', warned);
+  }
   db.prepare('INSERT INTO budgets(id,scope,agent_id,period,limit_usd,warn_at,action,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET scope=excluded.scope, agent_id=excluded.agent_id, period=excluded.period, limit_usd=excluded.limit_usd, warn_at=excluded.warn_at, action=excluded.action')
     .run(id, b.scope, b.scope === 'agent' ? b.agentId ?? null : null, b.period, Math.max(0, b.limitUsd), Math.min(1, Math.max(0.1, b.warnAt ?? 0.8)), b.action, now());
   hub.emit({ type: 'changed', what: 'usage' });

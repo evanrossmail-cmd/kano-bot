@@ -74,9 +74,12 @@ export function limits(): Limits {
   };
 }
 
+/** What was asked, without the notes and earlier turns Kano puts in front of it before sending. */
+export const askedText = (r: { input?: unknown; request?: unknown }): string => String(r.request ?? r.input ?? '');
+
 const toRun = (r: any): RunRecord => ({
   id: r.id, hermesRunId: r.hermes_run_id, agentId: r.agent_id, chatId: r.chat_id, origin: r.origin, status: r.status,
-  inputPreview: clip(String(r.input).replace(/\s+/g, ' '), 160), parentRunId: r.parent_run_id, rootRunId: r.root_run_id, depth: r.depth,
+  inputPreview: clip(askedText(r).replace(/\s+/g, ' '), 160), parentRunId: r.parent_run_id, rootRunId: r.root_run_id, depth: r.depth,
   queuedAt: r.queued_at, startedAt: r.started_at, endedAt: r.ended_at, error: r.error, provider: r.provider, model: r.model,
   inputTokens: r.input_tokens, outputTokens: r.output_tokens, cacheReadTokens: r.cache_read_tokens, cacheWriteTokens: r.cache_write_tokens, toolCalls: r.tool_calls,
 });
@@ -104,6 +107,8 @@ const waiters = new Map<string, ((run: any) => void)[]>();
 const timers = new Map<string, NodeJS.Timeout>();
 const retryTimers = new Set<NodeJS.Timeout>();
 const retryCounts = new Map<string, number>();
+/** Runs Hermes was too busy for: not before this time, and with the model and plan they already have. */
+const waitingForHermes = new Map<string, { until: number; route: Route; tried: string[]; fallback: boolean; plan?: string }>();
 let shuttingDown = false;
 
 /** Resolves when the run reaches a final state. */
@@ -182,6 +187,7 @@ export function pump() {
   let active = activeCount();
   for (const r of queued) {
     if (busy.has(r.session_id)) continue;
+    if ((waitingForHermes.get(r.id)?.until ?? 0) > now()) { busy.add(r.session_id); continue; } // later messages in its chat wait too
     // Requests between agents are never starved by the cap, or a full team could deadlock waiting on itself.
     if (active >= max && r.depth === 0) { refreshQueueState(liveChatIdFor(r), r.agent_id, r.session_id); continue; }
     busy.add(r.session_id);
@@ -286,6 +292,14 @@ function missedTurns(run: any, agent: Agent, chat: Chat, provider: string): stri
   return lines.length ? `${HANDOFF}while another model was answering:\n${lines.join('\n\n')}\nEnd of the earlier part.]\n\n` : '';
 }
 
+/** Stored before sending, so a retry after a crash, or on another model, sends exactly the same message. */
+function putBefore(run: any, prefix: string): any {
+  const parts = run.input_parts ? (JSON.parse(run.input_parts) as any[]) : null;
+  if (parts?.[0]?.content?.[0]?.type === 'text') parts[0].content[0].text = prefix + parts[0].content[0].text;
+  db.prepare('UPDATE runs SET request=COALESCE(request, input), input=?, input_parts=? WHERE id=?').run(prefix + run.input, parts ? JSON.stringify(parts) : null, run.id);
+  return getRunRow(run.id);
+}
+
 class QuotaFallbackError extends Error {
   constructor(message: string) { super(message); }
 }
@@ -305,21 +319,24 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
     appendRow(chat.id, 'notice', { type: 'notice', tone: 'warn', text: `Stopped after ${limits().maxRunMinutes} minutes (run time limit).` });
     void stopRun(runId, 'time limit');
   }, limits().maxRunMinutes * 60_000));
-  let requeued = false;
   let handingOffFallback = false;
-  let route: Route | null = retry?.route ?? null;
+  const waited = waitingForHermes.get(runId);
+  waitingForHermes.delete(runId);
+  if (waited?.fallback) retry ??= { route: waited.route, tried: waited.tried };
+  let route: Route | null = retry?.route ?? waited?.route ?? null;
   const tried = retry?.tried ?? [];
-  /** What was asked, before anything Kano puts in front of it. */
-  const request = String(run.input ?? '');
+  let plannedAs = waited?.plan;
+  const request = askedText(run);
   const planPass = async () => {
     const planner = route?.planner;
     if (!planner || retry) return '';
+    if (plannedAs !== undefined) return plannedAs; // planned before Hermes turned out to be busy
     setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'thinking', text: `Planning (${planner.model})`, since: now() } });
     const plan = await runPlannerPass({ agent, chatId: chat.id, runId, userInput: request, planner, signal: ctrl.signal });
     if (ctrl.signal.aborted) return '';
     if (plan && !routine) appendRow(chat.id, 'event', { type: 'event', event: 'run', text: `Hard task: planned by ${planner.model}, done by ${route!.model}` });
     setLive(liveChatId, agent.id, { runId, state: 'running', startedAt: run.started_at ?? now(), activity: { kind: 'working', text: `Working (${route!.model})`, since: now() } });
-    return plan ? `<plan by="${planner.model}">\n${plan}\n</plan>\nFollow this plan concisely with your tools. Verify the result before concluding.` : '';
+    return (plannedAs = plan ? `<plan by="${planner.model}">\n${plan}\n</plan>\nFollow this plan concisely with your tools. Verify the result before concluding.` : '');
   };
   try {
     // A run Hermes already has (after a restart) keeps the model it started with.
@@ -348,13 +365,7 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
       // Background routines run in isolated sessions and must not consume Main chat's pending notes.
       const notes = routine ? [] : takeChatNotes(chat.id, agent.id);
       const prefix = missedTurns(run, agent, chat, effectiveProvider) + (notes.length ? `[Since your last turn in this chat: ${notes.join(' ')}]\n\n` : '');
-      if (prefix) {
-        const parts = run.input_parts ? (JSON.parse(run.input_parts) as any[]) : null;
-        if (parts?.[0]?.content?.[0]?.type === 'text') parts[0].content[0].text = prefix + parts[0].content[0].text;
-        // Stored before sending, so a retry after a crash sends exactly the same message.
-        db.prepare('UPDATE runs SET input=?, input_parts=? WHERE id=?').run(prefix + run.input, parts ? JSON.stringify(parts) : null, runId);
-        run = getRunRow(runId);
-      }
+      if (prefix) run = putBefore(run, prefix);
       // Bounded pre-turn memory recall (never stalls ordinary chat if Hindsight is slow/down). It runs while
       // the orchestrator plans, since the plan is drafted from the request alone.
       let recallTimer: NodeJS.Timeout | undefined;
@@ -438,11 +449,11 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
       const tries = (retryCounts.get(runId) ?? 0) + 1;
       if (tries <= 5) {
         retryCounts.set(runId, tries);
-        requeued = true;
         const waitMs = Math.min(Math.max((e.retryAfterSec ?? 5) * 1000, 1000) * tries, 30_000);
+        if (route) waitingForHermes.set(runId, { until: now() + waitMs, route, tried, fallback: !!retry, plan: plannedAs });
         db.prepare("UPDATE runs SET status='queued', started_at=NULL WHERE id=?").run(runId);
         refreshQueueState(liveChatId, agent.id, run.session_id);
-        const rt = setTimeout(() => { retryTimers.delete(rt); if (!shuttingDown) pump(); }, waitMs);
+        const rt = setTimeout(() => { retryTimers.delete(rt); if (!shuttingDown) pump(); }, waitMs + 20);
         rt.unref?.();
         retryTimers.add(rt);
       } else {
@@ -452,7 +463,8 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
         finish(runId, 'failed', { error: msg });
       }
     } else {
-      const msg = e instanceof HermesError && e.code === 'unreachable' ? 'Hermes is not running, so this could not start. It will be retried when you send it again.' : errMsg;
+      const msg = hermesDown ? 'Hermes is not running, so this could not start. Send it again once Hermes is back.'
+        : route && (e instanceof HermesError || e instanceof QuotaFallbackError) ? explainFailure(errMsg, agent, route) : errMsg;
       appendRow(chat.id, 'notice', { type: 'notice', tone: 'error', text: msg }, { unread: true });
       finish(runId, 'failed', { error: msg });
     }
@@ -461,7 +473,7 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
       controllers.delete(runId);
       const t = timers.get(runId);
       if (t) { clearTimeout(t); timers.delete(runId); }
-      if (!shuttingDown && !requeued) pump();
+      if (!shuttingDown) pump();
     }
   }
 }
@@ -498,12 +510,9 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
   const liveChatId = liveChatIdFor(run);
   const from: MessageBody['from'] | undefined = chat.kind === 'team' || chat.kind === 'group' ? { kind: 'agent', id: agent.id, name: agent.name } : undefined;
   const notes = routine ? [] : takeChatNotes(chat.id, agent.id);
-  let userText = String(run.input ?? '');
   const prefix = missedTurns(run, agent, chat, ANTIGRAVITY_SLUG) + (notes.length ? `[Since your last turn in this chat: ${notes.join(' ')}]\n\n` : '');
-  if (prefix) {
-    userText = prefix + userText;
-    db.prepare('UPDATE runs SET input=? WHERE id=?').run(userText, run.id);
-  }
+  if (prefix) run = putBefore(run, prefix);
+  const userText = String(run.input ?? '');
 
   let recallTimer: NodeJS.Timeout | undefined;
   const memoryP = Promise.race([
@@ -835,7 +844,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         log.warn('runs', `run ${run.id}: Hermes dropped buffered events before we reconnected; the final answer is still delivered`);
         return;
       case 'run.completed':
-        s.text = ev.output ?? s.text;
+        if (ev.output?.trim()) s.text = ev.output; // an empty final answer does not take back what was already written
         if (routine) {
           s.text = routineOutcome(s.text);
           const source = run.from_json ? JSON.parse(run.from_json) : null;
@@ -849,7 +858,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
             agentId: agent.id,
             chatId: chat.id,
             runId: run.id,
-            userText: String(run.input ?? ''),
+            userText: askedText(run),
             assistantText: s.text,
           });
           if (run.origin === 'chat' || run.origin === 'voice') {
@@ -857,14 +866,14 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
               agentId: agent.id,
               chatId: chat.id,
               runId: run.id,
-              userText: String(run.input ?? ''),
+              userText: askedText(run),
               assistantText: s.text,
             });
           }
         } else {
           appendRow(chat.id, 'notice', { type: 'notice', text: 'Finished without a written reply.' });
         }
-        await settle(run, agent, chat, before, 'completed', { output: routine ? s.text : ev.output ?? '', usage: ev.usage, runtime: ev.runtime });
+        await settle(run, agent, chat, before, 'completed', { output: s.text, usage: ev.usage, runtime: ev.runtime });
         return 'done';
       case 'run.failed': {
         const failErr = runFailureText(ev);
@@ -877,7 +886,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
         appendRow(chat.id, 'notice', { type: 'notice', tone: 'error', text: explainFailure(failErr, agent, route) }, { unread: true });
         noteFailure(agent, route.provider, route.model, failErr);
         if (route.planner) {
-          const review = await runReviewerPass({ agent, chatId: chat.id, runId: run.id, userInput: String(run.input ?? ''), executorOutput: s.text, error: failErr, planner: route.planner });
+          const review = await runReviewerPass({ agent, chatId: chat.id, runId: run.id, userInput: askedText(run), executorOutput: s.text, error: failErr, planner: route.planner });
           if (review?.feedback) {
             appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: `What went wrong, according to ${route.planner.model}:\n${review.feedback}` });
           }
@@ -924,7 +933,7 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
           await settle(run, agent, chat, before, 'interrupted', { error: 'Run not found in Hermes after reconnect.' });
           return;
         }
-        if (failures > 40) throw new Error('Lost contact with Hermes while this was running.');
+        if (++failures > 80) throw new Error('Lost contact with Hermes while this was running.');
         setLive(liveChatId, agent.id, { activity: { kind: 'waiting', text: 'Reconnecting to Hermes', since: now() } });
         await new Promise((r) => setTimeout(r, Math.min(1000 * failures, 8000)));
         continue;
@@ -954,8 +963,8 @@ async function consume(run: any, agent: Agent, chat: Chat, signal: AbortSignal, 
 }
 
 function explainFailure(error: string, agent: Agent, used: { provider: string; model: string }): string {
-  if (used.provider === 'openai-codex' && /no (?:codex )?credentials/i.test(error)) return `${agent.name} needs a Codex login. To share one sign-in across Kano agents, run ~/Kano-live/scripts/kano-hermes auth add openai-codex --type oauth on the host Mac, then retry.`;
-  if (/401|unauthori[sz]ed|invalid.*api.*key|no.*credential|not logged in|authentication/i.test(error)) return `${agent.name}'s model provider (${used.provider || 'not set'}) rejected the credentials or has none. Add or fix them in Settings → Models. (${clip(error, 200)})`;
+  if (used.provider === 'openai-codex' && /no (?:codex )?credentials/i.test(error)) return `${agent.name} needs a ChatGPT or Codex sign-in. Sign in to ChatGPT or Codex under Settings → Models & AI, then send this again.`;
+  if (/401|unauthori[sz]ed|invalid.*api.*key|no.*credential|not logged in|authentication/i.test(error)) return `${agent.name}'s model provider (${used.provider || 'not set'}) rejected the credentials or has none. Add or fix them in Settings → Models & AI. (${clip(error, 200)})`;
   if (/model.*not.*found|unknown model|does not exist/i.test(error)) return `The model "${used.model}" is not available from ${used.provider}. Pick another in the agent's settings. (${clip(error, 200)})`;
   return clip(error, 500);
 }
@@ -993,6 +1002,7 @@ async function settle(run: any, agent: Agent, chat: Chat, before: HermesSession 
 /** Records how a run ended, once. False when it had already ended (stopped by the owner while its last events were still arriving). */
 function finish(runId: string, status: string, r: { output?: string; error?: string }): boolean {
   retryCounts.delete(runId);
+  waitingForHermes.delete(runId);
   const run = getRunRow(runId);
   if (!run) return false;
   if (run.status !== 'queued' && !ACTIVE.includes(run.status)) {

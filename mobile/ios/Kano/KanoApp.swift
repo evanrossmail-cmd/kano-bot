@@ -23,6 +23,7 @@ struct KanoApp: App {
 struct RootView: View {
     @State private var store = WorkspaceStore()
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("workspaceAddress") private var address = ""
     @AppStorage("rememberSession") private var remember = true
     @State private var restoring = true
@@ -38,6 +39,9 @@ struct RootView: View {
             }
         }
         .kanoStyle()
+        // Fonts with a set size are worked out when a view is drawn, so a new text size draws everything again.
+        .id(textSize)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .preferredColorScheme(store.workspace?.ui?.theme == "dark" ? .dark : store.workspace?.ui?.theme == "light" ? .light : nil)
         .environment(store)
         .task { await Avatar3DView.preparePortraits() }
@@ -348,7 +352,7 @@ struct ConnectView: View {
                     } else if store.api != nil {
                         #if os(iOS)
                         if store.googleAvailable {
-                            Button("Sign in with Google") {
+                            Button {
                                 passwordFocused = false
                                 password = ""
                                 busy = true
@@ -356,6 +360,11 @@ struct ConnectView: View {
                                     defer { busy = false }
                                     do { try await store.signInWithGoogle(remember: remember) }
                                     catch { store.report(error) }
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    ServiceMark(id: "google")
+                                    Text("Sign in with Google")
                                 }
                             }.buttonStyle(TerminalButton())
                         }

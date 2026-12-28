@@ -11,6 +11,10 @@ kept in `licenses/`. Reference clones used during development live in `.upstream
 | [danielmiessler/LifeOS](https://github.com/danielmiessler/LifeOS) | `94bd8f25a2d4375f7e98be17b3a87acee3691be5` | MIT | The TELOS planning structure behind the LifeOS review |
 | [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) | `4367cb87f6538fa871664f6d35cdc65d4464c33f` (16 Dec 2026) | MIT | The design behind Your Mac: agents working on the owner's own Macs |
 
+## Provider and connector logos
+
+The web, Mac and iPhone clients use a [shared catalogue](../assets/Brands/marks.json) to identify services. The [artwork notes](../licenses/brands/README.md) list the icon collections, source versions, service-owned marks and licences.
+
 ## grokbot-clone (MIT)
 
 Kept: the stack (Hono, better-sqlite3, server-sent events, `ws`, React, Vite,

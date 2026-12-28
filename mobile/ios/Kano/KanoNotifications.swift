@@ -57,8 +57,9 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         let center = UNUserNotificationCenter.current()
         center.delegate = self
 
-        let allowOnce = UNNotificationAction(identifier: ActionID.allowOnce, title: "Allow once", options: [])
-        let allowAlways = UNNotificationAction(identifier: ActionID.allowAlways, title: "Always allow", options: [])
+        // Allowing needs the phone unlocked: whoever picks it up must not be able to approve for its owner.
+        let allowOnce = UNNotificationAction(identifier: ActionID.allowOnce, title: "Allow once", options: [.authenticationRequired])
+        let allowAlways = UNNotificationAction(identifier: ActionID.allowAlways, title: "Always allow", options: [.authenticationRequired])
         let deny = UNNotificationAction(identifier: ActionID.deny, title: "Deny", options: [.destructive])
         let openChat = UNNotificationAction(identifier: ActionID.openChat, title: "Open chat", options: [.foreground])
 
@@ -144,6 +145,18 @@ final class KanoNotificationManager: NSObject, UNUserNotificationCenterDelegate 
                 ]
             )
         } catch { if tokenHolder === api { tokenHolder = nil } } // The next refresh tries again.
+    }
+
+    /// Signing out: this phone stops being sent notices, and the ones it still shows go.
+    func detach(from api: WorkspaceAPI) async {
+        tokenHolder = nil
+        if canUseSystemNotifications {
+            let center = UNUserNotificationCenter.current()
+            center.removeAllDeliveredNotifications()
+            center.setBadgeCount(0) { _ in }
+        }
+        guard let token = cachedPushToken else { return }
+        _ = try? await api.post(["notifications", "push-token"], ["token": .string(token)], method: "DELETE")
     }
 
     func updateBadge(from workspace: Workspace?) {

@@ -123,7 +123,7 @@ export function correlateSignals(input: {
     const evTokens = extractEntityTokens(`${ev.title} ${ev.location}`);
     if (!evTokens.size) continue;
     const minsUntil = Math.max(0, Math.round((ev.startMs - ts) / 60_000));
-    const whenLabel = minsUntil <= 120 ? `in ${Math.max(1, minsUntil)}m` : `today`;
+    const whenLabel = minsUntil <= 120 ? `in ${Math.max(1, minsUntil)}m` : new Date(ev.startMs).toDateString() === new Date(ts).toDateString() ? 'today' : 'tomorrow';
 
     for (const m of unreadMail) {
       const mailTokens = extractEntityTokens(`${m.subject} ${m.sender}`);

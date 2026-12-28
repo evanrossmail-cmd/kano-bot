@@ -14,6 +14,20 @@ export async function body(c: Context): Promise<Record<string, any>> {
 export const str = (v: unknown, max = 4000): string => (typeof v === 'string' ? v.slice(0, max) : '');
 export const strList = (v: unknown, max = 100): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, max) : []);
 
+/**
+ * The name the owner gave the device a request came from. Headers arrive as single bytes, so a name with an accent, an
+ * emoji or a curly apostrophe has to be read as UTF-8 again.
+ */
+export function deviceName(c: Context, fallback?: unknown): string {
+  const raw = c.req.header('x-kano-device-name');
+  if (raw === undefined) return str(fallback, 100).trim();
+  let name = raw;
+  if (/[\x80-\xff]/.test(raw) && !/[^\x00-\xff]/.test(raw)) {
+    try { name = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(raw, 'latin1')); } catch { /* it really was Latin-1 */ }
+  }
+  return name.trim().slice(0, 100);
+}
+
 export const notFound = (c: Context, what = 'not found') => c.json({ error: what }, 404);
 export const bad = (c: Context, error: string, status: 400 | 403 | 409 | 422 | 502 | 503 = 400) => c.json({ error }, status);
 

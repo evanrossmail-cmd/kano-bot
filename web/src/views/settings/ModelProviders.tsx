@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ServiceMark } from '../../components/ServiceMark';
 import { Check, Copy, ExternalLink, KeyRound, LogIn, RefreshCw, Search, Sparkles, X } from 'lucide-react';
 import type { ModelProviderEntry, ModelProviderOAuthFlow, ModelProvidersOverview } from '@shared/types';
 import { api } from '../../lib/api';
@@ -98,7 +99,7 @@ export function ModelProvidersSettings() {
             )}
 
             <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-              <div className="row" style={{ gap: 6 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                 <Button size="sm" variant={filter === 'all' ? 'primary' : 'ghost'} onClick={() => setFilter('all')}>
                   All ({providers.length})
                 </Button>
@@ -330,9 +331,9 @@ function ProviderRow({
       <div className="compact-row__head">
         <div className="compact-row__main">
           <div className="compact-row__title">
-            <b>{p.name}</b>
+            <b className="service-name"><ServiceMark kind="provider" id={p.slug} />{p.name}</b>
             <Badge tone={p.authenticated ? 'ok' : flowActive ? 'warn' : 'neutral'}>
-              {p.authenticated ? 'Connected' : flowActive ? 'Signing in…' : 'Not linked'}
+              {p.authenticated ? 'Connected' : flowActive ? 'Signing in…' : p.keyStored ? 'Key saved' : 'Not linked'}
             </Badge>
             <Badge>{ACCESS_LABEL[p.access]}</Badge>
           </div>
@@ -372,7 +373,7 @@ function ProviderRow({
           )}
           {p.docsUrl && (
             <a className="link-btn" href={p.docsUrl} target="_blank" rel="noreferrer noopener">
-              <ExternalLink size={12} /> {p.oauthSupported ? 'Account' : 'Get key'}
+              <ExternalLink size={12} /> {p.slug === 'antigravity' ? 'Set-up guide' : p.oauthSupported ? 'Account' : 'Get key'}
             </a>
           )}
         </div>

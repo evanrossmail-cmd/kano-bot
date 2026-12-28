@@ -7,6 +7,7 @@
 //
 // Used in Settings → Account and in the welcome guide.
 import { useState } from 'react';
+import { ServiceMark } from './ServiceMark';
 import { Check, Copy, ExternalLink } from 'lucide-react';
 import { api } from '../lib/api';
 import { ago } from '../lib/format';
@@ -78,7 +79,7 @@ function Inner({ g, compact, onChange }: { g: GoogleStatus; compact?: boolean; o
   return (
     <div className="signin-method">
       <div className="rowitem__line">
-        <span className="gmark" aria-hidden>G</span>
+        <ServiceMark id="google" size={22} />
         <div className="rowitem__main">
           <b>Sign in with Google</b>
           <span>{g.linked ? `${g.linked.email ?? g.linked.name ?? 'A Google account'} · linked ${ago(g.linked.linkedAt)}${g.linked.lastUsedAt ? ` · last used ${ago(g.linked.lastUsedAt)}` : ''}` : g.configured ? 'Set up. No Google account is linked yet, so it cannot be used to sign in.' : 'Not set up. Your passphrase is the only way in.'}</span>

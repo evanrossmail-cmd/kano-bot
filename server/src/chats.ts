@@ -172,10 +172,11 @@ export function sessionIdFor(chat: Pick<Chat, 'id' | 'agentId' | 'kind' | 'herme
 export function chatForSession(sessionId: string): { chat: Chat; agentId: string } | null {
   const direct = db.prepare('SELECT * FROM chats WHERE hermes_session_id=?').get(sessionId) as any;
   if (direct) return { chat: toChat(direct), agentId: direct.agent_id };
-  const m = sessionId.match(/^(kano-chat_[A-Za-z0-9_-]{12})-(.+)$/);
-  if (!m) return null;
-  const r = db.prepare('SELECT * FROM chats WHERE hermes_session_id=?').get(m[1]) as any;
-  return r ? { chat: toChat(r), agentId: m[2] } : null;
+  // A shared chat's session is its own id with the agent's after it. The chat's part changes with /clear, so it is looked up, not parsed.
+  const r = db.prepare(
+    "SELECT * FROM chats WHERE kind IN ('team','group') AND substr(?, 1, length(hermes_session_id) + 1) = hermes_session_id || '-' ORDER BY length(hermes_session_id) DESC LIMIT 1",
+  ).get(sessionId) as any;
+  return r ? { chat: toChat(r), agentId: sessionId.slice(r.hermes_session_id.length + 1) } : null;
 }
 
 export function updateChat(id: string, patch: { title?: string; archived?: boolean; modelOverride?: Chat['modelOverride'] }) {

@@ -1,8 +1,9 @@
 import { Choices } from '../../components/Choices';
+import { ServiceMark } from '../../components/ServiceMark';
 import { useState } from 'react';
 import type { BrowserStatus, ComputerState, MacosNativeSettings } from '@shared/types';
 import { api } from '../../lib/api';
-import { duration } from '../../lib/format';
+import { duration, plural } from '../../lib/format';
 import { useAction, useLoad } from '../../lib/hooks';
 import { useStore } from '../../store';
 import { computerStatusText } from '../../lib/computer';
@@ -60,7 +61,7 @@ export function ComputerSettings() {
                   disabled={act.busy || state.status === 'creating'}
                   onClick={() => !p.selected && call(() => api.put('/computer/provider', { provider: p.id }))}
                 >
-                  <b>{p.label}</b>
+                  <b className="service-name"><ServiceMark kind="computer" id={p.id} size={18} />{p.label}</b>
                   <span>{ABOUT[p.id]}</span>
                   {!p.ready && <span className="choice__warn">{p.detail}</span>}
                 </button>
@@ -200,7 +201,7 @@ export function ComputerSettings() {
                   </b>
                   <p>
                     {browserStat.data.available
-                      ? `${browserStat.data.executablePath ? browserStat.data.executablePath.split('/').pop() : 'External CDP'} · ${browserStat.data.activeSessions} active tab(s)`
+                      ? `${browserStat.data.executablePath ? browserStat.data.executablePath.split('/').pop() : 'External CDP'} · ${plural(browserStat.data.activeSessions, 'active tab')}`
                       : 'Install Google Chrome, Brave, or Arc, or set KANO_BROWSER_CDP_URL.'}
                   </p>
                 </div>

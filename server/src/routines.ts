@@ -184,7 +184,7 @@ export async function createRoutine(agent: Agent, r: { name: string; prompt: str
     try { job = await hermesClient(agent.profile).job(String(job.id)); } catch { job = { ...job, context_from: ['self'] }; }
   }
   const routine = toRoutine(agent, job);
-  recordChange({ actor, targetType: 'routine', targetId: routine.id, targetLabel: routine.name, action: 'create', reason: `Scheduled: ${routine.scheduleDisplay || routine.schedule}${routine.continuity ? ' (continuity on)' : ''}`, after: JSON.stringify({ name: r.name, prompt: r.prompt, schedule: r.schedule, continuity: routine.continuity }), restorable: false, restoreNote: 'Delete the routine from Tasks to remove it.' });
+  recordChange({ actor, targetType: 'routine', targetId: routine.id, targetLabel: routine.name, action: 'create', reason: `Scheduled: ${routine.scheduleDisplay || routine.schedule}${routine.continuity ? ' (continuity on)' : ''}`, after: JSON.stringify({ name: r.name, prompt: r.prompt, schedule: r.schedule, continuity: routine.continuity }), restorable: false, restoreNote: 'Delete it under Routines to remove it.' });
   changed(agent.id);
   return routine;
 }

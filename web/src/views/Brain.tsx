@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { providerIcon } from '../components/ServiceMark';
 import {
   Activity as ActivityIcon,
   BookOpen,
@@ -1993,7 +1994,7 @@ function BrainSettingsTab() {
 
                   <div className="brain-composer__row">
                     <Field label="Extraction LLM provider">
-                      <Choices value={form.llmProvider} onChange={(e) => setForm({ ...form, llmProvider: e.target.value })} aria-label="LLM provider">
+                      <Choices icon={providerIcon} value={form.llmProvider} onChange={(e) => setForm({ ...form, llmProvider: e.target.value })} aria-label="LLM provider">
                         <option value="none">None (embeddings + FTS only)</option>
                         <option value="openai-codex">OpenAI Codex (local auth)</option>
                         <option value="openai">OpenAI</option>

@@ -49,14 +49,14 @@ struct HistoryDetails: View {
     }
     @ViewBuilder private func entry(_ row:Change) -> some View {
         VStack(alignment:.leading,spacing:5) {
-            HStack(alignment:.top,spacing:8) {
+            ActionRow(centered:false) {
                 Toggle(isOn:membership(row.id,in:$picked)) {
                     VStack(alignment:.leading,spacing:2) {
                         Text(row.actor.name + " · " + row.action.capitalized + " · " + row.targetLabel).font(.system(size:13.5,weight:.medium))
                         Text(Date(timeIntervalSince1970:row.at/1000).formatted() + (row.reason.isEmpty ? "" : " · " + row.reason)).font(.caption).foregroundStyle(.secondary)
-                    }
+                    }.frame(maxWidth:.infinity,alignment:.leading)
                 }.disabled(!row.restorable || row.undoneAt != nil).accessibilityLabel("Select " + row.targetLabel)
-                Spacer()
+            } actions: {
                 if row.hasDiff {
                     Button(diff?.id == row.id ? "Hide diff" : "Compare") {
                         if diff?.id == row.id { diff = nil } else { run { diff = try await model.request("history/" + row.id) } }
@@ -77,14 +77,16 @@ struct HistoryDetails: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
-            HStack(spacing:8) {
+            ActionRow {
+                FlowLayout(spacing:8) {
                 Button(kind.isEmpty ? (filterOpen ? "Hide filter" : "Filter") : "Filter: \(activeKindLabel)") {
                     filterOpen.toggle()
                 }.buttonStyle(RoomControlStyle(primary:!kind.isEmpty))
                 if !kind.isEmpty {
                     Button("Clear") { kind = "" }
                 }
-                Spacer()
+                }
+            } actions: {
                 Button("Refresh") { run { await load() } }
             }
             if filterOpen {
@@ -98,9 +100,9 @@ struct HistoryDetails: View {
                 }.padding(12).detailSurface()
             }
             if !picked.isEmpty {
-                HStack {
+                ActionRow {
                     Text("\(picked.count) selected").font(.caption.monospaced())
-                    Spacer()
+                } actions: {
                     Button("Preview undo",action:review).buttonStyle(RoomControlStyle(primary:true))
                     Button("Clear") { picked = [] }
                 }.padding(10).detailSurface()

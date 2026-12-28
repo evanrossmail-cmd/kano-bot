@@ -186,6 +186,7 @@ async function writeMacKeychainBestEffort(account: string, value: string): Promi
       child.on('error', reject);
       child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`Keychain write failed (${code}) ${err.slice(0, 200)}`))));
       const q = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+      child.stdin.on('error', () => { /* 'close' reports why it ended */ });
       child.stdin.end(`add-generic-password -U -s ${q(SERVICE)} -a ${q(account)} -l ${q(`Kano Bot: ${account}`)} -w ${q(value)}\n`);
     });
   } catch (e: any) {

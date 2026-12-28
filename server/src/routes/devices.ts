@@ -15,7 +15,7 @@ import {
   updateRemoteDevice,
 } from '../devices.js';
 import { hub } from '../lib/hub.js';
-import { bad, body, fail, notFound, str, strList } from './util.js';
+import { bad, body, deviceName, fail, notFound, str, strList } from './util.js';
 
 export const devicesApi = new Hono();
 devicesApi.use('*', requireOwner);
@@ -155,7 +155,7 @@ devicesApi.post('/your-mac/talk', async (c) => {
   const agents = listAgents();
   const agent = agents.find((a) => a.id === str(b.agentId, 40)) ?? agents.find((a) => a.isMain) ?? agents[0];
   if (!agent) return bad(c, 'There is no agent to talk to yet.');
-  const macName = str(c.req.header('x-kano-device-name') ?? b.deviceName, 100) || 'this Mac';
+  const macName = deviceName(c, b.deviceName) || 'this Mac';
   const ready = listYourMacs().find((m) => m.deviceId === id)?.ready ?? false;
   const chat = ensureMainChat(agent.id);
   try {

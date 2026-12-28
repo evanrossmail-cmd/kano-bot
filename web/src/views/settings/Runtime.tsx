@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ServiceMark } from '../../components/ServiceMark';
 import type { RuntimeStatus, UpdateStatus } from '@shared/types';
 import { api, ApiError } from '../../lib/api';
 import { duration } from '../../lib/format';
@@ -132,7 +133,7 @@ export function RuntimeSettings() {
                       <tr key={a.agentId}>
                         <td>{a.name}</td>
                         <td><code>{a.profile}</code></td>
-                        <td>{a.provider || '–'} / {a.model || '–'}</td>
+                        <td>{a.provider && <ServiceMark id={a.provider} kind="provider" size={16} />} {a.provider || '–'} / {a.model || '–'}</td>
                         <td><Badge tone={a.reachable ? 'ok' : 'error'} title={a.error ?? undefined}>{a.reachable ? 'Yes' : 'No'}</Badge></td>
                         <td><Badge tone={a.bridgeEnabled ? 'ok' : 'error'}>{a.bridgeEnabled ? 'Connected' : 'Not loaded'}</Badge></td>
                         <td>{a.activeRuns.length === 0 ? '–' : a.activeRuns.map((x) => <div key={x.runId} className="mono">{x.state}: {x.sessionId}</div>)}</td>
@@ -159,7 +160,7 @@ export function RuntimeSettings() {
                   <dd className="chips">
                     {r.integrations.map((i) => (
                       <Badge key={i.id} tone={i.health === 'ok' ? 'ok' : i.health === 'error' ? 'error' : 'neutral'} title={i.detail ?? undefined}>
-                        {i.name}: {i.health === 'ok' ? 'ok' : i.health === 'error' ? 'problem' : i.configured ? 'unchecked' : 'off'}
+                        <ServiceMark id={i.id} size={14} /> {i.name}: {i.health === 'ok' ? 'ok' : i.health === 'error' ? 'problem' : i.configured ? 'unchecked' : 'off'}
                       </Badge>
                     ))}
                   </dd>

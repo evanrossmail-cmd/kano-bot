@@ -67,6 +67,8 @@ struct NativeRoomPage: View {
             case .brain: BrainView()
             }
         }
+        // The Mac sets these for its whole window. Without them every button in a room is bare text.
+        .buttonStyle(RoomControlStyle()).textFieldStyle(DetailField())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.canvas)
     }

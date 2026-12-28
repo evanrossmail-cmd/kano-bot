@@ -1,4 +1,5 @@
 import { Choices } from '../../components/Choices';
+import { ServiceMark } from '../../components/ServiceMark';
 import { useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, Plus } from 'lucide-react';
 import type { OwnerProfile, SecretRef } from '@shared/types';
@@ -396,6 +397,7 @@ export function VaultSettings() {
                     <div className="compact-row__head">
                       <div className="compact-row__main">
                         <div className="compact-row__title">
+                          <ServiceMark id={k.name} kind="key" size={16} />
                           <code>{k.name}</code>
                           <Badge tone={k.present ? 'ok' : 'error'}>{k.present ? 'Stored' : 'Missing'}</Badge>
                         </div>

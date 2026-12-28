@@ -9,7 +9,7 @@ import type {
   CuratorSkillInfo,
 } from '@shared/types';
 import { api } from '../../lib/api';
-import { ago, bytes } from '../../lib/format';
+import { ago, bytes, plural } from '../../lib/format';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Async, Badge, Button, ConfirmButton, Field, Notice, Section, Segmented, Toggle } from '../../components/ui';
 
@@ -173,7 +173,7 @@ export function CuratorSettings() {
               <div className="form__row" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
                 {data.agents.map((a) => {
                   const isSelected = a.agentId === snap.agentId;
-                  const badgeText = !a.enabled ? 'off' : a.paused ? 'paused' : `${a.managedCount}`;
+                  const tag = !a.enabled ? ' (off)' : a.paused ? ' (paused)' : '';
                   return (
                     <Button
                       key={a.agentId}
@@ -181,7 +181,7 @@ export function CuratorSettings() {
                       variant={isSelected ? 'primary' : 'secondary'}
                       onClick={() => setSelectedId(a.agentId)}
                     >
-                      {a.name} ({badgeText})
+                      {a.name}{tag}
                     </Button>
                   );
                 })}
@@ -323,7 +323,7 @@ export function CuratorSettings() {
                 hint="Pin to prevent auto-archiving. Lock to keep read-only. Adopt unmanaged custom skills."
                 action={snap.counts.unmanaged > 0 && data.hermesInstalled ? (
                   <ConfirmButton
-                    confirm={`Adopt ${snap.counts.unmanaged} skill(s)`}
+                    confirm={`Adopt ${plural(snap.counts.unmanaged, 'skill')}`}
                     busy={act.busy}
                     icon={<ShieldCheck size={13} />}
                     onConfirm={() => void adoptAll(snap)}
@@ -348,7 +348,7 @@ export function CuratorSettings() {
                   />
                   <input
                     className="text-input"
-                    style={{ maxWidth: 210 }}
+                    style={{ flex: '1 1 210px', maxWidth: 320 }}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Filter by skill name…"

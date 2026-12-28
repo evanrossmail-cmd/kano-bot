@@ -1,4 +1,5 @@
 import { Choices } from './Choices';
+import { providerIcon } from './ServiceMark';
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { Effort, ProviderOption } from '@shared/types';
@@ -37,7 +38,7 @@ export function ModelPicker({ agentId, value, onChange, allowInherit, children }
         <div className="model-picker">
           <Field group label="Provider" hint={p ? <>{accessLabel(p)} · {p.authenticated ? 'signed in' : 'not signed in yet'}</> : allowInherit && !value.provider ? "Uses the agent's own provider" : undefined}>
             <div className="row">
-              <Choices value={value.provider} onChange={(e) => { const np = data.providers.find((x) => x.slug === e.target.value); onChange({ ...value, provider: e.target.value, model: np?.models[0] ?? '' }); }}>
+              <Choices icon={providerIcon} value={value.provider} onChange={(e) => { const np = data.providers.find((x) => x.slug === e.target.value); onChange({ ...value, provider: e.target.value, model: np?.models[0] ?? '' }); }}>
                 {allowInherit && <option value="">Same as the agent</option>}
                 {!allowInherit && !p && <option value={value.provider}>{value.provider || 'Choose a provider'}</option>}
                 {data.providers.map((x) => <option key={x.slug} value={x.slug} disabled={x.access === 'unsupported'}>{x.name}{x.authenticated ? '' : ' (needs sign-in)'}{x.access === 'unsupported' ? ' (not supported)' : ''}</option>)}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { clip } from '../activity.js';
 import { guessMime, saveAttachmentBuffer } from '../attachments.js';
+import { paidUseAllowed } from '../auto-model.js';
 import { appendRow } from '../chats.js';
 import {
   createDocxBuffer,
@@ -98,6 +99,9 @@ defineTool({
   }),
   activity: (a) => ({ kind: 'working', text: `Generating image: ${clip(a.prompt, 36)}` }),
   async handler(a, ctx) {
+    if (!(await paidUseAllowed(ctx.agent))) {
+      return { result: { error: 'Making images is billed per use to an API key, and the owner has that switched off (or today\'s limit is reached). They can turn on "Pay per use when subscriptions run out" under Settings → Models & AI. Tell them; do not look for another way.' } };
+    }
     const out = await generateImageBuffer({
       prompt: a.prompt,
       size: a.size,

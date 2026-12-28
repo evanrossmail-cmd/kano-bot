@@ -133,19 +133,19 @@ struct AgentEditor:View {
                 Text("No skills installed for " + agent.name + " yet.").foregroundStyle(.secondary)
             }
             ForEach(Array(skills.enumerated()),id:\.offset) { _, skill in
-                HStack { Toggle(skill.string("name"),isOn:Binding(get:{skill["enabled"].display == "true"},set:{ enabled in operate {
+                VStack(alignment:.leading,spacing:2) { HStack { Toggle(skill.string("name"),isOn:Binding(get:{skill["enabled"].display == "true"},set:{ enabled in operate {
                     skills = try await model.request(path + "/skills/toggle",["name":skill.string("name"),"enabled":enabled])
                 } }))
                 Button("Read") { operate {
                     var query = URLComponents(); query.queryItems = [URLQueryItem(name:"path",value:skill.string("path"))]
                     let result:Value = try await model.request(path + "/skills/read?" + (query.percentEncodedQuery ?? "")); skillOutput = result.string("text")
                 } }.disabled(skill.string("path").isEmpty) }
-                Text(skill.string("description")).font(.caption).foregroundStyle(.secondary)
+                Text(skill.string("description")).font(.caption).foregroundStyle(.secondary) }
             }
             TextField("Search skill hub",text:$skillQuery)
             Button("Search") { operate { var query = URLComponents(); query.queryItems = [URLQueryItem(name:"q",value:skillQuery)]; let r:Value = try await model.request(path + "/skills/search?" + (query.percentEncodedQuery ?? "")); skillOutput = r.string("output") } }.disabled(skillQuery.count < 2)
             if !skillOutput.isEmpty { Text(skillOutput).font(.caption.monospaced()).textSelection(.enabled) }
-            TextField("Skill reference",text:$skillRef)
+            TextField("Skill reference",text:$skillRef).verbatimInput()
             Button("Install skill") { installSkill = true }.disabled(skillRef.isEmpty)
         }.disabled(busy).confirmationDialog("Install this third-party skill for " + agent.name + "?",isPresented:$installSkill) {
             Button("Install") { operate {
@@ -201,7 +201,7 @@ struct AgentEditor:View {
     }
     /// Provider, model and effort for an agent whose model is fixed, with sign-in where the provider still needs it.
     @ViewBuilder private var modelFields: some View {
-        SquareChoices(label:"Provider",selection:binding("provider"),options:providerOptions,unavailable:unavailableProviders)
+        SquareChoices(label:"Provider",selection:binding("provider"),options:providerOptions,unavailable:unavailableProviders,icon:ChoiceIcon.provider)
         if let provider = providers.first(where:{$0.string("slug") == fields["provider"]}) {
             let slug = provider.string("slug")
             let oauthSlugs: Set<String> = ["antigravity", "openai-codex", "nous", "xai-oauth", "minimax-oauth", "qwen-oauth"]
@@ -274,19 +274,22 @@ struct AgentEditor:View {
         SquareChoices(label:"Available models",selection:binding("model"),options:(providers.first(where:{ $0.string("slug") == fields["provider"] })?["models"].elements ?? []).map { ($0.display,$0.display) })
         SquareChoices(label:"Effort",selection:binding("effort"),options:[("none","None"),("minimal","Minimal"),("low","Low"),("medium","Medium"),("high","High"),("xhigh","Extra high")])
     }
+    private static let sections = ["Identity", "Personality", "Model", "Access", "Skills", "Voice"].map { ($0, $0) }
+    private func sectionIcon(_ section: String) -> ChoiceIcon {
+        switch section {
+        case "Identity": .symbol("person")
+        case "Personality": .symbol("touchid")
+        case "Model": .symbol("cpu")
+        case "Access": .symbol("checkmark.shield")
+        case "Skills": .symbol("book")
+        default: .symbol("waveform")
+        }
+    }
+
     var body:some View {
         VStack(alignment:.leading) {
             HStack(spacing:10) { CharacterPortrait(agent:agent,size:36,still:true); Text(agent.name + " settings").font(.system(size:19,weight:.semibold)); Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
-            #if os(iOS)
-            ScrollView(.horizontal, showsIndicators: false) {
-                SquareSegments(label:"Agent settings section",selection:$tab,options:["Identity","Personality","Model","Access","Skills","Voice"].map { ($0,$0) })
-            }
-            #else
-            ViewThatFits(in:.horizontal) {
-                SquareSegments(label:"Agent settings section",selection:$tab,options:["Identity","Personality","Model","Access","Skills","Voice"].map { ($0,$0) }).fixedSize(horizontal:true,vertical:false)
-                SquareChoices(label:"",selection:$tab,options:["Identity","Personality","Model","Access","Skills","Voice"].map { ($0,$0) }).accessibilityLabel("Agent settings section")
-            }
-            #endif
+            SquareSegments(label:"Agent settings section",selection:$tab,options: Self.sections, icon: sectionIcon)
             Form {
                 switch tab {
                 case "Identity":
@@ -328,7 +331,9 @@ struct AgentEditor:View {
                     if let voices {
                         Text("Pick an xAI (Grok) or OpenAI voice. It speaks on calls, in voice memos and in samples. Add either key under Settings → Platform.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                        SquareChoices(label:"Voice",selection:binding("voice"),options:voiceOptions(from:voices))
+                        SquareChoices(label:"Voice",selection:binding("voice"),options:voiceOptions(from:voices), icon: {
+                            .provider($0.lowercased().hasPrefix("openai:") ? "openai" : "xai")
+                        })
                         SquareChoices(label:"Language",selection:binding("voiceLanguage"),options:voices["languages"].elements.map { ($0.string("code"),$0.string("name")) })
                         SquareChoices(label:"Speaking speed",selection:$speed,options:voices["speeds"].elements.map { (Double($0.display) ?? 1,$0.display + "×") })
                         Button("Hear a sample") { operate {

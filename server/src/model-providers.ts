@@ -11,7 +11,6 @@ import {
   startAntigravityLogin,
   submitAntigravityLoginCode,
 } from './antigravity.js';
-import { db, getSetting, setSetting } from './db.js';
 import { hermesBin, paths } from './config.js';
 import { hermes, hermesEnv, hermesInstalled } from './hermes/cli.js';
 import { profileChanged } from './hermes/gateway.js';
@@ -383,11 +382,12 @@ export async function startProviderOAuth(slug: string, profile?: string): Promis
     rec.output = (rec.output + chunk).slice(-16_000);
     const parsed = parseOAuthOutput(rec.output);
     let updated = false;
-    if (parsed.verificationUrl && !rec.flow.verificationUrl) {
+    // A chunk can end in the middle of the address or start with a documentation link, so keep the latest reading.
+    if (parsed.verificationUrl && parsed.verificationUrl !== rec.flow.verificationUrl) {
       rec.flow.verificationUrl = parsed.verificationUrl;
       updated = true;
     }
-    if (parsed.userCode && !rec.flow.userCode) {
+    if (parsed.userCode && parsed.userCode !== rec.flow.userCode) {
       rec.flow.userCode = parsed.userCode;
       updated = true;
     }
@@ -416,7 +416,7 @@ export async function startProviderOAuth(slug: string, profile?: string): Promis
   child.on('close', async (code) => {
     if (rec.timer) { clearTimeout(rec.timer); rec.timer = null; }
     rec.child = null;
-    if (rec.flow.status === 'cancelled') {
+    if (rec.flow.finishedAt) { // cancelled, timed out or never started: that already says why it ended
       notifyWaiters(rec);
       return;
     }

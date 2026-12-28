@@ -6,6 +6,7 @@ import { db, getSetting, setSetting } from './db.js';
 import { ownerUid } from './identity.js';
 import { integrationKey, registerHealthCheck } from './integrations.js';
 import { hub } from './lib/hub.js';
+import { nameOnlyReads } from './read-only.js';
 import type { Connection, EmailDraft, Toolkit } from './types.js';
 
 /**
@@ -158,9 +159,8 @@ export async function disconnect(connectionId: string, toolkit: string) {
 }
 
 // ---------- tools ----------
-const READ_RE = /_(GET|LIST|SEARCH|FETCH|FIND|READ|RETRIEVE|QUERY|LOOKUP|CHECK|DESCRIBE|VIEW|COUNT)(_|$)/;
-/** Composio tool slugs that only read. Anything else is treated as a write and needs approval. */
-export const isReadOnlySlug = (slug: string) => READ_RE.test(slug.toUpperCase());
+/** Composio tool slugs (app first, then the action) that only read. Anything else is treated as a write and needs approval. */
+export const isReadOnlySlug = (slug: string) => nameOnlyReads(slug, { verbAnywhere: true, skip: 1 });
 export const toolkitOfSlug = (slug: string) => slug.split('_')[0].toLowerCase();
 
 export async function searchTools(toolkit: string, query: string): Promise<{ slug: string; name: string; description: string; readOnly: boolean }[]> {

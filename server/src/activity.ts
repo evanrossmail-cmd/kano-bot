@@ -51,3 +51,4 @@ export function describeTool(tool: string, args?: Record<string, any>): Activity
 }
 
 export const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

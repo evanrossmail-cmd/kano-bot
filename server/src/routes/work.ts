@@ -45,7 +45,7 @@ workApi.post('/tasks', async (c) => {
   const b = await body(c);
   const agent = getAgent(str(b.agentId, 40)) ?? mainAgent();
   if (!agent || !str(b.title).trim()) return bad(c, 'A task needs a title and an agent.');
-  const task = createTask({ agentId: agent.id, chatId: null, goalId: b.goalId && getGoal(b.goalId) ? b.goalId : null, title: str(b.title, 200), note: str(b.note, 2000) }, OWNER);
+  const task = createTask({ agentId: agent.id, chatId: null, goalId: b.goalId && getGoal(b.goalId) ? b.goalId : null, title: str(b.title, 200), note: str(b.note, 2000), state: 'todo' }, OWNER); // nobody is on it until it is started
   // "Start now" hands the task to the agent through the same Hermes path as any chat message.
   if (b.start) {
     const chat = ensureMainChat(agent.id);

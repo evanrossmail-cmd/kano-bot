@@ -3,6 +3,7 @@ import { getHindsightSettings } from '../hindsight/service.js';
 import { hub } from '../lib/hub.js';
 import { newId } from '../lib/ids.js';
 import { log } from '../lib/log.js';
+import { noteFileName } from '../lib/slug.js';
 import {
   forgetMemory,
   getMemoryRecord,
@@ -15,6 +16,7 @@ import {
 import type { LibrarianProposal, MemoryRecord, MemoryScope } from '../memory/types.js';
 import { onLibrarianProposalResolved } from '../proactive/context.js';
 import { listVaultNotesWithContent, readVaultNote, writeVaultNote } from '../vault-notes.js';
+import { plural } from '../activity.js';
 
 /**
  * Internal Librarian maintenance service.
@@ -169,7 +171,7 @@ export function getLibrarianStatus() {
     lastRun: lastRunSummary,
     lastRunAt: lastRunSummary?.ranAt ?? null,
     lastSummary: lastRunSummary
-      ? `${lastRunSummary.proposalsCreated} proposal(s) (${lastRunSummary.duplicatesFound} duplicates, ${lastRunSummary.contradictionsFound} conflicts, ${lastRunSummary.staleFound} stale)`
+      ? `${plural(lastRunSummary.proposalsCreated, 'proposal')} (${plural(lastRunSummary.duplicatesFound, 'duplicate')}, ${plural(lastRunSummary.contradictionsFound, 'conflict')}, ${lastRunSummary.staleFound} stale)`
       : null,
     pendingCount: Number((db.prepare("SELECT COUNT(*) AS n FROM librarian_proposals WHERE status='pending'").get() as any)?.n ?? 0),
     intervalMinutes: getHindsightSettings().librarianIntervalMinutes,
@@ -351,7 +353,7 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
         ...pMems.slice(0, 12).map((m) => `- [${m.epistemicType}] ${m.content}`),
       ].join('\n');
       const sig = `proj:${p.id}:${pMems.length}:${pDecs.length}`;
-      const vaultRel = `Projects/${p.slug || p.name.replace(/[^\w\- ]/g, '').trim() || p.id}/Summary.md`;
+      const vaultRel = `Projects/${p.slug || noteFileName(p.name, p.id)}/Summary.md`;
       const existingDoc = readVaultNote(vaultRel);
       if (!existingDoc || existingDoc.content.trim() !== digest.trim()) {
         stats.projectSummaries += 1;
@@ -408,7 +410,7 @@ export async function runLibrarianPass(reason = 'scheduled'): Promise<LibrarianR
     logMemoryActivity({
       kind: 'librarian',
       actor: 'librarian',
-      summary: `Librarian pass (${reason}): ${stats.proposalsCreated} new proposal(s) (${stats.duplicatesFound} duplicates, ${stats.contradictionsFound} conflicts, ${stats.staleFound} stale)`,
+      summary: `Librarian pass (${reason}): ${plural(stats.proposalsCreated, 'new proposal')} (${plural(stats.duplicatesFound, 'duplicate')}, ${plural(stats.contradictionsFound, 'conflict')}, ${stats.staleFound} stale)`,
       detail: stats as unknown as Record<string, unknown>,
     });
     hub.emit({ type: 'changed', what: 'brain' });

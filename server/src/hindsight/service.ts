@@ -7,7 +7,7 @@ import { db, getSetting, now, setSetting } from '../db.js';
 import { hub } from '../lib/hub.js';
 import { keychain } from '../lib/keychain.js';
 import { log } from '../lib/log.js';
-import type { HindsightMode, HindsightRuntimeStatus, HindsightSettings } from '../memory/types.js';
+import type { HindsightRuntimeStatus, HindsightSettings } from '../memory/types.js';
 
 export const HINDSIGHT_LLM_KEY_ACCOUNT = 'env/shared/HINDSIGHT_API_LLM_API_KEY';
 export const HINDSIGHT_REMOTE_TOKEN_ACCOUNT = 'env/shared/HINDSIGHT_API_KEY';

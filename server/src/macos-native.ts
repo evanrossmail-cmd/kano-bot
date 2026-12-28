@@ -375,6 +375,7 @@ export async function macRunShortcut(name: string, input?: string): Promise<{ sh
   const args = ['run', shortcut];
   const child = execFileAsync('/usr/bin/shortcuts', args, { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 });
   if (input && child.child.stdin) {
+    child.child.stdin.on('error', () => { /* it ended first; the exit code says why */ });
     child.child.stdin.write(input);
     child.child.stdin.end();
   }
@@ -397,6 +398,7 @@ export async function macClipboardWrite(text: string): Promise<{ written: boolea
   assertCapability('clipboard');
   const p = execFileAsync('/usr/bin/pbcopy', [], { timeout: 5_000 });
   if (p.child.stdin) {
+    p.child.stdin.on('error', () => { /* it ended first; the exit code says why */ });
     p.child.stdin.write(text);
     p.child.stdin.end();
   }

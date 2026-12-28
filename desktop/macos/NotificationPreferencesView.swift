@@ -59,9 +59,8 @@ struct NotificationPreferencesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("# Notifications").font(.systemLabel).foregroundStyle(.secondary)
+            ActionRow(centered: false) {
+                    SettingsHeading("Notifications", symbol: "bell")
                     if ChatStore.supportsLocalMacSettings {
                         Text("Native macOS alerts and dock badge counts for approvals, completed runs, routines, and playbooks.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -69,8 +68,7 @@ struct NotificationPreferencesSection: View {
                         Text("Native iPhone and Mac alerts for approvals, completed runs, routines, and playbooks.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                }
-                Spacer()
+            } actions: {
                 if !permissionStatus.isEmpty {
                     Text(permissionStatus).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }

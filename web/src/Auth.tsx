@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { ServiceMark } from './components/ServiceMark';
 import { SIGNIN_PROBLEM } from './App';
 import { BrandMark } from './avatar/Avatar';
 import { Button, Field, Notice } from './components/ui';
@@ -72,7 +73,7 @@ export function Auth() {
             <h1 className="auth__title">Welcome back</h1>
             {auth?.methods?.google && (
               <>
-                <a className={`btn btn--secondary auth__google${leaving ? ' is-leaving' : ''}`} href="/api/auth/google/start" onClick={() => setLeaving(true)}><span className="gmark" aria-hidden>G</span>Continue with Google</a>
+                <a className={`btn btn--secondary auth__google${leaving ? ' is-leaving' : ''}`} href="/api/auth/google/start" onClick={() => setLeaving(true)}><ServiceMark id="google" size={22} />Continue with Google</a>
                 <div className="auth__or" role="separator"><span>or</span></div>
               </>
             )}

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Play, Plus, Trash2, Wrench } from 'lucide-react';
 import type { CustomToolRecord, CustomToolRisk, CustomToolRuntime } from '@shared/types';
 import { api, ApiError } from '../../lib/api';
-import { ago } from '../../lib/format';
+import { ago, plural } from '../../lib/format';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Async, Badge, Button, ConfirmButton, Field, Notice, Section, Segmented, Toggle } from '../../components/ui';
 
@@ -233,7 +233,7 @@ export function CustomToolsSection() {
                   )}
 
                   <details className="autonomy-more" style={{ marginTop: 8 }}>
-                    <summary>Inspect code &amp; test input{t.secretNames.length ? ` · ${t.secretNames.length} secret(s)` : ''}</summary>
+                    <summary>Inspect code &amp; test input{t.secretNames.length ? ` · ${plural(t.secretNames.length, 'secret')}` : ''}</summary>
                     <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
                       <Field label="Test JSON arguments">
                         <input

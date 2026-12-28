@@ -39,6 +39,7 @@ struct ElicitationCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
+                ServiceMark(id: card.server ?? "mcp", kind: .server, size: 16)
                 Text((card.server ?? "A server") + " needs your input").font(.system(size: 13.5, weight: .semibold, design: .monospaced)).lineLimit(2)
                 Spacer(minLength: 8)
                 CardBadge(text: statusText, color: status == "pending" ? amber : status == "accepted" ? green : .secondary)
@@ -164,6 +165,7 @@ struct McpTaskCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
+                ServiceMark(id: card.server ?? "mcp", kind: .server, size: 16)
                 Text((card.server ?? "MCP") + ": " + (card.tool ?? "task")).font(.system(size: 13.5, weight: .semibold, design: .monospaced)).lineLimit(2)
                 Spacer(minLength: 8)
                 CardBadge(text: label.0, color: label.1)

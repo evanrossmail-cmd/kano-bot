@@ -167,7 +167,9 @@ struct TranscriptBubble: View {
                 if ownerMessage { time }
                 Image(systemName: picking ? "xmark" : "face.smiling").font(.system(size: 12.5))
                 if !ownerMessage { time }
-                if let used = line.body.model?.string("model"), !used.isEmpty {
+                if let model = line.body.model, !model.string("model").isEmpty {
+                    let used = model.string("model")
+                    ServiceMark(id: model.string("provider"), kind: .provider, size: 12)
                     Text(used.split(separator: "/").last.map(String.init) ?? used).font(.system(size: 10, design: .monospaced)).lineLimit(1)
                 }
             }
@@ -338,7 +340,11 @@ struct TranscriptBubble: View {
     @ViewBuilder private func connection(_ toolkit: String) -> some View {
         let body = line.body
         let name = body.toolkitName ?? toolkit
-        Text(body.reason ?? name)
+        HStack(spacing: 8) {
+            ServiceMark(id: toolkit, logo: body.logo)
+            Text(name).font(.headline)
+        }
+        if let reason = body.reason, !reason.isEmpty, reason != name { Text(reason) }
         if let error = body.resumeError { Text(error).foregroundStyle(.secondary) }
         if body.status == "pending" {
             let requester = model.workspace?.agents.first { $0.id == (body.agentId ?? chat.agentId) }?.name ?? "this agent"

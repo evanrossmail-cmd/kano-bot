@@ -33,7 +33,8 @@ struct SessionVault {
     func save(_ entry: Entry) throws {
         let attributes: [String: Any] = [
             kSecValueData as String: try JSONEncoder().encode(entry),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            // Readable while the phone is locked, which is when background refresh looks for new notices.
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {

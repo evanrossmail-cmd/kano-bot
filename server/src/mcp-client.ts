@@ -6,6 +6,7 @@ import { OWNER, recordChange } from './history.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { nameOnlyReads } from './read-only.js';
 import type { Agent, McpPromptInfo, McpServerRecord, McpSkillInfo, McpToolInfo } from './types.js';
 import { resolveOwnerSecretRef } from './vault.js';
 
@@ -990,11 +991,8 @@ export function setMcpSkillsEnabled(id: string, enabled: boolean): McpServerReco
   return getMcpServer(server.id);
 }
 
-export function isReadOnlyMcpTool(toolName: string): boolean {
-  const t = toolName.toLowerCase();
-  return /^(get|list|read|search|find|query|describe|show|fetch|inspect|count|check|lookup|view)[_-]?/.test(t)
-    || t.endsWith('_list') || t.endsWith('_get') || t.endsWith('_search') || t.endsWith('_read');
-}
+/** Only a name that says it reads, and says nothing about changing things. */
+export const isReadOnlyMcpTool = (toolName: string): boolean => nameOnlyReads(toolName);
 
 export interface McpToolOutcome {
   server: string;

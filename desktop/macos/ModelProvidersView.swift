@@ -99,14 +99,12 @@ struct ModelProvidersView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("\(connectedCount) connected · \(max(0, providers.count - connectedCount)) available")
-                            .font(.system(size: 13, weight: .medium))
-                        Text("API keys are stored in your Mac mini's Keychain; OAuth providers sign in directly with a one-time code.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ActionRow {
+                    Text("\(connectedCount) connected · \(max(0, providers.count - connectedCount)) available")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("API keys are kept in the Keychain of the Mac running Kano. Providers with an account sign in with a one-time code.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } actions: {
                     Button(addingCustom ? "Close custom key" : "+ Custom key") {
                         addingCustom.toggle()
                         customError = ""
@@ -126,50 +124,49 @@ struct ModelProvidersView: View {
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
                 }
 
-                let filterSegments = ScrollView(.horizontal, showsIndicators: false) {
-                    SquareSegments(
-                        label: "Provider filter",
-                        selection: $filter,
-                        options: [
-                            ("all", "All (\(providers.count))"),
-                            ("connected", "Connected (\(connectedCount))"),
-                            ("available", "Not linked (\(max(0, providers.count - connectedCount)))"),
-                        ]
-                    ).fixedSize(horizontal: true, vertical: false)
-                }
+                let filterSegments = SquareSegments(
+                    label: "Provider filter",
+                    selection: $filter,
+                    options: [
+                        ("all", "All (\(providers.count))"),
+                        ("connected", "Connected (\(connectedCount))"),
+                        ("available", "Not linked (\(max(0, providers.count - connectedCount)))"),
+                    ]
+                )
                 let filterSearch = HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
-                    TextField("Filter providers or models…", text: $query)
+                    TextField("Filter providers or models", text: $query).verbatimInput()
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5, design: .monospaced))
                     if !query.isEmpty {
                         Button { query = "" } label: {
                             Image(systemName: "xmark").font(.system(size: 10)).foregroundStyle(.secondary)
-                        }.buttonStyle(.plain)
+                                .frame(width: 18, height: 18).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("Clear filter")
                     }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 6)
                 .background(Color.floating)
                 .border(Color.primary.opacity(0.25))
 
-                #if os(iOS)
-                VStack(alignment: .leading, spacing: 8) {
-                    filterSegments
-                    filterSearch.frame(maxWidth: .infinity)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        filterSegments.fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 10)
+                        filterSearch.frame(minWidth: 180, idealWidth: 260, maxWidth: 260)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        filterSegments
+                        filterSearch.frame(maxWidth: .infinity)
+                    }
                 }
-                #else
-                HStack(spacing: 10) {
-                    filterSegments
-                    Spacer()
-                    filterSearch.frame(width: 230)
-                }
-                #endif
 
                 if addingCustom, let ov = overview {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("# Custom provider environment key").font(.systemLabel).foregroundStyle(.secondary)
-                        HStack(spacing: 10) {
-                            TextField("Environment variable (e.g. ANTHROPIC_API_KEY)", text: $customEnvName)
+                        FieldColumns(minimum: 300) {
+                            TextField("Variable, e.g. ANTHROPIC_API_KEY", text: $customEnvName).verbatimInput()
+                                .accessibilityLabel("Environment variable")
                             SecureField("API key", text: $customKeyValue)
                         }
                         SquareChoices(
@@ -292,6 +289,24 @@ private struct ModelProviderRow: View {
         return f.status == "starting" || f.status == "waiting"
     }
 
+    private var statusLabel: String {
+        if entry.authenticated { return "Connected" }
+        if flowActive { return "Signing in…" }
+        return entry.keyStored ? "Key saved" : "Not linked"
+    }
+
+    /// One wrapping line, so a long list of agents never squeezes the rest.
+    private var details: String {
+        var parts: [String] = []
+        if entry.modelsCount > 0 { parts.append("\(entry.modelsCount) model\(entry.modelsCount == 1 ? "" : "s")") }
+        if let env = entry.keyEnv, !env.isEmpty { parts.append(env) }
+        if entry.slug == "antigravity", let hint = entry.setupHint, !hint.isEmpty { parts.append(hint) }
+        if !entry.agentsUsing.isEmpty {
+            parts.append("Used by " + entry.agentsUsing.map { "\($0.name) (\($0.model.isEmpty ? "unset" : $0.model))" }.joined(separator: ", "))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private var accessLabel: String {
         switch entry.access {
         case "api-key-billing": return "API key"
@@ -303,80 +318,66 @@ private struct ModelProviderRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+            ActionRow(minimum: 340) {
+                FlowLayout(spacing: 8) {
                     HStack(spacing: 8) {
+                        ServiceMark(id: entry.slug, kind: .provider)
                         Text(entry.name).font(.system(size: 14, weight: .semibold))
-                        Text(entry.authenticated ? "Connected" : flowActive ? "Signing in…" : "Not linked")
-                            .font(.caption.monospaced())
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(entry.authenticated ? Color.green.opacity(0.16) : flowActive ? Color.orange.opacity(0.18) : Color.primary.opacity(0.08))
-                            .foregroundStyle(entry.authenticated ? Color.green : flowActive ? Color.orange : Color.secondary)
-                        Text(accessLabel)
-                            .font(.caption.monospaced())
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.06))
-                            .foregroundStyle(.secondary)
                     }
-                    HStack(spacing: 6) {
-                        if entry.modelsCount > 0 {
-                            Text("\(entry.modelsCount) model\(entry.modelsCount == 1 ? "" : "s")")
-                        }
-                        if let env = entry.keyEnv, !env.isEmpty {
-                            Text(entry.modelsCount > 0 ? "· \(env)" : env)
-                        }
-                        if entry.slug == "antigravity", let hint = entry.setupHint, !hint.isEmpty {
-                            Text(entry.modelsCount > 0 ? "· \(hint)" : hint)
-                        }
-                        if !entry.agentsUsing.isEmpty {
-                            let summary = entry.agentsUsing.map { "\($0.name) (\($0.model.isEmpty ? "unset" : $0.model))" }.joined(separator: ", ")
-                            Text("· Used by \(summary)")
-                        }
-                    }
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(statusLabel)
+                        .font(.caption.monospaced())
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(entry.authenticated ? Color.green.opacity(0.16) : flowActive ? Color.orange.opacity(0.18) : Color.primary.opacity(0.08))
+                        .foregroundStyle(entry.authenticated ? Color.green : flowActive ? Color.orange : Color.secondary)
+                    Text(accessLabel)
+                        .font(.caption.monospaced())
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.06))
+                        .foregroundStyle(.secondary)
                 }
-                Spacer()
-                HStack(spacing: 6) {
-                    if entry.authenticated && !agents.isEmpty {
-                        Button("Use on agent") {
-                            if assignAgentId.isEmpty { assignAgentId = agents.first?.id ?? "all" }
-                            if assignModel.isEmpty { assignModel = entry.models.first ?? "" }
-                            assigning.toggle()
-                            editingKey = false
-                        }
-                        .buttonStyle(RoomControlStyle())
+                if !details.isEmpty {
+                    Text(details).font(.caption).foregroundStyle(.secondary).lineLimit(5)
+                }
+            } actions: {
+                if entry.authenticated && !agents.isEmpty {
+                    Button("Use on agent") {
+                        if assignAgentId.isEmpty { assignAgentId = agents.first?.id ?? "all" }
+                        if assignModel.isEmpty { assignModel = entry.models.first ?? "" }
+                        assigning.toggle()
+                        editingKey = false
                     }
-                    if entry.oauthSupported && !flowActive {
-                        Button(entry.authenticated ? "Re-link" : "Sign in") {
-                            startOAuth()
-                        }
-                        .buttonStyle(RoomControlStyle(primary: !entry.authenticated))
+                    .buttonStyle(RoomControlStyle())
+                }
+                if entry.oauthSupported && !flowActive {
+                    Button(entry.authenticated ? "Re-link" : "Sign in") {
+                        startOAuth()
+                    }
+                    .buttonStyle(RoomControlStyle(primary: !entry.authenticated))
+                    .disabled(busy)
+                }
+                if canAddKey && !editingKey {
+                    Button(entry.authenticated || entry.keyStored ? "Replace key" : "Add API key") {
+                        editingKey = true
+                        assigning = false
+                        error = ""
+                    }
+                    .buttonStyle(RoomControlStyle(primary: !entry.authenticated))
+                }
+                if entry.keyStored {
+                    Button("Remove") { confirmingRemove = true }
+                        .buttonStyle(RoomControlStyle())
                         .disabled(busy)
-                    }
-                    if canAddKey && !editingKey {
-                        Button(entry.authenticated || entry.keyStored ? "Replace key" : "Add API key") {
-                            editingKey = true
-                            assigning = false
-                            error = ""
-                        }
-                        .buttonStyle(RoomControlStyle(primary: !entry.authenticated))
-                    }
-                    if entry.keyStored {
-                        Button("Remove") { confirmingRemove = true }
-                            .buttonStyle(RoomControlStyle())
-                            .disabled(busy)
-                    }
-                    if entry.oauthSupported && entry.authenticated && !entry.keyStored {
-                        Button("Disconnect") { confirmingDisconnect = true }
-                            .buttonStyle(RoomControlStyle())
-                            .disabled(busy)
-                    }
-                    if let urlStr = entry.docsUrl, let url = URL(string: urlStr) {
-                        Button(entry.oauthSupported ? "Account" : "Get key") {
-                            openExternalURL(url)
-                        }
+                }
+                if entry.oauthSupported && entry.authenticated && !entry.keyStored {
+                    Button("Disconnect") { confirmingDisconnect = true }
                         .buttonStyle(RoomControlStyle())
+                        .disabled(busy)
+                }
+                if let urlStr = entry.docsUrl, let url = URL(string: urlStr) {
+                    Button(entry.slug == "antigravity" ? "Set-up guide" : entry.oauthSupported ? "Account" : "Get key") {
+                        openExternalURL(url)
                     }
+                    .buttonStyle(RoomControlStyle())
                 }
             }
 
@@ -389,13 +390,13 @@ private struct ModelProviderRow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Paste your \(entry.name) API key (\(env)). Stored securely in Keychain and never shown in chat or prompts.")
                         .font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        SecureField(env, text: $keyValue)
-                        SquareChoices(
-                            label: "",
-                            selection: $scope,
-                            options: [("shared", "All agents")] + agents.map { ($0.profile, "Only \($0.name)") }
-                        ).frame(maxWidth: 180)
+                    SecureField(env, text: $keyValue)
+                    SquareChoices(
+                        label: "Available to",
+                        selection: $scope,
+                        options: [("shared", "All agents")] + agents.map { ($0.profile, "Only \($0.name)") }
+                    )
+                    FlowLayout(spacing: 8) {
                         Button("Store key") { saveKey(env: env) }
                             .buttonStyle(RoomControlStyle(primary: true))
                             .disabled(busy || keyValue.trimmingCharacters(in: .whitespaces).count < 8)
@@ -415,7 +416,7 @@ private struct ModelProviderRow: View {
                     }
                     if f.status == "starting" || f.status == "waiting" {
                         if let code = f.userCode, !code.isEmpty {
-                            HStack(spacing: 8) {
+                            FlowLayout(spacing: 8) {
                                 Text(code)
                                     .font(.system(size: 16, weight: .bold, design: .monospaced))
                                     .padding(.horizontal, 10).padding(.vertical, 6)
@@ -430,7 +431,7 @@ private struct ModelProviderRow: View {
                                 .buttonStyle(RoomControlStyle())
                             }
                         }
-                        HStack(spacing: 8) {
+                        FlowLayout(spacing: 8) {
                             if let urlStr = f.verificationUrl, let url = URL(string: urlStr) {
                                 Button("Open sign-in page") { openExternalURL(url) }
                                     .buttonStyle(RoomControlStyle(primary: true))
@@ -440,8 +441,8 @@ private struct ModelProviderRow: View {
                                 .disabled(busy)
                         }
                         if f.requiresCodeInput == true && f.status == "waiting" {
-                            HStack(spacing: 8) {
-                                TextField("Paste authorization code or callback URL…", text: $oauthCode)
+                            VStack(alignment: .leading, spacing: 8) {
+                                TextField("Paste the code or callback URL", text: $oauthCode).verbatimInput()
                                 Button("Complete sign-in") { submitOAuthCode() }
                                     .buttonStyle(RoomControlStyle(primary: true))
                                     .disabled(busy || oauthCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -463,26 +464,28 @@ private struct ModelProviderRow: View {
 
             if assigning {
                 Divider()
-                HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     SquareChoices(
-                        label: "",
+                        label: "Agent",
                         selection: $assignAgentId,
                         options: agents.map { ($0.id, $0.name) } + (agents.count > 1 ? [("all", "All agents (\(agents.count))")] : [])
-                    ).frame(maxWidth: 180)
+                    )
                     if !entry.models.isEmpty {
                         SquareChoices(
-                            label: "",
+                            label: "Model",
                             selection: $assignModel,
                             options: entry.models.map { ($0, $0) }
                         )
                     } else {
-                        TextField("Model ID", text: $assignModel)
+                        LabelledField(label: "Model ID", text: $assignModel).verbatimInput()
                     }
-                    Button("Apply") { applyModel() }
-                        .buttonStyle(RoomControlStyle(primary: true))
-                        .disabled(busy || assignModel.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Button("Cancel") { assigning = false }
-                        .buttonStyle(RoomControlStyle())
+                    FlowLayout(spacing: 8) {
+                        Button("Apply") { applyModel() }
+                            .buttonStyle(RoomControlStyle(primary: true))
+                            .disabled(busy || assignModel.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button("Cancel") { assigning = false }
+                            .buttonStyle(RoomControlStyle())
+                    }
                 }
             }
 

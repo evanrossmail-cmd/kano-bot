@@ -1463,7 +1463,7 @@ struct Root: View {
                                     do { try await model.googleAuth.run(model:model) }
                                     catch { model.report(error) }
                                 }
-                            } label: { HStack { Text("G").font(.headline.bold()); Text("Continue with Google").bold() }.frame(maxWidth:.infinity,minHeight:42).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(signing).opacity(signing ? 0.45 : 1)
+                            } label: { HStack { ServiceMark(id: "google"); Text("Continue with Google").bold() }.frame(maxWidth:.infinity,minHeight:42).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)).border(Color.primary.opacity(0.22)).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(signing).opacity(signing ? 0.45 : 1)
                             HStack { Rectangle().frame(height:0.5); Text("or").font(.caption); Rectangle().frame(height:0.5) }.foregroundStyle(.secondary)
                         }
                         Text("Passphrase").font(.subheadline.bold())
@@ -1536,24 +1536,11 @@ struct Root: View {
             let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
             let textParam = comps?.queryItems?.first(where: { $0.name == "text" || $0.name == "prompt" || $0.name == "q" })?.value
             switch host {
-            case "quickbar":
+            // Any web page can open these links, so the text waits in the Quick Bar for the owner to send it.
+            case "quickbar", "ask":
                 #if !NATIVE_TEST
                 KanoQuickBar.shared.show(prefill: textParam)
                 #endif
-            case "ask":
-                if let text = textParam, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   let mainAgent = model.workspace?.agents.first(where: { $0.isMain }) ?? model.workspace?.agents.first,
-                   let mainChat = model.workspace?.chats[mainAgent.id]?.first(where: { $0.kind == "main" }) {
-                    model.destination = mainChat.id
-                    Task {
-                        do { let _: Receipt = try await model.request("chats/\(mainChat.id)/messages", ["text": text]) }
-                        catch { model.report(error) }
-                    }
-                } else {
-                    #if !NATIVE_TEST
-                    KanoQuickBar.shared.show(prefill: textParam)
-                    #endif
-                }
             case "chat":
                 let chatId = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 if !chatId.isEmpty { model.destination = chatId }

@@ -21,6 +21,7 @@
 		000000000000000000000023 /* ../../desktop/macos/Value.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000C /* ../../desktop/macos/Value.swift */; };
 		000000000000000000000025 /* Kano/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000D /* Kano/Assets.xcassets */; };
 		000000000000000000000026 /* Kano/Characters in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000E /* Kano/Characters */; };
+		0000000000000000000000A1 /* ../../assets/Brands in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000A0 /* ../../assets/Brands */; };
 		00000000000000000000002C /* ../../desktop/macos/KanoInterface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002B /* ../../desktop/macos/KanoInterface.swift */; };
 		00000000000000000000002E /* ../../desktop/macos/AgentForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002D /* ../../desktop/macos/AgentForm.swift */; };
 		00000000000000000000003C /* ../../desktop/macos/PassphraseRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000003B /* ../../desktop/macos/PassphraseRecovery.swift */; };
@@ -52,6 +53,7 @@
 		00000000000000000000006F /* ../../desktop/macos/SettingsActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006E /* ../../desktop/macos/SettingsActions.swift */; };
 		000000000000000000000071 /* ../../desktop/macos/Administration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000070 /* ../../desktop/macos/Administration.swift */; };
 		000000000000000000000073 /* ../../desktop/macos/Connections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000072 /* ../../desktop/macos/Connections.swift */; };
+		0000000000000000000000A3 /* ../../desktop/macos/ServiceMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000A2 /* ../../desktop/macos/ServiceMark.swift */; };
 		000000000000000000000075 /* ../../desktop/macos/AgentEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000074 /* ../../desktop/macos/AgentEditor.swift */; };
 		000000000000000000000077 /* ../../desktop/macos/ModelProvidersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000076 /* ../../desktop/macos/ModelProvidersView.swift */; };
 		000000000000000000000079 /* ../../desktop/macos/BrowserSignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000078 /* ../../desktop/macos/BrowserSignInView.swift */; };
@@ -99,6 +101,7 @@
 		00000000000000000000000C /* ../../desktop/macos/Value.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Value.swift; sourceTree = "<group>"; };
 		00000000000000000000000D /* Kano/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Kano/Assets.xcassets; sourceTree = "<group>"; };
 		00000000000000000000000E /* Kano/Characters */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Kano/Characters; sourceTree = "<group>"; };
+		0000000000000000000000A0 /* ../../assets/Brands */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ../../assets/Brands; sourceTree = "<group>"; };
 		00000000000000000000000F /* Kano.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kano.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		00000000000000000000002B /* ../../desktop/macos/KanoInterface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/KanoInterface.swift; sourceTree = "<group>"; };
 		00000000000000000000002D /* ../../desktop/macos/AgentForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/AgentForm.swift; sourceTree = "<group>"; };
@@ -132,6 +135,7 @@
 		00000000000000000000006E /* ../../desktop/macos/SettingsActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/SettingsActions.swift; sourceTree = "<group>"; };
 		000000000000000000000070 /* ../../desktop/macos/Administration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Administration.swift; sourceTree = "<group>"; };
 		000000000000000000000072 /* ../../desktop/macos/Connections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/Connections.swift; sourceTree = "<group>"; };
+		0000000000000000000000A2 /* ../../desktop/macos/ServiceMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ServiceMark.swift; sourceTree = "<group>"; };
 		000000000000000000000074 /* ../../desktop/macos/AgentEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/AgentEditor.swift; sourceTree = "<group>"; };
 		000000000000000000000076 /* ../../desktop/macos/ModelProvidersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ModelProvidersView.swift; sourceTree = "<group>"; };
 		000000000000000000000078 /* ../../desktop/macos/BrowserSignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/BrowserSignInView.swift; sourceTree = "<group>"; };
@@ -213,6 +217,7 @@
 				00000000000000000000006E /* ../../desktop/macos/SettingsActions.swift */,
 				000000000000000000000070 /* ../../desktop/macos/Administration.swift */,
 				000000000000000000000072 /* ../../desktop/macos/Connections.swift */,
+				0000000000000000000000A2 /* ../../desktop/macos/ServiceMark.swift */,
 				000000000000000000000074 /* ../../desktop/macos/AgentEditor.swift */,
 				000000000000000000000076 /* ../../desktop/macos/ModelProvidersView.swift */,
 				000000000000000000000078 /* ../../desktop/macos/BrowserSignInView.swift */,
@@ -248,6 +253,7 @@
 				00000000000000000000000C /* ../../desktop/macos/Value.swift */,
 				00000000000000000000000D /* Kano/Assets.xcassets */,
 				00000000000000000000000E /* Kano/Characters */,
+				0000000000000000000000A0 /* ../../assets/Brands */,
 				000000000000000000000030 /* KanoUITests/KanoUITests.swift */,
 				000000000000000000000010 /* Products */,
 			);
@@ -325,6 +331,7 @@
 			files = (
 				000000000000000000000025 /* Kano/Assets.xcassets in Resources */,
 				000000000000000000000026 /* Kano/Characters in Resources */,
+				0000000000000000000000A1 /* ../../assets/Brands in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -383,6 +390,7 @@
 				00000000000000000000006F /* ../../desktop/macos/SettingsActions.swift in Sources */,
 				000000000000000000000071 /* ../../desktop/macos/Administration.swift in Sources */,
 				000000000000000000000073 /* ../../desktop/macos/Connections.swift in Sources */,
+				0000000000000000000000A3 /* ../../desktop/macos/ServiceMark.swift in Sources */,
 				000000000000000000000075 /* ../../desktop/macos/AgentEditor.swift in Sources */,
 				000000000000000000000077 /* ../../desktop/macos/ModelProvidersView.swift in Sources */,
 				000000000000000000000079 /* ../../desktop/macos/BrowserSignInView.swift in Sources */,

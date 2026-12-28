@@ -92,16 +92,20 @@ export function computeLineDiff(before: string, after: string, maxLines = 24): s
   return out.join('\n') || '(content updated)';
 }
 
-/** Extract numeric prices (e.g. $199.99, £49, €1,250.00) from text. */
+const CURRENCY_ENTITIES: [RegExp, string][] = [[/&pound;|&#163;|&#xa3;/gi, '£'], [/&euro;|&#8364;|&#x20ac;/gi, '€'], [/&#36;|&#x24;|&dollar;/gi, '$'], [/&nbsp;|&#160;|\u00a0/gi, ' ']];
+
+/** Extract numeric prices (e.g. $199.99, £49, €1,250.00, €1.250,00) from text. */
 export function extractPrices(text: string): number[] {
-  const matches = text.match(/(?:[$£€]|USD\s*|EUR\s*|GBP\s*)\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi) ?? [];
+  for (const [from, to] of CURRENCY_ENTITIES) text = text.replace(from, to);
   const nums: number[] = [];
-  for (const m of matches) {
-    const numStr = m.replace(/[^0-9.]/g, '');
-    const n = Number(numStr);
-    if (Number.isFinite(n) && n > 0) nums.push(n);
+  // Whole groups of three are tried first, then a plain number: "$1250" is not "$125".
+  for (const m of text.matchAll(/(?:[$£]|USD|GBP)\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)/gi)) nums.push(Number(m[1]!.replace(/,/g, '')));
+  for (const m of text.matchAll(/(?:€|EUR)\s*(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d{1,2})?)/gi)) {
+    // Euro prices are written both ways round, so the cents are the one or two digits after the last mark.
+    const [, whole, cents] = m[1]!.match(/^(.*?)(?:[.,](\d{1,2}))?$/)!;
+    nums.push(Number(`${whole!.replace(/[.,]/g, '')}.${cents ?? 0}`));
   }
-  return nums;
+  return nums.filter((n) => Number.isFinite(n) && n > 0);
 }
 
 export function evaluateWatcherCondition(
@@ -316,7 +320,7 @@ export function updateWatcher(id: string, patch: Partial<{
   }
 
   const next = {
-    name: patch.name !== undefined ? patch.name.trim().slice(0, 120) : cur.name,
+    name: patch.name?.trim().slice(0, 120) || cur.name,
     target,
     selector: patch.selector !== undefined ? patch.selector.trim().slice(0, 300) : cur.selector,
     conditionType: patch.conditionType && CONDITION_TYPES.includes(patch.conditionType) ? patch.conditionType : cur.conditionType,

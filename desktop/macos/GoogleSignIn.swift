@@ -19,19 +19,23 @@ struct GoogleAccountPanel:View {
             Text("Signed in as " + (model.workspace?.owner.name ?? "") + ". Signing in to Kano Bot does not give agents access to your connected apps.").foregroundStyle(.secondary)
             if let status {
                 let linked = status["linked"].display != "null", configured = status["configured"].display == "true"
-                HStack { Text("G").font(.system(size:17,weight:.semibold)).frame(width:32,height:32).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)); Text("Sign in with Google").fontWeight(.medium); Spacer(); Text(linked ? "On" : "Off").font(.caption.weight(.medium)).padding(.horizontal,8).padding(.vertical,4).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)) }.padding(10).detailSurface()
+                HStack { ServiceMark(id: "google", size: 22); Text("Sign in with Google").fontWeight(.medium); Spacer(); Text(linked ? "On" : "Off").font(.caption.weight(.medium)).padding(.horizontal,8).padding(.vertical,4).background(Color.sidebar,in:RoundedRectangle(cornerRadius:0)) }.padding(10).detailSurface()
                 Text(linked ? status["linked"].string("email") : configured ? "Choose the Google account that can sign in." : "Your passphrase is the current sign-in method.").foregroundStyle(.secondary)
                 if editing {
                     Link("Google Cloud · OAuth clients",destination:URL(string:"https://console.cloud.google.com/auth/clients")!)
                     Text("Use a Web application client with these authorised redirect URIs.")
                     ForEach(Array(status["redirectUris"].elements.enumerated()),id:\.offset) { _, uri in Text(uri.display).textSelection(.enabled).font(.caption.monospaced()) }
-                    TextField("Client ID",text:$client); SecureField("Client secret",text:$secret)
-                    Button("Save Google client") { action = "save" }.disabled(client.isEmpty || (!configured && secret.isEmpty))
-                    Button("Cancel editing") { editing = false; secret = "" }
+                    TextField("Client ID",text:$client).verbatimInput(); SecureField("Client secret",text:$secret)
+                    FlowLayout(spacing:8) {
+                        Button("Save Google client") { action = "save" }.disabled(client.isEmpty || (!configured && secret.isEmpty))
+                        Button("Cancel editing") { editing = false; secret = "" }
+                    }
                 } else if !configured { Button("Set up Google sign-in") { editing = true } } else {
-                    Button("Edit Google client") { editing = true }
-                    Button(linked ? "Switch off Google sign-in" : "Link Google account") { action = linked ? "unlink" : "link" }
-                    Button("Remove Google client") { action = "remove" }
+                    FlowLayout(spacing:8) {
+                        Button("Edit Google client") { editing = true }
+                        Button(linked ? "Switch off Google sign-in" : "Link Google account") { action = linked ? "unlink" : "link" }
+                        Button("Remove Google client") { action = "remove" }
+                    }
                 }
                 if !action.isEmpty {
                     SecureField("Confirm your Kano Bot passphrase",text:$pass)

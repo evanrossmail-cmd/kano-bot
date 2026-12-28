@@ -5,6 +5,7 @@ import { getProactivePreferences, markChatSignalsEngaged, recordProactiveFeedbac
 import { dueOpenLoops, extractOpenLoopsFromTurn, listOpenLoops, resolveMatchingLoopsForSentEmail } from './open-loops.js';
 import { listWorkflowPatterns, observeWorkflowPrompt } from './patterns.js';
 import { getPulseState, getReadySnapshot } from './pulse.js';
+import { plural } from '../activity.js';
 
 function shortTime(ms: number): string {
   try {
@@ -74,13 +75,13 @@ export function buildPreTurnProactiveContext(agentId: string, chatId: string, ts
   // 3. Unified "Ready for You" counts
   const ready = getReadySnapshot(ts);
   const readyParts: string[] = [];
-  if (ready.pendingStagedActions) readyParts.push(`${ready.pendingStagedActions} staged action(s)`);
-  if (ready.pendingDrafts) readyParts.push(`${ready.pendingDrafts} email draft(s)`);
-  if (ready.pendingApprovals) readyParts.push(`${ready.pendingApprovals} approval(s)`);
-  if (ready.tasksNeedingInput) readyParts.push(`${ready.tasksNeedingInput} task(s) needing input`);
-  if (ready.pendingProposals) readyParts.push(`${ready.pendingProposals} Brain proposal(s)`);
-  if (ready.unreadUrgentMail) readyParts.push(`${ready.unreadUrgentMail} urgent unread email(s)`);
-  if (ready.activeFollowups) readyParts.push(`${ready.activeFollowups} active follow-up watcher(s)`);
+  if (ready.pendingStagedActions) readyParts.push(plural(ready.pendingStagedActions, 'staged action'));
+  if (ready.pendingDrafts) readyParts.push(plural(ready.pendingDrafts, 'email draft'));
+  if (ready.pendingApprovals) readyParts.push(plural(ready.pendingApprovals, 'approval'));
+  if (ready.tasksNeedingInput) readyParts.push(`${plural(ready.tasksNeedingInput, 'task')} needing input`);
+  if (ready.pendingProposals) readyParts.push(plural(ready.pendingProposals, 'Brain proposal'));
+  if (ready.unreadUrgentMail) readyParts.push(plural(ready.unreadUrgentMail, 'urgent unread email'));
+  if (ready.activeFollowups) readyParts.push(plural(ready.activeFollowups, 'active follow-up watcher'));
   if (readyParts.length) {
     lines.push(`Ready for owner: ${readyParts.join(', ')}`);
   }

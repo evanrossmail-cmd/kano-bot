@@ -1,22 +1,36 @@
 import SwiftUI
 
 enum ClientDeviceIdentity {
+    #if os(iOS)
+    private static let idKey = "kano.phoneDeviceID"
+    static let kind = "iPhone"
+    #else
     private static let idKey = "kano.client.deviceId"
+    static let kind = "Mac"
+    #endif
     private static let nameKey = "kano.client.deviceName"
 
     static let id: String = {
         if let existing = UserDefaults.standard.string(forKey: idKey), !existing.isEmpty {
             return existing
         }
+        #if os(iOS)
+        let fresh = UUID().uuidString
+        #else
         let fresh = "mac-" + UUID().uuidString.prefix(12).lowercased()
+        #endif
         UserDefaults.standard.set(fresh, forKey: idKey)
         return fresh
     }()
 
     private static let defaultHostName: String = {
+        #if os(iOS)
+        return "Kano on iPhone"
+        #else
         let raw = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleaned = raw.hasSuffix(".local") ? String(raw.dropLast(6)) : raw
         return cleaned.isEmpty ? "Mac (App)" : cleaned
+        #endif
     }()
 
     private static var cachedCustomName: String? = {
@@ -275,9 +289,9 @@ struct DevicesSettingsView: View {
                     Text(statusMessage).font(.caption).foregroundStyle(.secondary)
                 }
                 if !loadError.isEmpty {
-                    HStack {
+                    ActionRow {
                         Text(loadError).font(.caption).foregroundStyle(.red)
-                        Spacer()
+                    } actions: {
                         Button("Retry") { Task { await reload() } }.buttonStyle(RoomControlStyle()).disabled(loading)
                     }.padding(12).detailSurface()
                 }
@@ -285,14 +299,13 @@ struct DevicesSettingsView: View {
                 if let d = overview {
                     // Compact Host & Tailscale strip
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .center, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 8) {
+                        ActionRow(minimum: 380) {
+                                FlowLayout(spacing: 8) {
                                     Text("HOST").font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundStyle(.secondary)
                                     Text(d.host.hostname).font(.system(size: 13, weight: .semibold, design: .monospaced))
                                     Text("\(d.host.platform)/\(d.host.arch) · \(d.host.user)").font(.caption).foregroundStyle(.secondary)
                                 }
-                                HStack(spacing: 8) {
+                                FlowLayout(spacing: 8) {
                                     Text("TAILSCALE").font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundStyle(.secondary)
                                     Text(d.tailscale.running ? d.tailscale.backendState : d.tailscale.installed ? "Stopped" : "Not installed")
                                         .font(.caption)
@@ -300,9 +313,11 @@ struct DevicesSettingsView: View {
                                         Text(dns).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                                     }
                                 }
-                            }
-                            Spacer()
-                            Button(renamingLocal ? "Cancel" : "Rename Mac") {
+                                if let pub = d.host.publicUrl, !pub.isEmpty {
+                                    Text("URL: \(pub)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                                }
+                        } actions: {
+                            Button(renamingLocal ? "Cancel" : "Rename this \(ClientDeviceIdentity.kind)") {
                                 renamingLocal.toggle()
                                 if renamingLocal { localName = ClientDeviceIdentity.name }
                             }.buttonStyle(RoomControlStyle())
@@ -310,18 +325,15 @@ struct DevicesSettingsView: View {
                                 .buttonStyle(RoomControlStyle())
                                 .disabled(loading)
                         }
-                        if let pub = d.host.publicUrl, !pub.isEmpty {
-                            Text("URL: \(pub)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                        }
                         if renamingLocal {
                             Divider()
                             HStack(spacing: 8) {
-                                TextField("Name this Mac", text: $localName)
+                                TextField("Name this \(ClientDeviceIdentity.kind)", text: $localName)
                                 Button("Save name") {
                                     ClientDeviceIdentity.setCustomName(localName)
                                     localName = ClientDeviceIdentity.name
                                     renamingLocal = false
-                                    statusMessage = "Named this Mac \"\(localName)\". Reconnect or reopen to announce the new name."
+                                    statusMessage = "This \(ClientDeviceIdentity.kind) is now called \"\(localName)\". Reopen Kano Bot to show the new name everywhere."
                                 }.buttonStyle(RoomControlStyle(primary: true))
                             }
                         }
@@ -341,20 +353,18 @@ struct DevicesSettingsView: View {
                         } else {
                             ForEach(Array(d.clients.enumerated()), id: \.element.id) { index, client in
                                 if index > 0 { Divider() }
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
+                                ActionRow(minimum: 180) {
+                                        FlowLayout(spacing: 6) {
                                             Text(client.name).font(.system(size: 13, weight: .medium, design: .monospaced))
                                             if client.id == ClientDeviceIdentity.id {
-                                                Text("THIS MAC")
+                                                Text("THIS \(ClientDeviceIdentity.kind.uppercased())")
                                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                                     .padding(.horizontal, 5).padding(.vertical, 1)
                                                     .border(Color.primary.opacity(0.4))
                                             }
                                         }
                                         Text(client.platform).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
+                                } actions: {
                                     Button("Test ping") { pingClient(client) }
                                         .buttonStyle(RoomControlStyle())
                                         .disabled(busy)
@@ -367,11 +377,11 @@ struct DevicesSettingsView: View {
 
                     // Paired remote machines
                     VStack(alignment: .leading, spacing: 0) {
-                        HStack {
+                        ActionRow {
                             Text("# Paired remote machines (\(d.remoteDevices.count))")
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(.secondary)
-                            Spacer()
+                        } actions: {
                             Button(showPairForm ? "Close" : "+ Pair machine") {
                                 showPairForm.toggle()
                             }.buttonStyle(RoomControlStyle(primary: !showPairForm && d.remoteDevices.isEmpty))
@@ -381,34 +391,33 @@ struct DevicesSettingsView: View {
                         if showPairForm {
                             Divider()
                             VStack(alignment: .leading, spacing: 10) {
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    SquareSegments(label: "Kind", selection: $devKind, options: [
-                                        ("mac", "Mac"), ("linux", "Linux"), ("windows", "Windows"), ("server", "Server"), ("vps", "VPS"), ("other", "Other")
-                                    ])
-                                }
-                                HStack(spacing: 8) {
+                                SquareChoices(label: "Kind", selection: $devKind, options: [
+                                    ("mac", "Mac"), ("linux", "Linux"), ("windows", "Windows"), ("server", "Server"), ("vps", "VPS"), ("other", "Other")
+                                ])
+                                FieldColumns(minimum: 250) {
                                     TextField("Name (e.g. MacBook Pro)", text: $devName)
-                                    TextField("Host or Tailscale DNS", text: $devHost)
+                                    TextField("Host or Tailscale DNS", text: $devHost).verbatimInput()
                                 }
-                                HStack(spacing: 8) {
-                                    TextField("SSH username", text: $devUser)
+                                ActionRow(minimum: 170) {
+                                    TextField("SSH username", text: $devUser).verbatimInput()
+                                } actions: {
                                     Button(showAdvancedPair ? "Hide SSH options" : "+ SSH options") {
                                         showAdvancedPair.toggle()
                                     }.buttonStyle(RoomControlStyle())
                                 }
                                 if showAdvancedPair {
-                                    HStack(spacing: 8) {
-                                        TextField("Port (22)", text: $devPort).frame(width: 90)
-                                        TextField("SSH key path (optional)", text: $devKeyPath)
-                                        TextField("Workspace path (optional)", text: $devWorkspace)
-                                    }
+                                    FieldColumns(minimum: 250) {
+                                        LabelledField(label: "Port", text: $devPort, prompt: "22")
+                                        LabelledField(label: "SSH key path", text: $devKeyPath, prompt: "Optional")
+                                        LabelledField(label: "Workspace path", text: $devWorkspace, prompt: "Optional")
+                                    }.verbatimInput()
                                     TextField("Notes (optional)", text: $devNotes)
-                                    HStack(spacing: 16) {
+                                    FlowLayout(spacing: 16, lineSpacing: 4) {
                                         Toggle("Allow shell commands", isOn: $devAllowShell)
                                         Toggle("Allow file operations", isOn: $devAllowFiles)
                                     }.font(.caption)
                                 }
-                                HStack(spacing: 8) {
+                                FlowLayout(spacing: 8) {
                                     Button("Pair remote machine") { addDevice() }
                                         .buttonStyle(RoomControlStyle(primary: true))
                                         .disabled(busy || devName.trimmingCharacters(in: .whitespaces).isEmpty || devHost.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -442,7 +451,7 @@ struct DevicesSettingsView: View {
                                         if let res = pingResults[dev.id] {
                                             Text(res).font(.caption).foregroundStyle(.secondary)
                                         }
-                                        HStack(spacing: 16) {
+                                        FlowLayout(spacing: 16) {
                                             Toggle("Allow shell", isOn: Binding(
                                                 get: { dev.allowShell },
                                                 set: { val in
@@ -469,16 +478,14 @@ struct DevicesSettingsView: View {
                                                     }
                                                 }
                                             )).disabled(busy)
-                                            Spacer()
                                             Button("Remove", role: .destructive) {
                                                 removingDevice = dev
                                             }.buttonStyle(RoomControlStyle()).disabled(busy)
                                         }.font(.caption)
                                     }.padding(.top, 6)
                                 } label: {
-                                    HStack(spacing: 8) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            HStack(spacing: 6) {
+                                    ActionRow {
+                                            FlowLayout(spacing: 6) {
                                                 Text(dev.name).font(.system(size: 13, weight: .semibold, design: .monospaced))
                                                 Text(statusLabel(dev.lastStatus))
                                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -489,9 +496,8 @@ struct DevicesSettingsView: View {
                                                     .foregroundStyle(.secondary)
                                             }
                                             Text(pingResults[dev.id] ?? addr)
-                                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                        }
-                                        Spacer()
+                                                .font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                                    } actions: {
                                         Button("Test SSH") { testSsh(dev.id) }
                                             .buttonStyle(RoomControlStyle())
                                             .disabled(busy)
@@ -528,14 +534,12 @@ struct DevicesSettingsView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(d.tailscale.peers.enumerated()), id: \.element.id) { index, peer in
                                     if index > 0 { Divider() }
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
+                                    ActionRow {
                                             Text("\(peer.hostname) · \(peer.online ? "Online" : "Offline")\(peer.alreadyPaired ? " · Paired" : "")")
                                                 .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                                             Text((peer.dnsName.isEmpty ? (peer.ips.first ?? "") : peer.dnsName) + (peer.os.isEmpty ? "" : " · \(peer.os)"))
                                                 .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
+                                    } actions: {
                                         if !peer.alreadyPaired {
                                             Button("Pre-fill") {
                                                 devName = peer.hostname
@@ -562,14 +566,12 @@ struct DevicesSettingsView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(d.sessions.enumerated()), id: \.element.id) { index, s in
                                 if index > 0 { Divider() }
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
+                                ActionRow {
                                         Text((s.label.isEmpty ? "Browser / App session" : s.label) + (s.current ? " (This session)" : ""))
                                             .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                                         Text(Date(timeIntervalSince1970: s.createdAt / 1000).formatted(date: .abbreviated, time: .shortened))
                                             .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
+                                } actions: {
                                     if !s.current {
                                         Button("Sign out") {
                                             busy = true

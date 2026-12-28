@@ -40,11 +40,11 @@ export const integrationConfigured = async (id: IntegrationId) => !!(await integ
 export async function setIntegrationKey(id: IntegrationId, value: string | null) {
   const d = DEFS[id];
   if (id === 'composio' && value) validateComposioKey(value);
-  if (id === 'openai') {
-    // One OpenAI key for voice and for agents' OpenAI models: store it as the shared provider key so
-    // Hermes sees it too, exactly as if it had been added under Settings → Models.
+  if (id === 'openai' || id === 'agentmail') {
+    // One OpenAI key for voice and for agents' OpenAI models, and an AgentMail key only Hermes uses: stored as a
+    // shared provider key so Hermes sees it, exactly as if it had been added under Settings → Models.
     const vault = await import('./vault.js');
-    if (value) await vault.setEnvKey('OPENAI_API_KEY', 'shared', value); else await vault.deleteEnvKey('OPENAI_API_KEY', 'shared');
+    if (value) await vault.setEnvKey(d.env, 'shared', value); else await vault.deleteEnvKey(d.env, 'shared');
   } else if (value) await keychain.set(d.account, value.trim()); else await keychain.delete(d.account);
   cache.delete(id);
   setSetting(`integration.health:${id}`, null);

@@ -22,8 +22,9 @@ function optionsOf(children: ReactNode): Option[] {
 /** More options than this, or more text than a few rows hold, becomes a list that scrolls in place. */
 const MOST = 12, MOST_TEXT = 240;
 
-export function Choices({ value, onChange, children, disabled, required, small, searchable = true, 'aria-label': ariaLabel }: {
+export function Choices({ value, onChange, children, icon, disabled, required, small, searchable = true, 'aria-label': ariaLabel }: {
   value: string | number; onChange: (e: { target: { value: string } }) => void; children: ReactNode;
+  icon?: (value: string) => ReactNode;
   disabled?: boolean; required?: boolean; small?: boolean; searchable?: boolean; 'aria-label'?: string;
 }) {
   const field = useContext(FieldLabel);
@@ -70,7 +71,7 @@ export function Choices({ value, onChange, children, disabled, required, small, 
           <div
             key={o.index} role="radio" data-index={o.index} data-value={o.value} className="optionset__option" aria-checked={o.index === chosen} aria-disabled={o.disabled || disabled || undefined}
             tabIndex={!disabled && o.index === stop ? 0 : -1} onKeyDown={(e) => key(e, o)} onClick={(e) => { e.preventDefault(); choose(o); }}
-          >{o.label}</div>
+          >{icon?.(o.value)}{o.label}</div>
         ))}
         {shown.length === 0 && <div className="optionset__none">{all.length ? 'Nothing matches' : 'Nothing to choose from yet'}</div>}
       </div>

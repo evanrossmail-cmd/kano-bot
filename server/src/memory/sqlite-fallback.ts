@@ -8,6 +8,7 @@ import type {
   MemoryProviderRetainResult,
   ProviderGraphData,
 } from './types.js';
+import { plural } from '../activity.js';
 
 /**
  * Unicode-safe FTS5 query builder. Preserves non-ASCII letters/numbers via \p{L}\p{N}
@@ -150,7 +151,7 @@ export class SqliteFallbackProvider implements MemoryProvider {
     }
     const bullets = items.slice(0, 10).map((h) => `- ${h.text}`);
     return {
-      text: `Synthesized from ${items.length} local memory record(s) (Hindsight offline fallback):\n${bullets.join('\n')}`,
+      text: `Synthesized from ${plural(items.length, 'local memory record')} (Hindsight offline fallback):\n${bullets.join('\n')}`,
       basedOn: items.map((h) => ({ id: h.id, text: h.text, type: h.type })),
       provider: this.name,
     };

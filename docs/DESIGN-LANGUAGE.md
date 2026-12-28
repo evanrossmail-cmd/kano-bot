@@ -13,6 +13,12 @@ The foundation is a calm working tool, with characters doing useful jobs. Inspir
 - **Small screens:** editorial column stacks, path becomes vertical, schedule keeps time before its routine, alternative tabs show one comparison at a time. Secondary controls open progressively.
 - **Language:** one useful result, one next action. Name the source of a claim and the limits of a measurement. Never turn a suggestion or a presentation state into execution authority.
 
+## Service logos and navigation
+
+Keep a familiar symbol beside each Settings section and use the same symbol in search results. Short labels fit under the symbols on a phone. Preserve the full section names for accessibility.
+
+Use `ServiceMark` beside the service name in provider choices, connected accounts and sign-in controls. The [shared catalogue](../assets/Brands/marks.json) supplies local artwork for all three clients. A connector may also supply an HTTPS image. Unknown services keep a category icon. Match saved sites locally by exact hostname. [Artwork sources and instructions](../licenses/brands/README.md) cover new marks.
+
 ## Avatars
 
 Each agent is one plain geometric shape with two large eyes: circle, dome, teardrop, four-petal flower, shield, five-pointed star, cloud, diamond, leaf, square, crescent moon or triangle. The regular ones are drawn geometrically (`OUTLINES` in `web/src/avatar/solid.ts`): a regular five-pointed star, a teardrop whose straight sides run up into its point, a crystal with flat facets, a heater shield, a crescent cut from a disc, a cloud and a flower made of circles, and a leaf of two arcs. `web/src/avatar/pixels.ts` holds every outline on a 24 x 24 grid (those ones sampled from the geometry). `#` is the shape and `o` a darker detail, used only for the leaf's vein. Do not add limbs, ears, mouths or props, and do not let an outline soften into a blob: it must be nameable at 18px.

@@ -1,4 +1,5 @@
 import { Choices } from '../components/Choices';
+import { ServiceMark, webhookIcon } from '../components/ServiceMark';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CalendarClock, Play, Plus, ArrowRight, Zap, Copy, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { EventRoutine, EventRoutineRun, EventRoutineTrigger, Routine, RoutineRun, WebhookProvider, WebhookProviderInfo } from '@shared/types';
@@ -437,7 +438,7 @@ function EventRoutineForm({ routine: r, providers, onDone, onCancel }: { routine
         </Field>
         {triggerType === 'webhook' && (
           <Field label="Webhook provider">
-            <Choices value={webhookProvider} onChange={(e) => setWebhookProvider(e.target.value as WebhookProvider)}>
+            <Choices icon={webhookIcon} value={webhookProvider} onChange={(e) => setWebhookProvider(e.target.value as WebhookProvider)}>
               {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </Choices>
           </Field>
@@ -555,7 +556,7 @@ function ConvertRoutineForm({
         </Field>
         {triggerType === 'webhook' && (
           <Field label="Webhook provider">
-            <Choices value={webhookProvider} onChange={(e) => setWebhookProvider(e.target.value as WebhookProvider)}>
+            <Choices icon={webhookIcon} value={webhookProvider} onChange={(e) => setWebhookProvider(e.target.value as WebhookProvider)}>
               {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </Choices>
           </Field>
@@ -641,7 +642,11 @@ function EventRoutineEntry({
         <div className="compact-row__main">
           <div className="compact-row__title">
             <span>{r.name}</span>
-            <Badge>{sourceBadge}</Badge>
+            <Badge>
+              {pInfo && <ServiceMark id={pInfo.id} kind="webhook" size={14} />}
+              {r.triggerType === 'composio_event' && <ServiceMark id="composio" size={14} />}
+              {sourceBadge}
+            </Badge>
             {r.triggerType === 'webhook' && r.hasWebhookSecret && <Badge tone="ok"><ShieldCheck size={11} /> Signed</Badge>}
             {!r.enabled && <Badge>Paused</Badge>}
           </div>

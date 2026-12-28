@@ -11,6 +11,7 @@ const contents = join(directory,'Kano Native Test.app','Contents');
 mkdirSync(join(contents,'MacOS'),{recursive:true});
 mkdirSync(join(contents,'Resources'),{recursive:true});
 cpSync('desktop/macos/Info.plist',join(contents,'Info.plist'));
+cpSync('assets/Brands',join(contents,'Resources','Brands'),{recursive:true});
 execFileSync('/usr/libexec/PlistBuddy',['-c','Set :CFBundleIdentifier com.kanobot.native-tests',join(contents,'Info.plist')]);
 const binary = join(contents,'MacOS','KanoBot');
 const k = new Kano({port:18864,hermesPort:18664,modelPort:18865});

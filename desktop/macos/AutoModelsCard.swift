@@ -112,10 +112,15 @@ struct AutoModelsCard: View {
                s.onlyPaid ? "No subscription is signed in, so your API keys are used either way." : "Off: when every allowance is used up, Kano waits for it to reset instead of spending on API keys.",
                s.config.allowPaid, "allowPaid")
         if s.config.allowPaid {
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Most to spend in a day, in US dollars").font(.caption)
-                TextField("Daily limit", text: $limit).frame(width: 80).onSubmit(saveLimit)
-                Button("Save", action: saveLimit)
+                HStack(spacing: 8) {
+                    TextField("Daily limit", text: $limit).frame(width: 90).onSubmit(saveLimit)
+                        #if os(iOS)
+                        .keyboardType(.decimalPad)
+                        #endif
+                    Button("Save", action: saveLimit)
+                }
                 Text(String(format: "About $%.2f so far today", s.paidTodayUsd)).font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -124,7 +129,16 @@ struct AutoModelsCard: View {
         Divider()
         Text("# Would choose now").font(.systemLabel).foregroundStyle(.secondary)
         ForEach([("quick", "Quick questions"), ("normal", "Everyday tasks"), ("hard", "Hard tasks")], id: \.0) { level, title in
-            LabeledContent(title, value: (s.examples[level] ?? nil)?.model ?? "Nothing available right now").font(.system(size: 13))
+            HStack(alignment: .top, spacing: 12) {
+                Text(title)
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    if let pick = s.examples[level] ?? nil {
+                        ServiceMark(id: pick.provider, kind: .provider, size: 16)
+                        Text(pick.model)
+                    } else { Text("Nothing available right now") }
+                }.foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            }.font(.system(size: 13))
         }
 
         if !s.providers.isEmpty {
@@ -132,12 +146,13 @@ struct AutoModelsCard: View {
             Text("# Chooses from").font(.systemLabel).foregroundStyle(.secondary)
             ForEach(s.providers) { p in
                 HStack(alignment: .top) {
+                    ServiceMark(id: p.slug, kind: .provider, size: 18)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.name + " · " + (["subscription": "subscription", "paid": "billed per use", "free": "free"][p.billing] ?? p.billing)).font(.system(size: 13))
                         Text(detail(p)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    Text(p.usable ? "In use" : "Not used now").font(.caption).foregroundStyle(p.usable ? Color.primary : Color.secondary)
+                    Text(p.usable ? "In use" : "Not used now").font(.caption).foregroundStyle(p.usable ? Color.primary : Color.secondary).lineLimit(1).fixedSize()
                 }
             }
         }
@@ -149,7 +164,7 @@ struct AutoModelsCard: View {
                 let mine = s.agents[agent.id]
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(agent.name).font(.system(size: 13, weight: .medium))
+                        Text(agent.name).font(.system(size: 13, weight: .medium)).layoutPriority(1)
                         Spacer(minLength: 8)
                         Text(mine?.active == true ? "Kano chooses" : agent.model.isEmpty ? "No model yet" : agent.model).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }

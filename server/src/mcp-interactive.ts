@@ -129,11 +129,6 @@ export function validateElicitContent(fields: ElicitField[], raw: unknown): { ok
 // ---------- elicitation cards ----------
 const waiting = new Map<string, { resolve: (r: ElicitResult) => void; fields: ElicitField[]; mode: 'form' | 'url'; timer: NodeJS.Timeout }>();
 
-function findElicitation(chatId: string, elicitationId: string): number | null {
-  const r = db.prepare("SELECT seq FROM rows WHERE chat_id=? AND kind='card' AND json_extract(body,'$.card')='elicitation' AND json_extract(body,'$.elicitationId')=? ORDER BY seq DESC LIMIT 1").get(chatId, elicitationId) as { seq: number } | undefined;
-  return r?.seq ?? null;
-}
-
 /** A server asked the owner for input in the middle of a tool call: show it in the chat and wait. */
 export async function requestElicitation(server: McpServerRecord, params: any, ctx: McpCallContext | null): Promise<ElicitResult> {
   if (!ctx?.chatId) return { action: 'cancel' };

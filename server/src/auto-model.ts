@@ -318,6 +318,13 @@ export function paidToday(options: ProviderOption[]): number {
   }, 0);
 }
 
+/** Whether something other than a chat message may be billed to an API key now. The owner's choice for models holds for this too. */
+export async function paidUseAllowed(agent: Agent): Promise<boolean> {
+  const options = knownOptions(agent.profile)?.options ?? await providerOptions(agent).catch(() => [] as ProviderOption[]);
+  const cfg = getAutoConfig();
+  return !hasSubscription(options) || (cfg.allowPaid && paidToday(options) < cfg.paidDailyUsd);
+}
+
 /** What stops a provider or one of its models from being used now. */
 function blocked(p: ProviderOption, model: string | null, rests: Record<string, Rest>): { kind: FailureKind; until: number | null } | null {
   const r = rests[p.slug] ?? (model ? rests[`${p.slug}/${model}`] : undefined);
@@ -377,7 +384,7 @@ export function pick(input: PickInput): AutoModelPick | null {
   if (!ranked.length) return null;
   let chosen = ranked[0];
   const why = [LEVEL_TEXT[input.level]];
-  const need = Math.max(NEED[cfg.goal][input.level] + (input.extra ?? 0), input.atLeast ?? 1);
+  const need = Math.min(4, Math.max(NEED[cfg.goal][input.level] + (input.extra ?? 0), input.atLeast ?? 1));
   const last = input.last && ranked.find((c) => c.provider === input.last!.provider && (c.model === input.last!.model || Object.values(c.efforts ?? {}).includes(input.last!.model)));
   if (last && last.tier >= Math.min(need, chosen.tier) && (!last.low || input.level === 'hard') && last.billing === chosen.billing) {
     if (last !== chosen) why.push('kept the model this chat was using');
@@ -385,7 +392,7 @@ export function pick(input: PickInput): AutoModelPick | null {
   } else if (chosen.low && input.level === 'normal' && cfg.goal !== 'best' && need > 1 && !input.atLeast) {
     // Everything suitable is running low: a lighter model for this one, so there is something left for hard work.
     const lighter = rank({ ...input, level: 'quick' })[0];
-    if (lighter && lighter.tier < chosen.tier) { chosen = lighter; why.push(`saving what is left of ${chosen.providerName}`); }
+    if (lighter && lighter.tier < chosen.tier) { why.push(`saving what is left of ${chosen.providerName}`); chosen = lighter; }
   }
   why.push(BILLING_TEXT[chosen.billing]);
   if (chosen.tier < need && need > 1 && !why.some((w) => w.startsWith('saving'))) why.push('the strongest available now');

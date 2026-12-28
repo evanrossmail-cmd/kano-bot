@@ -51,6 +51,17 @@ export function detectPlatform(userAgent: string, explicit?: string): string {
   return 'Browser';
 }
 
+/** What a signed-in session is called in Settings: "Safari on iPhone", not the browser's full identification string. */
+export function sessionLabel(userAgent: string): string {
+  const ua = userAgent.trim();
+  if (!ua) return 'Unknown device';
+  if (/CFNetwork|KanoBot/i.test(ua)) return 'Kano app';
+  if (!/^Mozilla\//.test(ua)) return ua.slice(0, 60);
+  const on = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
+  const browser = /\bEdg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Version\/|Safari/.test(ua) ? 'Safari' : 'Browser';
+  return on ? `${browser} on ${on}` : browser;
+}
+
 export function registerConnectedClient(info: {
   id: string;
   name?: string;
@@ -255,13 +266,10 @@ export function deleteRemoteDevice(id: string): boolean {
 
 function recordDeviceProbe(id: string, status: RemoteDeviceStatus, error: string | null = null, detectedOs?: string) {
   const ts = now();
-  if (detectedOs) {
-    db.prepare('UPDATE remote_devices SET last_seen_at=?, last_status=?, last_error=?, os=CASE WHEN os=\'\' THEN ? ELSE os END, updated_at=? WHERE id=?')
-      .run(ts, status, error, detectedOs.slice(0, 60), ts, id);
-  } else {
-    db.prepare('UPDATE remote_devices SET last_seen_at=?, last_status=?, last_error=?, updated_at=? WHERE id=?')
-      .run(ts, status, error, ts, id);
-  }
+  // A device that did not answer was not seen: its last time stays as it was.
+  db.prepare(`UPDATE remote_devices SET last_seen_at=CASE WHEN ?='offline' THEN last_seen_at ELSE ? END, last_status=?, last_error=?,
+    os=CASE WHEN os='' THEN ? ELSE os END, updated_at=? WHERE id=?`)
+    .run(status, ts, status, error, (detectedOs ?? '').slice(0, 60), ts, id);
   hub.emit({ type: 'changed', what: 'devices' });
 }
 
@@ -717,7 +725,7 @@ export function sendDeviceHandoff(opts: {
   const single = matched.length === 1 ? matched[0] : null;
   const event: DeviceActionEvent = {
     id: newId('act'),
-    targetDeviceId: single ? single.id : (low === 'all' || low === '*' ? null : (matched[0]?.id ?? null)),
+    targetDeviceId: single?.id ?? null,
     targetName: single ? single.name : (targetQuery && low !== 'active' && low !== 'all' ? targetQuery : null),
     action: opts.action,
     url: opts.url?.trim(),
@@ -729,7 +737,8 @@ export function sendDeviceHandoff(opts: {
     createdAt: now(),
   };
 
-  hub.emit({ type: 'device_action', action: event });
+  // Without a device to go to, an event with no target would act on every screen that is open. The notification below waits instead.
+  if (matched.length) hub.emit({ type: 'device_action', action: event });
 
   if (opts.action === 'notify' || matched.length === 0) {
     const summary = opts.action === 'open_url'
@@ -748,7 +757,7 @@ export async function getDevicesOverview(currentSessionId?: string | null): Prom
   const tailscale = await getTailscaleStatus();
   const sessions = (db.prepare('SELECT token_hash, label, created_at, expires_at FROM auth_sessions WHERE expires_at > ? ORDER BY created_at DESC LIMIT 30').all(now()) as any[]).map((r) => ({
     id: r.token_hash,
-    label: r.label || 'Unknown device',
+    label: sessionLabel(r.label ?? ''),
     createdAt: r.created_at,
     expiresAt: r.expires_at,
     current: Boolean(currentSessionId && r.token_hash === currentSessionId),

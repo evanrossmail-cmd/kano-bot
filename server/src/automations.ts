@@ -108,12 +108,12 @@ export async function listAutomations(agentId?: string): Promise<AutomationsOver
       id: p.id,
       kind: 'playbook',
       name: p.name,
-      summary: p.description ? p.description.slice(0, 220) : `${p.steps.length} steps`,
+      summary: p.description ? p.description.slice(0, 220) : `${p.steps.length} step${p.steps.length === 1 ? '' : 's'}`,
       agentId: p.agentId ?? null,
-      enabled: true,
+      enabled: p.enabled,
       triggerLabel: `Playbook · ${p.steps.length} step${p.steps.length === 1 ? '' : 's'}`,
-      status: 'ready',
-      lastRunAt: p.updatedAt ?? null,
+      status: p.enabled ? p.lastStatus ?? 'ready' : 'paused',
+      lastRunAt: p.lastRunAt ?? null,
       nextRunAt: null,
     });
   }

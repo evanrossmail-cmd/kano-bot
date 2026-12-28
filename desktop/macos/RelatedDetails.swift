@@ -34,9 +34,9 @@ struct RelatedDetails: View {
     private var links: some View {
         let rows = data["links"].elements.filter { focus.isEmpty || key($0["from"]) == focus || key($0["to"]) == focus }
         return VStack(alignment:.leading,spacing:10) {
-            HStack {
+            ActionRow {
                 Text("# Links (\(rows.count))").font(.systemLabel).foregroundStyle(.secondary)
-                Spacer()
+            } actions: {
                 if !focus.isEmpty {
                     Button("Clear filter") { focus = "" }
                 }
@@ -68,20 +68,16 @@ struct RelatedDetails: View {
                 ForEach(Array(rows.enumerated()),id:\.element.identifier) { idx, row in
                     if idx > 0 { Divider() }
                     VStack(alignment:.leading,spacing:4) {
-                        HStack(alignment:.top,spacing:8) {
-                            VStack(alignment:.leading,spacing:2) {
+                        ActionRow(centered:false) {
                                 Text(row["from"].string("label") + " " + row.string("relation") + " " + row["to"].string("label")).font(.system(size:13.5,weight:.semibold))
                                 if !row.string("reason").isEmpty { Text(row.string("reason")).font(.caption).foregroundStyle(.secondary) }
                                 let source = row["source"]
                                 Text(source.string("kind") == "owner" ? "Added by you" : source.string("kind") == "agent" ? "Suggested by " + (model.workspace?.agents.first(where:{$0.id == source.string("agentId")})?.name ?? "an agent") : "Added by Kano Bot")
                                     .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            HStack(spacing:6) {
+                        } actions: {
                                 if row.string("status") == "suggested" { Button("Confirm") { save("links/" + row.identifier,["status":"confirmed"],"PATCH") } }
                                 if !row["source"].string("chatId").isEmpty { Button("Source") { model.openConversation(row["source"].string("chatId")) } }
                                 Button("Remove") { removing = "links/" + row.identifier }
-                            }
                         }
                     }
                 }
@@ -91,9 +87,9 @@ struct RelatedDetails: View {
     private var projects: some View {
         let items = data["projects"].elements
         return VStack(alignment:.leading,spacing:10) {
-            HStack {
+            ActionRow {
                 Text("# Projects (\(items.count))").font(.systemLabel).foregroundStyle(.secondary)
-                Spacer()
+            } actions: {
                 Button(addProjectOpen ? "Close" : "+ New project") { addProjectOpen.toggle() }
                     .buttonStyle(RoomControlStyle(primary:!addProjectOpen))
             }
@@ -101,7 +97,7 @@ struct RelatedDetails: View {
                 VStack(alignment:.leading,spacing:8) {
                     TextField("Project name",text:$project)
                     TextField("Description (optional)",text:$about)
-                    TextField("Local git repository (optional)",text:$repo)
+                    TextField("Local git repository (optional)",text:$repo).verbatimInput()
                     Button("Create project") { save("projects",["name":project,"description":about,"repoPath":repo]) { project = ""; about = ""; repo = ""; addProjectOpen = false } }
                         .buttonStyle(RoomControlStyle(primary:true))
                         .disabled(project.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
@@ -112,13 +108,11 @@ struct RelatedDetails: View {
             } else {
                 ForEach(Array(items.enumerated()),id:\.element.identifier) { idx, p in
                     if idx > 0 { Divider() }
-                    HStack(alignment:.top,spacing:8) {
-                        VStack(alignment:.leading,spacing:2) {
+                    ActionRow(minimum:150,centered:false) {
                             Text(p.string("name")).font(.system(size:13.5,weight:.semibold))
                             let meta = [p.string("description"),p.string("repoPath")].filter{!$0.isEmpty}.joined(separator:" · ")
                             if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-                        }
-                        Spacer()
+                    } actions: {
                         Button("Links") { focus = "project:" + p.identifier }
                         Button("Delete") { removing = "projects/" + p.identifier }
                     }
@@ -129,9 +123,9 @@ struct RelatedDetails: View {
     private var decisions: some View {
         let items = data["decisions"].elements
         return VStack(alignment:.leading,spacing:10) {
-            HStack {
+            ActionRow {
                 Text("# Decisions (\(items.count))").font(.systemLabel).foregroundStyle(.secondary)
-                Spacer()
+            } actions: {
                 Button(addDecisionOpen ? "Close" : "+ Record decision") { addDecisionOpen.toggle() }
                     .buttonStyle(RoomControlStyle(primary:!addDecisionOpen))
             }
@@ -150,15 +144,13 @@ struct RelatedDetails: View {
             } else {
                 ForEach(Array(items.enumerated()),id:\.element.identifier) { idx, row in
                     if idx > 0 { Divider() }
-                    HStack(alignment:.top,spacing:8) {
-                        VStack(alignment:.leading,spacing:2) {
+                    ActionRow(minimum:150,centered:false) {
                             Text(row.string("title")).font(.system(size:13.5,weight:.semibold))
                             if !row.string("detail").isEmpty { Text(row.string("detail")).font(.caption).foregroundStyle(.secondary) }
                             if let project = data["projects"].elements.first(where:{$0.identifier == row.string("projectId")}) {
                                 Text(project.string("name")).font(.caption2.monospaced()).foregroundStyle(.secondary)
                             }
-                        }
-                        Spacer()
+                    } actions: {
                         Button("Links") { focus = "decision:" + row.identifier }
                         Button("Delete") { removing = "decisions/" + row.identifier }
                     }

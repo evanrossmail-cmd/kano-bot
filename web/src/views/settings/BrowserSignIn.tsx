@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type WheelEvent } from 'react';
-import { ArrowLeft, Globe, KeyRound, RefreshCw, Send, Trash2, X } from 'lucide-react';
+import { ServiceMark } from '../../components/ServiceMark';
+import { ArrowLeft, Globe, RefreshCw, Send, Trash2, X } from 'lucide-react';
 import { api, errorText } from '../../lib/api';
 import { Badge, Button, Notice, Section } from '../../components/ui';
 
@@ -161,10 +162,11 @@ export function BrowserSignInSettings() {
         >
           <input
             type="text"
-            className="input"
+            className="text-input"
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
             placeholder="https://example.com/login"
+            aria-label="Web address"
             style={{ flex: '1 1 260px' }}
           />
           <Button type="submit" variant="primary" disabled={busy}>
@@ -179,7 +181,7 @@ export function BrowserSignInSettings() {
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
           {QUICK_SITES.map((s) => (
-            <Button key={s.label} size="sm" onClick={() => { setUrlInput(s.url); void openUrl(s.url); }} disabled={busy}>
+            <Button key={s.label} size="sm" icon={<ServiceMark id={s.label} size={16} />} onClick={() => { setUrlInput(s.url); void openUrl(s.url); }} disabled={busy}>
               {s.label}
             </Button>
           ))}
@@ -213,11 +215,12 @@ export function BrowserSignInSettings() {
             <form onSubmit={(e) => void submitText(e)} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input
                 type="text"
-                className="input"
+                className="text-input"
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
-                placeholder="Click a field above, then type email, password, or 2FA code here and press Send…"
-                style={{ flex: 1 }}
+                placeholder="Text for the selected field"
+                aria-label="Text for the selected field"
+                style={{ flex: 1, minWidth: 0 }}
               />
               <Button type="submit" variant="primary" size="sm"><Send size={13} /> Type</Button>
             </form>
@@ -237,11 +240,11 @@ export function BrowserSignInSettings() {
             {sites.map((s) => (
               <div
                 key={s.domain}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', border: '1px solid var(--border)' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '8px 10px', border: '1px solid var(--border)' }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <KeyRound size={14} />
-                  <strong>{s.domain}</strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
+                  <ServiceMark id={s.domain} kind="site" size={16} />
+                  <strong style={{ overflowWrap: 'anywhere' }}>{s.domain}</strong>
                   <Badge>{s.cookies} cookies</Badge>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>

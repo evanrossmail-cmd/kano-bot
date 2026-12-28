@@ -44,12 +44,12 @@ struct WorkEditor: View {
     }
     var body: some View {
         Form {
-            TextField(section == "Experiments" ? "Question" : "Name",text:$title)
-            TextField(section == "Routines" ? "What should run?" : "Outcome",text:$detail,axis:.vertical)
+            LabelledField(label:section == "Experiments" ? "Question" : "Name",text:$title)
+            LabelledField(label:section == "Routines" ? "What should run?" : "Outcome",text:$detail,axis:.vertical)
             SquareChoices(label:"Responsible agent",selection:$agent,options:model.agentChoices()).disabled(existing != nil && section == "Routines")
             if section == "Goals" { SquareChoices(label:"Kind",selection:$kind,options:[("personal","Personal"),("work","Work")]) }
             if section == "Routines" {
-                TextField("Schedule (" + model.timezoneIdentifier + ")",text:$schedule)
+                LabelledField(label:"Schedule (" + model.timezoneIdentifier + ")",text:$schedule,prompt:"0 8 * * 1-5 or every 2h").verbatimInput()
                 Toggle("Continuity", isOn: $continuity)
                 Text("Each run sees this schedule's previous output so the agent avoids repeating what it already covered.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -59,7 +59,7 @@ struct WorkEditor: View {
                 if projects.isEmpty { Text("Add a project with a git repository under Settings → Related.").foregroundStyle(.secondary) }
                 ForEach(approaches.indices,id:\.self) { i in TextField("Approach " + ["A","B","C","D"][i],text:$approaches[i]) }
                 if approaches.count < 4 { Button("Add another approach") { approaches.append("") } }
-                TextField("Check command",text:$check)
+                LabelledField(label:"Check command",text:$check,prompt:"npm test").verbatimInput(code:true)
             }
             HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Save") { Task { await save() } }.buttonStyle(RoomControlStyle(primary:true)).keyboardShortcut(.defaultAction)
                 .disabled(busy || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (section == "Experiments" && (project.isEmpty || approaches[0].isEmpty || approaches[1].isEmpty)) || (section == "Routines" && (schedule.isEmpty || detail.isEmpty))) }
@@ -141,6 +141,9 @@ struct ExperimentComparison:View {
     @State private var minutes = 15
     @State private var tokens = 50000
     @State private var busy = false
+    private func number(_ value:Binding<Int>) -> Binding<String> {
+        Binding(get:{ value.wrappedValue == 0 ? "" : String(value.wrappedValue) },set:{ value.wrappedValue = Int($0.filter { $0.isASCII && $0.isNumber }) ?? 0 })
+    }
     @ViewBuilder func alternative(_ v:Item.Variant) -> some View {
         VStack(alignment:.leading,spacing:10) {
             HStack { Text("Alternative " + v.label).font(.headline); Spacer(); Text(v.status.capitalized).font(.caption) }
@@ -166,9 +169,9 @@ struct ExperimentComparison:View {
             DisclosureGroup("Criteria, configuration & resource limits") {
                 Text("Starting branch · " + (item.baseBranch ?? "Recorded when started"))
                 if item.status == "draft" {
-                    TextField("Check command",text:$check)
-                    TextField("Minutes per alternative",value:$minutes,format:.number)
-                    TextField("Tokens per alternative",value:$tokens,format:.number)
+                    LabelledField(label:"Check command",text:$check).verbatimInput(code:true)
+                    LabelledField(label:"Minutes per alternative",text:number($minutes),prompt:"1 to 120")
+                    LabelledField(label:"Tokens per alternative",text:number($tokens),prompt:"1000 to 5000000")
                     Button("Save criteria & limits") { busy = true; Task { defer { busy = false }; do {
                         let _:Receipt = try await model.request("experiments/" + item.id,["checkCommand":check,"limits":["maxMinutes":minutes,"maxTokens":tokens]],method:"PATCH"); await reload()
                     } catch { model.report(error) } } }.disabled(busy || !(1...120).contains(minutes) || !(1000...5000000).contains(tokens))
@@ -180,7 +183,7 @@ struct ExperimentComparison:View {
             let variants = item.variants ?? []
             ViewThatFits(in:.horizontal) {
                 HStack(alignment:.top) { ForEach(variants) { v in alternative(v).frame(minWidth:205) } }
-                VStack { ScrollView(.horizontal,showsIndicators:false) { SquareSegments(label:"Alternative",selection:$selected,options:variants.map { ($0.id,$0.label) }) }
+                VStack { SquareSegments(label:"Alternative",selection:$selected,options:variants.map { ($0.id,$0.label) })
                     if let v = variants.first(where:{$0.id == selected}) ?? variants.first { alternative(v) }
                 }
             }

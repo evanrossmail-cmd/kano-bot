@@ -18,9 +18,9 @@ struct AgentLimits:View {
                         Text("Nothing has needed approval yet.").font(.caption).foregroundStyle(.secondary)
                     } else {
                         ForEach(approvals.prefix(20),id:\.identifier) { row in
-                            HStack {
+                            HStack(alignment:.top) {
                                 Text(row.string("title")).font(.system(size:13))
-                                Spacer()
+                                Spacer(minLength:8)
                                 Text(row.string("status").capitalized).font(.caption.monospaced()).foregroundStyle(.secondary)
                             }
                             Divider()
@@ -33,7 +33,7 @@ struct AgentLimits:View {
                     Text("# Execution limits").font(.systemLabel).foregroundStyle(.secondary)
                     ForEach(fields,id:\.0) { key,label,range in
                         let n = changes[key] ?? Int(model.workspace?.limits[key].display ?? "") ?? range.lowerBound
-                        Stepper(label + " · " + String(n),value:Binding(get:{n},set:{changes[key] = $0}),in:range)
+                        Stepper(label + " ·\u{a0}" + String(n),value:Binding(get:{n},set:{changes[key] = $0}),in:range)
                     }
                     HStack {
                         Button("Save limits") { saving = true; Task {
@@ -71,40 +71,36 @@ struct VaultSecretComposer:View {
 
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            HStack {
-                Text("# New Keychain secret").font(.systemLabel).foregroundStyle(.secondary)
-                Spacer()
-                Button("Close",action:onClose)
-            }
-            HStack(spacing:10) {
+            Text("# New Keychain secret").font(.systemLabel).foregroundStyle(.secondary)
+            FieldColumns {
                 TextField("Name",text:$name)
                 TextField("Site or service",text:$service)
             }
             SquareChoices(label:"Kind",selection:$kind,options:[("password","Password"),("api_key","API key"),("token","Token"),("note","Note")])
-            HStack(spacing:10) {
-                TextField("Username or email (optional)",text:$username)
+            FieldColumns(minimum:260) {
+                TextField("Username or email (optional)",text:$username).verbatimInput()
                 SecureField("Secret value",text:$secret)
             }
             Button(showHosts ? "Hide site & API host rules" : "+ Login sites & API hosts") {
                 showHosts.toggle()
             }
             if showHosts {
-                HStack(spacing:10) {
-                    TextField("Login sites (e.g. github.com, *.linear.app)",text:$loginHosts)
-                    TextField("Allowed API hosts (e.g. api.github.com)",text:$allowedHosts)
-                }
+                FieldColumns(minimum:300) {
+                    LabelledField(label:"Login sites",text:$loginHosts,prompt:"github.com, *.linear.app")
+                    LabelledField(label:"Allowed API hosts",text:$allowedHosts,prompt:"api.github.com")
+                }.verbatimInput()
             }
             if let agents = model.workspace?.agents, !agents.isEmpty {
                 VStack(alignment:.leading,spacing:4) {
                     Text("May be used by").font(.caption).foregroundStyle(.secondary)
-                    FlowLayout(spacing:10) {
+                    FlowLayout(spacing:16,lineSpacing:4) {
                         ForEach(agents) { agent in
                             Toggle(agent.name,isOn:Binding(get:{grants.contains(agent.id)},set:{ if $0 { grants.insert(agent.id) } else { grants.remove(agent.id) } }))
                         }
                     }
                 }
             }
-            HStack {
+            FlowLayout(spacing:8) {
                 Button("Store in Keychain") {
                     busy = true
                     Task {
@@ -117,6 +113,7 @@ struct VaultSecretComposer:View {
                         } catch { model.report(error) }
                     }
                 }.buttonStyle(RoomControlStyle(primary:true)).disabled(busy || name.isEmpty || secret.isEmpty)
+                Button("Cancel",action:onClose)
             }
         }
         .padding(14)
@@ -185,23 +182,23 @@ struct OwnerProfilePanel:View {
 
             VStack(alignment:.leading,spacing:8) {
                 Text("# Identity").font(.systemLabel).foregroundStyle(.secondary)
-                HStack(spacing:10) {
+                FieldColumns {
                     TextField("Full name",text:$fullName)
                     TextField("Preferred name",text:$preferredName)
                 }
-                HStack(spacing:10) {
-                    TextField("Email",text:$email)
+                FieldColumns {
+                    TextField("Email",text:$email).verbatimInput()
                     TextField("Phone",text:$phone)
                 }
             }.padding(14).detailSurface()
 
             VStack(alignment:.leading,spacing:8) {
                 Text("# Work").font(.systemLabel).foregroundStyle(.secondary)
-                HStack(spacing:10) {
+                FieldColumns {
                     TextField("Company",text:$company)
                     TextField("Job title",text:$jobTitle)
                 }
-                TextField("Website",text:$website)
+                TextField("Website",text:$website).verbatimInput()
             }.padding(14).detailSurface()
 
             VStack(alignment:.leading,spacing:8) {
@@ -213,11 +210,11 @@ struct OwnerProfilePanel:View {
                 if showOptional {
                     TextField("Address line 1",text:$addressLine1)
                     TextField("Address line 2",text:$addressLine2)
-                    HStack(spacing:10) {
+                    FieldColumns {
                         TextField("City",text:$city)
                         TextField("State / region",text:$region)
                     }
-                    HStack(spacing:10) {
+                    FieldColumns {
                         TextField("Postal / ZIP code",text:$postalCode)
                         TextField("Country",text:$country)
                     }
@@ -230,7 +227,7 @@ struct OwnerProfilePanel:View {
             VStack(alignment:.leading,spacing:8) {
                 Toggle("Share with all agents",isOn:$shareWithAllAgents)
                 if !shareWithAllAgents {
-                    FlowLayout(spacing:10) {
+                    FlowLayout(spacing:16,lineSpacing:4) {
                         ForEach(model.workspace?.agents ?? []) { agent in
                             Toggle(agent.name,isOn:Binding(get:{profileAgentIds.contains(agent.id)},set:{ if $0 { profileAgentIds.insert(agent.id) } else { profileAgentIds.remove(agent.id) } }))
                         }
@@ -306,8 +303,8 @@ struct ProviderKeysPanel:View {
             if addOpen {
                 VStack(alignment:.leading,spacing:10) {
                     Text("# Store model provider key").font(.systemLabel).foregroundStyle(.secondary)
-                    HStack(spacing:10) {
-                        TextField("Environment variable (e.g. OPENAI_API_KEY)",text:$keyName)
+                    FieldColumns(minimum:300) {
+                        TextField("Variable, e.g. OPENAI_API_KEY",text:$keyName).verbatimInput().accessibilityLabel("Environment variable")
                         SecureField("Key value",text:$keyValue)
                     }
                     SquareChoices(label:"Available to",selection:$keyScope,options:model.agentChoices("All agents",firstValue:"shared",value:{ $0.profile }))
@@ -324,12 +321,15 @@ struct ProviderKeysPanel:View {
                 VStack(alignment:.leading,spacing:0) {
                     ForEach(Array(keys.enumerated()),id:\.offset) { idx, key in
                         if idx > 0 { Divider() }
-                        HStack(spacing:10) {
-                            Text(key.string("name")).font(.system(size:13,weight:.medium,design:.monospaced))
+                        ActionRow {
+                            HStack(spacing:6) {
+                                ServiceMark(id:key.string("name"), kind:.key, size:16)
+                                Text(key.string("name")).font(.system(size:13,weight:.medium,design:.monospaced))
+                            }
                             Text(key.string("scope")).font(.caption.monospaced()).foregroundStyle(.secondary)
                                 .padding(.horizontal,6).padding(.vertical,2)
                                 .background(Color.sidebar,in:RoundedRectangle(cornerRadius:0))
-                            Spacer()
+                        } actions: {
                             Button("Delete") { removing = key }
                         }.padding(.horizontal,14).padding(.vertical,10)
                     }

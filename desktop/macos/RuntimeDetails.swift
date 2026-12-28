@@ -43,16 +43,21 @@ struct RuntimeDetails:View {
         let errLine = agent.string("error")
         DisclosureGroup {
             VStack(alignment:.leading,spacing:4) {
-                Text(modelLine).font(.caption.monospaced()).foregroundStyle(.secondary)
+                HStack(spacing:6) {
+                    if !agent.string("provider").isEmpty { ServiceMark(id:agent.string("provider"), kind:.provider, size:16) }
+                    Text(modelLine).font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
                 Text(bridgeLine).font(.caption).foregroundStyle(.secondary)
                 if !errLine.isEmpty { Text(errLine).font(.caption).foregroundStyle(.red) }
             }.padding(.top,4)
         } label: {
             HStack(spacing:8) {
-                Text(agent.string("name")).font(.system(size:13,weight:.medium))
-                Text(agent.string("profile")).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text(ok ? "Reachable" : "Unreachable").font(.caption.monospaced()).foregroundStyle(ok ? Color.secondary : Color.red)
+                VStack(alignment:.leading,spacing:2) {
+                    Text(agent.string("name")).font(.system(size:13,weight:.medium))
+                    Text(agent.string("profile")).font(.caption).foregroundStyle(.secondary)
+                }.multilineTextAlignment(.leading)
+                Spacer(minLength:8)
+                Text(ok ? "Reachable" : "Unreachable").font(.caption.monospaced()).foregroundStyle(ok ? Color.secondary : Color.red).lineLimit(1).fixedSize()
             }
         }.padding(.horizontal,14).padding(.vertical,10)
     }
@@ -66,15 +71,13 @@ struct RuntimeDetails:View {
         let commitText = runtime.string("commit")
 
         VStack(alignment:.leading,spacing:8) {
-            HStack(alignment:.center) {
-                VStack(alignment:.leading,spacing:2) {
+            ActionRow {
                     Text("# Hermes gateway").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
                     HStack(spacing:8) {
                         Text(runtime.string("version").isEmpty ? "Hermes" : runtime.string("version")).font(.system(size:14,weight:.semibold,design:.monospaced))
                         Text(runtime.string("gateway")).font(.caption).foregroundStyle(.secondary)
                     }
-                }
-                Spacer()
+            } actions: {
                 Button("Restart gateway") { confirm = "restart" }.buttonStyle(RoomControlStyle())
             }
             Text(pinLine).font(.caption).foregroundStyle(.secondary)
@@ -107,7 +110,14 @@ struct RuntimeDetails:View {
                 }
                 Text(report["kano"].string("home")).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 ForEach(report["integrations"].elements,id:\.identifier) { row in
-                    LabeledContent(row.string("name"),value:row.string("health"))
+                    LabeledContent {
+                        Text(row.string("health"))
+                    } label: {
+                        HStack(spacing:6) {
+                            ServiceMark(id:row.string("id"), size:16)
+                            Text(row.string("name"))
+                        }
+                    }
                 }
             }.padding(.top,6)
         }.padding(14).detailSurface()
@@ -134,7 +144,7 @@ struct RuntimeDetails:View {
             let behind = Int(Double(u["behindCount"].display) ?? 0)
             let dirty = u["dirty"].display == "true"
             let branchCommit = "\(branch.isEmpty ? "–" : branch) · \(commit.isEmpty ? "–" : commit)"
-            let statusValue = behind > 0 ? "\(behind) update(s) ready (\(u.string("latestCommit")))" : (remote.isEmpty ? "Local repo" : "Up to date")
+            let statusValue = behind > 0 ? "\(behind) \(behind == 1 ? "update" : "updates") ready (\(u.string("latestCommit")))" : (remote.isEmpty ? "Local repo" : "Up to date")
             VStack(alignment:.leading,spacing:8) {
                 Text("# Server updates (GitHub)").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
                 LabeledContent("Branch / commit",value:branchCommit)
@@ -142,13 +152,13 @@ struct RuntimeDetails:View {
                 LabeledContent("Status",value:statusValue)
                 if dirty { Text("Server has uncommitted local edits.").font(.caption).foregroundStyle(.orange) }
                 Text("Updates only pull code & rebuild; your API keys, Connected Apps, chats, and Vault in ~/.kanobot are never touched.").font(.caption).foregroundStyle(.secondary)
-                HStack(spacing:8) {
+                FlowLayout(spacing:8) {
                     Button("Check for updates") {
                         run {
                             let fresh:Value = try await model.request("runtime/update/check",[:])
                             updateInfo = fresh
                             let b = Int(Double(fresh["behindCount"].display) ?? 0)
-                            note = b > 0 ? "\(b) update(s) ready on GitHub (\(fresh.string("latestCommit")))." : "Server is up to date (\(fresh.string("commit")))."
+                            note = b > 0 ? "\(b) \(b == 1 ? "update" : "updates") ready on GitHub (\(fresh.string("latestCommit")))." : "Server is up to date (\(fresh.string("commit")))."
                         }
                     }.buttonStyle(RoomControlStyle()).disabled(remote.isEmpty)
                     Button(behind > 0 ? "Update & restart (\(behind) new)" : "Pull, rebuild & restart") {
@@ -160,10 +170,10 @@ struct RuntimeDetails:View {
 
         VStack(alignment:.leading,spacing:10) {
             Text("# Logs").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
-            HStack(spacing:10) {
+            ActionRow {
                 SquareSegments(label:"Log source",selection:$source,options:[("kano","Kano Bot"),("gateway","Hermes gateway")])
                     .onChange(of:source) { _,_ in logs = nil }
-                Spacer()
+            } actions: {
                 Button("Read recent log") { run {
                     let r:Value = try await model.request("runtime/logs?which=" + source)
                     logs = r.string("text").isEmpty ? "No log entries." : r.string("text")

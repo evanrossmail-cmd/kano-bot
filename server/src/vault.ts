@@ -168,9 +168,12 @@ export async function updateSecret(id: string, p: { name?: string; service?: str
   if (!r) return null;
   const nextHosts = p.allowedHosts !== undefined ? JSON.stringify(normalizeAllowedHosts(p.allowedHosts)) : (r.allowed_hosts ?? '[]');
   const nextLoginHosts = p.loginHosts !== undefined ? JSON.stringify(normalizeAllowedHosts(p.loginHosts)) : (r.login_hosts ?? '[]');
+  // Agents ask for a secret by name, so two with one name would make it a matter of luck which they get.
+  const name = p.name?.trim().slice(0, 80) || r.name;
+  if (name !== r.name && db.prepare('SELECT 1 FROM secrets WHERE lower(name)=lower(?) AND id<>?').get(name, id)) throw new Error('A secret with that name already exists.');
   if (p.value) await keychain.set(r.keychain_account, p.value);
   db.prepare('UPDATE secrets SET name=?, service=?, username=?, allowed_hosts=?, login_hosts=? WHERE id=?')
-    .run(p.name?.trim().slice(0, 80) || r.name, p.service !== undefined ? p.service.slice(0, 120) : r.service, p.username !== undefined ? p.username : r.username, nextHosts, nextLoginHosts, id);
+    .run(name, p.service !== undefined ? p.service.slice(0, 120) : r.service, p.username !== undefined ? p.username : r.username, nextHosts, nextLoginHosts, id);
   changed();
   return toRef(db.prepare('SELECT * FROM secrets WHERE id=?').get(id));
 }
@@ -322,6 +325,10 @@ export async function listEnvKeys(): Promise<EnvKey[]> {
   for (const k of envList()) out.push({ ...k, present: await keychain.has(envAccount(k.name, k.scope)) });
   return out;
 }
+/** The value of a provider key as this profile gets it: its own before the shared one. For Kano's own calls to that provider. */
+export const providerKeyFor = async (profile: string, name: string): Promise<string | null> =>
+  (await keychain.get(envAccount(name, profile))) ?? (await keychain.get(envAccount(name, 'shared'))) ?? process.env[name] ?? null;
+
 /** Environment variable names a profile may receive: shared keys plus its own. Written to the profile's kano-secrets.list. */
 export function secretEnvFor(profile: string): string[] {
   const names = new Set(envList().filter((k) => k.scope === 'shared' || k.scope === profile).map((k) => k.name));
@@ -347,7 +354,7 @@ export async function setEnvKey(name: string, scope: string, value: string) {
   list.push({ name, scope });
   setSetting('vault.envKeys', list);
   forgetIntegrationKeys();
-  recordChange({ actor: OWNER, targetType: 'rule', targetId: `${scope}/${name}`, targetLabel: `Provider key ${name}${scope === 'shared' ? '' : ` (${scope} only)`}`, action: 'create', reason: 'Stored in the Keychain', restorable: false, restoreNote: 'Remove the key in Settings → Models to revoke it.' });
+  recordChange({ actor: OWNER, targetType: 'rule', targetId: `${scope}/${name}`, targetLabel: `Provider key ${name}${scope === 'shared' ? '' : ` (${scope} only)`}`, action: 'create', reason: 'Stored in the Keychain', restorable: false, restoreNote: 'Remove the key in Settings → Models & AI to revoke it.' });
   await reloadProfiles(scope);
   forgetModelCache();
   changed();
@@ -485,6 +492,10 @@ export function ownerProfileForAgent(agentId: string): { allowed: boolean; field
  * Safe to run on every boot: reading via `keychain.get()` is a no-op once stored.
  */
 export async function migrateSecretsFromKeychain(): Promise<number> {
+  // An AgentMail key saved before it was listed for Hermes would never reach it.
+  if (!envList().some((k) => k.name === 'AGENTMAIL_API_KEY') && await keychain.has(envAccount('AGENTMAIL_API_KEY', 'shared')).catch(() => false)) {
+    setSetting('vault.envKeys', [...envList(), { name: 'AGENTMAIL_API_KEY', scope: 'shared' }]);
+  }
   const accounts = new Set<string>([
     'integration/ORGO_API_KEY',
     'integration/COMPOSIO_API_KEY',

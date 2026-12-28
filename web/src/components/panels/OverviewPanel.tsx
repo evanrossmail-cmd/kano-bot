@@ -12,6 +12,7 @@ import { activityLine } from '../../lib/mood';
 import { chatLive, mainChatOf, useStore } from '../../store';
 import { chatDropdownItems } from '../Conversation';
 import { ActionPanel, anchorFromEvent, type AnchorRect } from '../Menu';
+import { ServiceMark } from '../ServiceMark';
 import { Spinner, Toggle } from '../ui';
 import { computerStatusText } from '../../lib/computer';
 import { voiceLabel } from '../../voice/api';
@@ -119,6 +120,7 @@ export function OverviewPanel({ agent, chats, onNewChat }: { agent: Agent; chats
             {doing && <span className="dot is-working" />}
           </div>
           <button type="button" className="ov-row ov-row--link" onClick={() => openModal({ kind: 'agent-settings', agentId: agent.id, tab: 'model' })}>
+            <ServiceMark id={agent.autoModel ? 'auto' : agent.provider} kind="provider" size={16} />
             <span className="ov-row__text"><span className="ov-row__title">{model ?? 'Choose a model'}</span><span className="ov-row__sub">Model{agent.effort ? ` · ${agent.effort} effort` : ''}</span></span>
             <ChevronRight size={14} className="ov-row__chev" />
           </button>

@@ -1,10 +1,27 @@
 import SwiftUI
 
+struct SettingsHeading: View {
+    let title: String
+    let symbol: String
+    init(_ title: String, symbol: String) { self.title = title; self.symbol = symbol }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbol).font(.system(size: 13)).frame(width: 16).accessibilityHidden(true)
+            Text("# " + title).font(.systemLabel).accessibilityLabel(title)
+        }.foregroundStyle(.secondary)
+    }
+}
+
 struct DetailNavButton:View {
-    let title:String, selected:Bool, choose:()->Void
+    let title:String, symbol:String, selected:Bool, choose:()->Void
     @State private var over = false
     var body:some View {
-        Button(action:choose) { Text(title).font(.system(size:14,weight:selected ? .medium : .regular))
+        Button(action:choose) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 13)).frame(width: 16).accessibilityHidden(true)
+                Text(title).font(.system(size:13,weight:selected ? .medium : .regular))
+            }
             .foregroundStyle(selected ? Color.canvas : Color.secondary).padding(.horizontal,10)
             .frame(maxWidth:.infinity,minHeight:32,alignment:.leading).contentShape(Rectangle()) }
         .buttonStyle(.plain).background(selected ? Color.primary : over ? Color.primary.opacity(0.05) : .clear,in:RoundedRectangle(cornerRadius:0))
@@ -13,10 +30,13 @@ struct DetailNavButton:View {
 }
 struct DetailRow: View {
     let title:String, subtitle:String, icon:String?
+    var provider: String?
     var link = true
     var compact = false
     var body:some View {
-        HStack(spacing:10) { if let icon { Image(systemName:icon).foregroundStyle(.secondary).frame(width:18) }
+        HStack(spacing:10) {
+            if let provider { ServiceMark(id: provider, kind: .provider, size: 18) }
+            else if let icon { Image(systemName:icon).foregroundStyle(.secondary).frame(width:18) }
             VStack(alignment:.leading,spacing:3) { Text(title).font(.system(size:14,weight:.medium)).lineLimit(compact ? 1 : 2)
                 if !subtitle.isEmpty { Text(subtitle).font(.system(size:13)).foregroundStyle(.secondary).lineLimit(compact ? 1 : 3) } }
             Spacer(minLength:4); if link { Image(systemName:"chevron.right").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary) }
@@ -36,7 +56,15 @@ struct InspectorSection<Content:View>:View {
     } }
 }
 extension Font {
-    static let systemLabel = Font.system(size:12,weight:.medium,design:.monospaced)
+    static var systemLabel: Font { Font.system(size:12,weight:.medium,design:.monospaced) }
+    /// A row of tabs shares the width of the screen, so its names can only grow a little with the iPhone's text size.
+    static func tabLabel(size:CGFloat,weight:Font.Weight) -> Font {
+        #if os(iOS)
+        .system(size:size,weight:weight,growingAtMost:1.15)
+        #else
+        .system(size:size,weight:weight)
+        #endif
+    }
 }
 extension View {
     func detailSurface() -> some View { frame(maxWidth:.infinity,alignment:.leading).background(Color.detailRaised,in:RoundedRectangle(cornerRadius:0))

@@ -287,16 +287,20 @@ const WEEKDAYS: Record<string, number> = {
 };
 
 /** Best-effort natural deadline parser for phrases like "by Friday", "tomorrow at 3pm", "in 2 days", "2026-12-15". */
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTH = '(?<month>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const MONTH_DAY = new RegExp(`\\b${MONTH}\\.?\\s+(?<day>[0-3]?\\d)(?:st|nd|rd|th)?\\b(?:,?\\s+(?<year>20\\d{2})\\b)?`);
+const DAY_MONTH = new RegExp(`\\b(?<day>[0-3]?\\d)(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b(?:,?\\s+(?<year>20\\d{2})\\b)?`);
+
+/** A due time given by an agent: an exact timestamp, or a phrase. Never left to Date.parse alone, which reads "by May 5" as 2001. */
+export function parseDue(text: string, refMs = now()): number | null {
+  const exact = /^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}/.test(text.trim()) ? Date.parse(text.trim()) : NaN;
+  return Number.isFinite(exact) ? exact : parseDueHint(text, refMs);
+}
+
 export function parseDueHint(text: string, refMs = now()): number | null {
   const ref = new Date(refMs);
   const lower = text.toLowerCase();
-
-  // Explicit ISO date YYYY-MM-DD
-  const iso = lower.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-  if (iso) {
-    const parsed = Date.parse(`${iso[1]}T17:00:00`);
-    if (Number.isFinite(parsed)) return parsed;
-  }
 
   // Relative "in N hours/days/weeks"
   const rel = lower.match(/\bin\s+(\d{1,2})\s+(hour|hours|hr|hrs|day|days|week|weeks)\b/);
@@ -309,11 +313,11 @@ export function parseDueHint(text: string, refMs = now()): number | null {
     }
   }
 
-  // Optional time of day ("at 3pm", "by 14:30", "by 5 pm")
+  // Optional time of day ("at 3pm", "3pm", "by 14:30", "by 5 pm")
   let hour = 17;
   let minute = 0;
   let hasExplicitTime = false;
-  const tm = lower.match(/\b(?:at|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/) ?? lower.match(/\b(?:at|by)\s+(\d{1,2}):(\d{2})\b/);
+  const tm = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/) ?? lower.match(/\b(?:at|by)\s+(\d{1,2}):(\d{2})\b/);
   if (tm) {
     let h = Number(tm[1]);
     const m = Number(tm[2] ?? 0);
@@ -324,6 +328,19 @@ export function parseDueHint(text: string, refMs = now()): number | null {
       hour = h;
       minute = m;
       hasExplicitTime = true;
+    }
+  }
+
+  // A date: "2026-05-05", "May 5", "5 May 2027". Without a year it is the next one.
+  const iso = lower.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  const named = lower.match(MONTH_DAY) ?? lower.match(DAY_MONTH);
+  if (iso || named) {
+    const g = named?.groups;
+    const [y, m, day] = iso ? [Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])] : [g?.year ? Number(g.year) : ref.getFullYear(), MONTHS.indexOf(g!.month.slice(0, 3)), Number(g!.day)];
+    const d = new Date(y, m, day, hour, minute, 0, 0);
+    if (d.getMonth() === m && d.getDate() === day) {
+      if (!iso && !g?.year && d.getTime() < refMs - 24 * 3600_000) d.setFullYear(y + 1);
+      return d.getTime();
     }
   }
 

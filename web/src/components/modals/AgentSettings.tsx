@@ -1,6 +1,7 @@
 import { Choices } from '../Choices';
+import { providerIcon } from '../ServiceMark';
 import { useEffect, useState } from 'react';
-import { Check, Copy, ExternalLink, LogIn, Play, Star, Trash2 } from 'lucide-react';
+import { AudioLines, BookOpen, Check, Copy, Cpu, ExternalLink, Fingerprint, LogIn, Play, Star, Trash2, UserRound, Wrench, type LucideIcon } from 'lucide-react';
 import type { Agent, Effort, ModelProviderOAuthFlow, ProviderOption, SkillInfo } from '@shared/types';
 import { api, ApiError, errorText } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
@@ -13,9 +14,9 @@ import { SpecialistSection } from '../Specialists';
 import { AvatarPicker } from './Small';
 
 type Tab = 'profile' | 'personality' | 'model' | 'voice' | 'skills' | 'access';
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'profile', label: 'Profile' }, { value: 'personality', label: 'Personality' }, { value: 'model', label: 'Model' },
-  { value: 'voice', label: 'Voice' }, { value: 'skills', label: 'Skills' }, { value: 'access', label: 'Tools' },
+const TABS: { value: Tab; label: string; icon: LucideIcon }[] = [
+  { value: 'profile', icon: UserRound, label: 'Profile' }, { value: 'personality', icon: Fingerprint, label: 'Personality' }, { value: 'model', icon: Cpu, label: 'Model' },
+  { value: 'voice', icon: AudioLines, label: 'Voice' }, { value: 'skills', icon: BookOpen, label: 'Skills' }, { value: 'access', icon: Wrench, label: 'Tools' },
 ];
 
 export function AgentSettingsModal({ agentId, initialTab, onClose }: { agentId: string; initialTab?: string; onClose: () => void }) {
@@ -262,7 +263,8 @@ function VoiceTab({ agent, onClose }: { agent: Agent; onClose: () => void }) {
   const preview = useAction();
   const set = (p: Record<string, unknown>) => act.run(() => patchAgent(agent.id, p));
   const play = () => preview.run(async () => { setNote(null); await previewVoice({ agentId: agent.id }); }, (msg, e) => setNote({ tone: e instanceof ApiError && e.status === 424 ? 'warn' : 'error', text: msg }));
-  const chosen = agent.voice?.toLowerCase().startsWith('openai:') ? 'openai' : 'xai';
+  const voiceProvider = (id: string) => id?.toLowerCase().startsWith('openai:') ? 'openai' : 'xai';
+  const chosen = voiceProvider(agent.voice);
   return (
     <Async state={opts}>{(o) => { const chosenMissing = !!o.providers && !o.providers.find((p) => p.id === chosen)?.configured; return (
       <div className="form">
@@ -270,7 +272,7 @@ function VoiceTab({ agent, onClose }: { agent: Agent; onClose: () => void }) {
         {!o.configured && <Notice tone="warn" action={<Button size="sm" onClick={() => { onClose(); useStore.getState().setView('settings', 'platform'); }}>Open Platform</Button>}>Voice is not set up. Add an xAI or OpenAI key under Settings → Platform to make calls. You can still choose a voice now.</Notice>}
         {o.configured && chosenMissing && <Notice tone="warn">{providerName(chosen)} has no key yet, so {agent.name} will use {providerName(chosen === 'openai' ? 'xai' : 'openai')}'s default voice until you add one.</Notice>}
         {o.configured && !o.voicesLive && o.providers?.find((p) => p.id === 'xai')?.configured && <Notice>xAI's voice list could not be fetched, so a standard list is shown.</Notice>}
-        <Field label="Voice"><Choices value={agent.voice} onChange={(e) => set({ voice: e.target.value })}>{!o.voices.some((v) => v.id === agent.voice) && <option value={agent.voice}>{voiceLabel(agent.voice)}</option>}{o.voices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.gender ? ` (${v.gender})` : ''} · {providerName(v.provider ?? 'xai')}</option>)}</Choices></Field>
+        <Field label="Voice"><Choices icon={(id) => providerIcon(voiceProvider(id))} value={agent.voice} onChange={(e) => set({ voice: e.target.value })}>{!o.voices.some((v) => v.id === agent.voice) && <option value={agent.voice}>{voiceLabel(agent.voice)}</option>}{o.voices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.gender ? ` (${v.gender})` : ''} · {providerName(v.provider ?? 'xai')}</option>)}</Choices></Field>
         <Field label="Speaking speed"><Choices value={String(agent.voiceSpeed)} onChange={(e) => set({ voiceSpeed: Number(e.target.value) })}>{o.speeds.map((s) => <option key={s} value={String(s)}>{s === 1 ? 'Normal' : `${s}×`}</option>)}</Choices></Field>
         <Field label="Language"><Choices value={agent.voiceLanguage || 'auto'} onChange={(e) => set({ voiceLanguage: e.target.value })}>{o.languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</Choices></Field>
         <div className="form__row"><Button icon={<Play size={14} />} busy={preview.busy} disabled={!o.configured} onClick={play}>Hear a sample</Button></div>

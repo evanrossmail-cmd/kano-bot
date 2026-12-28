@@ -97,7 +97,7 @@ export async function providerOptions(agent: Agent, refresh = false): Promise<Pr
     options.push({
       slug: p.slug, name: p.name ?? p.slug, authenticated: !!p.authenticated, ...a, keyEnv: p.key_env || null,
       setupHint: p.authenticated ? null
-        : p.slug === 'openai-codex' ? 'Sign in once for all Kano agents on the host Mac: ~/Kano-live/scripts/kano-hermes auth add openai-codex --type oauth'
+        : SIGN_IN_PROVIDERS.has(p.slug) && p.slug !== 'solstice' ? 'Sign in under Settings → Models & AI.'
         : a.access === 'subscription-login' ? `Sign in once in Terminal: scripts/kano-hermes -p ${agent.profile} auth add ${p.slug}`
         : p.key_env ? (stored ? `${p.key_env} is stored but Hermes has not accepted it yet. Check the key, then press Refresh.` : `Add ${p.key_env} below. It is stored in the Keychain.`)
         : (p.warning ?? null),

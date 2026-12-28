@@ -1,5 +1,4 @@
-// Shared pieces for connecting an app: the logo, and the one function every
-// Connect button uses.
+// The shared function every Connect button uses.
 //
 // Connecting always goes: Kano Bot records the attempt, the app's own sign-in
 // opens in a small window (run by the connection platform), and that window
@@ -7,14 +6,6 @@
 // connection really exists before anything is shown as connected.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, errorText, openPopup } from '../lib/api';
-
-export function AppLogo({ src, name, size }: { src?: string; name: string; size?: number }) {
-  const [broken, setBroken] = useState(false);
-  const style = size ? { width: size, height: size } : undefined;
-  return src && !broken
-    ? <img className="app-logo" src={src} alt="" style={style} onError={() => setBroken(true)} />
-    : <span className="app-logo app-logo--blank" style={style} aria-hidden>{name[0]?.toUpperCase()}</span>;
-}
 
 export interface Settled { status: 'connected' | 'pending' | 'failed'; toolkit: string; toolkitName: string; detail?: string; grantedTo?: string | null }
 

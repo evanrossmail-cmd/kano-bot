@@ -64,6 +64,7 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 .optionset__options { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .optionset__option { display: flex; align-items: center; min-height: 32px; padding: 4px 10px; font-size: 13px; line-height: 18px; background: var(--surface-raised); color: var(--color-text-primary); box-shadow: inset 0 0 0 1px var(--edge-strong); cursor: pointer; user-select: none; overflow-wrap: anywhere; text-align: left; }
 .optionset__option:hover { background: var(--color-bg-hover); }
+.optionset__option:has(.service-mark) { gap: 8px; }
 .optionset__option[aria-checked='true'] { background: var(--color-ink); color: var(--surface-base); box-shadow: none; font-weight: 600; }
 .optionset__option:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
 .optionset__option[aria-disabled='true'] { opacity: 0.5; cursor: default; }
@@ -110,12 +111,15 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 .autonomy-card:hover { background: var(--color-bg-hover); }
 .autonomy-card.is-on { background: var(--color-ink); color: var(--surface-base); border-color: var(--color-ink); }
 .autonomy-card.is-on p, .autonomy-card.is-on .muted { color: var(--surface-base); opacity: 0.82; }
+.autonomy-card.is-on .badge { background: color-mix(in srgb, currentColor 18%, transparent); color: inherit; }
 .autonomy-card__head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .autonomy-card p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--color-text-secondary); }
 .autonomy-sub { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--edge-soft); }
 .autonomy-sub__title { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-secondary); }
-.autonomy-seg { display: inline-flex; align-items: stretch; border: 1px solid var(--edge-strong); background: var(--surface-raised); border-radius: 0; }
+.autonomy-seg { display: inline-flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; align-items: stretch; border: 1px solid var(--edge-strong); background: var(--surface-raised); border-radius: 0; }
 .autonomy-seg button { padding: 4px 10px; min-height: 28px; height: auto; font-size: 12px; font-family: var(--font-mono-stack); color: var(--color-text-secondary); background: transparent; border: 0; border-right: 1px solid var(--edge-soft); border-radius: 0; box-shadow: none; cursor: pointer; white-space: nowrap; }
+.autonomy-seg::-webkit-scrollbar { display: none; }
+.autonomy-seg button { flex-shrink: 0; }
 .autonomy-seg button:last-child { border-right: 0; }
 .autonomy-seg button:hover:not(:disabled) { background: var(--color-bg-hover); color: var(--color-text-primary); }
 .autonomy-seg button.is-on, .autonomy-seg button.is-on:hover:not(:disabled), .autonomy-seg button.btn--primary, .autonomy-seg button.btn--primary:hover:not(:disabled) { background: var(--color-ink); color: var(--surface-base); font-weight: 600; box-shadow: none; }
@@ -221,7 +225,7 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 
 /* Clean progressive-disclosure layout primitives (shared across Settings & Rooms) */
 .clean-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-.status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px; border: 1px solid var(--edge-soft); background: var(--surface-base); font-size: 11.5px; color: var(--color-text-secondary); line-height: 1.4; }
+.status-pill { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; min-width: 0; overflow-wrap: anywhere; padding: 4px 9px; border: 1px solid var(--edge-soft); background: var(--surface-base); font-size: 11.5px; color: var(--color-text-secondary); line-height: 1.4; }
 .status-pill.is-warn { border-color: var(--color-warn); color: var(--color-warn-text); background: var(--color-warn-bg); }
 .status-dot { width: 6px; height: 6px; background: var(--color-success); flex-shrink: 0; display: inline-block; }
 .status-pill.is-warn .status-dot { background: var(--color-warn); }
@@ -232,13 +236,14 @@ input, textarea, [contenteditable="true"] { caret-color: color-mix(in srgb, var(
 .compact-list { display: flex; flex-direction: column; border: 1px solid var(--edge-soft); background: var(--surface-raised); }
 .compact-row { border-bottom: 1px solid var(--edge-soft); }
 .compact-row:last-child { border-bottom: 0; }
-.compact-row__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; min-width: 0; transition: background-color var(--dur-fast) var(--ease-out); }
+/* Buttons that do not fit beside the text go below it, never on top of it. */
+.compact-row__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; min-width: 0; transition: background-color var(--dur-fast) var(--ease-out); }
 .compact-row__head--clickable { cursor: pointer; }
 .compact-row__head--clickable:hover { background: var(--color-bg-hover); }
-.compact-row__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 180px; }
+.compact-row__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 200px; }
 .compact-row__title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--color-ink); }
 .compact-row__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--color-text-secondary); }
-.compact-row__right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.compact-row__right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
 .compact-row__drawer { border-top: 1px solid var(--edge-soft); background: var(--surface-base); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .compact-row__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--edge-soft); }
 .kv-edit { display: grid; grid-template-columns: minmax(120px, 140px) minmax(0, 1fr); gap: 8px 12px; align-items: center; font-size: 12.5px; }

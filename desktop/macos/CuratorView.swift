@@ -135,7 +135,7 @@ private enum CuratorConfirm: Identifiable {
     var title: String {
         switch self {
         case .applyAll: return "Apply Curator settings to all agents?"
-        case .adoptAll(let n): return "Adopt \(n) unmanaged skill(s)?"
+        case .adoptAll(let n): return "Adopt \(n) unmanaged \(n == 1 ? "skill" : "skills")?"
         case .archiveSkill(let s): return "Archive skill '\(s)'?"
         case .rollbackBackup(let b): return "Restore snapshot \(b)?"
         case .rollbackEntry(let e, let s): return "Undo mutation \(e) on '\(s)'?"
@@ -450,14 +450,13 @@ struct CuratorSettingsView: View {
                     }
 
                     // Agent selector + Refresh bar
-                    HStack(spacing: 8) {
+                    ActionRow(centered: false) {
                         if data.agents.count > 1 {
-                            ScrollView(.horizontal) {
-                                HStack(spacing: 6) {
+                                FlowLayout(spacing: 6) {
                                     ForEach(data.agents) { a in
                                         let isSel = a.agentId == snap.agentId
-                                        let tag = !a.enabled ? "off" : a.paused ? "paused" : "\(a.managedCount)m"
-                                        Button("\(a.name) (\(tag))") {
+                                        let tag = !a.enabled ? " (off)" : a.paused ? " (paused)" : ""
+                                        Button(a.name + tag) {
                                             outputText = ""
                                             showLastReport = false
                                             Task { await load(agentId: a.agentId) }
@@ -466,10 +465,8 @@ struct CuratorSettingsView: View {
                                         .disabled(busy)
                                     }
                                 }
-                            }.scrollIndicators(.hidden)
-                        } else {
-                            Spacer()
                         }
+                        } actions: {
                         Button("Refresh") { Task { await load() } }
                             .buttonStyle(RoomControlStyle())
                             .disabled(busy)
@@ -477,11 +474,13 @@ struct CuratorSettingsView: View {
 
                     // Compact status & primary actions strip
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
+                        ActionRow {
+                            FlowLayout(spacing: 8) {
                             Text(snap.name).font(.system(size: 13.5, weight: .semibold))
                             badge(!snap.config.enabled ? "DISABLED" : snap.state.paused ? "PAUSED" : "ACTIVE", highlight: snap.config.enabled && !snap.state.paused)
                             if snap.config.consolidate { badge("CONSOLIDATE") }
-                            Spacer()
+                            }
+                        } actions: {
                             Button("Run now") { triggerRun(snap, dryRun: false, consolidate: false) }
                                 .buttonStyle(RoomControlStyle(primary: true))
                                 .disabled(busy || !data.hermesInstalled)
@@ -563,8 +562,9 @@ struct CuratorSettingsView: View {
 
                     if tab == "skills" {
                         VStack(alignment: .leading, spacing: 0) {
-                            HStack(spacing: 8) {
-                                TextField("Filter skills by name…", text: $searchText)
+                            ActionRow {
+                                TextField("Filter skills by name", text: $searchText).verbatimInput()
+                            } actions: {
                                 Button(filter == "all" ? "Filter" : "Filter: \(filterDisplayLabel)") {
                                     showFilter.toggle()
                                 }.buttonStyle(RoomControlStyle(primary: filter != "all"))
@@ -583,20 +583,18 @@ struct CuratorSettingsView: View {
 
                             if showFilter {
                                 Divider()
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    SquareSegments(
-                                        label: "Skill filter",
-                                        selection: $filter,
-                                        options: [
-                                            ("all", "All (\(snap.counts.total))"),
-                                            ("managed", "Managed (\(snap.counts.managed))"),
-                                            ("unmanaged", "Unmanaged (\(snap.counts.unmanaged))"),
-                                            ("pinned", "Pinned (\(snap.counts.pinned))"),
-                                            ("locked", "Locked (\(snap.counts.locked))"),
-                                            ("archived", "Archived (\(snap.counts.archived))"),
-                                        ]
-                                    )
-                                }
+                                SquareChoices(
+                                    label: "",
+                                    selection: $filter,
+                                    options: [
+                                        ("all", "All (\(snap.counts.total))"),
+                                        ("managed", "Managed (\(snap.counts.managed))"),
+                                        ("unmanaged", "Unmanaged (\(snap.counts.unmanaged))"),
+                                        ("pinned", "Pinned (\(snap.counts.pinned))"),
+                                        ("locked", "Locked (\(snap.counts.locked))"),
+                                        ("archived", "Archived (\(snap.counts.archived))"),
+                                    ]
+                                )
                                 .padding(.horizontal, 14).padding(.vertical, 10)
                             }
 
@@ -635,34 +633,19 @@ struct CuratorSettingsView: View {
 
                             DisclosureGroup("Timing & retention thresholds") {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text("Review interval (hours)").font(.caption).foregroundStyle(.secondary)
-                                            TextField("168", text: $cfgIntervalHours)
-                                        }
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text("Min idle before run (hours)").font(.caption).foregroundStyle(.secondary)
-                                            TextField("2", text: $cfgMinIdleHours)
-                                        }
+                                    FieldColumns(minimum: 230) {
+                                        LabelledField(label: "Review interval (hours)", text: $cfgIntervalHours, prompt: "168")
+                                        LabelledField(label: "Min idle before run (hours)", text: $cfgMinIdleHours, prompt: "2")
                                     }
-                                    HStack(alignment: .top, spacing: 12) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text("Mark stale after (days)").font(.caption).foregroundStyle(.secondary)
-                                            TextField("14", text: $cfgStaleAfterDays)
-                                        }
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text("Archive after (days)").font(.caption).foregroundStyle(.secondary)
-                                            TextField("30", text: $cfgArchiveAfterDays)
-                                        }
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text("Snapshots to keep").font(.caption).foregroundStyle(.secondary)
-                                            TextField("2", text: $cfgBackupKeep)
-                                        }
+                                    FieldColumns {
+                                        LabelledField(label: "Mark stale after (days)", text: $cfgStaleAfterDays, prompt: "14")
+                                        LabelledField(label: "Archive after (days)", text: $cfgArchiveAfterDays, prompt: "30")
+                                        LabelledField(label: "Snapshots to keep", text: $cfgBackupKeep, prompt: "2")
                                     }
                                 }.padding(.top, 8)
                             }
 
-                            HStack(spacing: 8) {
+                            FlowLayout(spacing: 8) {
                                 Button("Save for \(snap.name)") { saveConfig(snap, applyToAll: false) }
                                     .buttonStyle(RoomControlStyle(primary: true))
                                     .disabled(busy)
@@ -678,11 +661,11 @@ struct CuratorSettingsView: View {
                     } else {
                         // Rollback snapshots
                         VStack(alignment: .leading, spacing: 0) {
-                            HStack {
+                            ActionRow {
                                 Text("# Rollback snapshots (\(snap.backups.count))")
                                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     .foregroundStyle(.secondary)
-                                Spacer()
+                            } actions: {
                                 Button("Take snapshot") { takeBackup(snap) }
                                     .buttonStyle(RoomControlStyle())
                                     .disabled(busy || !data.hermesInstalled)
@@ -695,13 +678,11 @@ struct CuratorSettingsView: View {
                             } else {
                                 ForEach(Array(snap.backups.enumerated()), id: \.element.id) { index, b in
                                     Divider()
-                                    HStack(spacing: 10) {
-                                        VStack(alignment: .leading, spacing: 2) {
+                                    ActionRow {
                                             Text(b.id).font(.system(size: 12.5, weight: .medium, design: .monospaced))
                                             Text("Reason: \(b.reason) · \(b.skillFiles) \(b.skillFiles == 1 ? "file" : "files") · \(formatBytes(b.archiveBytes)) · \(formatIso(b.createdAt))")
                                                 .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
+                                    } actions: {
                                         Button("Rollback") { confirming = .rollbackBackup(b.id) }
                                             .buttonStyle(RoomControlStyle())
                                             .disabled(busy || !data.hermesInstalled)
@@ -725,17 +706,15 @@ struct CuratorSettingsView: View {
                             } else {
                                 ForEach(Array(snap.ledger.enumerated()), id: \.element.id) { index, entry in
                                     Divider()
-                                    HStack(spacing: 10) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            HStack(spacing: 6) {
+                                    ActionRow {
+                                            FlowLayout(spacing: 6) {
                                                 Text("\(entry.action) · \(entry.skill)").font(.system(size: 12.5, weight: .medium))
                                                 badge(entry.actor, highlight: entry.actor == "curator")
                                                 Text(entry.id).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary)
                                             }
                                             Text(entry.detail.map { "\(formatIso(entry.ts)) · \($0)" } ?? formatIso(entry.ts))
                                                 .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
+                                    } actions: {
                                         Button("Undo") { confirming = .rollbackEntry(entry.id, entry.skill) }
                                             .buttonStyle(RoomControlStyle())
                                             .disabled(busy || !data.hermesInstalled)
@@ -797,9 +776,8 @@ private struct CuratorSkillRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        ActionRow {
+                FlowLayout(spacing: 6) {
                     Text(skill.name).font(.system(size: 13, weight: .medium))
                     if skill.state != "active" { badge(skill.state, highlight: skill.state == "stale") }
                     badge(skill.provenance)
@@ -809,8 +787,7 @@ private struct CuratorSkillRow: View {
                 }
                 Text("Uses: \(skill.useCount) · Views: \(skill.viewCount) · Patches: \(skill.patchCount) · Last active: \(lastActiveText)")
                     .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
+        } actions: {
             if skill.state == "archived" {
                 Button("Restore") { onAction("restore") }
                     .buttonStyle(RoomControlStyle(primary: true))

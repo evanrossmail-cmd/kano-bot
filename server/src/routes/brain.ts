@@ -84,6 +84,7 @@ import {
   writeVaultNote,
 } from '../vault-notes.js';
 import { bad, body, notFound, str } from './util.js';
+import { plural } from '../activity.js';
 
 export const brainApi = new Hono();
 brainApi.use('*', requireOwner);
@@ -791,7 +792,7 @@ brainApi.get('/brain/librarian', (c) => {
 
 brainApi.post('/brain/librarian/run', async (c) => {
   const summary = await runLibrarianPass('manual');
-  const message = `Librarian pass complete: ${summary.proposalsCreated} new proposal(s) (${summary.duplicatesFound} duplicates, ${summary.contradictionsFound} conflicts, ${summary.staleFound} stale)`;
+  const message = `Librarian pass complete: ${plural(summary.proposalsCreated, 'new proposal')} (${plural(summary.duplicatesFound, 'duplicate')}, ${plural(summary.contradictionsFound, 'conflict')}, ${summary.staleFound} stale)`;
   return c.json({ ok: true, summary, message, proposals: listProposals({ status: 'pending' }) });
 });
 

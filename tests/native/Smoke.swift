@@ -38,6 +38,16 @@ import WebKit
         try bitmap.representation(using:.png,properties:[:])!.write(to:url)
     }
     @MainActor static func main() async throws {
+        let marks = ServiceMarks.shared
+        precondition(marks.lookup("OpenAI-API", kind:.provider)?.name == "openai")
+        precondition(marks.lookup("Google", kind:.provider)?.name == "gemini")
+        precondition(marks.lookup("Google", kind:.service)?.name == "google")
+        precondition(marks.lookup("OPENAI_API_KEY", kind:.key)?.template == true)
+        precondition(marks.lookup(".www.github.com", kind:.site)?.name == "github")
+        precondition(marks.lookup("github.com.example.org", kind:.site) == nil)
+        precondition(marks.lookup("Google Calendar", kind:.service)?.name == "googlecalendar")
+        precondition(Bundle.main.url(forResource:"github", withExtension:"png", subdirectory:"Brands") != nil)
+        print("PASS shared provider, connector and saved-site logos are bundled and matched locally")
         let model = Model(base:URL(string:"http://127.0.0.1:18864/api/")!)
         let _: Receipt = try await model.request("auth/login",["passphrase":"correct horse battery staple"])
         let _:Receipt = try await model.request("ui",["theme":"light"],method:"PUT")
@@ -193,6 +203,8 @@ import WebKit
         print("PASS native Markdown and streaming endpoint after wrapping and resize")
         let draftHost = NSHostingView(rootView:ChatView(chat:chat,compact:true,open:{ _ in }).environmentObject(model))
         window.contentView = draftHost
+        // The window still has the size the last page left it at, which can be too narrow to type in.
+        window.setContentSize(NSSize(width:640,height:760))
         try await Task.sleep(for:.milliseconds(350))
         guard let editor = views(NSTextView.self,in:draftHost).first(where:{ $0.isEditable }),
               let editorScroll = editor.enclosingScrollView else { fatalError("Missing draft editor") }
@@ -466,10 +478,17 @@ import WebKit
         let undoTitles = ["Review the outline", "Review the appendix"]
         for title in undoTitles { let _:Value = try await model.request("documents",["agentId":owner.id,"kind":"note","title":title,"content":"First draft"]) }
         // Settings are grouped: a group is opened first, then the page inside it.
-        let pages = [("Advanced","Computer & macOS"),("Autonomy & Usage","Permissions & Autonomy"),("Connections & Browser","Secrets Vault"),("Autonomy & Usage","Usage"),("Autonomy & Usage","History"),("Autonomy & Usage","Related"),("Models & AI","Platform & Keys"),("Advanced","Runtime")]
+        let pages = [
+            ("Advanced","Computer & macOS"), ("Autonomy & Usage","Permissions & Autonomy"),
+            ("Connections & Browser","Browser Sign-In"), ("Connections & Browser","Connected Apps"),
+            ("Connections & Browser","MCP Servers"), ("Connections & Browser","Secrets Vault"),
+            ("Autonomy & Usage","Usage"), ("Autonomy & Usage","History"), ("Autonomy & Usage","Related"),
+            ("Models & AI","Model Providers & Auto"), ("Models & AI","Platform & Keys"), ("Advanced","Runtime")
+        ]
         for (group,section) in pages {
             try await press(group,in:window)
             try await press(section,in:window)
+            if let view = window.contentView { try capture(view,name:"Settings-" + section) }
             if section == "History" {
                 for title in undoTitles { try await press("Select " + title,in:window) }
                 try await press("Preview undo",in:window)

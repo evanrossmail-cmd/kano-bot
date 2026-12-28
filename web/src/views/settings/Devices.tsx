@@ -486,7 +486,7 @@ export function DevicesSettings() {
                           {c.id === localId && <Badge tone="ok">This device</Badge>}
                         </div>
                         <div className="compact-row__meta">
-                          <code>{c.platform}</code> · connected {ago(c.connectedAt)} · active {ago(c.lastSeenAt)}
+                          <span><code>{c.platform}</code> · connected {ago(c.connectedAt)} · active {ago(c.lastSeenAt)}</span>
                         </div>
                       </div>
                       <div className="compact-row__right">

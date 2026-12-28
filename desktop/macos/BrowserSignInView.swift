@@ -121,13 +121,12 @@ struct BrowserSignInView: View {
                     if !errorMsg.isEmpty { Text(errorMsg).font(.caption).foregroundStyle(.red) }
                     if !infoMsg.isEmpty { Text(infoMsg).font(.caption).foregroundStyle(.green) }
 
-                    HStack(spacing: 8) {
+                    ActionRow(minimum: 300) {
                         TextField("https://example.com/login", text: $urlInput)
-                            .textFieldStyle(.plain)
-                            .padding(.horizontal, 8).padding(.vertical, 6)
-                            .background(Color.canvas)
-                            .border(Color.primary.opacity(0.22))
+                            .verbatimInput().accessibilityLabel("Website address")
+                            .frame(minWidth: 0, idealWidth: 300, maxWidth: .infinity)
                             .onSubmit { Task { await openUrl(urlInput) } }
+                    } actions: {
                         Button(frame?.active == true ? "Go" : "Open live browser") {
                             Task { await openUrl(urlInput) }
                         }
@@ -140,11 +139,16 @@ struct BrowserSignInView: View {
                         }
                     }
 
-                    HStack(spacing: 6) {
+                    FlowLayout(spacing: 6) {
                         ForEach(quickSites, id: \.0) { label, url in
-                            Button(label) {
+                            Button {
                                 urlInput = url
                                 Task { await openUrl(url) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    ServiceMark(id: label, size: 16)
+                                    Text(label)
+                                }
                             }
                             .buttonStyle(RoomControlStyle())
                             .disabled(busy)
@@ -152,14 +156,14 @@ struct BrowserSignInView: View {
                     }
 
                     if let f = frame, f.active, let img = decodeImage(f.dataUrl) {
-                        HStack(spacing: 6) {
+                        FlowLayout(spacing: 6) {
                             Button("Back") { Task { await sendInput(["type": "back"]) } }.buttonStyle(RoomControlStyle())
                             Button("Reload") { Task { await sendInput(["type": "reload"]) } }.buttonStyle(RoomControlStyle())
                             Button("Tab") { Task { await sendInput(["type": "key", "key": "Tab"]) } }.buttonStyle(RoomControlStyle())
                             Button("Enter") { Task { await sendInput(["type": "key", "key": "Enter"]) } }.buttonStyle(RoomControlStyle())
                             Button("Backspace") { Task { await sendInput(["type": "key", "key": "Backspace"]) } }.buttonStyle(RoomControlStyle())
-                            Text(f.title.isEmpty ? f.url : f.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
+                        Text(f.title.isEmpty ? f.url : f.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
 
                         GeometryReader { geo in
                             img
@@ -177,12 +181,11 @@ struct BrowserSignInView: View {
                         .aspectRatio(f.width / max(1, f.height), contentMode: .fit)
                         .border(Color.primary.opacity(0.2))
 
+                        Text("Select a field in the page above, then type your email, password or 2FA code here.")
+                            .font(.caption).foregroundStyle(.secondary)
                         HStack(spacing: 8) {
-                            TextField("Click a field above, then type email, password, or 2FA code here…", text: $textInput)
-                                .textFieldStyle(.plain)
-                            .padding(.horizontal, 8).padding(.vertical, 6)
-                            .background(Color.canvas)
-                            .border(Color.primary.opacity(0.22))
+                            TextField("Text for the selected field", text: $textInput)
+                                .verbatimInput()
                                 .onSubmit {
                                     let txt = textInput
                                     textInput = ""
@@ -212,10 +215,13 @@ struct BrowserSignInView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         ForEach(sites) { site in
-                            HStack {
-                                Text(site.domain).font(.system(size: 13, weight: .medium))
-                                Text("\(site.cookies) cookies").font(.caption).foregroundStyle(.secondary)
-                                Spacer()
+                            ActionRow(minimum: 160) {
+                                HStack(spacing: 6) {
+                                    ServiceMark(id: site.domain, kind: .site, size: 16)
+                                    Text(site.domain).font(.system(size: 13, weight: .medium))
+                                }
+                                Text("\(site.cookies) cookie\(site.cookies == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+                            } actions: {
                                 Button("Open") {
                                     let u = "https://\(site.domain)"
                                     urlInput = u
@@ -268,6 +274,10 @@ struct ComposerQuickPillsView: View {
     }
 
     private var auto: Bool { chatUsesAuto(agentAuto: agent.autoModel, override: chat.modelOverride) }
+    private var activeProvider: String {
+        let override = chat.modelOverride?.string("provider") ?? ""
+        return auto ? "auto" : override.isEmpty ? agent.provider : override
+    }
     private var activeModel: String {
         if auto { return "Auto" }
         let ov = chat.modelOverride?.string("model") ?? ""
@@ -308,7 +318,7 @@ struct ComposerQuickPillsView: View {
         HStack(spacing: 6) {
             Button { showModelSheet = true } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "cpu").font(.system(size: 10))
+                    ServiceMark(id: activeProvider, kind: .provider, size: 14)
                     Text(activeModel).lineLimit(1)
                     if !activeEffort.isEmpty {
                         Text("· \(activeEffort)").foregroundStyle(.secondary)
@@ -418,13 +428,15 @@ struct QuickAutomationBarView: View {
             Text("# Describe an automation in plain English")
                 .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                TextField("e.g. \"Every weekday at 8am check my inbox\" or \"Watch https://… for price drops\"", text: $prompt)
+            ActionRow(minimum: 300) {
+                TextField("Every day at 8am check my inbox", text: $prompt)
                     .textFieldStyle(.plain)
-                            .padding(.horizontal, 8).padding(.vertical, 6)
-                            .background(Color.canvas)
-                            .border(Color.primary.opacity(0.22))
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(Color.canvas)
+                    .border(Color.primary.opacity(0.22))
+                    .accessibilityLabel("Describe an automation")
                     .onSubmit { Task { await submit() } }
+            } actions: {
                 Button(busy ? "Creating…" : "Automate") {
                     Task { await submit() }
                 }

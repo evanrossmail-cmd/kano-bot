@@ -2,7 +2,8 @@
 // once, by whoever runs the install, and are not "connected apps". Each key is
 // kept in the macOS Keychain.
 import { useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { providerIcon, ServiceMark } from '../../components/ServiceMark';
+import { AudioLines, ExternalLink } from 'lucide-react';
 import type { IntegrationStatus } from '@shared/types';
 import { api } from '../../lib/api';
 import { ago } from '../../lib/format';
@@ -53,13 +54,13 @@ function SpeechSettings() {
   const act = useAction();
   const save = (patch: Parameters<typeof voiceApi.saveSetup>[0]) => act.run(async () => { setError(null); state.setData(await voiceApi.saveSetup(patch)); }, (msg) => setError(msg));
   return (
-    <Section title="Voice & speech" hint="Each agent's voice (in its settings) decides who speaks for it on calls and in voice memos. These choices cover dictation and OpenAI's models.">
+    <Section icon={AudioLines} title="Voice & speech" hint="Each agent's voice (in its settings) decides who speaks for it on calls and in voice memos. These choices cover dictation and OpenAI's models.">
       <Async state={state}>{(s: SpeechSetup) => {
         const openai = s.providers.find((p) => p.id === 'openai')?.configured;
         return (
           <div className="form">
             <Field label="Dictation and push to talk">
-              <Choices value={s.setup.dictation} onChange={(e) => save({ dictation: e.target.value })}>
+              <Choices icon={providerIcon} value={s.setup.dictation} onChange={(e) => save({ dictation: e.target.value })}>
                 <option value="auto">Automatic</option>
                 {s.providers.map((p) => <option key={p.id} value={p.id}>{p.name}{p.configured ? '' : ' (no key)'}</option>)}
               </Choices>
@@ -102,7 +103,7 @@ function ServiceRow({ s, onChange }: { s: IntegrationStatus; onChange: () => voi
       <div className="compact-row__head">
         <div className="compact-row__main">
           <div className="compact-row__title">
-            <b>{ROLE[s.id].title}</b>
+            <b className="service-name"><ServiceMark id={s.id} />{ROLE[s.id].title}</b>
             {ROLE[s.id].title !== s.name && <span className="muted">· {s.name}</span>}
             <Badge tone={h.tone}>{h.label}</Badge>
           </div>

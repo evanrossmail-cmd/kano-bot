@@ -232,6 +232,7 @@ export async function runCustomTool(
       cwd: toolsDir(),
     });
     if (child.child.stdin) {
+      child.child.stdin.on('error', () => { /* the tool ended without reading its input */ });
       child.child.stdin.write(JSON.stringify(args ?? {}));
       child.child.stdin.end();
     }

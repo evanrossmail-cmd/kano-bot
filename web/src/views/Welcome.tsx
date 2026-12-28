@@ -7,9 +7,10 @@
 // Bot and connecting an app stay separate: each app is its own sign-in at that
 // app, and no agent can use one until you say so.
 import { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, KeyRound, ShieldCheck } from 'lucide-react';
+import { ServiceMark } from '../components/ServiceMark';
+import { Check, ExternalLink, ShieldCheck } from 'lucide-react';
 import type { Connection, Toolkit } from '@shared/types';
-import { AppLogo, useConnect } from '../components/apps';
+import { useConnect } from '../components/apps';
 import { GoogleSignIn } from '../components/GoogleSignIn';
 import { Async, Badge, Button, Notice } from '../components/ui';
 import { api } from '../lib/api';
@@ -103,7 +104,7 @@ function AppsStep() {
       <p className="welcome__text">Each app opens its own sign-in page, at that app. Connecting one does not give any agent access to it: you choose which agents may use it afterwards, and anything that sends, changes or deletes still asks you first.</p>
       <Async state={apps}>{(a) => !a.configured ? (
         <div className="welcome__box">
-          <div className="rowitem__line"><span className="welcome__icon"><KeyRound size={16} /></span><div className="rowitem__main"><b>One step before apps can be connected</b><span>Connecting apps is built into Kano Bot and runs on a connection service (Composio). It needs one project key for this installation.</span></div></div>
+          <div className="rowitem__line"><span className="welcome__icon"><ServiceMark id="composio" size={20} /></span><div className="rowitem__main"><b>One step before apps can be connected</b><span>Connecting apps is built into Kano Bot and runs on a connection service (Composio). It needs one project key for this installation.</span></div></div>
           <ol className="checklist__list">
             <li>Open <a className="link" href="https://dashboard.composio.dev" target="_blank" rel="noreferrer noopener">dashboard.composio.dev <ExternalLink size={11} /></a> and sign up or sign in (there is a free plan).</li>
             <li>Switch to <b>Platform</b>, select your project, then open <b>Settings → API Keys</b>. Create or copy a project key (<code>ak_…</code>). The <b>For You / Connect → Sessions &amp; API Key</b> key (<code>ck_…</code>) is for MCP clients and will not work here.</li>
@@ -123,7 +124,7 @@ function AppsStep() {
           <ul className="app-grid app-grid--guide">
             {a.featured.map((t) => (
               <li key={t.slug} className="app-tile">
-                <AppLogo src={t.logo} name={t.name} />
+                <ServiceMark id={t.slug} logo={t.logo} size={24} />
                 <span className="app-tile__text"><span className="app-tile__name">{t.name}</span>{t.description && <span className="app-tile__desc">{t.description}</span>}</span>
                 {t.connected ? <Badge tone="ok">Connected</Badge> : <Button size="sm" busy={pending === t.slug} disabled={!!pending} onClick={() => connect(t.slug)}>Connect</Button>}
               </li>

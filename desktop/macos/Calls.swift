@@ -40,7 +40,7 @@ struct SpeechSetupView:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            Text("# Voice & speech").accessibilityLabel("Voice and speech").font(.systemLabel).foregroundStyle(.secondary)
+            SettingsHeading("Voice & speech", symbol: "waveform").accessibilityLabel("Voice and speech")
             Text("Each agent's voice, in its settings, decides who speaks for it on calls and in voice memos: an xAI (Grok) voice or an OpenAI voice.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             if let data {
@@ -48,7 +48,7 @@ struct SpeechSetupView:View {
                 let dictationOptions:[(value:String,title:String)] = [("auto","Automatic")] + providers.map { ($0.identifier,$0.string("name") + ($0["configured"].display == "true" ? "" : " (no key)")) }
                 let openai = providers.first { $0.identifier == "openai" }?["configured"].display == "true"
                 SquareSegments(label:"Dictation and push to talk",selection:Binding(get:{ data["setup"]["dictation"].display },set:{ save(["dictation":$0]) }),
-                               options:dictationOptions)
+                               options:dictationOptions, icon: ChoiceIcon.provider)
                 let uses = data["dictationUses"].display
                 Text(uses == "openai" ? "Dictation uses OpenAI right now." : uses == "xai" ? "Dictation uses xAI right now." : "Dictation needs an xAI or OpenAI key.")
                     .font(.caption.monospaced()).foregroundStyle(.secondary)

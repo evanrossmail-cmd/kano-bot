@@ -52,11 +52,13 @@ export function deleteDecision(id: string) {
 }
 
 // ---------- entities ----------
+/** Every agent's first chat has the same title, so it is told apart by the agent. */
+const CHAT_LABEL = "CASE WHEN kind='main' THEN COALESCE((SELECT name FROM agents WHERE agents.id=chats.agent_id) || ' · ', '') || title ELSE title END";
 export function labelOf(type: EntityType, id: string): string | null {
   switch (type) {
     case 'project': return getProject(id)?.name ?? null;
     case 'decision': return (db.prepare('SELECT title FROM decisions WHERE id=?').get(id) as any)?.title ?? null;
-    case 'chat': return getChat(id)?.title ?? null;
+    case 'chat': return (db.prepare(`SELECT ${CHAT_LABEL} AS label FROM chats WHERE id=?`).get(id) as any)?.label ?? null;
     case 'document': return getDocument(id)?.title ?? null;
     case 'goal': return getGoal(id)?.title ?? null;
     case 'task': return getTask(id)?.title ?? null;
@@ -79,7 +81,7 @@ export function resolveEntity(type: EntityType, ref: string): EntityRef | null {
     document: listDocuments().map((d) => ({ id: d.id, label: d.title })),
     goal: listGoals().map((g) => ({ id: g.id, label: g.title })),
     task: listTasks().map((t) => ({ id: t.id, label: t.title })),
-    chat: (db.prepare('SELECT id, title FROM chats WHERE archived=0').all() as any[]).map((c) => ({ id: c.id, label: c.title })),
+    chat: (db.prepare(`SELECT id, ${CHAT_LABEL} AS label FROM chats WHERE archived=0`).all() as any[]).map((c) => ({ id: c.id, label: c.label })),
     entity: (db.prepare('SELECT id, name FROM brain_entities').all() as any[]).map((e) => ({ id: e.id, label: e.name })),
     fact: (db.prepare('SELECT id, text FROM facts WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 300').all() as any[]).map((f) => ({ id: f.id, label: String(f.text).slice(0, 60) })),
   };
@@ -96,7 +98,7 @@ export function resolveEntity(type: EntityType, ref: string): EntityRef | null {
 const LABEL_QUERIES: Partial<Record<EntityType, { table: string; col: string; extra?: string; clip?: number }>> = {
   project: { table: 'projects', col: 'name' },
   decision: { table: 'decisions', col: 'title' },
-  chat: { table: 'chats', col: 'title' },
+  chat: { table: 'chats', col: CHAT_LABEL },
   document: { table: 'documents', col: 'title' },
   goal: { table: 'goals', col: 'title' },
   task: { table: 'tasks', col: 'title' },
@@ -182,6 +184,6 @@ export function allEntities(): EntityRef[] {
     ...listGoals().map((g) => ({ type: 'goal' as const, id: g.id, label: g.title })),
     ...listDocuments().map((d) => ({ type: 'document' as const, id: d.id, label: d.title })),
     ...listTasks().slice(0, 100).map((t) => ({ type: 'task' as const, id: t.id, label: t.title })),
-    ...(db.prepare("SELECT id, title FROM chats WHERE archived=0 AND kind IN ('main','chat','team') ORDER BY updated_at DESC LIMIT 60").all() as any[]).map((c) => ({ type: 'chat' as const, id: c.id, label: c.title })),
+    ...(db.prepare(`SELECT id, ${CHAT_LABEL} AS label FROM chats WHERE archived=0 AND kind IN ('main','chat','team') ORDER BY updated_at DESC LIMIT 60`).all() as any[]).map((c) => ({ type: 'chat' as const, id: c.id, label: c.label })),
   ];
 }

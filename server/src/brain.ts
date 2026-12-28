@@ -21,7 +21,7 @@ import type {
   Fact,
   FactScope,
 } from './types.js';
-import { hasVaultChangedOnDisk, listVaultNotes, listVaultNotesWithContent, markVaultIndexed, resolveVaultNotePath, vaultRoot } from './vault-notes.js';
+import { hasVaultChangedOnDisk, listVaultNotes, listVaultNotesWithContent, markVaultIndexed, vaultRoot } from './vault-notes.js';
 
 /**
  * Unified Second Brain engine built into Kano Bot.

@@ -1,6 +1,5 @@
 .auth__google { text-decoration: none; min-height: 44px; gap: 12px; }
 .auth__google.is-leaving { opacity: .6; pointer-events: none; }
-.gmark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; background: var(--surface-raised); color: var(--color-ink); border-radius: 0; font-size: 18px; font-weight: 600; flex-shrink: 0; }
 .auth__or { display: flex; align-items: center; gap: 12px; color: var(--color-text-tertiary); font-size: 12px; }
 .auth__or::before, .auth__or::after { content: ''; flex: 1; height: .5px; background: var(--edge-strong); }
 .signin-method { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

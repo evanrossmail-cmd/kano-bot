@@ -1,24 +1,51 @@
 import SwiftUI
 
-/// A square segmented control. The system one is always rounded.
+/// Keep icon-labelled navigation visible by wrapping it when the strip is too wide.
+/// Plain segments can scroll sideways, starting at the chosen segment.
 struct SquareSegments<Value:Hashable>:View {
     let label:String
     @Binding var selection:Value
     let options:[(value:Value,title:String)]
-    var body:some View {
+    var icon: ((Value) -> ChoiceIcon)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var segmentHeight: CGFloat {
+        #if os(iOS)
+        icon == nil ? 28 : 44
+        #else
+        28
+        #endif
+    }
+    private var strip:some View {
         HStack(spacing:0) {
             ForEach(options,id:\.value) { option in
                 let on = option.value == selection
                 Button { selection = option.value } label:{
-                    Text(option.title).font(.system(size:12,weight:on ? .semibold : .regular,design:.monospaced)).lineLimit(1).fixedSize()
-                        .padding(.horizontal,11).frame(height:28)
+                    HStack(spacing: 6) {
+                        icon?(option.value)
+                        Text(option.title).font(.system(size:12,weight:on ? .semibold : .regular,design:.monospaced)).lineLimit(1)
+                    }
+                        .fixedSize().padding(.horizontal,icon == nil ? 11 : 9).frame(height:segmentHeight)
                         .foregroundStyle(on ? Color.canvas : Color.primary)
                         .background(on ? Color.primary : Color.floating).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
-                if option.value != options.last?.value { Rectangle().fill(Color.primary.opacity(0.28)).frame(width:1,height:28) }
+                }.buttonStyle(.plain).accessibilityLabel(option.title).accessibilityAddTraits(on ? .isSelected : []).id(option.value)
+                if option.value != options.last?.value { Rectangle().fill(Color.primary.opacity(0.28)).frame(width:1,height:segmentHeight) }
             }
         }.overlay { Rectangle().strokeBorder(Color.primary.opacity(0.28)).allowsHitTesting(false) }
-            .interfaceMotion(selection).accessibilityElement(children:.contain).accessibilityLabel(label)
+    }
+    var body:some View {
+        ViewThatFits(in:.horizontal) {
+            strip
+            if let icon {
+                SquareChoices(label:"", selection:$selection, options:options, icon:icon)
+                    .accessibilityLabel(label)
+            } else {
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal,showsIndicators:false) { strip }
+                        .onAppear { reader.scrollTo(selection,anchor:.center) }
+                        .onChange(of:selection) { _,chosen in withAnimation(reduceMotion ? nil : .easeOut(duration:0.18)) { reader.scrollTo(chosen,anchor:.center) } }
+                }
+            }
+        }.interfaceMotion(selection).accessibilityElement(children:.contain).accessibilityLabel(label).layoutPriority(1)
     }
 }
 

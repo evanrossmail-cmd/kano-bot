@@ -5,10 +5,12 @@ import { OWNER, recordChange, type Actor } from './history.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { fileSlug } from './lib/slug.js';
 import { notify } from './notifications.js';
 import { routineOutcome } from './routine-output.js';
 import { startRun, stopRun, whenFinished } from './runs.js';
 import type { Playbook, PlaybookRun, PlaybookStep, PlaybookStepKind, PlaybookStepResult } from './types.js';
+import { dayKey } from './usage.js';
 import { writeVaultNote } from './vault-notes.js';
 
 /**
@@ -227,7 +229,7 @@ export function createPlaybook(
     targetId: id,
     targetLabel: `Playbook: ${name}`,
     action: 'create',
-    reason: `${steps.length} step(s)`,
+    reason: `${steps.length} step${steps.length === 1 ? '' : 's'}`,
     restorable: false,
   });
   changed();
@@ -276,7 +278,7 @@ export function interpolatePlaybookTemplate(
   template: string,
   ctx: { input: string; playbook: string; prev: string; outputs: Record<string, string>; date?: string },
 ): string {
-  const dateStr = ctx.date ?? new Date().toISOString().slice(0, 10);
+  const dateStr = ctx.date ?? dayKey(now());
   return template.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_m, key: string) => {
     if (key === 'input') return ctx.input;
     if (key === 'prev') return ctx.prev;
@@ -503,7 +505,7 @@ export async function drivePlaybookRun(runId: string): Promise<PlaybookRun | nul
         prev = sr.output;
         saveRunState(run);
       } else if (step.kind === 'save_vault') {
-        const relPath = interpolatePlaybookTemplate(step.vaultPath || `Inbox/${pb.name.replace(/[^a-zA-Z0-9_-]+/g, '-')}-{{date}}.md`, tplCtx);
+        const relPath = interpolatePlaybookTemplate(step.vaultPath || `Inbox/${fileSlug(pb.name) || 'playbook'}-{{date}}.md`, tplCtx);
         const content = interpolatePlaybookTemplate(step.content || '{{prev}}', tplCtx);
         const saved = writeVaultNote(relPath, content, OWNER, { reason: `Playbook "${pb.name}"`, chatId: run.chatId });
         sr.output = `Saved to Knowledge Vault: ${saved.path}`;

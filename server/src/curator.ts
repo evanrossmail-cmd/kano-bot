@@ -587,10 +587,13 @@ export function updateAllCuratorConfig(
   agents: CuratorAgentRef[],
   patch: Partial<CuratorConfig>,
 ): void {
+  const failed: string[] = [];
+  // One agent whose file cannot be read must not keep the others from changing.
   for (const a of agents) {
-    writeCuratorConfig(a.profile, patch);
+    try { writeCuratorConfig(a.profile, patch); } catch (e: any) { failed.push(`${a.name}: ${e?.message ?? e}`); }
   }
   emitCuratorChanged();
+  if (failed.length) throw new Error(`Saved for ${agents.length - failed.length} of ${agents.length} agents. ${failed.join(' ')}`);
 }
 
 export async function setAgentCuratorPaused(

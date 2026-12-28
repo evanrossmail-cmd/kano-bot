@@ -17,7 +17,8 @@ extension ColorScheme {
 extension View {
     func kanoStyle() -> some View {
         self.font(.system(size: 15, weight: .light)).fontDesign(.monospaced)
-            .tint(Color.controlFocus).buttonStyle(.plain).textFieldStyle(.plain)
+            .tint(Color.controlFocus).buttonStyle(.plain).textFieldStyle(.plain).toggleStyle(TerminalToggle())
+            .disclosureGroupStyle(LeadingDisclosure())
     }
 
     @ViewBuilder func accessibilityRegion(hidden: Bool, identifier: String? = nil, onEscape: (() -> Void)? = nil) -> some View {
@@ -29,6 +30,52 @@ extension View {
             .accessibilityIdentifier(hidden ? "" : (identifier ?? ""))
             .accessibilityHidden(hidden)
         #endif
+    }
+}
+
+#if os(iOS)
+/// SwiftUI's own fixed-size font. The protocol is the way to reach it past the one below, which has the same name.
+private protocol FixedSystemFont { static func system(size: CGFloat, weight: Font.Weight, design: Font.Design) -> Self }
+extension Font: FixedSystemFont {
+    private static func fixed<F: FixedSystemFont>(_: F.Type, _ size: CGFloat, _ weight: Font.Weight, _ design: Font.Design) -> F {
+        F.system(size: size, weight: weight, design: design)
+    }
+
+    /// Text with a set size grows with the iPhone's text size, as captions do. Without this a caption
+    /// under a button ends up larger than the button.
+    static func system(size: CGFloat, weight: Font.Weight? = nil, design: Font.Design? = nil) -> Font {
+        fixed(Font.self, size * growth(size), weight ?? .regular, design ?? .default)
+    }
+
+    static func system(size: CGFloat, weight: Font.Weight, growingAtMost limit: CGFloat) -> Font {
+        fixed(Font.self, size * min(growth(size), limit), weight, .default)
+    }
+
+    private static func growth(_ size: CGFloat) -> CGFloat {
+        let chosen = UITraitCollection.current.preferredContentSizeCategory
+        guard chosen > .large else { return 1 }
+        let style: UIFont.TextStyle = size <= 12.5 ? .caption1 : size <= 14 ? .footnote : size <= 17 ? .body : .title3
+        let traits = UITraitCollection(preferredContentSizeCategory: min(chosen, .extraExtraExtraLarge))
+        return UIFontMetrics(forTextStyle: style).scaledValue(for: 100, compatibleWith: traits) / 100
+    }
+}
+#endif
+
+/// The iPhone's own disclosure group centres whatever it reveals. This lines the content up with its title.
+struct LeadingDisclosure: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeOut(duration: 0.18)) { configuration.isExpanded.toggle() } } label: {
+                HStack(spacing: 8) {
+                    configuration.label.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0)).accessibilityHidden(true)
+                }.frame(minHeight: 36).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            // A style does not reach groups inside its own content.
+            if configuration.isExpanded { configuration.content.frame(maxWidth: .infinity, alignment: .leading).disclosureGroupStyle(self) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -171,13 +218,14 @@ struct TerminalButton: ButtonStyle {
     var filled = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let inverted = filled != configuration.isPressed
+        // A disabled button loses its fill. Fading a filled one leaves grey text on grey.
+        let inverted = enabled && filled != configuration.isPressed
         configuration.label.font(.system(size: 14, weight: filled ? .semibold : .regular))
             .padding(.horizontal, 12).frame(minHeight: 44)
             .foregroundStyle(inverted ? scheme.canvas : scheme.ink)
             .background(inverted ? scheme.ink : scheme.surface)
             .border(inverted ? scheme.ink : scheme.rule)
-            .contentShape(Rectangle()).opacity(enabled ? 1 : 0.45)
+            .contentShape(Rectangle()).opacity(enabled ? 1 : 0.55)
     }
 }
 

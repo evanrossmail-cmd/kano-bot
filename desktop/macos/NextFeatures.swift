@@ -148,12 +148,10 @@ struct AutonomySettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(categories, id: \.id) { cat in
                             let current = st.global.categories[cat.id] ?? "inherit"
-                            HStack(alignment: .center, spacing: 10) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(cat.label).font(.system(size: 13, weight: .medium))
-                                    Text(cat.desc).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 8)
+                            ActionRow {
+                                Text(cat.label).font(.system(size: 13, weight: .medium))
+                                Text(cat.desc).font(.caption).foregroundStyle(.secondary)
+                            } actions: {
                                 SquareSegments(
                                     label: cat.label,
                                     selection: Binding(
@@ -193,12 +191,10 @@ struct AutonomySettingsView: View {
                                     default: return raw.replacingOccurrences(of: "_", with: " ").capitalized
                                     }
                                 }
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(agent.name).font(.system(size: 13, weight: .medium))
-                                        Text("Effective: \(modeLabel(eff))").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 8)
+                                ActionRow(minimum: 160) {
+                                    Text(agent.name).font(.system(size: 13, weight: .medium))
+                                    Text("Effective: \(modeLabel(eff))").font(.caption).foregroundStyle(.secondary)
+                                } actions: {
                                     SquareSegments(
                                         label: agent.name + " autonomy",
                                         selection: Binding(
@@ -389,18 +385,18 @@ struct EventRoutinesPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !loadError.isEmpty {
-                HStack {
+                ActionRow {
                     Text(loadError).foregroundStyle(.red)
-                    Spacer()
+                } actions: {
                     Button("Retry") { Task { await load() } }
                 }.roomCard(compact: true)
             }
 
             if routines.contains(where: { $0.triggerType == "composio_event" }) {
-                HStack(spacing: 10) {
+                ActionRow {
                     Text("Connected apps (Gmail & Calendar) poll every 2 min; inbound webhooks are live.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
+                } actions: {
                     Button("Check now") { pollComposioNow() }.disabled(busy)
                 }.padding(12).detailSurface()
             }
@@ -422,7 +418,7 @@ struct EventRoutinesPanel: View {
                     SquareChoices(label: "Agent", selection: $newAgentId, options: model.agentChoices("Main agent"))
                     SquareChoices(label: "Trigger source", selection: $newTrigger, options: triggerMeta.map { ($0.id, $0.label) })
                     if newTrigger == "webhook" {
-                        SquareChoices(label: "Webhook provider", selection: $newWebhookProvider, options: webhookProviders.map { ($0.id, $0.label) })
+                        SquareChoices(label: "Webhook provider", selection: $newWebhookProvider, options: webhookProviders.map { ($0.id, $0.label) }, icon: ChoiceIcon.webhook)
                     }
                     TextField("Prompt for agent when triggered", text: $newPrompt, axis: .vertical)
                     Button(showCreateAdvanced ? "Hide advanced" : "+ Advanced (filter, cooldown\(newTrigger == "webhook" ? ", signing secret" : ""))") {
@@ -432,12 +428,11 @@ struct EventRoutinesPanel: View {
                         VStack(alignment: .leading, spacing: 8) {
                             if newTrigger == "webhook" {
                                 Text(pInfo.setupHint).font(.caption).foregroundStyle(.secondary)
-                                SecureField("Signing secret (optional — verifies \(pInfo.signatureHeader))", text: $newWebhookSecret)
+                                SecureField("Signing secret (optional)", text: $newWebhookSecret)
                             }
-                            HStack(spacing: 10) {
-                                TextField(newTrigger == "webhook" ? pInfo.filterPlaceholder : m.filterPlaceholder, text: $newFilter)
-                                TextField("Cooldown (sec)", text: $newCooldown).frame(width: 130)
-                            }
+                            LabelledField(label: "Filter", text: $newFilter, prompt: "Optional").verbatimInput()
+                            Text(newTrigger == "webhook" ? pInfo.filterPlaceholder : m.filterPlaceholder).font(.caption).foregroundStyle(.secondary)
+                            LabelledField(label: "Cooldown in seconds", text: $newCooldown, prompt: "60")
                         }
                     }
                     HStack {
@@ -466,14 +461,14 @@ struct EventRoutinesPanel: View {
                         let agentName = model.workspace?.agents.first(where: { $0.id == r.agentId })?.name ?? "Agent"
                         let m = meta(for: r.triggerType)
                         let pInfo = r.triggerType == "webhook" ? WebhookProviderCatalog.info(for: r.webhookProvider, from: webhookProviders) : nil
-                        let badgeText = (pInfo != nil && pInfo!.id != "generic") ? pInfo!.label : m.label
+                        let badgeText = pInfo.flatMap { $0.id == "generic" ? nil : $0.label } ?? m.label
                         let isExpanded = expandedId == r.id
                         let url = fullWebhookUrl(r.webhookPath)
 
                         if idx > 0 { Divider() }
 
                         VStack(alignment: .leading, spacing: 0) {
-                            HStack(spacing: 10) {
+                            ActionRow {
                                 Button {
                                     expandedId = isExpanded ? nil : r.id
                                     if !isExpanded { editingSecretRoutineId = nil; historyOpenId = nil }
@@ -484,9 +479,13 @@ struct EventRoutinesPanel: View {
                                             .foregroundStyle(.secondary)
                                             .frame(width: 12)
                                         VStack(alignment: .leading, spacing: 3) {
-                                            HStack(spacing: 6) {
-                                                Text(r.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                                                Text(badgeText)
+                                            FlowLayout(spacing: 6) {
+                                                Text(r.name).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                                                HStack(spacing: 4) {
+                                                    if let pInfo { ServiceMark(id: pInfo.id, kind: .webhook, size: 14) }
+                                                    if r.triggerType == "composio_event" { ServiceMark(id: "composio", size: 14) }
+                                                    Text(badgeText)
+                                                }
                                                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                                                     .foregroundStyle(.secondary)
                                                     .padding(.horizontal, 6).padding(.vertical, 2)
@@ -499,14 +498,14 @@ struct EventRoutinesPanel: View {
                                                 }
                                             }
                                             Text("\(agentName) · \(r.enabled ? "Armed" : "Paused") · \(r.fireCount) fire\(r.fireCount == 1 ? "" : "s")" + (r.filter.isEmpty ? "" : " · " + r.filter.map { "\($0.key)=\($0.value)" }.joined(separator: ", ")))
-                                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                                         }
                                         Spacer(minLength: 8)
                                     }
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-
+                            } actions: {
                                 if let url {
                                     Button("Copy URL") {
                                         copyChatText(url)
@@ -514,7 +513,7 @@ struct EventRoutinesPanel: View {
                                     }
                                 }
 
-                                Toggle("", isOn: Binding(
+                                Toggle("Enabled", isOn: Binding(
                                     get: { r.enabled },
                                     set: { nextVal in
                                         busy = true
@@ -526,7 +525,7 @@ struct EventRoutinesPanel: View {
                                             } catch { model.report(error) }
                                         }
                                     }
-                                )).labelsHidden().disabled(busy)
+                                )).disabled(busy)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
@@ -538,9 +537,9 @@ struct EventRoutinesPanel: View {
 
                                     if let url {
                                         VStack(alignment: .leading, spacing: 6) {
-                                            HStack(spacing: 8) {
+                                            ActionRow {
                                                 Text(url).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                                                Spacer()
+                                            } actions: {
                                                 Button("Rotate token") {
                                                     busy = true
                                                     Task {
@@ -563,8 +562,9 @@ struct EventRoutinesPanel: View {
                                     }
 
                                     if editingSecretRoutineId == r.id {
-                                        HStack(spacing: 8) {
-                                            SecureField("New signing secret (stored in Keychain)", text: $secretDraft)
+                                        ActionRow {
+                                            SecureField("New signing secret", text: $secretDraft)
+                                        } actions: {
                                             Button("Save") {
                                                 let nextSecret = secretDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                                                 guard !nextSecret.isEmpty else { return }
@@ -599,7 +599,7 @@ struct EventRoutinesPanel: View {
                                         }
                                     }
 
-                                    HStack(spacing: 8) {
+                                    FlowLayout(spacing: 8) {
                                         Button("Test fire") {
                                             busy = true
                                             Task {
@@ -628,8 +628,6 @@ struct EventRoutinesPanel: View {
                                             }
                                         }
 
-                                        Spacer()
-
                                         Button("Delete", role: .destructive) {
                                             deletingRoutine = r
                                         }.disabled(busy)
@@ -643,10 +641,9 @@ struct EventRoutinesPanel: View {
                                                 Text("No trigger fires recorded yet.").font(.caption).foregroundStyle(.secondary)
                                             } else {
                                                 ForEach(history) { run in
-                                                    HStack {
+                                                    FlowLayout(spacing: 8, lineSpacing: 2) {
                                                         Text(run.status.uppercased()).font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                                        Text(run.eventSummary).font(.caption).lineLimit(1)
-                                                        Spacer()
+                                                        Text(run.eventSummary).font(.caption).lineLimit(2)
                                                         Text(Date(timeIntervalSince1970: run.createdAt / 1000).formatted(date: .abbreviated, time: .shortened))
                                                             .font(.caption2.monospaced()).foregroundStyle(.secondary)
                                                     }
@@ -750,14 +747,22 @@ struct ConvertRoutineSheet: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        ScrollView { form }.settingsTypography().background(Color.detailBody).onAppear { prefillDefaults() }
+        #else
+        form.frame(width: 520).onAppear { prefillDefaults() }
+        #endif
+    }
+
+    private var form: some View {
         let pInfo = WebhookProviderCatalog.info(for: webhookProvider, from: WebhookProviderCatalog.fallback)
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text("Switch to event-driven trigger").font(.title3.bold())
             Text("Convert \"\(item.name ?? "Routine")\" from a polling schedule into an event trigger.")
                 .font(.caption).foregroundStyle(.secondary)
             SquareChoices(label: "Trigger source", selection: $triggerType, options: triggerOptions)
             if triggerType == "webhook" {
-                SquareChoices(label: "Webhook provider", selection: $webhookProvider, options: WebhookProviderCatalog.fallback.map { ($0.id, $0.label) })
+                SquareChoices(label: "Webhook provider", selection: $webhookProvider, options: WebhookProviderCatalog.fallback.map { ($0.id, $0.label) }, icon: ChoiceIcon.webhook)
             }
             SquareChoices(label: "Original schedule", selection: $originalAction, options: [
                 ("pause", "Pause original"),
@@ -771,12 +776,11 @@ struct ConvertRoutineSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if triggerType == "webhook" {
                         Text(pInfo.setupHint).font(.caption).foregroundStyle(.secondary)
-                        SecureField("Signing secret (optional — \(pInfo.signatureHeader))", text: $webhookSecret)
+                        SecureField("Signing secret (optional)", text: $webhookSecret)
                     }
-                    HStack(spacing: 10) {
-                        TextField(triggerType == "webhook" ? pInfo.filterPlaceholder : "Filter (optional, comma-separated)", text: $filterVal)
-                        TextField("Cooldown (sec)", text: $cooldownSec).frame(width: 120)
-                    }
+                    LabelledField(label: "Filter", text: $filterVal, prompt: "Optional, comma-separated").verbatimInput()
+                    if triggerType == "webhook" { Text(pInfo.filterPlaceholder).font(.caption).foregroundStyle(.secondary) }
+                    LabelledField(label: "Cooldown in seconds", text: $cooldownSec, prompt: "60")
                 }
             }
             if !errorMessage.isEmpty {
@@ -820,10 +824,6 @@ struct ConvertRoutineSheet: View {
             }
         }
         .padding(22)
-        #if os(macOS)
-        .frame(width: 520)
-        #endif
-        .onAppear { prefillDefaults() }
     }
 }
 

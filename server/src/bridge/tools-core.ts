@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { clip } from '../activity.js';
 import { findAgentByName, listAgents } from '../agents.js';
 import { appendRow } from '../chats.js';
-import { NotConfigured, agentMayUse, catalog, connectedToolkits, executeTool, isReadOnlySlug, searchTools, toolSchema, toolkitInfo, toolkitOfSlug } from '../connections.js';
+import { NotConfigured, agentMayUse, connectedToolkits, executeTool, isReadOnlySlug, searchTools, toolSchema, toolkitInfo, toolkitOfSlug } from '../connections.js';
 import { VersionConflict, createDocument, findDocumentByTitle, getDocument, listDocuments, updateDocument } from '../documents.js';
 import { createDraft } from '../drafts.js';
 import { proposeExperiment } from '../experiments.js';
@@ -12,8 +12,8 @@ import { postFeedItem } from '../feed.js';
 import { recordChange } from '../history.js';
 import { integrationConfigured } from '../integrations.js';
 import { addLink, createDecision, resolveEntity } from '../links.js';
-import { addFact, forgetFact, getFact, listFacts } from '../memory.js';
-import { BRAIN_ENTITY_KINDS, brainRecall, brainReflect, brainRetain, upsertEntity } from '../brain.js';
+import { forgetFact, getFact, listFacts } from '../memory.js';
+import { BRAIN_ENTITY_KINDS, brainRecall, brainRetain, upsertEntity } from '../brain.js';
 import {
   forgetMemory,
   getMemoryRecord,
@@ -341,7 +341,8 @@ defineTool({
       projectId: project?.id ?? chatMeta.projectId,
       limit: a.limit,
     });
-    const legacy = a.query ? brainRecall(a.query, { visibleTo: ctx.agent.id, limit: 6, includeGraph: true }) : [];
+    const vaultRead = getMemoryPolicy('agent', ctx.agent.id).vaultRead;
+    const legacy = a.query ? brainRecall(a.query, { visibleTo: ctx.agent.id, limit: vaultRead ? 6 : 12, includeGraph: true }).filter((h) => vaultRead || h.type !== 'vault').slice(0, 6) : [];
     return { result: { provider: res.provider, degraded: res.degraded, hits: res.items, graphHits: legacy } };
   },
 });

@@ -31,6 +31,7 @@ import type {
   MemoryStatus,
   MemorySyncState,
 } from './types.js';
+import { plural } from '../activity.js';
 
 type AuthActor =
   | { kind: 'owner'; label?: string }
@@ -467,10 +468,10 @@ export async function retainMemory(input: RetainMemoryInput, actor: AuthActor): 
 
   const content = scrubbed.text.trim();
   const bankId = bankIdForScope(input.scope, { agentId: effectiveAgentId, projectId: input.projectId });
-  const tags = [...new Set([...(input.tags ?? []), `scope:${input.scope}`, `epistemic:${input.epistemicType ?? 'agent_observed'}`].map((t) => t.replace(/^#/, '').trim().toLowerCase()).filter(Boolean))].slice(0, 24);
-  const entities = [...new Set((input.entities ?? []).map((e) => e.trim()).filter(Boolean))].slice(0, 20);
-  const importance = Math.max(1, Math.min(3, Math.round(input.importance ?? (input.epistemicType === 'user_explicit' ? 3 : 2))));
   const epistemicType: EpistemicType = input.epistemicType ?? (actor.kind === 'owner' ? 'user_explicit' : 'agent_observed');
+  const tags = [...new Set([...(input.tags ?? []), `scope:${input.scope}`, `epistemic:${epistemicType}`].map((t) => t.replace(/^#/, '').trim().toLowerCase()).filter(Boolean))].slice(0, 24);
+  const entities = [...new Set((input.entities ?? []).map((e) => e.trim()).filter(Boolean))].slice(0, 20);
+  const importance = Math.max(1, Math.min(3, Math.round(input.importance ?? (epistemicType === 'user_explicit' ? 3 : 2))));
   const confidence = Math.max(0.1, Math.min(1.0, input.confidence ?? defaultConfidence(epistemicType)));
   const pinnedCore = Boolean(input.pinnedCore || input.scope === 'core');
 
@@ -1198,7 +1199,7 @@ export async function reflectMemories(opts: {
 
   const lines = recalled.items.slice(0, 12).map((i) => `- [${i.scope} · ${i.epistemicType}] ${i.content}`);
   const text = lines.length
-    ? `Synthesized across ${recalled.items.length} authorized memory record(s):\n${lines.join('\n')}`
+    ? `Synthesized across ${plural(recalled.items.length, 'authorized memory record')}:\n${lines.join('\n')}`
     : 'No relevant memories found across your authorized scopes.';
   return { text, basedOn: recalled.items, provider: 'sqlite-fallback', degraded: true };
 }
@@ -1313,7 +1314,7 @@ export async function buildPreTurnMemoryContext(params: {
     agentId: params.agentId,
     projectId: chatMeta.projectId,
     chatId: params.chatId,
-    summary: `Injected ${attributions.length} memory item(s) for turn`,
+    summary: `Injected ${plural(attributions.length, 'memory item')} for turn`,
     detail: { runId: params.runId, provider: recalled.provider, count: attributions.length },
   });
 

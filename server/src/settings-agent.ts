@@ -37,7 +37,6 @@ type SettingsCard = Extract<CardBody, { card: 'settings_change' }>;
 
 const MODE_LABEL: Record<AutonomyMode, string> = { ask: 'Ask first', workspace_auto: 'Workspace auto', full_auto: 'Full auto' };
 const MODE_RANK: Record<AutonomyMode, number> = { ask: 0, workspace_auto: 1, full_auto: 2 };
-const PERM_RANK: Record<'deny' | 'ask' | 'allow', number> = { deny: 0, ask: 1, allow: 2 };
 const EFFORTS: Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -244,6 +243,18 @@ interface Plan { change: SettingsChange; title: string; lines: SettingsChangeLin
 const permLabel = (v: CategoryPermission | undefined) => (!v || v === 'inherit' ? 'default' : v === 'allow' ? 'allow' : v === 'ask' ? 'ask' : 'deny');
 const onOff = (b: boolean) => (b ? 'on' : 'off');
 
+const categoryLabel = (k: ToolCategory) => `${k[0].toUpperCase()}${k.slice(1)} tools`;
+
+/** How much an agent may do with one kind of tool before it has to ask. "Ask" stops even reads, so following the preset is looser. */
+function freedom(p: AutonomyProfile, k: ToolCategory): number {
+  const v = p.categories[k];
+  if (v === 'deny') return 0;
+  if (v === 'ask') return 1;
+  return v === 'allow' ? 5 : 2 + MODE_RANK[p.mode];
+}
+const moreFreedom = (before: AutonomyProfile, after: AutonomyProfile) =>
+  MODE_RANK[after.mode] > MODE_RANK[before.mode] || TOOL_CATEGORIES.some((k) => freedom(after, k) > freedom(before, k));
+
 function autonomyTargetProfile(target: string): { cur: AutonomyProfile; own: AutonomyProfile | null; label: string } {
   if (target === 'global') return { cur: getGlobalAutonomy(), own: getGlobalAutonomy(), label: 'every agent (default)' };
   return { cur: effectiveAutonomy(target), own: getAgentAutonomy(target), label: agentName(target) };
@@ -307,18 +318,23 @@ async function plan(input: SettingsChangeInput, self: Agent): Promise<Plan> {
         const after = getGlobalAutonomy();
         if (!own) throw new Error(`${label} already follows the global setting.`);
         lines.push({ label: 'Autonomy', before: `${MODE_LABEL[cur.mode]} (own setting)`, after: `${MODE_LABEL[after.mode]} (follows global)` });
-        elevates = MODE_RANK[after.mode] > MODE_RANK[cur.mode];
-      } else {
-        if (input.mode && input.mode !== cur.mode) {
-          lines.push({ label: 'Autonomy', before: MODE_LABEL[cur.mode], after: MODE_LABEL[input.mode] });
-          if (MODE_RANK[input.mode] > MODE_RANK[cur.mode]) elevates = true;
+        // The agent's own limits go too, so the owner has to see each one that changes.
+        for (const k of TOOL_CATEGORIES) {
+          const [was, will] = [cur.categories[k], after.categories[k]];
+          if (was !== will) lines.push({ label: categoryLabel(k), before: permLabel(was), after: permLabel(will) });
         }
+        elevates = moreFreedom(cur, after);
+      } else {
+        if (input.mode && input.mode !== cur.mode) lines.push({ label: 'Autonomy', before: MODE_LABEL[cur.mode], after: MODE_LABEL[input.mode] });
         for (const [k, v] of Object.entries(input.categories ?? {}) as [ToolCategory, CategoryPermission][]) {
           const before = own?.categories?.[k];
           if ((before ?? 'inherit') === v) continue;
-          lines.push({ label: `${k[0].toUpperCase()}${k.slice(1)} tools`, before: permLabel(before), after: permLabel(v) });
-          if (v === 'allow' || (v === 'ask' && before === 'deny') || (v === 'inherit' && before === 'deny')) elevates = true;
+          lines.push({ label: categoryLabel(k), before: permLabel(before), after: permLabel(v) });
+          if (v === 'allow') elevates = true;
         }
+        const merged = input.categories ? mergedCategories(own, input.categories) : own?.categories ?? {};
+        const after = { mode: input.mode ?? cur.mode, categories: target === 'global' ? merged : { ...getGlobalAutonomy().categories, ...merged } };
+        elevates ||= moreFreedom(cur, after);
       }
       if (!lines.length) throw new Error(`${label} already has that setting; nothing would change.`);
       const change: SettingsChange = { kind: 'autonomy', target, ...(input.mode ? { mode: input.mode } : {}), ...(input.categories ? { categories: input.categories } : {}), ...(input.reset ? { reset: true } : {}) };

@@ -20,7 +20,7 @@ struct PromptQueueTray: View {
                 guard let first = items.first else { return "" }
                 let trimmed = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { return trimmed }
-                return first.attachments.isEmpty ? "" : "\(first.attachments.count) attachment(s)"
+                return first.attachments.isEmpty ? "" : "\(first.attachments.count) \(first.attachments.count == 1 ? "attachment" : "attachments")"
             }()
 
             VStack(alignment: .leading, spacing: 0) {

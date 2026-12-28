@@ -330,10 +330,12 @@ export async function convertScheduledRoutineToEvent(opts: {
     }
   }
 
-  if (originalAction === 'pause' && scheduled.enabled) {
-    await setRoutineEnabled(agent, scheduled.id, false);
-  } else if (originalAction === 'delete') {
-    await deleteRoutine(agent, scheduled.id);
+  try {
+    if (originalAction === 'pause' && scheduled.enabled) await setRoutineEnabled(agent, scheduled.id, false);
+    else if (originalAction === 'delete') await deleteRoutine(agent, scheduled.id);
+  } catch (e) {
+    deleteEventRoutine(ev.id); // or the work would run on both the schedule and the event
+    throw e;
   }
 
   recordChange({
@@ -445,6 +447,13 @@ export function verifyWebhookSignature(
     return safeEqual(direct, secret) ? { ok: true } : { ok: false, reason: 'invalid X-Webhook-Secret' };
   }
   return { ok: false, reason: 'missing X-Webhook-Signature or X-Webhook-Secret' };
+}
+
+/** Stripe sends the smallest unit of a currency: cents, or whole yen where there are none. */
+function stripeAmount(units: number, currency: string): string {
+  let digits = 2;
+  try { digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { /* not a currency code Intl knows */ }
+  return (units / 10 ** digits).toFixed(digits);
 }
 
 /** Normalize provider-specific webhook headers + JSON into filterable fields & concise human summaries. */
@@ -564,7 +573,7 @@ export function parseProviderWebhook(
     const status = String(dataObj?.status ?? '');
     const amountCents = typeof dataObj?.amount_paid === 'number' ? dataObj.amount_paid : (typeof dataObj?.amount_total === 'number' ? dataObj.amount_total : dataObj?.amount);
     const currency = typeof dataObj?.currency === 'string' ? dataObj.currency.toUpperCase() : '';
-    const amountStr = typeof amountCents === 'number' && currency ? ` (${(amountCents / 100).toFixed(2)} ${currency})` : '';
+    const amountStr = typeof amountCents === 'number' && currency ? ` (${stripeAmount(amountCents, currency)} ${currency})` : '';
     const summary = `Stripe ${evType || 'event'}${amountStr}${customer ? ` · ${customer}` : ''}`.slice(0, 220);
     return {
       summary,

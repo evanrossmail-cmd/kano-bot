@@ -22,8 +22,10 @@ import type { Agent, Approval, ApprovalChoice, AutonomyMode, AutonomyProfile, Au
  *   5. One-time payload-bound approval
  */
 export type Risk = 'read' | 'internal' | 'external-send' | 'destructive' | 'purchase' | 'secret' | 'access';
-/** Shell commands that could wipe or stop a machine. A shell tool reports these as 'destructive' so they always need the owner's approval outside Full Auto. */
-export const DESTRUCTIVE_COMMAND = /\brm\s+-[a-z]*r[a-z]*f?\s+(\/|~|\$HOME)(\s|$)|\bmkfs\b|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b|:\(\)\s*\{|\bchmod\s+-R\s+0?00\b|>\s*\/dev\/sd/;
+/** Shell commands that could wipe or stop a machine. They need the owner's approval everywhere except in Full Auto. */
+export const DESTRUCTIVE_COMMAND = /\brm\s+(?:-\S+\s+)*-[a-z]*r[a-z]*\s+(?:-\S+\s+)*["']?(?:\/|~\/?|\$\{?HOME\}?\/?)\*?["']?(?=\s|$|[;&|])|\bmkfs\b|\bdiskutil\s+(?:\S+\s+)?erase|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b|:\(\)\s*\{|\bchmod\s+-R\s+0?00\b|>\s*\/dev\/(?:sd|nvme|r?disk)/i;
+/** Kano's own shell tools report such a command as 'destructive'; Hermes's terminal sends the command itself. */
+const SHELL_TOOLS = ['computer_shell', 'device_exec'];
 const ASK: Risk[] = ['external-send', 'destructive', 'purchase', 'secret', 'access'];
 const WORKSPACE_AUTO_CATEGORIES: ToolCategory[] = ['terminal', 'files', 'computer', 'web', 'vault'];
 const WORKSPACE_AUTO_ASK_RISKS: Risk[] = ['external-send', 'purchase', 'secret', 'access'];
@@ -199,6 +201,8 @@ export function evaluatePolicy(agentId: string, tool: string, risk: Risk, facets
   const eff = effectiveAutonomy(agentId);
   if (eff.mode === 'full_auto') return { action: 'allow', reason: 'Full Auto autonomy' };
   if (eff.mode === 'workspace_auto') {
+    const wipes = facets.command !== undefined ? DESTRUCTIVE_COMMAND.test(facets.command) : risk === 'destructive' && SHELL_TOOLS.includes(tool);
+    if (wipes) return { action: 'ask', reason: 'this command could wipe or stop a machine' };
     if (WORKSPACE_AUTO_CATEGORIES.includes(cat) && !WORKSPACE_AUTO_ASK_RISKS.includes(risk)) {
       return { action: 'allow', reason: 'Workspace Auto autonomy' };
     }
@@ -222,6 +226,11 @@ function prunePending(ts: number) {
   }
 }
 
+/** What Hermes is given to show, and gives back with its approval request. */
+const approvalText = (p: ToolPolicy) => `${p.title}\n${p.detail}`.slice(0, 900);
+/** Hermes names the tool as "<device_exec> (plugin approval rule)". */
+const named = (command: string | undefined, tool: string) => new RegExp(`(^|[^A-Za-z0-9_])${tool.replace(/[^A-Za-z0-9_]/g, '\\$&')}([^A-Za-z0-9_]|$)`).test(command ?? '');
+
 export function decide(agent: Agent, sessionId: string, tool: string, policy: ToolPolicy | null): Decision {
   const p = pauseState();
   if (p.paused) return { action: 'block', message: `Kano Bot is paused by the owner${p.reason ? ` (${p.reason})` : ''}. Nothing was run. Stop here and tell the owner you will continue when they resume.` };
@@ -238,7 +247,7 @@ export function decide(agent: Agent, sessionId: string, tool: string, policy: To
   queue.push({ tool, hash, policy, agentId: agent.id, at: ts });
   if (queue.length > 20) queue.shift();
   pendingBySession.set(sessionId, queue);
-  return { action: 'approve', message: `${policy.title}\n${policy.detail}`.slice(0, 900), ruleKey: `kano:${tool}:${hash.slice(0, 24)}` };
+  return { action: 'approve', message: approvalText(policy), ruleKey: `kano:${tool}:${hash.slice(0, 24)}` };
 }
 
 const hasUnusedApproval = (agentId: string, tool: string, hash: string) =>
@@ -324,7 +333,12 @@ export function openApproval(ctx: { run: { id: string }; chat: Chat; agent: Agen
   const queue = pendingBySession.get(ctx.sessionId);
   let pending: Pending | undefined;
   if (queue?.length && /plugin approval rule/.test(ev.command ?? '')) {
-    const idx = queue.findIndex((p) => (ev.command ?? '').includes(p.tool));
+    // Several calls to one tool can wait at once, or an earlier one can have ended without asking. The text Hermes
+    // repeats back says which call this is, so the card never shows one action while another is approved.
+    const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
+    const asked = flat(ev.description ?? '');
+    const same = queue.findIndex((p) => named(ev.command, p.tool) && asked !== '' && flat(approvalText(p.policy)) === asked);
+    const idx = same >= 0 ? same : queue.findIndex((p) => named(ev.command, p.tool));
     if (idx >= 0) {
       [pending] = queue.splice(idx, 1);
       if (!queue.length) pendingBySession.delete(ctx.sessionId);

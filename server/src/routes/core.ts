@@ -6,6 +6,7 @@ import { setAgentAuto } from '../auto-model.js';
 import {
   agentSoul, applySpecialists, createAgent, defaultModel, deleteAgent, getAgent, listAgents, listAgentsAndChats, mainAgent, provisionAgent, setMainAgent, updateAgent, agentToolsets, BASE_TOOLSETS, LOCAL_TOOLSETS, OPTIONAL_TOOLSETS,
 } from '../agents.js';
+import { forgetAntigravityConversations } from '../antigravity.js';
 import { getAttachment, saveAttachment } from '../attachments.js';
 import { recoveryApi } from '../recovery.js';
 import { onPassphraseChange, onSessionEnd, changePassphrase, checkPassphrase, createOwner, createSession, currentSessionHash, destroySession, isLoopback, ownerExists, ownerFromCookieHeader, ownerName, requireOwner } from '../auth.js';
@@ -35,7 +36,7 @@ import { installSkill, listSkills, listToolsets, readSkill, searchHub, setSkillE
 import { executeSlashCommand, stopAllChatAutomations } from '../slash.js';
 import { terminalTarget } from '../terminal.js';
 import type { MessageBody, ServerEvent } from '../types.js';
-import { agentOf, bad, body, chatOf, fail, notFound, str, strList } from './util.js';
+import { agentOf, bad, body, chatOf, deviceName, fail, notFound, str, strList } from './util.js';
 import { AGENT_PRESETS, presetsByIds } from '../presets.js';
 
 const bootId = token(6);
@@ -560,6 +561,7 @@ coreApi.delete('/chats/:id', async (c) => {
   })();
   for (const p of attachPaths) { try { fs.unlinkSync(p); } catch { /* already gone */ } }
   clearLiveForChat(chat.id);
+  forgetAntigravityConversations(chat.id);
   for (const id of affectedAgents) await updateAgent(id, { activeChatId: ensureMainChat(id).id });
   for (const m of members) hub.emit({ type: 'chats', agentId: m.id });
   hub.emit({ type: 'changed', what: 'notifications' });
@@ -572,7 +574,7 @@ coreApi.post('/chats/:id/messages', async (c) => {
   const b = await body(c);
   const text = str(b.text, 60_000).trim();
   const attachmentIds = strList(b.attachmentIds, 8);
-  const originDevice = str(c.req.header('x-kano-device-name') ?? b.originDevice, 100) || undefined;
+  const originDevice = deviceName(c, b.originDevice) || undefined;
   if (!text && !attachmentIds.length) return bad(c, 'Nothing to send.');
   markRead(chat.id);
   try {
@@ -603,7 +605,7 @@ coreApi.post('/chats/:id/queue', async (c) => {
   const b = await body(c);
   const text = str(b.text, 60_000).trim();
   const attachmentIds = strList(b.attachmentIds, 8);
-  const originDevice = str(c.req.header('x-kano-device-name') ?? b.originDevice, 100) || null;
+  const originDevice = deviceName(c, b.originDevice) || null;
   if (!text && !attachmentIds.length) return bad(c, 'Nothing to queue.');
   try {
     const item = enqueuePrompt(chat.id, {
@@ -790,8 +792,10 @@ coreApi.get('/rules', (c) => c.json(listRules()));
 coreApi.post('/rules', async (c) => {
   const b = await body(c);
   if (!str(b.tool, 80) || !['allow', 'ask', 'deny'].includes(b.effect)) return bad(c, 'A rule needs a tool and an effect.');
+  // Without this, a rule meant for an agent that has just been deleted would be saved for every agent.
+  if (b.agentId && !getAgent(str(b.agentId, 40))) return bad(c, 'That agent no longer exists.');
   const match = b.match && typeof b.match === 'object' ? Object.fromEntries(Object.entries(b.match).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(0, 40), String(v).slice(0, 200)])) : null;
-  return c.json(addRule({ agentId: b.agentId && getAgent(b.agentId) ? b.agentId : null, tool: str(b.tool, 80), match: match && Object.keys(match).length ? match : null, effect: b.effect, note: str(b.note, 160), source: 'owner' }), 201);
+  return c.json(addRule({ agentId: b.agentId ? str(b.agentId, 40) : null, tool: str(b.tool, 80), match: match && Object.keys(match).length ? match : null, effect: b.effect, note: str(b.note, 160), source: 'owner' }), 201);
 });
 coreApi.delete('/rules/:id', (c) => { deleteRule(c.req.param('id')); return c.json({ ok: true }); });
 

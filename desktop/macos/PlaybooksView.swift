@@ -273,9 +273,9 @@ struct PlaybooksView: View {
                     RoomEyebrow(text: "Awaiting your approval")
                     ForEach(awaiting) { run in
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack {
+                            ActionRow {
                                 Text(run.playbookName).font(.headline)
-                                Spacer()
+                            } actions: {
                                 Text("APPROVAL GATE").font(.caption.monospaced()).foregroundStyle(.red)
                             }
                             if let waitingStep = run.stepResults.first(where: { $0.status == "awaiting_approval" }) {
@@ -284,7 +284,7 @@ struct PlaybooksView: View {
                                     Text(waitingStep.output).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                                 }
                             }
-                            HStack(spacing: 8) {
+                            FlowLayout(spacing: 8) {
                                 Button("Approve & continue") { approveRun(run.id) }
                                     .buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
                                 Button("Cancel run", role: .destructive) { cancelRun(run.id) }
@@ -314,9 +314,12 @@ struct PlaybooksView: View {
                     Text("Steps (use {{input}}, {{prev}}, {{steps.<id>.output}}, {{date}})").font(.caption).foregroundStyle(.secondary)
                     ForEach($draftSteps) { $step in
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                TextField("Step ID", text: $step.stepId).frame(width: 90)
-                                TextField("Step title", text: $step.title)
+                            ActionRow {
+                                HStack {
+                                    TextField("Step ID", text: $step.stepId).verbatimInput().frame(width: 90)
+                                    TextField("Step title", text: $step.title)
+                                }
+                            } actions: {
                                 if draftSteps.count > 1 {
                                     Button("Remove") { draftSteps.removeAll { $0.id == step.id } }
                                 }
@@ -334,22 +337,22 @@ struct PlaybooksView: View {
                             case "approval", "notify":
                                 TextField("Message template", text: $step.message)
                             case "save_vault":
-                                TextField("Vault path (e.g. Inbox/Brief-{{date}}.md)", text: $step.vaultPath)
+                                TextField("Inbox/Brief-{{date}}.md", text: $step.vaultPath).verbatimInput().accessibilityLabel("Vault path")
                                 TextField("Content template", text: $step.content, axis: .vertical).lineLimit(2...3)
                             case "condition":
-                                TextField("Continue only if previous step contains…", text: $step.matchValue)
+                                TextField("Text the last step must contain", text: $step.matchValue)
                             default:
                                 EmptyView()
                             }
                         }
                         .padding(10).background(Color.canvas).border(Color.primary.opacity(0.18))
                     }
-                    HStack {
+                    ActionRow(minimum: 100) {
                         Button("+ Add step") {
                             let n = draftSteps.count + 1
                             draftSteps.append(DraftPlaybookStep(stepId: "step\(n)", title: "Step \(n)", kind: "agent", prompt: "Continue with: {{prev}}"))
                         }
-                        Spacer()
+                    } actions: {
                         Button("Cancel") { showCreateForm = false }
                         Button(busy ? "Creating…" : "Create playbook") { createPlaybook() }
                             .buttonStyle(RoomControlStyle(primary: true))
@@ -387,10 +390,10 @@ struct PlaybooksView: View {
                 RoomEyebrow(text: "Your playbooks (\(playbooks.count))")
                 ForEach(playbooks) { pb in
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
+                        ActionRow(minimum: 160) {
                             Text(pb.name).font(.system(size: 17, weight: .semibold))
-                            Spacer()
-                            Text("\(pb.steps.count) steps · \(pb.runCount) runs")
+                        } actions: {
+                            Text("\(pb.steps.count) step\(pb.steps.count == 1 ? "" : "s") · \(pb.runCount) run\(pb.runCount == 1 ? "" : "s")")
                                 .font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                         if !pb.description.isEmpty {
@@ -404,11 +407,12 @@ struct PlaybooksView: View {
                                     .background(Color.canvas).border(Color.primary.opacity(0.18))
                             }
                         }
-                        HStack(spacing: 8) {
-                            TextField("Optional input for {{input}}…", text: Binding(
+                        ActionRow {
+                            TextField("Optional input for {{input}}", text: Binding(
                                 get: { runInputs[pb.id] ?? "" },
                                 set: { runInputs[pb.id] = $0 }
                             ))
+                        } actions: {
                             Button("Run") { runPlaybook(pb) }
                                 .buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
                             Button("Delete", role: .destructive) { deletePlaybook(pb.id) }
@@ -424,9 +428,9 @@ struct PlaybooksView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(runs.prefix(15)) { run in
                             VStack(alignment: .leading, spacing: 6) {
-                                HStack {
+                                ActionRow(minimum: 160) {
                                     Text(run.playbookName).font(.subheadline.bold())
-                                    Spacer()
+                                } actions: {
                                     Text(run.status.replacingOccurrences(of: "_", with: " ").uppercased())
                                         .font(.caption.monospaced())
                                         .foregroundStyle(run.status == "failed" ? Color.red : Color.secondary)

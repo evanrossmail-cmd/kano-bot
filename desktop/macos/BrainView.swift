@@ -514,13 +514,11 @@ struct BrainView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Second Brain").font(.title2.bold())
-                        Text("Memories, Knowledge Vault, projects, and Hindsight engine")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ActionRow {
+                    Text("Second Brain").font(.title2.bold())
+                    Text("Memories, Knowledge Vault, projects, and Hindsight engine")
+                        .font(.caption).foregroundStyle(.secondary)
+                } actions: {
                     if let ov = overview {
                         let hs = ov["health"].string("state")
                         if !hs.isEmpty {
@@ -548,30 +546,24 @@ struct BrainView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        SquareSegments(label: "Second brain sections", selection: primaryTabBinding, options: [
-                            ("overview", "Overview"),
-                            ("memories", "Memories"),
-                            ("vault", "Vault"),
-                            ("setup", "Setup"),
-                        ])
-                    }
+                    SquareSegments(label: "Second brain sections", selection: primaryTabBinding, options: [
+                        ("overview", "Overview"),
+                        ("memories", "Memories"),
+                        ("vault", "Vault"),
+                        ("setup", "Setup"),
+                    ])
 
                     if primaryTab == "memories" {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            SquareSegments(label: "Memories view", selection: $tab, options: [
-                                ("memories", "All Memories"),
-                                ("projects", "Projects"),
-                            ])
-                        }
+                        SquareSegments(label: "Memories view", selection: $tab, options: [
+                            ("memories", "All Memories"),
+                            ("projects", "Projects"),
+                        ])
                     } else if primaryTab == "setup" {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            SquareSegments(label: "Setup tools", selection: $tab, options: [
-                                ("settings", "Engine & MCP"),
-                                ("connections", "Graph Explorer"),
-                                ("activity", "Activity Log"),
-                            ])
-                        }
+                        SquareSegments(label: "Setup tools", selection: $tab, options: [
+                            ("settings", "Engine & MCP"),
+                            ("connections", "Graph Explorer"),
+                            ("activity", "Activity Log"),
+                        ])
                     }
                 }
 
@@ -765,7 +757,7 @@ struct BrainView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Quick remember").font(.system(size: 12, weight: .semibold, design: .monospaced))
-                let quickField = TextField("Durable fact, preference, decision, or core instruction…", text: $quickText)
+                let quickField = TextField("A fact, preference or decision", text: $quickText)
                     .textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
                 let quickScopePicker = SquareSegments(label: "Scope", selection: $quickScope, options: [("global", "Global"), ("core", "Core")])
                 let quickSave = Button("Save") {
@@ -879,10 +871,11 @@ struct BrainView: View {
     // MARK: - 2. Memories
 
     @ViewBuilder private var memoriesSection: some View {
-        HStack(spacing: 8) {
-            TextField(memMode == "reflect" ? "Ask Hindsight to synthesize a brief…" : "Search or recall memories…", text: $memQuery)
+        ActionRow {
+            TextField(memMode == "reflect" ? "What should the brief cover?" : "Search memories…", text: $memQuery)
                 .textFieldStyle(.plain).padding(8).background(Color.floating).border(softEdge)
                 .onSubmit { runMemQuery() }
+        } actions: {
             SquareSegments(label: "Mode", selection: $memMode, options: [("list", "List"), ("recall", "Recall"), ("reflect", "Reflect")])
             if memMode != "list" {
                 Button(memMode == "reflect" ? "Reflect" : "Recall") { runMemQuery() }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
@@ -892,7 +885,7 @@ struct BrainView: View {
             Button(composerOpen ? "Close" : "+ New") { composerOpen.toggle() }.buttonStyle(RoomControlStyle(primary: composerOpen))
         }
 
-        HStack(alignment: .top, spacing: 12) {
+        FieldColumns(minimum: 280, spacing: 12) {
             SquareChoices(label: "Scope", selection: $memScope, options: [
                 ("", "All"), ("global", "Global"), ("project", "Project"), ("agent", "Agent"), ("core", "Core"), ("conversation", "Conversation"),
             ])
@@ -904,12 +897,14 @@ struct BrainView: View {
         if composerOpen {
             VStack(alignment: .leading, spacing: 8) {
                 Text("ADD MEMORY RECORD").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
-                TextField("Clear, standalone fact, preference, decision, or lesson…", text: $newMemText, axis: .vertical)
+                TextField("One clear fact or preference", text: $newMemText, axis: .vertical)
                     .lineLimit(2...5).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
-                HStack(spacing: 12) {
-                    SquareSegments(label: "Scope", selection: $newMemScope, options: [("global", "Global"), ("core", "Core"), ("agent", "Agent")])
-                    Toggle("Pin to Core", isOn: $newMemPinned).toggleStyle(TerminalToggle())
-                    Spacer()
+                ActionRow {
+                    FlowLayout(spacing: 12, lineSpacing: 4) {
+                        SquareSegments(label: "Scope", selection: $newMemScope, options: [("global", "Global"), ("core", "Core"), ("agent", "Agent")])
+                        Toggle("Pin to Core", isOn: $newMemPinned).toggleStyle(TerminalToggle())
+                    }
+                } actions: {
                     Button("Save memory") {
                         let txt = newMemText.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !txt.isEmpty else { return }
@@ -952,7 +947,7 @@ struct BrainView: View {
                 }
                 ForEach(recallHits, id: \.brainKey) { h in
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
+                        FlowLayout(spacing: 8) {
                             Text("\(friendlyScope(h.string("scope"))) · \(friendlyEpistemic(h.string("epistemicType")))").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                             if let score = h.doubleValue("score") {
                                 Text(String(format: "score %.2f", score)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
@@ -988,9 +983,9 @@ struct BrainView: View {
                         if editingMemId == mid {
                             TextField("Memory content", text: $editMemText, axis: .vertical)
                                 .lineLimit(2...5).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
-                            HStack(spacing: 8) {
+                            ActionRow {
                                 Toggle("Supersede old (keep history)", isOn: $editSupersede).toggleStyle(TerminalToggle())
-                                Spacer()
+                            } actions: {
                                 Button("Save") {
                                     runAction("Memory updated") {
                                         let _: Value = try await model.request("brain/memories/" + mid, ["content": editMemText.trimmingCharacters(in: .whitespacesAndNewlines), "supersedeOld": editSupersede], method: "PATCH")
@@ -1004,13 +999,13 @@ struct BrainView: View {
                             Text(m.string("content")).font(.system(size: 13)).textSelection(.enabled)
                             let confPct = Int(((m.doubleValue("confidence") ?? 0.8) * 100).rounded())
                             let srcPath = m.string("sourceVaultPath")
-                            HStack(spacing: 8) {
+                            ActionRow(minimum: 300) {
                                 Text("Bank: \(m.string("bankId")) · Importance: \(m.intValue("importance"))/3 · Confidence: \(confPct)%")
                                     .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                                 if !srcPath.isEmpty {
                                     Button(srcPath) { jumpToVault(srcPath) }.buttonStyle(RoomControlStyle())
                                 }
-                                Spacer()
+                            } actions: {
                                 Button("Edit") {
                                     editingMemId = mid
                                     editMemText = m.string("content")
@@ -1078,9 +1073,9 @@ struct BrainView: View {
             }
         }()
 
-        HStack(spacing: 8) {
+        ActionRow {
             Text(root).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-            Spacer()
+        } actions: {
             Button("+ New note") { creatingNote.toggle() }.buttonStyle(RoomControlStyle(primary: creatingNote))
             Button("Reindex") {
                 runAction("Reindexed Knowledge Vault") {
@@ -1092,7 +1087,7 @@ struct BrainView: View {
 
         if creatingNote {
             HStack(spacing: 8) {
-                TextField("Folder/Note-Name.md", text: $newNotePath).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                TextField("Folder/Note-Name.md", text: $newNotePath).verbatimInput().textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
                 Button("Create") {
                     createVaultNote(at: newNotePath)
                 }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
@@ -1130,7 +1125,7 @@ struct BrainView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Could not open \(selPath)").font(.headline)
                         Text(vaultNoteError).font(.caption).foregroundStyle(.red)
-                        HStack(spacing: 8) {
+                        FlowLayout(spacing: 8) {
                             if vaultNoteError.localizedCaseInsensitiveContains("not found") {
                                 Button("Create \(selPath)") { createVaultNote(at: selPath) }
                                     .buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
@@ -1149,17 +1144,11 @@ struct BrainView: View {
                     let wordCount = note.intValue("wordCount")
                     let noteTitle = note.string("title").isEmpty ? URL(fileURLWithPath: selPath).deletingPathExtension().lastPathComponent : note.string("title")
 
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(noteTitle).font(.headline)
-                            HStack(spacing: 8) {
-                                Text(selPath).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                                if wordCount > 0 {
-                                    Text("· \(wordCount) words").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        Spacer()
+                    ActionRow {
+                        Text(noteTitle).font(.headline)
+                        Text(selPath + (wordCount > 0 ? " · \(wordCount)\u{a0}word\(wordCount == 1 ? "" : "s")" : ""))
+                            .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    } actions: {
                         SquareSegments(label: "View mode", selection: $vaultMode, options: [("preview", "Preview"), ("edit", "Edit")])
                         Button("Versions (\(versions.count))") { showVersions.toggle() }.buttonStyle(RoomControlStyle())
                         if vaultDirty {
@@ -1190,9 +1179,9 @@ struct BrainView: View {
                                 ForEach(versions, id: \.brainKey) { ver in
                                     let verSummary = ver.string("summary")
                                     let verReason = !verSummary.isEmpty ? verSummary : (ver.string("reason").isEmpty ? "Edit" : ver.string("reason"))
-                                    HStack {
+                                    ActionRow {
                                         Text("\(ver.string("actor")) · \(verReason)").font(.caption)
-                                        Spacer()
+                                    } actions: {
                                         Button("Restore") {
                                             runAction("Restored version") {
                                                 let _: Value = try await model.request("brain/vault/restore", ["path": selPath, "versionId": ver.string("id")])
@@ -1248,7 +1237,7 @@ struct BrainView: View {
                     let wikilinks = note["wikilinks"].elements.map(\.display)
                     let backlinks = note["backlinks"].elements.map(\.display)
                     if !wikilinks.isEmpty || !backlinks.isEmpty || !related.isEmpty {
-                        HStack(alignment: .top, spacing: 12) {
+                        FieldColumns(minimum: 220, spacing: 12) {
                             if !wikilinks.isEmpty {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text("OUTGOING [[WIKILINKS]]").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
@@ -1306,17 +1295,20 @@ struct BrainView: View {
     // MARK: - 4. Projects
 
     @ViewBuilder private var projectsSection: some View {
-        HStack {
+        ActionRow {
             Text("Projects share an isolated Hindsight bank and Knowledge Vault folder across authorized agents.")
                 .font(.caption).foregroundStyle(.secondary)
-            Spacer()
+        } actions: {
             Button(creatingProject ? "Close" : "+ New project") { creatingProject.toggle() }.buttonStyle(RoomControlStyle(primary: creatingProject))
         }
 
         if creatingProject {
-            HStack(spacing: 8) {
-                TextField("Project name", text: $newProjName).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
-                TextField("Summary (optional)", text: $newProjSummary).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+            ActionRow {
+                FieldColumns(spacing: 8) {
+                    TextField("Project name", text: $newProjName).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                    TextField("Summary (optional)", text: $newProjSummary).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                }
+            } actions: {
                 Button("Create") {
                     let n = newProjName.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !n.isEmpty else { return }
@@ -1358,12 +1350,10 @@ struct BrainView: View {
                     let proj = d["project"]
                     let pid = proj.string("id")
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(proj.string("name")).font(.headline)
-                                Text("bank: kano-project-\(pid) · vault: \(proj.string("vaultFolder"))").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                            }
-                            Spacer()
+                        ActionRow {
+                            Text(proj.string("name")).font(.headline)
+                            Text("bank: kano-project-\(pid) · vault: \(proj.string("vaultFolder"))").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        } actions: {
                             Button("Open Overview.md") { jumpToVault(proj.string("vaultFolder") + "/Overview.md") }.buttonStyle(RoomControlStyle())
                         }
 
@@ -1372,9 +1362,9 @@ struct BrainView: View {
                             ForEach(d["agents"].elements, id: \.brainKey) { a in
                                 let aid = a.string("id")
                                 let access = a.string("access")
-                                HStack {
+                                ActionRow {
                                     Text(a.string("name")).font(.system(size: 12, weight: .medium))
-                                    Spacer()
+                                } actions: {
                                     SquareSegments(label: "Access", selection: Binding(
                                         get: { access },
                                         set: { nextRole in
@@ -1391,7 +1381,7 @@ struct BrainView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("PROJECT MEMORIES (\(d["memories"].elements.count))").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
                             HStack(spacing: 8) {
-                                TextField("Add project requirement, decision, or constraint…", text: $newProjMem).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
+                                TextField("Requirement or decision", text: $newProjMem).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
                                 Button("Add") {
                                     let t = newProjMem.trimmingCharacters(in: .whitespacesAndNewlines)
                                     guard !t.isEmpty else { return }
@@ -1531,9 +1521,9 @@ struct BrainView: View {
             let health = bs["health"]
             let qPending = health["queuePending"].isNullValue ? health.intValue("queueDepth") : health.intValue("queuePending")
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
+                ActionRow {
                     Text("HINDSIGHT MEMORY ENGINE").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
-                    Spacer()
+                } actions: {
                     Button("Flush queue (\(qPending))") {
                         runAction {
                             let res: Value = try await model.request("brain/hindsight/flush", [:])
@@ -1556,20 +1546,23 @@ struct BrainView: View {
 
                 SquareChoices(label: "Extraction LLM provider", selection: $setProvider, options: [
                     ("none", "None"), ("openai-codex", "OpenAI Codex"), ("openai", "OpenAI"), ("anthropic", "Anthropic"), ("gemini", "Gemini"), ("openrouter", "OpenRouter"), ("ollama", "Ollama"),
-                ])
+                ], icon: ChoiceIcon.provider)
 
-                HStack(spacing: 8) {
-                    TextField("Extraction model (optional)", text: $setModel).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                FieldColumns(minimum: 260, spacing: 8) {
+                    TextField("Extraction model (optional)", text: $setModel).verbatimInput().textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
                     SecureField("LLM API key (stored in Keychain)", text: $setLlmKey).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
                 }
 
                 if setMode == "remote" || setMode == "cloud" {
-                    TextField("Remote Hindsight URL", text: $setRemoteUrl).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                    TextField("Remote Hindsight URL", text: $setRemoteUrl).verbatimInput(code: true).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
                 }
 
-                TextField("External Obsidian Vault path (blank = ~/.kanobot/vault)", text: $setVaultPath).textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                VStack(alignment: .leading, spacing: 4) {
+                    TextField("Obsidian vault folder (optional)", text: $setVaultPath).verbatimInput().textFieldStyle(.plain).padding(8).background(Color.canvas).border(softEdge)
+                    Text("Leave this blank to use ~/.kanobot/vault.").font(.caption).foregroundStyle(.secondary)
+                }
 
-                HStack(spacing: 14) {
+                FlowLayout(spacing: 16, lineSpacing: 4) {
                     Toggle("Auto pre-turn recall", isOn: $setAutoRecall).toggleStyle(TerminalToggle())
                     Toggle("Auto post-turn retain", isOn: $setAutoRetain).toggleStyle(TerminalToggle())
                     Toggle("Event-driven Librarian", isOn: $setEventLibrarian).toggleStyle(TerminalToggle())
@@ -1604,7 +1597,7 @@ struct BrainView: View {
                     let pol = a["policy"]
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(a.string("name")) · bank: kano-agent-\(aid)").font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        FlowLayout(spacing: 12) {
+                        FlowLayout(spacing: 16, lineSpacing: 4) {
                             policyToggle("Read Global", aid, "readGlobal", pol.boolValue("readGlobal"))
                             policyToggle("Write Global", aid, "writeGlobal", pol.boolValue("writeGlobal"))
                             policyToggle("Read Own", aid, "readAgent", pol.boolValue("readAgent"))
@@ -1621,26 +1614,27 @@ struct BrainView: View {
             if let m = mcp {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("REMOTE MCP ACCESS").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
-                    HStack {
+                    ActionRow {
                         Text(m.string("endpoint")).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                        Spacer()
+                    } actions: {
                         Button("Copy URL") {
                             copyChatText(m.string("endpoint"))
                             notice = "Copied MCP endpoint"
                         }.buttonStyle(RoomControlStyle())
                     }
                     if !freshSecret.isEmpty {
-                        HStack {
+                        ActionRow {
                             Text("New token (shown once): \(freshSecret)").font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                            Spacer()
+                        } actions: {
                             Button("Copy") {
                                 copyChatText(freshSecret)
                                 notice = "Copied MCP token"
                             }.buttonStyle(RoomControlStyle())
                         }.padding(8).background(Color.canvas).border(softEdge)
                     }
-                    HStack(spacing: 8) {
-                        TextField("Token name (e.g. Claude Code)", text: $tokenName).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
+                    ActionRow {
+                        TextField("Token name, e.g. Claude Code", text: $tokenName).textFieldStyle(.plain).padding(7).background(Color.canvas).border(softEdge)
+                    } actions: {
                         SquareSegments(label: "Scope", selection: $tokenScope, options: [("read_write", "Read & write"), ("read", "Read only")])
                         Button("Create token") {
                             let n = tokenName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1654,9 +1648,9 @@ struct BrainView: View {
                         }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || tokenName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     ForEach(m["tokens"].elements, id: \.brainKey) { t in
-                        HStack {
+                        ActionRow {
                             Text("\(t.string("name")) · \(t.string("tokenPrefix"))… · \(friendlyScope(t.string("scope")))").font(.system(size: 12, design: .monospaced))
-                            Spacer()
+                        } actions: {
                             if t["revokedAt"].isNullValue {
                                 Button("Revoke") {
                                     confirmRevokeTokenId = t.string("id")

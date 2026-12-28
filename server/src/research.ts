@@ -5,10 +5,11 @@ import { createPdfBuffer } from './file-create.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { fileSlug } from './lib/slug.js';
 import { notify } from './notifications.js';
 import { runEphemeralHermesTurn, turnModel } from './orchestrator.js';
 import type { Agent, Attachment, Chat, ResearchRun } from './types.js';
-import { budgetStop } from './usage.js';
+import { budgetStop, dayKey } from './usage.js';
 import { writeVaultNote } from './vault-notes.js';
 
 /** Research still working: one signal ends all of its turns. */
@@ -61,13 +62,7 @@ export function shutdownResearchRunners() {
 }
 
 function slugifyTopic(topic: string): string {
-  const slug = topic
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
-  const stamp = new Date().toISOString().slice(0, 10);
-  return `${stamp}-${slug || 'brief'}`;
+  return `${dayKey(now())}-${fileSlug(topic.toLowerCase()) || 'brief'}`;
 }
 
 function extractSourcesFromMarkdown(text: string): { title: string; url: string }[] {
@@ -179,10 +174,11 @@ async function executeDeepResearch(
   const abort = new AbortController();
   activeResearch.set(id, abort);
   const isStopped = () => abort.signal.aborted;
-  const turn = { ...(await turnModel(agent, chat)), usage: { label: 'Research', agentId: agent.id, chatId: chat.id } };
   const subCount = opts.depth === 'deep' ? 5 : 3;
 
   try {
+    const turn = { ...(await turnModel(agent, chat)), usage: { label: 'Research', agentId: agent.id, chatId: chat.id } };
+    if (isStopped()) return;
     // 1. Plan sub-questions. A slow or failed plan falls back to the standard angles.
     const planTurn = await runEphemeralHermesTurn({
       profile: agent.profile,
@@ -268,9 +264,9 @@ async function executeDeepResearch(
     const frontmatter = [
       '---',
       `title: ${JSON.stringify(topic)}`,
-      `date: ${new Date().toISOString().slice(0, 10)}`,
+      `date: ${dayKey(now())}`,
       `tags: [research, brief]`,
-      `agent: ${agent.name}`,
+      `agent: ${JSON.stringify(agent.name)}`,
       `sources_count: ${sources.length}`,
       '---',
       '',
@@ -299,6 +295,7 @@ async function executeDeepResearch(
       } catch (e: any) {
         log.warn('research', `PDF export failed for ${topic}: ${e?.message ?? e}`);
       }
+      if (isStopped()) return;
     }
 
     const cited = `${sources.length} cited source${sources.length === 1 ? '' : 's'}`;

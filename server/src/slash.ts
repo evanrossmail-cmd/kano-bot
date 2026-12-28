@@ -1,24 +1,27 @@
 import { getAgent, listAgents } from './agents.js';
-import { appendRow, emitChat, getChat, listRows, sessionIdFor, updateChat } from './chats.js';
-import { db, now } from './db.js';
+import { forgetAntigravityConversations } from './antigravity.js';
+import { appendRow, emitChat, listRows, sessionIdFor, updateChat } from './chats.js';
+import { db, deleteSettingsByPrefix, now } from './db.js';
+import { membersOf } from './groups.js';
 import { hermesClient } from './hermes/client.js';
 import { OWNER } from './history.js';
 import { hub } from './lib/hub.js';
 import { newId, token } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { noteFileName } from './lib/slug.js';
 import { recallMemories, retainMemory } from './memory/orchestrator.js';
 import { isChatPrivate, setChatPrivacy } from './memory/policies.js';
 import { agentUsesAuto, chatUsesAuto } from './auto-model.js';
 import { runEphemeralHermesTurn, turnModel } from './orchestrator.js';
 import { pauseState } from './policy.js';
-import { getRunRow, startRun, stopRun, whenFinished } from './runs.js';
+import { startRun, stopRun, whenFinished } from './runs.js';
 import { backupAgentSkills, getAgentCuratorSnapshot, runAgentCurator, setAgentCuratorPaused } from './curator.js';
 import { listPlaybooks, startPlaybookRun } from './playbooks.js';
 import { listResearchRuns, shutdownResearchRunners, startDeepResearch, stopResearchRun } from './research.js';
 import { createGoal, updateGoal } from './tasks.js';
 import type { BtwResponse, Chat, GoalRun, LoopRun, ResearchRun, RunRecord, SlashCommandDef, SwarmRun, SwarmWorker } from './types.js';
 import { budgetStop } from './usage.js';
-import { searchVaultNotes, writeVaultNote } from './vault-notes.js';
+import { searchVaultNotes, unusedVaultPath, writeVaultNote } from './vault-notes.js';
 
 export { stopResearchRun };
 
@@ -73,6 +76,7 @@ const toSwarmRun = (r: any): SwarmRun => ({
   createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
+const times = (n: number) => `${n} iteration${n === 1 ? '' : 's'}`;
 const emitSlash = (chatId: string, agentId?: string) => hub.emit({ type: 'changed', what: 'slash', chatId, agentId });
 
 // ---------- in-process stop tokens & loop timers ----------
@@ -109,7 +113,7 @@ export async function stopLoopRun(id: string): Promise<LoopRun | null> {
   if (t) { clearTimeout(t); loopTimers.delete(id); }
   db.prepare("UPDATE loop_runs SET status='stopped', next_run_at=NULL, updated_at=? WHERE id=? AND status='running'").run(now(), id);
   if (row.last_run_id) { try { await stopRun(row.last_run_id, 'loop stopped by owner'); } catch { /* already done */ } }
-  appendRow(row.chat_id, 'event', { type: 'event', event: 'run', text: `Stopped /loop after ${row.iteration} iteration(s).` });
+  appendRow(row.chat_id, 'event', { type: 'event', event: 'run', text: `Stopped /loop after ${times(row.iteration)}.` });
   emitSlash(row.chat_id, row.agent_id);
   return toLoopRun(db.prepare('SELECT * FROM loop_runs WHERE id=?').get(id));
 }
@@ -216,7 +220,7 @@ async function driveGoalLoop(goalRunId: string, currentRunId: string) {
       if (/\[GOAL_COMPLETE\]/i.test(output)) {
         db.prepare("UPDATE goal_runs SET status='completed', summary=?, updated_at=? WHERE id=?").run('Verified complete', now(), goalRunId);
         if (gr.goal_id) updateGoal(gr.goal_id, { status: 'done' }, OWNER);
-        appendRow(gr.chat_id, 'event', { type: 'event', event: 'run', text: `Goal complete after ${gr.iteration} iteration(s): ${gr.objective.slice(0, 120)}` });
+        appendRow(gr.chat_id, 'event', { type: 'event', event: 'run', text: `Goal complete after ${times(gr.iteration)}: ${gr.objective.slice(0, 120)}` });
         emitSlash(gr.chat_id, gr.agent_id);
         return;
       }
@@ -640,9 +644,8 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
         const rest = parsed.args.replace(/^new\s+/i, '').trim();
         const [rawTitle, ...bodyParts] = rest.split('|');
         const title = (rawTitle ?? '').trim() || 'Quick Note';
-        const slug = title.replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 80) || 'Quick Note';
         const content = bodyParts.length ? bodyParts.join('|').trim() : `# ${title}\n\n`;
-        const note = writeVaultNote(`Inbox/${slug}.md`, content.startsWith('---') || content.startsWith('#') ? content : `# ${title}\n\n${content}`, OWNER, { reason: 'Created via /vault' });
+        const note = writeVaultNote(unusedVaultPath(`Inbox/${noteFileName(title, 'Quick Note')}.md`), content.startsWith('---') || content.startsWith('#') ? content : `# ${title}\n\n${content}`, OWNER, { reason: 'Created via /vault' });
         const msg = `Created Knowledge Vault note: ${note.path}`;
         appendRow(chat.id, 'event', { type: 'event', event: 'memory', text: msg });
         return { handled: true, command: 'vault', notice: msg };
@@ -697,7 +700,7 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
         const statusLabel = !snap.config.enabled ? 'DISABLED' : snap.state.paused ? 'PAUSED' : 'ENABLED';
         const lines = [
           `Curator for ${agent.name}: ${statusLabel} (runs: ${snap.state.runCount}, interval: ${snap.config.intervalHours}h, consolidation: ${snap.config.consolidate ? 'on' : 'off'})`,
-          `Skills: ${snap.counts.managed} managed (${snap.counts.stale} stale), ${snap.counts.unmanaged} unmanaged, ${snap.counts.pinned} pinned, ${snap.counts.locked} locked, ${snap.counts.archived} archived · ${snap.backups.length} snapshot(s)`,
+          `Skills: ${snap.counts.managed} managed (${snap.counts.stale} stale), ${snap.counts.unmanaged} unmanaged, ${snap.counts.pinned} pinned, ${snap.counts.locked} locked, ${snap.counts.archived} archived · ${snap.backups.length} snapshot${snap.backups.length === 1 ? '' : 's'}`,
           snap.state.lastRunSummary ? `Last run: ${snap.state.lastRunSummary}` : 'No curator runs recorded yet.',
           'Use /curator dry-run | run | consolidate | pause | resume | backup, or open Settings → Curator.',
         ];
@@ -738,7 +741,7 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       const all = listPlaybooks();
       if (!arg || /^list$/i.test(arg)) {
         const msg = all.length
-          ? `Playbooks:\n${all.map((p) => `• ${p.name} (${p.steps.length} steps)${p.description ? ` — ${p.description}` : ''}`).join('\n')}\n\nRun one with: /playbook <name> [input]`
+          ? `Playbooks:\n${all.map((p) => `• ${p.name} (${p.steps.length} step${p.steps.length === 1 ? '' : 's'})${p.description ? ` — ${p.description}` : ''}`).join('\n')}\n\nRun one with: /playbook <name> [input]`
           : 'No playbooks yet. Create one in Routines → Playbooks or ask an agent to create one.';
         appendRow(chat.id, 'notice', { type: 'notice', tone: 'info', text: msg });
         return { handled: true, command: 'playbook', notice: msg };
@@ -757,7 +760,7 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
         ? arg.slice(matched.name.length).trim()
         : arg.slice(matched.id.length).trim();
       const pbRun = startPlaybookRun(matched.id, { input: rest, chatId: chat.id });
-      const msg = `Started playbook "${matched.name}" (${pbRun.stepResults.length} steps).`;
+      const msg = `Started playbook "${matched.name}" (${pbRun.stepResults.length} step${pbRun.stepResults.length === 1 ? '' : 's'}).`;
       return { handled: true, command: 'playbook', notice: msg };
     }
     case 'model': {
@@ -776,7 +779,7 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
         appendRow(chat.id, 'event', { type: 'event', event: 'system', text: msg });
         return { handled: true, command: 'model', notice: msg };
       }
-      if (/^(auto|orchestrator)$/i.test(arg)) return executeSlashCommand(chat, '/auto on');
+      if (/^(auto|orchestrator)$/i.test(arg)) return executeSlashCommand(chat, '/auto on', opts);
       const slashIdx = arg.indexOf('/');
       const override = slashIdx > 0
         ? { provider: arg.slice(0, slashIdx).trim(), model: arg.slice(slashIdx + 1).trim(), mode: 'fixed' as const }
@@ -797,8 +800,14 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       return { handled: true, command: 'summarize', runs: [run] };
     }
     case 'clear': {
+      if (db.prepare("SELECT 1 FROM runs WHERE chat_id=? AND status IN ('running','waiting','queued') LIMIT 1").get(chat.id)) {
+        throw new Error('An answer is still on its way in this chat. Stop it or let it finish, then use /clear.');
+      }
       const newSession = `chat_${chat.id}_${token(6)}`;
-      try { await hermesClient(agent.profile).deleteSession(sessionIdFor(chat, agent.id)); } catch { /* ignore */ }
+      // In a group every agent has its own session, and all of them start afresh.
+      for (const m of membersOf(chat)) { try { await hermesClient(m.profile).deleteSession(sessionIdFor(chat, m.id)); } catch { /* ignore */ } }
+      forgetAntigravityConversations(chat.id);
+      deleteSettingsByPrefix(`notes:${chat.id}:`);
       db.prepare('UPDATE chats SET hermes_session_id=?, updated_at=? WHERE id=?').run(newSession, now(), chat.id);
       emitChat(chat.id);
       const msg = 'Started a fresh context window for this chat.';

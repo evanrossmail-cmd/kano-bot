@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ServiceMark } from '../../components/ServiceMark';
 import type { AutoModelConfig, AutoModelState, ModelGoal, TaskLevel } from '@shared/types';
 import { api } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
@@ -67,12 +68,18 @@ export function AutoModelsSection() {
           </div>
 
           <ul className="compact-list" aria-label="What Kano would choose now">
-            {LEVELS.map((l) => (
-              <li key={l.value} className="compact-row"><div className="compact-row__head">
-                <div className="compact-row__main"><div className="compact-row__title">{l.label}</div></div>
-                <span className="compact-row__meta">{d.examples[l.value]?.model ?? 'Nothing available right now'}</span>
-              </div></li>
-            ))}
+            {LEVELS.map((l) => {
+              const pick = d.examples[l.value];
+              return (
+                <li key={l.value} className="compact-row"><div className="compact-row__head">
+                  <div className="compact-row__main"><div className="compact-row__title">{l.label}</div></div>
+                  <span className="compact-row__meta">
+                    {pick && <ServiceMark id={pick.provider} kind="provider" size={16} />}
+                    {pick?.model ?? 'Nothing available right now'}
+                  </span>
+                </div></li>
+              );
+            })}
           </ul>
 
           {d.providers.length > 0 && (
@@ -80,7 +87,7 @@ export function AutoModelsSection() {
               {d.providers.map((p) => (
                 <li key={p.slug} className="compact-row"><div className="compact-row__head">
                   <div className="compact-row__main">
-                    <div className="compact-row__title">{p.name} <Badge>{BILLING[p.billing]}</Badge></div>
+                    <div className="compact-row__title"><span className="service-name"><ServiceMark id={p.slug} kind="provider" size={18} />{p.name}</span> <Badge>{BILLING[p.billing]}</Badge></div>
                     <div className="compact-row__meta">{p.note ?? (p.usedPercent != null ? `${p.usedPercent}% used${p.resetsAt ? `, resets ${new Date(p.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : 'Does not say how much is left; Kano notices when it runs out')}</div>
                   </div>
                   <Badge tone={p.usable ? 'ok' : 'warn'}>{p.usable ? 'In use' : 'Not used now'}</Badge>

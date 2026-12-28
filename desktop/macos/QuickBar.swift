@@ -807,7 +807,7 @@ private struct QuickBarView: View {
                     Text("READY:")
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(Self.amberAccent)
-                    Text(quickBar.readyHeadline.isEmpty ? "\(quickBar.readyCount) item(s) waiting" : quickBar.readyHeadline)
+                    Text(quickBar.readyHeadline.isEmpty ? "\(quickBar.readyCount) \(quickBar.readyCount == 1 ? "item" : "items") waiting" : quickBar.readyHeadline)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)

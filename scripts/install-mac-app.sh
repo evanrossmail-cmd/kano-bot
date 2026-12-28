@@ -40,6 +40,7 @@ pid_mermaid=$!
 ) &
 pid_icons=$!
 cp desktop/macos/Info.plist "$app/Contents/"
+cp -R assets/Brands "$app/Contents/Resources/"
 # One at a time: `wait` with several ids reports only the last, and a failed compile would replace a working app.
 for pid in "$pid_swift" "$pid_art" "$pid_msg" "$pid_mermaid" "$pid_icons"; do wait "$pid"; done
 test -x "$app/Contents/MacOS/KanoBot"

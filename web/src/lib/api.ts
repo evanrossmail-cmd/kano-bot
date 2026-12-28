@@ -7,10 +7,13 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public data: Record<string, any> = {}) { super(message); }
 }
 
+/** A header may only hold single bytes: fetch refuses a device name with an emoji or a curly apostrophe unless it goes as UTF-8. */
+const headerText = (s: string) => String.fromCharCode(...new TextEncoder().encode(s));
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData;
   const dev = getClientDevice();
-  const headers: Record<string, string> = { 'X-Kano-Device-Name': dev.name, 'X-Kano-Device-Id': dev.id };
+  const headers: Record<string, string> = { 'X-Kano-Device-Name': headerText(dev.name), 'X-Kano-Device-Id': dev.id };
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   let res: Response;
   try {

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Bell, Contrast, KeyRound, LogIn, Monitor, Moon, Sun, Smartphone } from 'lucide-react';
 import type { NotificationPreferences } from '@shared/types';
 import { api } from '../../lib/api';
 import { browserNotificationPermission, requestBrowserNotificationPermission } from '../../lib/desktopNotify';
@@ -68,21 +69,21 @@ export function AccountSettings() {
 
   return (
     <>
-      <Section title="Appearance">
+      <Section icon={Contrast} title="Appearance">
         <Segmented<Theme>
           label="Theme"
           value={theme}
           onChange={setTheme}
           options={[
-            { value: 'system', label: 'Match this device' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
+            { value: 'system', icon: Monitor, label: 'Match this device' },
+            { value: 'light', icon: Sun, label: 'Light' },
+            { value: 'dark', icon: Moon, label: 'Dark' },
           ]}
         />
         <p className="muted">Timezone: {config?.timezone ?? 'Europe/London'}.</p>
       </Section>
 
-      <Section title="Notifications" hint="Get alerted for approvals, finished background runs, playbooks, and agent notices.">
+      <Section icon={Bell} title="Notifications" hint="Get alerted for approvals, finished background runs, playbooks, and agent notices.">
         {note && <Notice tone={note.tone}>{note.text}</Notice>}
         {prefs && (
           <div style={{ display: 'grid', gap: 10 }}>
@@ -130,11 +131,11 @@ export function AccountSettings() {
         )}
       </Section>
 
-      <Section title="Sign-in" hint={`Signed in as ${ownerName}. Separate from connected apps and agent models.`}>
+      <Section icon={LogIn} title="Sign-in" hint={`Signed in as ${ownerName}. Separate from connected apps and agent models.`}>
         <GoogleSignIn />
       </Section>
 
-      <Section title="Passphrase & session" hint="Required before changing sign-in settings.">
+      <Section icon={KeyRound} title="Passphrase & session" hint="Required before changing sign-in settings.">
         <div className="form__row">
           <Button size="sm" onClick={() => setShowPassphrase((v) => !v)}>
             {showPassphrase ? 'Cancel passphrase change' : 'Change passphrase'}
@@ -236,6 +237,7 @@ function ApnsPushSection() {
 
   return (
     <Section
+      icon={Smartphone}
       title="iPhone & native push alerts"
       hint="Kano delivers native notifications with one-tap Allow / Deny approval buttons on iPhone and Mac. iPhone works automatically while open or via Background Refresh; add an optional Apple APNs key for instant lock-screen push even when the app is closed."
       action={

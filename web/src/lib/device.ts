@@ -27,6 +27,9 @@ function makeId(): string {
   return `web-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+/** Used when the browser keeps nothing between visits, so one visit is still one device. */
+let visitId = '';
+
 export function getClientDevice(): ClientDevice {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const { platform, fallbackName } = detectPlatform(ua);
@@ -40,7 +43,7 @@ export function getClientDevice(): ClientDevice {
     }
     name = (localStorage.getItem(NAME_KEY) || '').trim();
   } catch {
-    id = id || makeId();
+    id = id || (visitId ||= makeId());
   }
   return {
     id,

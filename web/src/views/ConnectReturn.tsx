@@ -3,6 +3,7 @@
 // server checks with the connection platform; nothing in the address is
 // trusted) and says so. The main window hears about it on its own.
 import { useEffect, useState } from 'react';
+import { ServiceMark } from '../components/ServiceMark';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import type { Settled } from '../components/apps';
 import { Button, Spinner } from '../components/ui';
@@ -32,6 +33,7 @@ export function ConnectReturn({ attemptId }: { attemptId: string }) {
 
   const back = () => { if (inPopup) window.close(); else window.location.assign('/?settings=apps'); };
   const waiting = !error && (!r || (r.status === 'pending' && tries < 5));
+  const app = r && <span className="service-name"><ServiceMark id={r.toolkit} size={24} />{r.toolkitName}</span>;
   return (
     <div className="auth">
       <div className="auth__card connect-return" role="status" aria-live="polite">
@@ -42,13 +44,13 @@ export function ConnectReturn({ attemptId }: { attemptId: string }) {
         ) : r!.status === 'connected' ? (
           <>
             <CircleCheck size={34} className="connect-return__icon is-ok" />
-            <h1 className="auth__title">{r!.toolkitName} is connected</h1>
+            <h1 className="auth__title">{app} is connected</h1>
             <p className="auth__text">{r!.detail ? r!.detail : r!.grantedTo ? `${r!.grantedTo} can now use it. Its task has been queued to continue.` : 'No agent can use it yet. Choose which agents may, under Connected apps.'}</p>
           </>
         ) : r!.status === 'pending' ? (
-          <><CircleAlert size={30} className="connect-return__icon" /><h1 className="auth__title">{r!.toolkitName} is not connected yet</h1><p className="auth__text">The sign-in was not finished. Nothing has been connected. You can start again from Connected apps.</p></>
+          <><CircleAlert size={30} className="connect-return__icon" /><h1 className="auth__title">{app} is not connected yet</h1><p className="auth__text">The sign-in was not finished. Nothing has been connected. You can start again from Connected apps.</p></>
         ) : (
-          <><CircleAlert size={30} className="connect-return__icon is-bad" /><h1 className="auth__title">{r!.toolkitName} was not connected</h1><p className="auth__text">{r!.detail ?? 'The sign-in did not complete.'} Nothing has been connected.</p></>
+          <><CircleAlert size={30} className="connect-return__icon is-bad" /><h1 className="auth__title">{app} was not connected</h1><p className="auth__text">{r!.detail ?? 'The sign-in did not complete.'} Nothing has been connected.</p></>
         )}
         {!waiting && <Button variant="primary" className="auth__submit" onClick={back}>{inPopup ? 'Close this window' : 'Back to Kano Bot'}</Button>}
       </div>

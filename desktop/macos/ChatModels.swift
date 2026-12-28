@@ -71,7 +71,7 @@ struct Line: Decodable, Identifiable {
     struct Body: Decodable { let text, title, label, role, detail, card, status, approvalId, toolkit, reason: String?
         let messages:[Value]?; let draft:EmailDraft?; let draftId,payloadHash,location,excerpt,answer,summary,preview:String?; let version:Int?
         let fromAgentId,toAgentId:String?
-        let taskId,documentId,teamChatId,experimentId,need,toolkitName,resumeError,resumeRunId:String?
+        let taskId,documentId,teamChatId,experimentId,need,toolkitName,logo,resumeError,resumeRunId:String?
         let granted:Bool?; let from,call,origin:Value?
         let current:Value?; let days:[Value]?
         struct Reaction:Decodable { let emoji:String; let by:String? }

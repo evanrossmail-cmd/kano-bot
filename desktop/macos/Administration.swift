@@ -41,9 +41,8 @@ struct Administration:View {
                 if idx > 0 { Divider() }
                 let owner = model.workspace?.agents.first { $0.id == row.string("agentId") }?.name ?? "Every agent"
                 let note = row.string("note")
-                HStack(alignment:.top,spacing:10) {
-                    VStack(alignment:.leading,spacing:3) {
-                        HStack(spacing:8) {
+                ActionRow(centered:false) {
+                        FlowLayout(spacing:8) {
                             Text(row.string("tool")).font(.system(size:13,weight:.semibold,design:.monospaced))
                             Text(row.string("effect").capitalized)
                                 .font(.caption.monospaced())
@@ -52,9 +51,11 @@ struct Administration:View {
                             Text(owner).font(.caption).foregroundStyle(.secondary)
                         }
                         if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.secondary) }
-                        if case .object = row["match"] { Text(row["match"].display).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
+                        if case .object(let match) = row["match"], !match.isEmpty {
+                            Text("Only when " + match.sorted { $0.key < $1.key }.map { $0.key + "=" + $0.value.display }.joined(separator:", "))
+                                .font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                } actions: {
                     Button("Remove") { removing = "rules/" + row.identifier }
                 }.padding(.horizontal,14).padding(.vertical,10)
             }
@@ -67,10 +68,12 @@ struct Administration:View {
                 let editing = target == service.identifier
                 if idx > 0 { Divider() }
                 VStack(alignment:.leading,spacing:8) {
-                    HStack(alignment:.top,spacing:10) {
-                        VStack(alignment:.leading,spacing:2) {
-                            HStack(spacing:8) {
-                                Text(service.string("name")).font(.system(size:14,weight:.semibold))
+                    ActionRow(minimum:300,centered:false) {
+                            FlowLayout(spacing:8) {
+                                HStack(spacing: 8) {
+                                    ServiceMark(id: service.identifier)
+                                    Text(service.string("name")).font(.system(size:14,weight:.semibold))
+                                }
                                 Text(service.string("health").capitalized)
                                     .font(.caption.monospaced())
                                     .foregroundStyle(configured ? Color.primary : Color.secondary)
@@ -78,9 +81,7 @@ struct Administration:View {
                                     .background(Color.sidebar,in:RoundedRectangle(cornerRadius:0))
                             }
                             Text(service.string("purpose")).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        HStack(spacing:6) {
+                    } actions: {
                             if configured {
                                 Button("Check") { operate("integrations/" + service.identifier + "/check",[:]) }
                             }
@@ -90,15 +91,12 @@ struct Administration:View {
                             if configured {
                                 Button("Remove",role:.destructive) { removing = "integrations/" + service.identifier }
                             }
-                        }
+                            if editing || !configured, let link = URL(string:service.string("docsUrl")), link.scheme == "https" {
+                                Link("Where to get a key",destination:link)
+                            }
                     }
-                    if editing || !configured {
-                        if service.identifier == "composio" {
-                            Text("In Composio Platform, open Project Settings → API Keys (use your ak_ key, not a ck_ client key).").font(.caption).foregroundStyle(.secondary)
-                        }
-                        if let link = URL(string:service.string("docsUrl")), link.scheme == "https" {
-                            Link("Where to get a key",destination:link).font(.caption)
-                        }
+                    if editing || !configured, service.identifier == "composio" {
+                        Text("In Composio Platform, open Project Settings → API Keys (use your ak_ key, not a ck_ client key).").font(.caption).foregroundStyle(.secondary)
                     }
                     if editing {
                         HStack(spacing:8) {
@@ -113,8 +111,9 @@ struct Administration:View {
         }.detailSurface()
     }
     @ViewBuilder func memorySection(_ data:Value) -> some View {
-        HStack(spacing:8) {
+        ActionRow {
             TextField("Search facts",text:$factSearch)
+        } actions: {
             Button(memoryAddOpen ? "Close" : "+ Remember") { memoryAddOpen.toggle() }
                 .buttonStyle(RoomControlStyle(primary:!memoryAddOpen))
             Button("Sync") { operate("memory/sync",[:]) }
@@ -141,19 +140,16 @@ struct Administration:View {
                         : (model.workspace?.agents.first { $0.id == fact.string("agentId") }?.name ?? "Agent")
                     if idx > 0 { Divider() }
                     VStack(alignment:.leading,spacing:8) {
-                        HStack(alignment:.top,spacing:10) {
-                            VStack(alignment:.leading,spacing:4) {
+                        ActionRow(minimum:300,centered:false) {
                                 Text(fact.string("text")).font(.system(size:14))
-                                HStack(spacing:8) {
+                                FlowLayout(spacing:8) {
                                     Text(scopeLabel).font(.caption.monospaced()).foregroundStyle(.secondary)
                                         .padding(.horizontal,6).padding(.vertical,2)
                                         .background(Color.sidebar,in:RoundedRectangle(cornerRadius:0))
                                     Text(fact.string("basis") == "stated" ? "You said this" : "Agent observed")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
-                            }
-                            Spacer()
-                            HStack(spacing:6) {
+                        } actions: {
                                 if fact.string("basis") == "inferred" {
                                     Button("Confirm") { operate("memory/" + fact.identifier,["basis":"stated"],method:"PATCH") }
                                 }
@@ -167,7 +163,6 @@ struct Administration:View {
                                     if editing { target = ""; value = "" } else { target = fact.identifier; value = fact.string("text") }
                                 }
                                 Button("Forget") { removing = "memory/" + fact.identifier }
-                            }
                         }
                         if editing {
                             HStack(spacing:8) {
@@ -196,13 +191,11 @@ struct Administration:View {
         ])
 
         if vaultTab == "vault" {
-            HStack(spacing:10) {
-                VStack(alignment:.leading,spacing:2) {
-                    Text(data["store"].string("label")).font(.system(size:13,weight:.medium))
-                    Text("Secrets stay in Keychain and are injected blindly for Login sites or Allowed API hosts.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
+            ActionRow {
+                Text(data["store"].string("label")).font(.system(size:13,weight:.medium))
+                Text("Secrets stay in the Keychain. Agents never see the value: Kano fills it in on the login sites and API hosts you allow.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } actions: {
                 Button(vaultAddOpen ? "Close" : "+ Add secret") { vaultAddOpen.toggle() }
                     .buttonStyle(RoomControlStyle(primary:!vaultAddOpen))
             }.padding(12).detailSurface()
@@ -223,11 +216,11 @@ struct Administration:View {
                         DisclosureGroup {
                             VStack(alignment:.leading,spacing:10) {
                                 VStack(alignment:.leading,spacing:6) {
-                                    HStack {
-                                        Text("Login sites:").font(.caption.weight(.medium))
+                                    ActionRow {
+                                        Text("Login sites").font(.caption.weight(.medium))
                                         Text(loginHosts.isEmpty ? "None" : loginHosts.joined(separator:", "))
                                             .font(.caption.monospaced()).foregroundStyle(.secondary)
-                                        Spacer()
+                                    } actions: {
                                         if target != "login:" + secret.identifier {
                                             Button("Edit") {
                                                 target = "login:" + secret.identifier
@@ -236,8 +229,9 @@ struct Administration:View {
                                         }
                                     }
                                     if target == "login:" + secret.identifier {
-                                        HStack(spacing:8) {
-                                            TextField("github.com, *.linear.app",text:$value)
+                                        ActionRow {
+                                            TextField("github.com, *.linear.app",text:$value).verbatimInput()
+                                        } actions: {
                                             Button("Save") {
                                                 let next = value; target = ""; value = ""
                                                 operate("vault/secrets/" + secret.identifier,["loginHosts":next],method:"PATCH")
@@ -247,11 +241,11 @@ struct Administration:View {
                                     }
                                 }
                                 VStack(alignment:.leading,spacing:6) {
-                                    HStack {
-                                        Text("Allowed API hosts:").font(.caption.weight(.medium))
+                                    ActionRow {
+                                        Text("Allowed API hosts").font(.caption.weight(.medium))
                                         Text(hosts.isEmpty ? "None (desktop fill only)" : hosts.joined(separator:", "))
                                             .font(.caption.monospaced()).foregroundStyle(.secondary)
-                                        Spacer()
+                                    } actions: {
                                         if target != "hosts:" + secret.identifier {
                                             Button("Edit") {
                                                 target = "hosts:" + secret.identifier
@@ -260,8 +254,9 @@ struct Administration:View {
                                         }
                                     }
                                     if target == "hosts:" + secret.identifier {
-                                        HStack(spacing:8) {
-                                            TextField("api.github.com, *.linear.app",text:$value)
+                                        ActionRow {
+                                            TextField("api.github.com, *.linear.app",text:$value).verbatimInput()
+                                        } actions: {
                                             Button("Save") {
                                                 let next = value; target = ""; value = ""
                                                 operate("vault/secrets/" + secret.identifier,["allowedHosts":next],method:"PATCH")
@@ -273,7 +268,7 @@ struct Administration:View {
                                 if let agents = model.workspace?.agents, !agents.isEmpty {
                                     VStack(alignment:.leading,spacing:4) {
                                         Text("Agent access").font(.caption).foregroundStyle(.secondary)
-                                        FlowLayout(spacing:10) {
+                                        FlowLayout(spacing:16,lineSpacing:4) {
                                             ForEach(agents) { agent in
                                                 Toggle(agent.name,isOn:Binding(get:{grants.contains(agent.id)},set:{ allowed in var next = grants; if allowed {next.insert(agent.id)} else {next.remove(agent.id)}; operate("vault/secrets/" + secret.identifier,["agentIds":Array(next)],method:"PATCH") }))
                                             }
@@ -286,12 +281,11 @@ struct Administration:View {
                                 }
                             }.padding(.top,8)
                         } label: {
-                            HStack(spacing:8) {
-                                Text(secret.string("name")).font(.system(size:14,weight:.medium))
+                            FlowLayout(spacing:8) {
+                                Text(secret.string("name")).font(.system(size:14,weight:.medium)).multilineTextAlignment(.leading)
                                 if !secret.string("service").isEmpty {
                                     Text(secret.string("service")).font(.caption).foregroundStyle(.secondary)
                                 }
-                                Spacer()
                                 if !loginHosts.isEmpty {
                                     Text("\(loginHosts.count) site\(loginHosts.count == 1 ? "" : "s")")
                                         .font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -327,9 +321,9 @@ struct Administration:View {
         if permTab == "autonomy" {
             AutonomySettingsView()
         } else if permTab == "rules" {
-            HStack {
+            ActionRow {
                 Text("Standing tool rules override the active autonomy mode for specific tools or agents.").font(.caption).foregroundStyle(.secondary)
-                Spacer()
+            } actions: {
                 Button(ruleAddOpen ? "Close" : "+ Add rule") { ruleAddOpen.toggle() }
                     .buttonStyle(RoomControlStyle(primary:!ruleAddOpen))
             }.padding(12).detailSurface()
@@ -337,11 +331,11 @@ struct Administration:View {
             if ruleAddOpen {
                 VStack(alignment:.leading,spacing:10) {
                     Text("# New standing rule").font(.systemLabel).foregroundStyle(.secondary)
-                    TextField("Tool name (e.g. terminal, write_file, *)",text:$name)
+                    TextField("Tool, e.g. terminal, or * for all",text:$name).verbatimInput()
                     SquareChoices(label:"Agent",selection:$agentScope,options:model.agentChoices("Every agent"))
                     SquareChoices(label:"Effect",selection:$effect,options:["ask","deny","allow"].map { ($0,$0.capitalized) })
-                    HStack(spacing:10) {
-                        TextField("Only when (key=value, optional)",text:$match)
+                    FieldColumns(minimum:280) {
+                        TextField("Only when (key=value, optional)",text:$match).verbatimInput()
                         TextField("Reason (optional)",text:$value)
                     }
                     Button("Add rule") {

@@ -268,7 +268,8 @@ struct ChatDetails: View {
                             label: "Provider",
                             selection: $provider,
                             options: [(value: "", title: "Use agent’s provider")] + providers.map { (value: $0.string("slug"), title: $0.string("name")) },
-                            unavailable: Set(providers.filter { $0.string("access") == "unsupported" }.map { $0.string("slug") })
+                            unavailable: Set(providers.filter { $0.string("access") == "unsupported" }.map { $0.string("slug") }),
+                            icon: ChoiceIcon.provider
                         )
                         if !provider.isEmpty {
                             LabelledField(label: "Model", text: $chosenModel)

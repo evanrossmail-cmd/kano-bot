@@ -6,10 +6,11 @@ import { createDraft } from '../drafts.js';
 import { OWNER, recordChange } from '../history.js';
 import { hub } from '../lib/hub.js';
 import { newId } from '../lib/ids.js';
+import { noteFileName } from '../lib/slug.js';
 import { macCalendarCreate, macFinderMove, macRemindersCreate } from '../macos-native.js';
 import { addChatNote } from '../notes.js';
 import { notify } from '../notifications.js';
-import { writeVaultNote } from '../vault-notes.js';
+import { unusedVaultPath, writeVaultNote } from '../vault-notes.js';
 import { recordProactiveFeedback } from './attention.js';
 import type { CardBody } from '../types.js';
 import type { StagedActionKind, StagedActionRecord, StagedActionStatus } from './types.js';
@@ -254,33 +255,40 @@ export async function applyStagedAction(
         resultText = `Moved ${res.from} → ${res.to}.`;
       }
     } else if (rec.kind === 'vault_note') {
-      const rel = String(p.path || `Notes/${rec.title.replace(/[^\w\s-]/g, '').trim() || 'Note'}.md`);
+      const rel = p.path ? String(p.path) : unusedVaultPath(`Notes/${noteFileName(rec.title, 'Note')}.md`);
       const content = String(p.content || rec.summary || '');
       writeVaultNote(rel, content, OWNER, { reason: `Applied staged action: ${rec.title}` });
       resultText = `Saved note to Vault at ${rel}.`;
     } else if (rec.kind === 'draft_bundle') {
       const chatId = rec.chatId ?? (mainAgent() ? ensureMainChat(mainAgent()!.id).id : null);
       const agentId = rec.agentId ?? mainAgent()?.id ?? '';
-      const createdParts: string[] = [];
-      if (chatId && agentId && (p.to || p.subject || p.body)) {
+      // What is made is noted as it is made, so trying again after a failure does not make it twice.
+      const made = (p.made ?? {}) as Record<string, string>;
+      const createdParts: string[] = Object.values(made);
+      const note = (part: string, text: string) => {
+        made[part] = text;
+        createdParts.push(text);
+        db.prepare('UPDATE proactive_staged_actions SET payload_json=? WHERE id=?').run(JSON.stringify({ ...p, made }), id);
+      };
+      if (!made.draft && chatId && agentId && (p.to || p.subject || p.body)) {
         const draftCard = createDraft({ chatId, agentId, runId: null }, {
           to: Array.isArray(p.to) ? p.to.map(String) : typeof p.to === 'string' ? [p.to] : [],
           cc: Array.isArray(p.cc) ? p.cc.map(String) : [],
           subject: String(p.subject || rec.title),
           body: String(p.body || rec.summary || ''),
         });
-        createdParts.push(`created email draft (${draftCard.draftId})`);
+        note('draft', `created email draft (${draftCard.draftId})`);
       }
-      if (p.vaultPath && p.vaultContent) {
+      if (!made.vault && p.vaultPath && p.vaultContent) {
         writeVaultNote(String(p.vaultPath), String(p.vaultContent), OWNER, { reason: `Applied bundle: ${rec.title}` });
-        createdParts.push(`saved ${String(p.vaultPath)}`);
+        note('vault', `saved ${String(p.vaultPath)}`);
       }
-      if (p.reminderTitle) {
+      if (!made.reminder && p.reminderTitle) {
         if (config.testMode) {
-          createdParts.push(`queued reminder "${String(p.reminderTitle)}"`);
+          note('reminder', `queued reminder "${String(p.reminderTitle)}"`);
         } else {
           await macRemindersCreate({ title: String(p.reminderTitle), dueIso: p.reminderDueIso ? String(p.reminderDueIso) : undefined });
-          createdParts.push(`added reminder "${String(p.reminderTitle)}"`);
+          note('reminder', `added reminder "${String(p.reminderTitle)}"`);
         }
       }
       resultText = createdParts.length ? `Done: ${createdParts.join(', ')}.` : 'Applied bundle.';

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, Cpu, FileText, Flag, Globe, ListPlus, Lock, Mic, Pencil, Phone, PhoneOff, Play, Plus, Shield, SmilePlus, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, FileText, Flag, Globe, ListPlus, Lock, Mic, Pencil, Phone, PhoneOff, Play, Plus, Shield, SmilePlus, Square, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { Agent, Attachment, Chat, MessageBody, QueuedPrompt, Row, Task, ToolBody } from '@shared/types';
 import { AgentAvatar } from '../avatar/AgentAvatar';
@@ -7,11 +7,12 @@ import { Avatar } from '../avatar/Avatar';
 import { usesAuto } from '../lib/autoModel';
 import { agentVars } from '../lib/colors';
 import { api, errorText } from '../lib/api';
-import { bytes, clock, dividerLabel, elapsed } from '../lib/format';
+import { bytes, clock, dividerLabel, elapsed, plural } from '../lib/format';
 import { useLoad } from '../lib/hooks';
 import { chatLive, useStore } from '../store';
 import { endCall, isCallActive, startCall, useVoice } from '../voice/call';
 import { useDictation } from '../voice/dictation';
+import { ServiceMark } from './ServiceMark';
 import { Card } from './Cards';
 import { Markdown } from './Markdown';
 import { AutomationBar, BtwPopout, FALLBACK_SLASH_COMMANDS, filterSlashCommands, SlashPalette } from './SlashControls';
@@ -575,7 +576,9 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
         ) : (imageMedia ?? audioMedia)}
         <div className="msg__side">
           <span className="msg__time">{clock(row.createdAt)}</span>
-          {body.model && <button type="button" className="msg__model" title={`${body.model.auto ? 'Chosen by Kano' : 'Fixed model'}${body.model.why ? `: ${body.model.why}` : ''}. Click to choose another for this chat.`} onClick={() => useStore.getState().openModal({ kind: 'chat-options', chatId, agentId: agent.id })}>{body.model.model.split('/').pop()}</button>}
+          {body.model && <button type="button" className="msg__model" title={`${body.model.auto ? 'Chosen by Kano' : 'Fixed model'}${body.model.why ? `: ${body.model.why}` : ''}. Click to choose another for this chat.`} onClick={() => useStore.getState().openModal({ kind: 'chat-options', chatId, agentId: agent.id })}>
+            <ServiceMark id={body.model.provider} kind="provider" size={13} />{body.model.model.split('/').pop()}
+          </button>}
           {!body.streaming ? (
             <span className="react-anchor">
               <button type="button" className="react-btn" onClick={() => setPicking((p) => !p)} aria-label="React" title="React"><SmilePlus size={14} /></button>
@@ -664,7 +667,7 @@ function PromptQueueTray({
   };
 
   const showList = items.length === 1 || expanded;
-  const firstPreview = (items[0]?.text || '').trim() || (items[0]?.attachments.length ? `${items[0].attachments.length} attachment(s)` : '');
+  const firstPreview = (items[0]?.text || '').trim() || (items[0]?.attachments.length ? plural(items[0].attachments.length, 'attachment') : '');
 
   return (
     <div className="prompt-queue" aria-label="Prompt queue">
@@ -1044,7 +1047,7 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
               title="Change model or reasoning effort"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px', border: '1px solid var(--border)', background: 'transparent', color: 'inherit', opacity: 0.85, cursor: 'pointer', fontSize: 11.5 }}
             >
-              <Cpu size={11} />
+              <ServiceMark id={auto ? 'auto' : chat.modelOverride?.provider || agent.provider} kind="provider" size={14} />
               <span>{activeModel}</span>
               {activeEffort && <span style={{ opacity: 0.6 }}>· {activeEffort}</span>}
             </button>

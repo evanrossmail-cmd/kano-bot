@@ -638,7 +638,7 @@ struct AgentWorkspacePanel: View {
                       icon: nil, link: false)
             Divider()
             Button { store.page = PhonePage("agent-settings", chat: chat.id, tab: "model") } label: {
-                DetailRow(title: modelTitle, subtitle: "Model" + effortSuffix, icon: nil)
+                DetailRow(title: modelTitle, subtitle: "Model" + effortSuffix, icon: nil, provider: providerName)
             }
             if let session = mainChat?.hermesSessionId, !session.isEmpty {
                 Divider()

@@ -96,12 +96,31 @@ struct McpHubView: View {
         name = preset.name
         transport = preset.transport
         command = preset.command ?? ""
-        argsText = (preset.args ?? []).joined(separator: " ")
+        argsText = (preset.args ?? []).map(Self.quoted).joined(separator: " ")
         url = preset.url ?? ""
         envText = (preset.env ?? [:]).map { "\($0.key)=\($0.value)" }.sorted().joined(separator: "\n")
         headersText = (preset.headers ?? [:]).map { "\($0.key): \($0.value)" }.sorted().joined(separator: "\n")
         addingOpen = true
         statusNote = "Loaded \(preset.name) preset — review any vault:<secret> placeholders before adding."
+    }
+
+    /// Splits as a shell would, so a quoted path keeps its spaces: `-y "/Users/me/My Files"`.
+    static func splitArguments(_ raw: String) -> [String] {
+        var out: [String] = [], current = "", quote: Character?, started = false
+        for character in raw.replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"") {
+            if let open = quote {
+                if character == open { quote = nil } else { current.append(character) }
+            } else if character == "\"" || character == "'" {
+                quote = character; started = true
+            } else if character.isWhitespace {
+                if started { out.append(current); current = ""; started = false }
+            } else { current.append(character); started = true }
+        }
+        if started { out.append(current) }
+        return out
+    }
+    private static func quoted(_ argument: String) -> String {
+        argument.isEmpty || argument.contains(where: \.isWhitespace) ? "\"" + argument + "\"" : argument
     }
 
     private func parseKeyValues(_ raw: String, separator: Character) -> [String: String] {
@@ -124,7 +143,7 @@ struct McpHubView: View {
         Task {
             defer { busy = false }
             do {
-                let args = argsText.split(whereSeparator: \.isWhitespace).map(String.init)
+                let args = Self.splitArguments(argsText)
                 let body: [String: Any] = [
                     "name": trimmedName,
                     "transport": transport,
@@ -134,7 +153,7 @@ struct McpHubView: View {
                     "env": parseKeyValues(envText, separator: "="),
                     "headers": parseKeyValues(headersText, separator: ":"),
                     "enabled": true,
-                    "agentIds": (model.workspace?.agents ?? []).map(\.id)
+                    "agentIds": [String]()
                 ]
                 let _: Receipt = try await model.request("mcp-hub/servers", body)
                 name = ""; command = ""; argsText = ""; url = ""; envText = ""; headersText = ""
@@ -174,12 +193,11 @@ struct McpHubView: View {
         }
     }
 
-    private func updateGrants(_ server: McpServerDTO, agentId: String, allow: Bool) {
-        var next = Set(server.agentIds)
-        if allow { next.insert(agentId) } else { next.remove(agentId) }
+    /// An empty list means every agent, so the last one ticked cannot simply be unticked.
+    private func updateGrants(_ server: McpServerDTO, _ next: [String]) {
         Task {
             do {
-                let _: Receipt = try await model.request("mcp-hub/servers/\(server.id)", ["agentIds": Array(next)], method: "PATCH")
+                let _: Receipt = try await model.request("mcp-hub/servers/\(server.id)", ["agentIds": next], method: "PATCH")
                 await load()
             } catch {
                 model.report(error)
@@ -204,13 +222,14 @@ struct McpHubView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("# Client-Side MCP Hub").font(.systemLabel).foregroundStyle(.secondary)
-                            Text("Connect external stdio or HTTP MCP servers. Use vault:<secret-name> in env or headers for server-side secret injection.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
+                    ActionRow {
+                        HStack(spacing: 7) {
+                            ServiceMark(id: "mcp", size: 16)
+                            Text("# Client-Side MCP Hub").font(.systemLabel).accessibilityLabel("Client-Side MCP Hub")
+                        }.foregroundStyle(.secondary)
+                        Text("Connect external stdio or HTTP MCP servers. Use vault:<secret-name> in env or headers for server-side secret injection.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } actions: {
                         Button(addingOpen ? "Close form" : "Add server") { addingOpen.toggle() }
                             .buttonStyle(RoomControlStyle(primary: !addingOpen))
                     }
@@ -219,9 +238,15 @@ struct McpHubView: View {
                         Text("Quick presets").font(.caption).foregroundStyle(.secondary)
                         FlowLayout(spacing: 6) {
                             ForEach(presets) { preset in
-                                Button("+ " + preset.name) { applyPreset(preset) }
-                                    .buttonStyle(RoomControlStyle())
-                                    .help(preset.description)
+                                Button { applyPreset(preset) } label: {
+                                    HStack(spacing: 6) {
+                                        ServiceMark(id: preset.id, kind: .server, size: 16)
+                                        Text(preset.name)
+                                    }
+                                }
+                                .buttonStyle(RoomControlStyle())
+                                .accessibilityLabel("Add " + preset.name)
+                                .help(preset.description)
                             }
                         }
                     }
@@ -242,14 +267,14 @@ struct McpHubView: View {
                             ("http", "Streamable HTTP")
                         ])
                         if transport == "stdio" {
-                            TextField("Command (e.g. npx)", text: $command)
-                            TextField("Arguments (space-separated)", text: $argsText)
+                            TextField("Command (e.g. npx)", text: $command).verbatimInput(code: true)
+                            TextField("Arguments (quote any with spaces)", text: $argsText).verbatimInput(code: true)
                             Text("Environment (KEY=value or KEY=vault:secret_name per line)").font(.caption).foregroundStyle(.secondary)
-                            TextField("GITHUB_PERSONAL_ACCESS_TOKEN=vault:github_token", text: $envText, axis: .vertical).lineLimit(2...5)
+                            TextField("GITHUB_PERSONAL_ACCESS_TOKEN=vault:github_token", text: $envText, axis: .vertical).lineLimit(2...5).verbatimInput(code: true)
                         } else {
-                            TextField("Endpoint URL (https://...)", text: $url)
+                            TextField("Endpoint URL (https://...)", text: $url).verbatimInput()
                             Text("HTTP Headers (Header: value or Authorization: Bearer vault:token per line)").font(.caption).foregroundStyle(.secondary)
-                            TextField("Authorization: Bearer vault:api_token", text: $headersText, axis: .vertical).lineLimit(2...5)
+                            TextField("Authorization: Bearer vault:api_token", text: $headersText, axis: .vertical).lineLimit(2...5).verbatimInput(code: true)
                         }
                         HStack {
                             Spacer()
@@ -272,15 +297,17 @@ struct McpHubView: View {
                 } else {
                     ForEach(servers) { server in
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                Text(server.name).font(.headline)
+                            FlowLayout(spacing: 8) {
+                                HStack(spacing: 8) {
+                                    ServiceMark(id: server.name, kind: .server)
+                                    Text(server.name).font(.headline)
+                                }
                                 Text(server.transport.uppercased())
                                     .font(.system(size: 10.5, design: .monospaced))
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(Color.canvas).border(Color.primary.opacity(0.22))
-                                Text("\(server.cachedTools.count) tools")
+                                Text("\(server.cachedTools.count) tool\(server.cachedTools.count == 1 ? "" : "s")")
                                     .font(.caption.monospaced()).foregroundStyle(.secondary)
-                                Spacer()
                                 Text(server.lastStatus.uppercased())
                                     .font(.caption.monospaced())
                                     .foregroundStyle(server.lastStatus == "error" ? Color.red : Color.secondary)
@@ -295,12 +322,12 @@ struct McpHubView: View {
                                 Text(err).font(.caption).foregroundStyle(.red)
                             }
 
-                            HStack(spacing: 8) {
+                            ActionRow {
                                 Toggle("Enabled", isOn: Binding(
                                     get: { server.enabled },
                                     set: { toggleEnabled(server, $0) }
                                 ))
-                                Spacer()
+                            } actions: {
                                 Button(syncingId == server.id ? "Syncing…" : "Sync tools") { syncServer(server.id) }
                                     .disabled(syncingId == server.id)
                                 Button("Remove", role: .destructive) { deleteServer(server.id) }
@@ -312,13 +339,22 @@ struct McpHubView: View {
                                     let agents = model.workspace?.agents ?? []
                                     if !agents.isEmpty {
                                         Text("Allowed agents").font(.caption).foregroundStyle(.secondary)
-                                        FlowLayout(spacing: 12) {
-                                            ForEach(agents) { agent in
-                                                Toggle(agent.name, isOn: Binding(
-                                                    get: { server.agentIds.contains(agent.id) },
-                                                    set: { updateGrants(server, agentId: agent.id, allow: $0) }
-                                                ))
+                                        FlowLayout(spacing: 16, lineSpacing: 4) {
+                                            Toggle("All agents", isOn: Binding(
+                                                get: { server.agentIds.isEmpty },
+                                                set: { updateGrants(server, $0 ? [] : agents.map(\.id)) }
+                                            ))
+                                            if !server.agentIds.isEmpty {
+                                                ForEach(agents) { agent in
+                                                    Toggle(agent.name, isOn: Binding(
+                                                        get: { server.agentIds.contains(agent.id) },
+                                                        set: { updateGrants(server, $0 ? server.agentIds + [agent.id] : server.agentIds.filter { $0 != agent.id }) }
+                                                    )).disabled(server.agentIds == [agent.id])
+                                                }
                                             }
+                                        }
+                                        if server.agentIds.count == 1 {
+                                            Text("Turn the server off to block every agent.").font(.caption).foregroundStyle(.secondary)
                                         }
                                     }
                                     if server.cachedTools.isEmpty {
@@ -339,7 +375,7 @@ struct McpHubView: View {
                                             }
                                         }
                                     }
-                                }.padding(.top, 6)
+                                }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
                             }
                             if !(server.cachedSkills ?? []).isEmpty || !(server.cachedPrompts ?? []).isEmpty {
                                 McpSkillsSection(server: server)
@@ -373,10 +409,10 @@ private struct McpSkillsSection: View {
         let skills = server.cachedSkills ?? [], prompts = server.cachedPrompts ?? []
         let allowed = server.skillsEnabled == true
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            ActionRow {
                 Text("Skills & prompts (\(skills.count + prompts.count))").font(.system(size: 13, weight: .semibold))
                 CardBadge(text: allowed ? "Agents can use them" : "Not allowed", color: allowed ? Color(hex24: 0x3D9970) : .secondary)
-                Spacer()
+            } actions: {
                 if allowed { Button("Stop using") { set(false) }.buttonStyle(RoomControlStyle()).disabled(busy) }
                 else if arming {
                     Button("Allow") { set(true) }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
@@ -388,17 +424,19 @@ private struct McpSkillsSection: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             ForEach(skills) { skill in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                ActionRow(minimum: 180) {
                     Text(skill.name).font(.system(size: 12, weight: .semibold, design: .monospaced))
                     Text(skill.description + (skill.files.isEmpty ? "" : " · \(skill.files.count) file\(skill.files.count == 1 ? "" : "s")")).font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
+                } actions: {
                     Button("Preview") { show(skill) }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(busy)
                 }
             }
             ForEach(prompts) { prompt in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(prompt.name).font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    CardBadge(text: "Prompt", color: .secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    FlowLayout(spacing: 6) {
+                        Text(prompt.name).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        CardBadge(text: "Prompt", color: .secondary)
+                    }
                     Text(prompt.description + (prompt.arguments.isEmpty ? "" : " (" + prompt.arguments.map(\.name).joined(separator: ", ") + ")")).font(.caption).foregroundStyle(.secondary)
                 }
             }

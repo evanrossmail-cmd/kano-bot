@@ -88,7 +88,7 @@ try {
     const [group, sub] = SETTINGS[name];
     // On a phone, Settings replaces the agent list and loads a moment later, so wait for it.
     if (!(await page.locator('.settings__body').count())) { await page.locator('.account').click(); await page.locator('.settings__body').waitFor(); }
-    await page.locator('.settings__tab').filter({ has: page.locator('.settings__tab-label', { hasText: new RegExp(`^${group}$`) }) }).click();
+    await page.locator('.settings__nav').getByRole('button', { name: group, exact: true }).click();
     if (sub) await page.locator('.settings__subbar').getByRole('tab', { name: sub, exact: true }).click();
   };
   const brainMemories = async (page) => { await closeSettings(page); await page.locator('.navlink', { hasText: 'Brain' }).click(); await page.getByRole('tab', { name: 'Memories' }).click(); await page.locator('.brain-mem-list, .brain-card').first().waitFor({ timeout: 20_000 }); };
@@ -486,6 +486,7 @@ try {
     const row = page.locator('.compact-row[data-service="composio"]');
     await row.waitFor();
     assert(/Connected apps/.test(await row.locator('.compact-row__title b').innerText()) && /Composio/.test(await row.innerText()), 'the platform key is described by what it switches on');
+    assert(await row.locator('.service-mark--template[aria-hidden="true"]').count() === 1, 'the platform key has a decorative Composio mark');
     await row.locator('.badge', { hasText: 'Not added' }).waitFor();
     await shot(page, '19-settings-platform');
     // An agent that tries to use an app is told the same thing, on a card, with the server refusing the action.
@@ -807,6 +808,9 @@ try {
     await settings(m, 'Connected apps');
     await m.getByText('Connected apps are not switched on yet').waitFor();
     assert(await noSideScroll(m), 'settings fit');
+    const sections = m.locator('.settings__group--sections');
+    assert(await sections.getByRole('button').count() === 5 && await sections.evaluate((n) => n.scrollWidth <= n.clientWidth + 1), 'all Settings sections are in view without swiping');
+    assert(await sections.locator('button > svg[aria-hidden="true"]').count() === 5, 'each section has an icon beside its accessible name');
     await shot(m, '44-iphone-settings');
     await settings(m, 'Usage');
     await m.locator('.viz__plot svg').first().waitFor();
@@ -824,6 +828,9 @@ try {
       await route.fulfill({ response: res, json: body });
     });
     await settings(m, 'Model providers');
+    await m.locator('[data-provider="anthropic"] .service-mark--template').waitFor();
+    await m.locator('[data-provider="gemini"] img.service-mark').waitFor();
+    assert(await m.locator('[data-provider="gemini"] img.service-mark').evaluate((image) => image.decode().then(() => image.naturalWidth > 0)), 'the bundled Gemini logo loads');
     const best = m.getByRole('button', { name: 'Best quality' });
     await best.click();
     await m.getByText('Strong models for everything.').waitFor();

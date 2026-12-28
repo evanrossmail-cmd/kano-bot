@@ -251,6 +251,7 @@ final class WorkspaceStore {
         if remember, let saved = try vault.load(for: client.base) {
             client.restore(saved)
             rememberedUntil = saved.expires
+            try? vault.save(saved) // A login kept by an earlier version could only be read with the phone unlocked.
         }
         let state: SessionState = try await client.get("auth", "state")
         try Task.checkCancellation()
@@ -290,6 +291,7 @@ final class WorkspaceStore {
     func signOut() async {
         let client = api
         disconnect()
+        if let client { await KanoNotificationManager.shared.detach(from: client) }
         do { try await client?.post(["auth", "logout"]) }
         catch { message = "Signed out on this phone. The Mac couldn’t confirm session revocation." }
         client?.session.invalidateAndCancel()

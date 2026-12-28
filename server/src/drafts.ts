@@ -18,6 +18,8 @@ import type { CardBody, EmailDraft } from './types.js';
  * Send twice, or retrying after a network error, cannot send twice.
  */
 type EmailCard = Extract<CardBody, { card: 'email' }>;
+/** What the owner can still change or throw away. One that may or may not have gone is edited to send a fresh copy, never sent again as it is. */
+const OPEN = ['draft', 'failed', 'unknown'];
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
 export function cleanDraft(d: Partial<EmailDraft>): EmailDraft {
@@ -50,7 +52,7 @@ export function createDraft(ctx: { chatId: string; agentId: string; runId: strin
 export function saveDraft(id: string, input: Partial<EmailDraft>, expectedVersion: number): { ok: true; card: EmailCard } | { ok: false; status: number; error: string } {
   const r = getRow_(id);
   if (!r) return { ok: false, status: 404, error: 'Draft not found.' };
-  if (!['draft', 'failed'].includes(r.status)) return { ok: false, status: 409, error: `This email is ${r.status} and can no longer be edited.` };
+  if (!OPEN.includes(r.status)) return { ok: false, status: 409, error: `This email is ${r.status} and can no longer be edited.` };
   if (r.version !== expectedVersion) return { ok: false, status: 409, error: 'This draft was changed somewhere else. Reload to see the latest version.' };
   const draft = cleanDraft(input);
   const hash = draftHash(draft);
@@ -63,9 +65,9 @@ export function saveDraft(id: string, input: Partial<EmailDraft>, expectedVersio
 
 export function discardDraft(id: string, opts?: { skipFeedback?: boolean }) {
   const r = getRow_(id);
-  if (!r || !['draft', 'failed'].includes(r.status)) return null;
+  if (!r || !OPEN.includes(r.status)) return null;
   db.prepare("UPDATE email_drafts SET status='discarded', approved_hash=NULL, updated_at=? WHERE id=?").run(now(), id);
-  addChatNote(r.chat_id, r.agent_id, 'The owner discarded the email draft without sending it.');
+  addChatNote(r.chat_id, r.agent_id, r.status === 'unknown' ? 'The owner closed the email draft whose sending could not be confirmed. It may have been sent.' : 'The owner discarded the email draft without sending it.');
   if (!opts?.skipFeedback) onEmailDraftDiscarded();
   hub.emit({ type: 'changed', what: 'proactive' });
   return refresh(id);

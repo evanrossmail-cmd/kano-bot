@@ -108,9 +108,7 @@ struct Briefing: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            SquareSegments(label: "Filter", selection: $filter, options: ["For you", "News", "Agent updates", "Following"].map { ($0, $0) })
-                        }
+                        SquareSegments(label: "Filter", selection: $filter, options: ["For you", "News", "Agent updates", "Following"].map { ($0, $0) })
                         Toggle("Saved", isOn: $saved)
                     }
                     #if os(iOS)

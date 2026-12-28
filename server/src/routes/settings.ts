@@ -38,7 +38,6 @@ import {
   startProviderOAuth,
   submitProviderOAuthCode,
 } from '../model-providers.js';
-import { addChatNote } from '../notes.js';
 import { autoOptions, autoState, setAgentAuto, setAutoConfig } from '../auto-model.js';
 import {
   adoptAllUnmanagedSkills,
@@ -194,7 +193,7 @@ settingsApi.put('/integrations/:id', async (c) => {
   const key = str((await body(c)).key, 600).trim();
   if (key.length < 8) return bad(c, 'That does not look like a key.');
   try { await setIntegrationKey(id, key); } catch (e) { return fail(c, e, 400); }
-  if (id === 'honcho' || id === 'agentmail') await provisionAll();
+  if (id === 'honcho') await provisionAll();
   return c.json(await checkIntegration(id));
 });
 settingsApi.delete('/integrations/:id', async (c) => {

@@ -34,7 +34,11 @@ struct NativeComputer: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             if let info {
-                Text(info.providerLabel).font(.title2.bold()); Text(info.status.capitalized)
+                HStack(spacing: 8) {
+                    ServiceMark(id: info.provider, kind: .computer)
+                    Text(info.providerLabel).font(.title2.bold())
+                }
+                Text(info.status.capitalized)
                 if let setup = info.setup { Text(setup.title); Text(setup.detail); if let command = setup.command { Text(command).textSelection(.enabled) } }
                 if let progress = info.progress { Text(progress) }; if let error = info.error { Text(error) }
                 if !loadError.isEmpty { Text(loadError).font(.caption).foregroundStyle(.secondary) }
@@ -43,9 +47,11 @@ struct NativeComputer: View {
                 if info.status == "absent" { Button("Set up computer") { confirming = "create" } }
                 if !compact, let options {
                     DisclosureGroup("Provider & resources") {
+                        VStack(alignment:.leading,spacing:10) {
                         ForEach(options["providers"].elements,id:\.identifier) { item in
                             HStack {
-                                Text(item.string("label")); Spacer()
+                                ServiceMark(id: item.identifier, kind: .computer, size: 18)
+                                Text(item.string("label")); Spacer(minLength:8)
                                 if item.identifier == info.provider { Text("Selected") }
                                 else { Button("Use provider") { provider = item.identifier; confirming = "provider" } }
                             }
@@ -53,6 +59,7 @@ struct NativeComputer: View {
                         }
                         Button("Edit computer settings") { editing = true }
                         if !["unconfigured","absent","creating"].contains(info.status) { Button(info.billed ? "Forget cloud computer" : "Delete local computer") { confirming = "forget" } }
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,8)
                     }.sheet(isPresented:$editing) { ComputerPreferences(options:options) }
                 }
             } else if !loadError.isEmpty {
@@ -87,6 +94,7 @@ struct NativeComputer: View {
 }
 private struct SettingsSubItem: Identifiable {
     let tab: String
+    let symbol: String
     let label: String
     let subtitle: String
     let keywords: String
@@ -95,6 +103,8 @@ private struct SettingsSubItem: Identifiable {
 
 private struct SettingsPillar: Identifiable {
     let id: String
+    let compactLabel: String
+    let symbol: String
     let label: String
     let subtitle: String
     let items: [SettingsSubItem]
@@ -104,53 +114,63 @@ private let nativeSettingsPillars: [SettingsPillar] = {
     var list: [SettingsPillar] = [
         SettingsPillar(
             id: "general",
+            compactLabel: "Account",
+            symbol: "person.crop.circle",
             label: "Account & Alerts",
             subtitle: "Sign-in, iPhone & Mac notifications, and appearance",
             items: [
-                SettingsSubItem(tab: "Account", label: "Account & Alerts", subtitle: "Sign-in, notifications, and appearance", keywords: "account theme appearance dark light notifications apns push iphone passphrase password sign out logout"),
+                SettingsSubItem(tab: "Account", symbol: "person.crop.circle", label: "Account & Alerts", subtitle: "Sign-in, notifications, and appearance", keywords: "account theme appearance dark light notifications apns push iphone passphrase password sign out logout"),
             ]
         ),
         SettingsPillar(
             id: "ai",
+            compactLabel: "Models",
+            symbol: "sparkles",
             label: "Models & AI",
             subtitle: "Link AI model providers, automatic model choice, and platform keys",
             items: [
-                SettingsSubItem(tab: "Model Providers", label: "Model Providers & Auto", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter, and let Kano choose between them", keywords: "auto automatic choose orchestrator models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
-                SettingsSubItem(tab: "Platform", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai openai voice speech dictation transcription tts realtime honcho orgo agentmail"),
+                SettingsSubItem(tab: "Model Providers", symbol: "cpu", label: "Model Providers & Auto", subtitle: "Link Antigravity, OpenAI, Anthropic, Gemini, OpenRouter, and let Kano choose between them", keywords: "auto automatic choose orchestrator models providers fallback quota 429 link connect antigravity openai anthropic claude gemini google openrouter codex xai grok deepseek groq oauth api key sign in"),
+                SettingsSubItem(tab: "Platform", symbol: "key", label: "Platform & Keys", subtitle: "Keys for the services Kano Bot is built on", keywords: "platform api keys composio xai openai voice speech dictation transcription tts realtime honcho orgo agentmail"),
             ]
         ),
         SettingsPillar(
             id: "connections",
+            compactLabel: "Connect",
+            symbol: "powerplug",
             label: "Connections & Browser",
             subtitle: "Sign in once to websites, connected apps, MCP servers, and secrets",
             items: [
-                SettingsSubItem(tab: "Browser Sign-In", label: "Browser Sign-In", subtitle: "Sign into websites once so agents reuse persistent browser sessions", keywords: "browser sign in login cookies 2fa persistent session chrome live interactive sites"),
-                SettingsSubItem(tab: "Connected apps", label: "Connected Apps", subtitle: "Apps your agents can use on your behalf", keywords: "connected apps oauth google gmail calendar github slack linear integrations"),
-                SettingsSubItem(tab: "MCP Hub", label: "MCP Servers", subtitle: "Connect external stdio and HTTP MCP servers with Vault secret injection", keywords: "mcp servers stdio http presets model context protocol tools"),
-                SettingsSubItem(tab: "Secrets", label: "Secrets Vault", subtitle: "Passwords, API keys and Keychain credentials", keywords: "secrets vault passwords keychain tokens credentials"),
+                SettingsSubItem(tab: "Browser Sign-In", symbol: "globe", label: "Browser Sign-In", subtitle: "Sign into websites once so agents reuse persistent browser sessions", keywords: "browser sign in login cookies 2fa persistent session chrome live interactive sites"),
+                SettingsSubItem(tab: "Connected apps", symbol: "square.grid.2x2", label: "Connected Apps", subtitle: "Apps your agents can use on your behalf", keywords: "connected apps oauth google gmail calendar github slack linear integrations"),
+                SettingsSubItem(tab: "MCP Hub", symbol: "server.rack", label: "MCP Servers", subtitle: "Connect external stdio and HTTP MCP servers with Vault secret injection", keywords: "mcp servers stdio http presets model context protocol tools"),
+                SettingsSubItem(tab: "Secrets", symbol: "lock", label: "Secrets Vault", subtitle: "Passwords, API keys and Keychain credentials", keywords: "secrets vault passwords keychain tokens credentials"),
             ]
         ),
         SettingsPillar(
             id: "autonomy",
+            compactLabel: "Autonomy",
+            symbol: "checkmark.shield",
             label: "Autonomy & Usage",
             subtitle: "Permissions, always-allow presets, spending caps, and undo history",
             items: [
-                SettingsSubItem(tab: "Permissions", label: "Permissions & Autonomy", subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules", keywords: "permissions autonomy presets yolo supervised standing rules approvals terminal shell"),
-                SettingsSubItem(tab: "Usage", label: "Usage", subtitle: "Tokens, time and cost", keywords: "usage tokens spend cost billing analytics"),
-                SettingsSubItem(tab: "History", label: "History", subtitle: "Every change and who made it", keywords: "history audit log events changes"),
-                SettingsSubItem(tab: "Related", label: "Related", subtitle: "How your projects, decisions, chats and documents connect", keywords: "related links graph connections projects decisions"),
+                SettingsSubItem(tab: "Permissions", symbol: "checkmark.shield", label: "Permissions & Autonomy", subtitle: "Autonomy presets, always-allow terminal/tools, and standing rules", keywords: "permissions autonomy presets yolo supervised standing rules approvals terminal shell"),
+                SettingsSubItem(tab: "Usage", symbol: "chart.bar", label: "Usage", subtitle: "Tokens, time and cost", keywords: "usage tokens spend cost billing analytics"),
+                SettingsSubItem(tab: "History", symbol: "clock.arrow.circlepath", label: "History", subtitle: "Every change and who made it", keywords: "history audit log events changes"),
+                SettingsSubItem(tab: "Related", symbol: "point.3.connected.trianglepath.dotted", label: "Related", subtitle: "How your projects, decisions, chats and documents connect", keywords: "related links graph connections projects decisions"),
             ]
         ),
         SettingsPillar(
             id: "advanced",
+            compactLabel: "Advanced",
+            symbol: "slider.horizontal.3",
             label: "Advanced",
             subtitle: "Computer & macOS, paired devices, Curator, Custom Tools, Runtime",
             items: [
-                SettingsSubItem(tab: "Computer", label: "Computer & macOS", subtitle: "Where agents browse, automate the web, and integrate with macOS apps", keywords: "computer browser linux sandbox macos desktop accessibility"),
-                SettingsSubItem(tab: "Devices", label: "Devices & SSH", subtitle: "Cross-device clients, Tailscale mesh and paired SSH machines", keywords: "devices tailscale mesh ssh peers remote handoff"),
-                SettingsSubItem(tab: "Curator", label: "Skill Curator", subtitle: "Background skill maintenance, pruning, consolidation and rollback", keywords: "curator skills maintenance prune consolidate rollback hermes"),
-                SettingsSubItem(tab: "Custom Tools", label: "Custom Tools", subtitle: "Build reusable Node/Python/Bash tools agents can invoke directly", keywords: "custom tools forge scripts node python bash"),
-                SettingsSubItem(tab: "Runtime", label: "Runtime", subtitle: "Hermes and diagnostics", keywords: "runtime hermes diagnostics logs version health"),
+                SettingsSubItem(tab: "Computer", symbol: "desktopcomputer", label: "Computer & macOS", subtitle: "Where agents browse, automate the web, and integrate with macOS apps", keywords: "computer browser linux sandbox macos desktop accessibility"),
+                SettingsSubItem(tab: "Devices", symbol: "iphone", label: "Devices & SSH", subtitle: "Cross-device clients, Tailscale mesh and paired SSH machines", keywords: "devices tailscale mesh ssh peers remote handoff"),
+                SettingsSubItem(tab: "Curator", symbol: "books.vertical", label: "Skill Curator", subtitle: "Background skill maintenance, pruning, consolidation and rollback", keywords: "curator skills maintenance prune consolidate rollback hermes"),
+                SettingsSubItem(tab: "Custom Tools", symbol: "wrench.and.screwdriver", label: "Custom Tools", subtitle: "Build reusable Node/Python/Bash tools agents can invoke directly", keywords: "custom tools forge scripts node python bash"),
+                SettingsSubItem(tab: "Runtime", symbol: "terminal", label: "Runtime", subtitle: "Hermes and diagnostics", keywords: "runtime hermes diagnostics logs version health"),
             ]
         ),
     ]
@@ -158,10 +178,12 @@ private let nativeSettingsPillars: [SettingsPillar] = {
         list.insert(
             SettingsPillar(
                 id: "yourmac",
+                compactLabel: "My Mac",
+                symbol: "desktopcomputer",
                 label: "Your Mac",
                 subtitle: "Let agents see this Mac's screen and work in its apps",
                 items: [
-                    SettingsSubItem(tab: "Your Mac", label: "Your Mac", subtitle: "Agents see this Mac's screen and work in its apps, with push to talk", keywords: "your mac this mac screen control click type accessibility screen recording push to talk voice freefall drive background companion"),
+                    SettingsSubItem(tab: "Your Mac", symbol: "desktopcomputer", label: "Your Mac", subtitle: "Agents see this Mac's screen and work in its apps, with push to talk", keywords: "your mac this mac screen control click type accessibility screen recording push to talk voice freefall drive background companion"),
                 ]
             ),
             at: 2
@@ -235,25 +257,34 @@ struct NativeSettings: View {
         }
     }
 
-    private func pillarButton(_ pillar: SettingsPillar) -> some View {
+    private func pillarButton(_ pillar: SettingsPillar, compact: Bool = false) -> some View {
         let isSelected = activePillar.id == pillar.id
         return Button {
-            if activePillar.id != pillar.id {
-                tab = pillar.items[0].tab
-            }
+            if !isSelected { tab = pillar.items[0].tab }
+            search = ""
         } label: {
-            HStack(spacing: 6) {
-                Text(pillar.label)
-                    .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if pillar.items.count > 1 {
-                    Text("\(pillar.items.count)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(isSelected ? Color.canvas.opacity(0.75) : .secondary)
+            Group {
+                if compact {
+                    VStack(spacing: 4) {
+                        Image(systemName: pillar.symbol).font(.system(size: 16)).frame(height: 18).accessibilityHidden(true)
+                        Text(pillar.compactLabel).font(.tabLabel(size: 11, weight: isSelected ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }.frame(maxWidth: .infinity, minHeight: 48)
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: pillar.symbol).font(.system(size: 14)).frame(width: 16).accessibilityHidden(true)
+                        Text(pillar.label)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        if pillar.items.count > 1 {
+                            Text("\(pillar.items.count)")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(isSelected ? Color.canvas.opacity(0.75) : .secondary)
+                        }
+                    }.padding(.horizontal, 10).padding(.vertical, 7)
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isSelected ? Color.primary : Color.clear)
             .foregroundStyle(isSelected ? Color.canvas : Color.primary)
@@ -264,12 +295,12 @@ struct NativeSettings: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    var searchBox: some View {
+    private func searchBox(compact: Bool = false) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-            TextField("Search settings…", text: $search)
+            TextField("Search settings", text: $search).verbatimInput()
                 .accessibilityLabel("Search settings")
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5, design: .monospaced))
@@ -286,29 +317,33 @@ struct NativeSettings: View {
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
+        .frame(minHeight: compact ? 44 : nil)
         .background(Color.floating)
         .border(Color.primary.opacity(0.25))
     }
 
-    var openBrainButton: some View {
+    private func openBrainButton(compact: Bool = false) -> some View {
         Button {
             model.openChatRoom("brain")
             dismiss()
         } label: {
             HStack(spacing: 6) {
-                Text("Open Second Brain")
-                Spacer()
-                Image(systemName: "arrow.up.right").font(.system(size: 11))
+                Image(systemName: "brain").font(.system(size: 14)).frame(width: 16).accessibilityHidden(true)
+                Text(compact ? "Memory" : "Open Second Brain")
+                if !compact { Spacer() }
+                Image(systemName: "arrow.up.right").font(.system(size: 11)).accessibilityHidden(true)
             }
             .font(.system(size: 12.5, design: .monospaced))
             .padding(.horizontal, 10).padding(.vertical, 7)
+            .frame(minHeight: compact ? 44 : nil)
             .foregroundStyle(.secondary)
             .background(Color.floating)
             .border(Color.primary.opacity(0.25))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.top, 8)
+        .accessibilityLabel("Open Second Brain")
+        .padding(.top, compact ? 0 : 8)
     }
 
     @ViewBuilder var pane:some View {
@@ -340,7 +375,8 @@ struct NativeSettings: View {
             VStack(alignment:.leading,spacing:0) {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment:.leading,spacing:3) {
-                        Text(activePillar.items.count > 1 ? "\(activePillar.label) · \(activeItem.label)" : activeItem.label)
+                        // On a phone the buttons just below already name the section.
+                        Text(activePillar.items.count > 1 && !narrow ? "\(activePillar.label) · \(activeItem.label)" : activeItem.label)
                             .font(.system(size:19,weight:.semibold))
                         Text(activeItem.subtitle).font(.system(size:13)).foregroundStyle(.secondary)
                     }
@@ -355,26 +391,28 @@ struct NativeSettings: View {
                 Divider()
                 if narrow {
                     VStack(alignment: .leading, spacing: 8) {
-                        searchBox
-                        ScrollViewReader { reader in
-                            ScrollView(.horizontal) {
-                                HStack(spacing: 4) {
-                                    ForEach(matchingPillars) { pillar in
-                                        pillarButton(pillar).fixedSize().id(pillar.id)
-                                    }
-                                }
+                        HStack(spacing: 8) {
+                            searchBox(compact: true)
+                            if trimmedQuery.isEmpty { openBrainButton(compact: true).fixedSize() }
+                        }
+                        HStack(spacing: 2) {
+                            ForEach(matchingPillars) { pillar in
+                                pillarButton(pillar, compact: true)
                             }
-                            .scrollIndicators(.hidden)
-                            .onAppear { reader.scrollTo(activePillar.id, anchor: .center) }
+                            if matchingPillars.isEmpty {
+                                Text("No matching settings").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         if !directMatches.isEmpty {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 6) {
                                     ForEach(directMatches) { item in
-                                        Button(item.label) {
+                                        Button {
                                             tab = item.tab
                                             search = ""
-                                        }.buttonStyle(RoomControlStyle())
+                                        } label: {
+                                            Label(item.label, systemImage: item.symbol)
+                                        }.buttonStyle(RoomControlStyle()).accessibilityLabel(item.label)
                                     }
                                 }
                             }
@@ -386,7 +424,7 @@ struct NativeSettings: View {
                     if !narrow {
                         ScrollView {
                             VStack(alignment:.leading,spacing:12) {
-                                searchBox
+                                searchBox()
                                 VStack(alignment:.leading,spacing:2) {
                                     Text("# Settings").accessibilityLabel("Settings")
                                         .font(.system(size:10.5,weight:.medium,design:.monospaced))
@@ -409,26 +447,25 @@ struct NativeSettings: View {
                                             .foregroundStyle(.secondary)
                                             .padding(.horizontal,10).padding(.bottom,4)
                                         ForEach(directMatches) { item in
-                                            DetailNavButton(title: item.label, selected: tab == item.tab) {
+                                            DetailNavButton(title: item.label, symbol: item.symbol, selected: tab == item.tab) {
                                                 tab = item.tab
                                                 search = ""
                                             }
                                         }
                                     }
                                 }
-                                openBrainButton
+                                openBrainButton()
                             }.padding(2)
-                        }.frame(width:214)
+                        }.frame(width:236)
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         if activePillar.items.count > 1 {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                SquareSegments(
-                                    label: "\(activePillar.label) sections",
-                                    selection: $tab,
-                                    options: activePillar.items.map { ($0.tab, $0.label) }
-                                )
-                            }
+                            SquareSegments(
+                                label: "\(activePillar.label) sections",
+                                selection: $tab,
+                                options: activePillar.items.map { ($0.tab, $0.label) },
+                                icon: { tab in .symbol(activePillar.items.first { $0.tab == tab }?.symbol ?? "gearshape") }
+                            ).id(activePillar.id)
                         }
                         pane.settingsTypography().frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                     }
@@ -456,7 +493,7 @@ struct AccountPanel:View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 VStack(alignment:.leading,spacing:8) {
-                    Text("# Appearance").accessibilityLabel("Appearance").font(.systemLabel).foregroundStyle(.secondary)
+                    SettingsHeading("Appearance", symbol: "circle.lefthalf.filled")
                     SquareSegments(label:"Theme",selection:Binding(get:{
                         let serverTheme = model.uiTheme
                         return serverTheme.isEmpty ? appearance : serverTheme.capitalized
@@ -465,7 +502,9 @@ struct AccountPanel:View {
                             do { let _:Receipt = try await model.request("ui",["theme":theme.lowercased()],method:"PUT"); appearance = theme; await model.syncWorkspace() }
                             catch { model.report(error) }
                         }
-                    }),options:[("System","Match this device"),("Light","Light"),("Dark","Dark")])
+                    }),options:[("System","Match this device"),("Light","Light"),("Dark","Dark")], icon: {
+                        .symbol($0 == "Light" ? "sun.max" : $0 == "Dark" ? "moon" : "display")
+                    })
                     Text("Dates and times are shown in " + model.timezoneIdentifier + " time.").font(.caption).foregroundStyle(.secondary)
                 }.padding(14).detailSurface()
 
@@ -476,7 +515,7 @@ struct AccountPanel:View {
                 VStack(alignment:.leading,spacing:10) {
                     VStack(alignment:.leading,spacing:8) {
                         VStack(alignment:.leading,spacing:2) {
-                            Text("# Sign-in & passphrase").font(.systemLabel).foregroundStyle(.secondary)
+                            SettingsHeading("Sign-in & passphrase", symbol: "key")
                             Text("Your passphrase works even when Google sign-in is unavailable.").font(.caption).foregroundStyle(.secondary)
                         }
                         FlowLayout(spacing: 8) {
@@ -502,9 +541,9 @@ struct AccountPanel:View {
                             HStack(alignment:.top,spacing:12) { credential("New passphrase",$next).frame(minWidth:155); credential("Confirm new passphrase",$confirmation).frame(minWidth:155) }
                             VStack(alignment:.leading,spacing:8) { credential("New passphrase",$next); credential("Confirm new passphrase",$confirmation) }
                         }
-                        HStack {
+                        ActionRow {
                             Text("At least 10 characters.").font(.caption).foregroundStyle(.secondary)
-                            Spacer()
+                        } actions: {
                             Button("Save passphrase") {
                                 busy = true
                                 Task { defer { busy = false }
@@ -523,9 +562,9 @@ struct AccountPanel:View {
                     }.padding(14).detailSurface()
                 }
 
-                HStack {
+                ActionRow {
                     Text("Kano Bot " + (model.workspace?.config.version ?? "")).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    Spacer()
+                } actions: {
                     Button("Show welcome guide") {
                         busy = true
                         Task { defer { busy = false }
@@ -661,13 +700,11 @@ struct StructuredBrowserAndMacosPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("# Structured Browser Automation (CDP)").font(.systemLabel).foregroundStyle(.secondary)
-                        Text("DOM accessibility refs (e1, e2…), structured extraction, and Vault domain-matched login autofill.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ActionRow(centered: false) {
+                    Text("# Structured Browser Automation (CDP)").font(.systemLabel).foregroundStyle(.secondary)
+                    Text("DOM accessibility refs (e1, e2…), structured extraction, and Vault domain-matched login autofill.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } actions: {
                     if let browser {
                         Text(browser.available ? "READY" : "UNAVAILABLE")
                             .font(.caption.monospaced())
@@ -681,7 +718,7 @@ struct StructuredBrowserAndMacosPanel: View {
                     Text("Active agent tabs: \(browser.activeSessions)").font(.caption.monospaced()).foregroundStyle(.secondary)
                     DisclosureGroup("Remote CDP endpoint (optional)") {
                         HStack(spacing: 8) {
-                            TextField("http://127.0.0.1:9222 or ws://...", text: $cdpUrl)
+                            TextField("http://127.0.0.1:9222 or ws://...", text: $cdpUrl).verbatimInput()
                             Button("Save") { saveCdp() }.disabled(busy)
                         }.padding(.top, 6)
                     }
@@ -693,13 +730,11 @@ struct StructuredBrowserAndMacosPanel: View {
             .detailSurface()
 
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("# Native macOS Integration & Quick-Bar").font(.systemLabel).foregroundStyle(.secondary)
-                        Text("Let agents read/write Apple Calendar, Reminders, Notes, Contacts, Shortcuts, Clipboard, Finder/Spotlight, and Apple Mail. Press ⌘⇧Space anywhere to open Quick-Bar.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ActionRow(centered: false) {
+                    Text("# Native macOS Integration & Quick-Bar").font(.systemLabel).foregroundStyle(.secondary)
+                    Text("Let agents read/write Apple Calendar, Reminders, Notes, Contacts, Shortcuts, Clipboard, Finder/Spotlight, and Apple Mail. On the Mac, press ⌘⇧Space anywhere to open Quick-Bar.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } actions: {
                     if ChatStore.supportsLocalMacSettings {
                         Button("Open Quick-Bar") { model.openQuickBar() }
                     }

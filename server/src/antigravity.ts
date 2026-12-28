@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from './config.js';
-import { getSetting, setSetting } from './db.js';
+import { deleteSettingsByPrefix, getSetting, setSetting } from './db.js';
 import { profileDir } from './hermes/client.js';
 import { readEnvFile } from './hermes/gateway.js';
 import { workspaceDir } from './hermes/profiles.js';
@@ -253,7 +253,8 @@ export async function startAntigravityLogin(onSuccess?: () => Promise<void>): Pr
   const onChunk = (chunk: string) => {
     rec.output = (rec.output + chunk).slice(-16_000);
     const url = parseAgyLoginUrl(rec.output);
-    if (url && !rec.flow.verificationUrl) {
+    // A chunk can end in the middle of the address, so the latest reading replaces an earlier one.
+    if (url && url !== rec.flow.verificationUrl && (rec.flow.status === 'starting' || rec.flow.status === 'waiting')) {
       rec.flow.verificationUrl = url;
       rec.flow.status = 'waiting';
       rec.flow.message = 'Open the Google sign-in link, approve access, then paste the authorization code (or callback URL) below.';
@@ -276,7 +277,7 @@ export async function startAntigravityLogin(onSuccess?: () => Promise<void>): Pr
   child.on('close', async (code) => {
     if (rec.timer) { clearTimeout(rec.timer); rec.timer = null; }
     rec.child = null;
-    if (rec.flow.status === 'cancelled') {
+    if (rec.flow.finishedAt) { // cancelled, timed out or never started: that already says why it ended
       notifyLoginWaiters(rec);
       return;
     }
@@ -335,6 +336,7 @@ export async function submitAntigravityLoginCode(codeOrUrl: string): Promise<Mod
   if (!trimmed) throw new Error('Paste the authorization code or callback URL.');
 
   rec.flow.message = 'Completing Google Antigravity sign-in…';
+  rec.child.stdin.on('error', () => { /* it ended first; its exit is reported in the flow */ });
   rec.child.stdin.write(`${trimmed}\n`);
   rec.child.stdin.end();
 
@@ -490,6 +492,11 @@ export const setAntigravityMcpNoted = (chatId: string, agentId: string, noted: b
 const personaKey = (chatId: string, agentId: string) => `agyPersona:${chatId}:${agentId}`;
 export const getAntigravityPersona = (chatId: string, agentId: string): string => getSetting<string>(personaKey(chatId, agentId), '');
 export const setAntigravityPersona = (chatId: string, agentId: string, hash: string) => setSetting(personaKey(chatId, agentId), hash);
+
+/** The next message in this chat starts a new conversation, for every agent in it. */
+export function forgetAntigravityConversations(chatId: string) {
+  for (const key of ['agyConv', 'agyMcpNoted', 'agyPersona']) deleteSettingsByPrefix(`${key}:${chatId}:`);
+}
 
 export interface AgyUsage {
   input_tokens?: number;

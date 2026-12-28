@@ -92,7 +92,7 @@ try {
       ...(workspaceOnly ? ['-only-testing:KanoUITests/KanoUITests/testWorkspace'] : []),
       '-destination', 'platform=iOS Simulator,id=' + id, '-derivedDataPath', build,
       '-parallel-testing-enabled', 'NO', '-resultBundlePath', result], {
-      stdio: 'inherit', timeout: 300000,
+      stdio: 'inherit', timeout: 1200000, // The first build alone can take five minutes.
       env: { ...process.env, TEST_RUNNER_KANO_FIXTURE_PORT: String(proxy.address().port),
         TEST_RUNNER_KANO_FIXTURE_CODE: codeFromInbox }
     });

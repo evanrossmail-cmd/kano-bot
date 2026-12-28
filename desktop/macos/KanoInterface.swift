@@ -49,6 +49,18 @@ struct DetailField: TextFieldStyle {
     }
 }
 
+extension View {
+    /// For addresses, names and codes. The iPhone keyboard would otherwise capitalise or correct them, and turn
+    /// straight quotes into curly ones, which breaks `code`.
+    func verbatimInput(code:Bool = false) -> some View {
+        #if os(iOS)
+        autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(code ? .asciiCapable : .default)
+        #else
+        autocorrectionDisabled()
+        #endif
+    }
+}
+
 protocol KanoAgentAppearance {
     var avatarColor: String { get }
 }
@@ -361,11 +373,14 @@ struct RoomControlStyle:ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     var primary = false
     func makeBody(configuration:Configuration) -> some View {
-        configuration.label.font(.system(size:13,weight:.medium)).padding(.horizontal,11).padding(.vertical,7)
-            .foregroundStyle(primary ? Color.surface(0xFFFFFF,0x222326) : Color.primary)
-            .background(primary ? Color.surface(0x29292A,0xE5E6E7) : Color.floating,in:RoundedRectangle(cornerRadius:0))
-            .overlay { Rectangle().strokeBorder(.primary.opacity(0.28)).allowsHitTesting(false) }
-            .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.48)
+        // A disabled button loses its fill. Fading a filled one leaves grey text on grey.
+        let filled = primary && enabled
+        ButtonLabelLayout { HStack(spacing:6) { configuration.label } }
+            .font(.system(size:13,weight:.medium)).padding(.horizontal,11).padding(.vertical,7)
+            .foregroundStyle(filled ? Color.surface(0xFFFFFF,0x222326) : Color.primary.opacity(enabled ? 1 : 0.55))
+            .background(filled ? Color.surface(0x29292A,0xE5E6E7) : Color.floating,in:RoundedRectangle(cornerRadius:0))
+            .overlay { Rectangle().strokeBorder(.primary.opacity(enabled ? 0.28 : 0.16)).allowsHitTesting(false) }
+            .opacity(configuration.isPressed ? 0.6 : 1)
             .interfaceMotion(configuration.isPressed, duration: 0.10)
     }
 }
@@ -522,13 +537,19 @@ struct GroupPortrait<Agent: Identifiable, Portrait: View>: View {
 struct TerminalToggle:ToggleStyle {
     var trailing = false
     func makeBody(configuration:Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label:{
+        // At an exact height, a label of two texts would cut the first one short.
+        let label = configuration.label.fixedSize(horizontal:false,vertical:true)
+        return Button { configuration.isOn.toggle() } label:{
             HStack(spacing:8) {
-                if trailing { configuration.label; Spacer(minLength:0) }
+                if trailing { label; Spacer(minLength:0) }
                 Text(configuration.isOn ? "[x]" : "[ ]").font(.system(size:13,weight:configuration.isOn ? .bold : .regular,design:.monospaced))
                     .foregroundStyle(configuration.isOn ? Color.primary : Color.secondary).accessibilityHidden(true)
-                if !trailing { configuration.label }
-            }.contentShape(Rectangle())
+                if !trailing { label }
+            }
+            #if os(iOS)
+            .frame(minHeight:36)
+            #endif
+            .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(.isToggle).accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }

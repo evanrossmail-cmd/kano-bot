@@ -171,6 +171,12 @@ final class KanoUITests: XCTestCase {
             XCTAssertTrue(search.waitForExistence(timeout: 12))
             XCTAssertFalse(app.webViews.firstMatch.exists, "\(name) must open natively, not in a web sheet.")
             if name == "Settings for Alex" {
+                for section in ["Account & Alerts", "Models & AI", "Connections & Browser", "Autonomy & Usage", "Advanced"] {
+                    XCTAssertTrue(app.buttons[section].firstMatch.isHittable, "\(section) should be reachable without swiping")
+                }
+                app.buttons["Models & AI"].firstMatch.tap()
+                XCTAssertTrue(app.buttons["Model Providers & Auto"].firstMatch.waitForExistence(timeout: 6))
+                capture("Model providers")
                 app.buttons["Account & Alerts"].firstMatch.tap()
                 XCTAssertTrue(app.staticTexts["Appearance"].firstMatch.waitForExistence(timeout: 6))
             }

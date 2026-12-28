@@ -16,6 +16,7 @@ import {
 import { recordChange } from '../history.js';
 import { DESTRUCTIVE_COMMAND, type ToolPolicy } from '../policy.js';
 import { defineTool } from './registry.js';
+import { plural } from '../activity.js';
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -295,7 +296,7 @@ defineTool({
           action: a.action,
           matched_clients: res.matchedClients.map((c) => ({ id: c.id, name: c.name, platform: c.platform })),
           note: res.delivered
-            ? 'Handoff sent to connected device(s).'
+            ? `Handoff sent to ${plural(res.matchedClients.length, 'connected device')}.`
             : 'No matching device was streaming live; saved to notifications for when the owner reconnects.',
         },
         summary: res.delivered ? `Sent ${a.action} to ${res.matchedClients.map((c) => c.name).join(', ')}` : `Saved ${a.action} handoff notification`,

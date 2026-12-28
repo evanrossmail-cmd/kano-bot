@@ -152,7 +152,7 @@ struct WorkspaceRecordsTab: View {
                     TextField("A task for " + agent.name, text: $title)
                     if !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         TextField("Notes (optional)", text: $note, axis: .vertical)
-                        HStack(spacing: 8) {
+                        FlowLayout(spacing: 8) {
                             Button("Add and start now") { addTask(true) }
                             Button("Add for later") { addTask(false) }
                         }
@@ -180,7 +180,7 @@ struct WorkspaceRecordsTab: View {
                             if case .number(let progress) = row["progress"], !closed {
                                 ProgressView(value: progress)
                             }
-                            HStack(spacing: 8) {
+                            FlowLayout(spacing: 8) {
                                 Button(closed ? "Reopen" : "Mark done") { change(row, closed ? "todo" : "done") }
                                 if !closed { Button("Cancel") { change(row, "cancelled") } }
                                 Button("Delete", role: .destructive) { removing = row.identifier }
@@ -370,7 +370,7 @@ struct WorkspaceDocumentTab: View {
                 } else {
                     if document["version"].display != document["shownVersion"].display {
                         Text("Viewing version " + document["shownVersion"].display).font(.caption).foregroundStyle(.secondary)
-                        HStack(spacing: 8) {
+                        FlowLayout(spacing: 8) {
                             Button("Current version") { version = nil }.buttonStyle(RoomControlStyle())
                             Button("Restore this version") {
                                 action { api in
@@ -401,14 +401,14 @@ struct WorkspaceDocumentTab: View {
             if !error.isEmpty {
                 Text(error).foregroundStyle(.red).textSelection(.enabled)
                 if mode != "Edit" {
-                    HStack(spacing: 8) {
+                    FlowLayout(spacing: 8) {
                         Button("Reload document") { mode = "Read"; version = nil; revision += 1 }.buttonStyle(RoomControlStyle())
                         Button("Close") { onClose() }.buttonStyle(RoomControlStyle())
                     }
                 } else if conflict {
                     Text("Your text is still here. Both versions stay in the history, whichever you choose.")
                         .font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
+                    FlowLayout(spacing: 8) {
                         Button("Keep mine as the newest") { save(overNewer: true) }.buttonStyle(RoomControlStyle(primary: true))
                         Button("Load the newer one") { mode = "Read"; version = nil; conflict = false; revision += 1 }
                             .buttonStyle(RoomControlStyle())
@@ -594,7 +594,7 @@ struct WorkspaceContextTab: View {
                             WorkspaceBadge(text: "Proposed by " + agent.name, color: Color(hex24: 0xD99B26))
                             Text(body.string("summary")).textSelection(.enabled)
                         }
-                        HStack(spacing: 8) {
+                        FlowLayout(spacing: 8) {
                             Button("Apply as written") {
                                 perform { api in
                                     try await api.post(["chats", draft.string("chatId"), "rows", draft["seq"].display, "instructions"],
@@ -676,7 +676,7 @@ struct WorkspaceContextTab: View {
             ])
             if draftSource == "folder" {
                 Text("Folder on the Mac running Kano").font(.systemLabel).foregroundStyle(.secondary)
-                TextField("Folder path", text: $folder)
+                TextField("Folder path", text: $folder).verbatimInput()
             }
             Text("Anything to change or keep (optional)").font(.systemLabel).foregroundStyle(.secondary)
             TextField("Optional note", text: $note)
@@ -766,10 +766,12 @@ struct WorkspaceContextTab: View {
             }
             ForEach(facts, id: \.identifier) { fact in
                 if editing == fact.identifier {
-                    HStack(spacing: 6) {
-                        TextField("Fact", text: $editText).onSubmit { saveEdit(fact) }
-                        Button("Save") { saveEdit(fact) }.buttonStyle(RoomControlStyle(primary: true))
-                        Button("Cancel") { editing = nil }.buttonStyle(RoomControlStyle())
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField("Fact", text: $editText, axis: .vertical)
+                        FlowLayout(spacing: 8) {
+                            Button("Save") { saveEdit(fact) }.buttonStyle(RoomControlStyle(primary: true))
+                            Button("Cancel") { editing = nil }.buttonStyle(RoomControlStyle())
+                        }
                     }.padding(6)
                 } else {
                     HStack(alignment: .top, spacing: 8) {
@@ -990,14 +992,12 @@ struct WorkspacePinnedAppTab: View {
                 Text("It was unpinned, so its saved state is gone. The artifact is still in the chat it came from.")
                     .foregroundStyle(.secondary)
             } else if let app {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(app.string("title")).font(.system(size: 15, weight: .semibold)).lineLimit(2)
-                        let bytes = Int(app["stateBytes"].display) ?? 0
-                        Text("Version \(app["version"].display)" + (bytes > 2 ? " · \(max(1, bytes / 1024)) KB saved" : ""))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ActionRow(centered: false) {
+                    Text(app.string("title")).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                    let bytes = Int(app["stateBytes"].display) ?? 0
+                    Text("Version \(app["version"].display)" + (bytes > 2 ? " · \(max(1, bytes / 1024)) KB saved" : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                } actions: {
                     if confirmUnpin {
                         Button("Unpin and erase") { unpin() }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
                         Button("Keep") { confirmUnpin = false }.buttonStyle(RoomControlStyle())
@@ -1271,7 +1271,10 @@ struct WorkspaceComputerTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let info {
-                    Text(info.providerLabel).font(.title2.bold())
+                    HStack(spacing: 8) {
+                        ServiceMark(id: info.provider, kind: .computer)
+                        Text(info.providerLabel).font(.title2.bold())
+                    }
                     Text(info.status.capitalized).font(.systemLabel).foregroundStyle(.secondary)
                     if let setup = info.setup {
                         Text(setup.title).font(.headline)
@@ -1401,6 +1404,14 @@ struct WorkspaceComputerTab: View {
 
 // MARK: - Terminal Tab
 
+/// The phone's keyboard curls quotes and joins hyphens as you type, and a shell takes neither.
+enum TypedCommand {
+    static func straightened(_ text: String) -> String {
+        [("\u{201C}", "\""), ("\u{201D}", "\""), ("\u{2018}", "'"), ("\u{2019}", "'"), ("\u{2014}", "--"), ("\u{2013}", "-"), ("\u{2026}", "...")]
+            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+}
+
 struct WorkspaceTerminalTab: View {
     @Environment(WorkspaceStore.self) private var store
     struct Event: Decodable {
@@ -1425,7 +1436,7 @@ struct WorkspaceTerminalTab: View {
     }
 
     private func runCommand() {
-        let text = command
+        let text = TypedCommand.straightened(command)
         guard ready, !busy, !text.isEmpty else { return }
         command = ""
         busy = true
@@ -1456,10 +1467,7 @@ struct WorkspaceTerminalTab: View {
             HStack(spacing: 8) {
                 TextField("Command", text: $command)
                     .textFieldStyle(DetailField())
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
+                    .verbatimInput(code: true)
                     .focused($commandFocused)
                     .onSubmit(runCommand)
                     .disabled(!ready || busy)

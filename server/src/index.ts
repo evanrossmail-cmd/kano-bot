@@ -46,7 +46,7 @@ import { workApi } from './routes/work.js';
 import { drainNextQueuedPrompt } from './prompt-queue.js';
 import { emitRoutineEvent, routineHooksRoute } from './event-routines.js';
 import { startRoutineWatcher, stopRoutineWatcher } from './routines.js';
-import { onRunFinished, prepareShutdown, recoverRuns } from './runs.js';
+import { askedText, onRunFinished, prepareShutdown, recoverRuns } from './runs.js';
 import { startComposioPoller, stopComposioPoller } from './composio-poller.js';
 import { recoverPlaybookRuns } from './playbooks.js';
 import { shutdownSlashRunners } from './slash.js';
@@ -85,7 +85,7 @@ onRunFinished.push((run) => {
   // neither echo the original prompt as a notification nor trigger more work.
   if (!background) {
     emitRoutineEvent('run_completed', {
-      summary: `${a?.name ?? run.agent_id} run ${run.status}: ${String(run.input ?? '').slice(0, 120)}`,
+      summary: `${a?.name ?? run.agent_id} run ${run.status}: ${askedText(run).slice(0, 120)}`,
       fields: { agentId: run.agent_id, status: run.status, origin: run.origin },
       payload: { runId: run.id, agentId: run.agent_id, status: run.status, output: String(run.output ?? '').slice(0, 2000), error: run.error ?? null },
     });
@@ -100,7 +100,7 @@ onRunFinished.push((run) => {
       title: `${a?.name ?? 'Agent'} ${failed ? 'hit an error' : 'finished'}`,
       text: failed
         ? String(run.error || 'Run failed').slice(0, 240)
-        : String(run.output || run.input || 'Task completed.').replace(/\s+/g, ' ').trim().slice(0, 220),
+        : String(run.output || askedText(run) || 'Task completed.').replace(/\s+/g, ' ').trim().slice(0, 220),
       priority: failed ? 'high' : 'normal',
       agentId: run.agent_id,
       chatId: run.chat_id,

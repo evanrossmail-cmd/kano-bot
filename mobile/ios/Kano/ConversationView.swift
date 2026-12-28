@@ -757,6 +757,10 @@ private struct IOSComposerQuickPills: View {
     }
 
     private var auto: Bool { chatUsesAuto(agentAuto: agent.autoModel, override: chat.modelOverride) }
+    private var activeProvider: String {
+        let override = chat.modelOverride?.string("provider") ?? ""
+        return auto ? "auto" : override.isEmpty ? agent.provider : override
+    }
     private var activeModel: String {
         if auto { return "Auto" }
         let ov = chat.modelOverride?.string("model") ?? ""
@@ -800,7 +804,7 @@ private struct IOSComposerQuickPills: View {
                     store.page = PhonePage("agent-settings", chat: chat.id, tab: "model")
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "cpu").font(.system(size: 10))
+                        ServiceMark(id: activeProvider, kind: .provider, size: 14)
                         Text(activeModel).lineLimit(1)
                         if !activeEffort.isEmpty {
                             Text("· \(activeEffort)").foregroundStyle(.secondary)

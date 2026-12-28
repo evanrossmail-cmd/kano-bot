@@ -11,7 +11,7 @@ import { cancelFollowup, createFollowup, listFollowups, runFollowupNow } from '.
 import { addLocalWatch, listLocalWatches, removeLocalWatch } from '../proactive/local-watchers.js';
 import {
   listOpenLoops,
-  parseDueHint,
+  parseDue,
   resolveOpenLoop,
   upsertOpenLoop,
 } from '../proactive/open-loops.js';
@@ -68,10 +68,7 @@ defineTool({
   activity: (a) => ({ kind: 'working', text: `Tracking: ${clip(a.title, 44)}` }),
   handler(a, ctx) {
     let dueAt: number | null | undefined;
-    if (a.due) {
-      const iso = Date.parse(a.due);
-      dueAt = Number.isFinite(iso) ? iso : parseDueHint(a.due);
-    }
+    if (a.due) dueAt = parseDue(a.due);
     const loop = upsertOpenLoop({
       id: a.id,
       kind: a.kind,
@@ -91,6 +88,7 @@ defineTool({
         title: loop.title,
         status: loop.status,
         dueAt: loop.dueAt ? new Date(loop.dueAt).toISOString() : null,
+        ...(a.due && dueAt == null ? { note: `The due time "${a.due}" was not understood, so none was saved. Give an ISO timestamp.` } : {}),
       },
     };
   },
@@ -108,10 +106,7 @@ defineTool({
   activity: (a) => ({ kind: 'working', text: `Marking loop ${a.status}` }),
   handler(a) {
     let snoozedUntil: number | null | undefined;
-    if (a.status === 'snoozed' && a.snooze_until) {
-      const iso = Date.parse(a.snooze_until);
-      snoozedUntil = Number.isFinite(iso) ? iso : parseDueHint(a.snooze_until);
-    }
+    if (a.status === 'snoozed' && a.snooze_until) snoozedUntil = parseDue(a.snooze_until);
     const updated = resolveOpenLoop(a.id, a.status, { snoozedUntil, note: a.note });
     if (!updated) return { result: { error: `Open loop "${a.id}" not found.` } };
     return {

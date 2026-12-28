@@ -129,6 +129,20 @@ struct WatchersPanelView: View {
         }
     }
 
+    private func schedule(_ w: WatcherDTO) -> String {
+        let rule: String
+        switch w.conditionType {
+        case "contains": rule = "When it contains \(w.conditionValue)"
+        case "not_contains": rule = "When \(w.conditionValue) is missing"
+        case "regex": rule = "When it matches \(w.conditionValue)"
+        case "price_below": rule = "When the price is below \(w.conditionValue)"
+        default: rule = "On any change"
+        }
+        let minutes = max(1, w.intervalSec / 60)
+        let often = minutes == 1440 ? "day" : minutes == 60 ? "hour" : minutes % 60 == 0 ? "\(minutes / 60) hours" : minutes == 1 ? "minute" : "\(minutes) minutes"
+        return rule + " · checked every " + often
+    }
+
     private func remove(_ w: WatcherDTO) {
         Task {
             do {
@@ -151,13 +165,13 @@ struct WatchersPanelView: View {
             if showCreateForm {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("# New Watcher").font(.systemLabel).foregroundStyle(.secondary)
-                    TextField("Name (e.g. Mac Studio Price or Downloads PDFs)", text: $name)
+                    TextField("Name, e.g. Mac Studio price", text: $name)
                     SquareSegments(label: "Type", selection: $kind, options: [
                         ("web", "Web page"),
                         ("folder", "Local folder")
                     ])
-                    TextField(kind == "web" ? "URL (https://...)" : "Folder path (e.g. ~/Downloads)", text: $target)
-                    TextField(kind == "web" ? "CSS selector (optional, e.g. .price)" : "Filename filter (optional, e.g. *.pdf, *.csv)", text: $selector)
+                    TextField(kind == "web" ? "https://…" : "Folder, e.g. ~/Downloads", text: $target).verbatimInput(code: true)
+                    TextField(kind == "web" ? "CSS selector (optional)" : "File filter, e.g. *.pdf, *.csv", text: $selector).verbatimInput(code: true)
                     if kind == "web" {
                         SquareChoices(label: "Trigger condition", selection: $conditionType, options: [
                             ("any_change", "Any change"),
@@ -167,7 +181,7 @@ struct WatchersPanelView: View {
                             ("price_below", "Price below ($)")
                         ])
                         if conditionType != "any_change" {
-                            TextField(conditionType == "price_below" ? "Target price (e.g. 1499)" : "Match text", text: $conditionValue)
+                            TextField(conditionType == "price_below" ? "Target price, e.g. 1499" : "Match text", text: $conditionValue).verbatimInput()
                         }
                         SquareChoices(label: "Check interval", selection: $intervalSec, options: [
                             (300, "5m"),
@@ -178,7 +192,7 @@ struct WatchersPanelView: View {
                             (86400, "Daily")
                         ])
                     }
-                    TextField("Optional agent prompt when triggered (leave blank to just notify)", text: $prompt, axis: .vertical).lineLimit(2...4)
+                    LabelledField(label: "What the agent should do", text: $prompt, axis: .vertical, prompt: "Leave blank to only notify").lineLimit(2...4)
                     HStack {
                         Spacer()
                         Button("Cancel") { showCreateForm = false }
@@ -205,7 +219,8 @@ struct WatchersPanelView: View {
             } else {
                 ForEach(watchers) { w in
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
+                        ActionRow {
+                            FlowLayout(spacing: 8) {
                             Image(systemName: w.kind == "web" ? "globe" : "folder").foregroundStyle(.secondary)
                             Text(w.name).font(.headline)
                             Text(w.lastStatus.uppercased())
@@ -216,16 +231,17 @@ struct WatchersPanelView: View {
                                 Text("\(w.changeCount) trigger\(w.changeCount == 1 ? "" : "s")")
                                     .font(.caption.monospaced()).foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Toggle("", isOn: Binding(get: { w.enabled }, set: { toggle(w, $0) })).labelsHidden()
+                            }
+                        } actions: {
+                            Toggle("Enabled", isOn: Binding(get: { w.enabled }, set: { toggle(w, $0) }))
                             if w.kind == "web" {
                                 Button(checkingId == w.id ? "Checking…" : "Check") { checkNow(w) }
                                     .disabled(checkingId == w.id)
                             }
                             Button("Remove") { remove(w) }
                         }
-                        Text(w.target + (w.selector.isEmpty ? "" : " · " + w.selector) + (w.kind == "web" ? " · \(w.conditionType)\(w.conditionValue.isEmpty ? "" : " (\(w.conditionValue))") · every \(max(1, w.intervalSec / 60))m" : ""))
-                            .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+                        Text(w.target + (w.selector.isEmpty ? "" : " · " + w.selector)).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(3)
+                        if w.kind == "web" { Text(schedule(w)).font(.caption).foregroundStyle(.secondary) }
                         if let err = w.lastError, !err.isEmpty {
                             Text(err).font(.caption).foregroundStyle(.red)
                         }
@@ -389,13 +405,11 @@ struct CustomToolsPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("# Tool Forge (Custom Tools)").font(.systemLabel).foregroundStyle(.secondary)
-                        Text("Persistent Node.js or Python tools created by you or your agents. Vault secrets inject as KANO_SECRET_<NAME> and are scrubbed from output.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ActionRow {
+                    Text("# Tool Forge (Custom Tools)").font(.systemLabel).foregroundStyle(.secondary)
+                    Text("Persistent Node.js or Python tools created by you or your agents. Vault secrets inject as KANO_SECRET_<NAME> and are scrubbed from output.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } actions: {
                     Button(addingOpen ? "Close form" : "New tool") { addingOpen.toggle() }
                         .buttonStyle(RoomControlStyle(primary: !addingOpen))
                 }
@@ -409,7 +423,7 @@ struct CustomToolsPanelView: View {
             if addingOpen {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("# New Custom Tool").font(.systemLabel).foregroundStyle(.secondary)
-                    TextField("Name (snake_case, e.g. fetch_orders)", text: $name)
+                    TextField("Name, e.g. fetch_orders", text: $name).verbatimInput(code: true)
                     TextField("Description", text: $description)
                     SquareSegments(label: "Runtime", selection: $runtime, options: [
                         ("node", "Node.js"),
@@ -420,9 +434,9 @@ struct CustomToolsPanelView: View {
                         ("internal", "Internal"),
                         ("external-send", "External")
                     ])
-                    TextField("Vault secret names (optional, comma-separated)", text: $secretsText)
+                    TextField("Vault secrets, comma-separated", text: $secretsText).verbatimInput()
                     Text("Script source").font(.caption).foregroundStyle(.secondary)
-                    TextField("Source code", text: $code, axis: .vertical).lineLimit(5...12)
+                    TextField("Source code", text: $code, axis: .vertical).lineLimit(5...12).verbatimInput(code: true)
                         .font(.system(size: 12, design: .monospaced))
                     HStack {
                         Spacer()
@@ -445,15 +459,17 @@ struct CustomToolsPanelView: View {
             } else {
                 ForEach(tools) { t in
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
+                        ActionRow {
+                            FlowLayout(spacing: 8) {
                             Image(systemName: "wrench").foregroundStyle(.secondary)
                             Text(t.name).font(.headline.monospaced())
                             Text(t.runtime.uppercased()).font(.caption.monospaced())
                                 .padding(.horizontal, 5).padding(.vertical, 2)
                                 .background(Color.canvas).border(Color.primary.opacity(0.25))
                             Text(t.lastStatus.uppercased()).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            Spacer()
-                            Toggle("", isOn: Binding(get: { t.enabled }, set: { toggle(t, $0) })).labelsHidden()
+                            }
+                        } actions: {
+                            Toggle("Enabled", isOn: Binding(get: { t.enabled }, set: { toggle(t, $0) }))
                             Button(runningId == t.id ? "Running…" : "Test") { testRun(t) }
                                 .disabled(runningId == t.id)
                             Button("Remove") { remove(t) }

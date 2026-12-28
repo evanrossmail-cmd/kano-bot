@@ -35,10 +35,8 @@ final class WorkspaceAPI {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.timeoutIntervalForRequest = 40
-        let key = "kano.phoneDeviceID"
-        deviceID = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString
-        UserDefaults.standard.set(deviceID, forKey: key)
-        config.httpAdditionalHeaders = ["X-Kano-Device-Id": deviceID, "X-Kano-Device-Name": "Kano on iPhone"]
+        deviceID = ClientDeviceIdentity.id
+        config.httpAdditionalHeaders = ["X-Kano-Device-Id": deviceID, "X-Kano-Device-Name": ClientDeviceIdentity.name]
         session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
     }
 

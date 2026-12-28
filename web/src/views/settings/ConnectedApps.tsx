@@ -5,6 +5,7 @@
 // each app's official sign-in and carries out the actions. It is infrastructure,
 // set up once under Settings → Platform; it is not something you connect here.
 import { Choices } from '../../components/Choices';
+import { ServiceMark } from '../../components/ServiceMark';
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Filter, Search } from 'lucide-react';
 import type { Connection, Toolkit } from '@shared/types';
@@ -12,7 +13,7 @@ import { api } from '../../lib/api';
 import { ago } from '../../lib/format';
 import { useAction, useDebouncedValue, useLoad } from '../../lib/hooks';
 import { useStore } from '../../store';
-import { AppLogo, useConnect } from '../../components/apps';
+import { useConnect } from '../../components/apps';
 import { Avatar } from '../../avatar/Avatar';
 import { Async, Badge, Button, ConfirmButton, Notice, Section } from '../../components/ui';
 
@@ -50,7 +51,7 @@ export function ConnectedAppsSettings() {
     <Async state={apps}>{(a) => !a.configured ? (
       <Section title="Connected apps" hint="Let agents read and act in apps such as Gmail, Google Calendar, Notion, or Slack with your approval.">
         <div className="setup-box">
-          <b>Connected apps are not switched on yet</b>
+          <b className="service-name"><ServiceMark id="composio" />Connected apps are not switched on yet</b>
           <span>Add a Composio platform key under Settings → Platform to enable official OAuth sign-in for supported apps.</span>
           <Button variant="primary" size="sm" onClick={() => setView('settings', 'platform')}>Open Platform settings</Button>
         </div>
@@ -77,7 +78,7 @@ export function ConnectedAppsSettings() {
                       className="compact-row__head compact-row__head--clickable"
                       onClick={() => setOpenConn(isOpen ? null : c.id)}
                     >
-                      <AppLogo src={c.logo} name={c.toolkitName} />
+                      <ServiceMark id={c.toolkit} logo={c.logo} size={24} />
                       <div className="compact-row__main">
                         <div className="compact-row__title">
                           {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -219,7 +220,7 @@ function AppCatalog({ apps, q, setQ, busy, pending, onConnect }: { apps: Apps; q
         <ul className="app-grid">
           {shown.map((t) => (
             <li key={t.slug} className="app-tile">
-              <AppLogo src={t.logo} name={t.name} />
+              <ServiceMark id={t.slug} logo={t.logo} size={24} />
               <span className="app-tile__text">
                 <span className="app-tile__name">{t.name}</span>
                 {t.description && <span className="app-tile__desc">{t.description}</span>}

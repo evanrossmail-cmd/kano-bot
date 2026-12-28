@@ -192,7 +192,7 @@ struct AgentWorkspace: View {
                         InspectorSection(name:"Main chat") {
                             DetailRow(title:model.live.first(where:{$0.agentId == agent.id && $0.state == "running"})?.activity?.text ?? (agent.status == "needs_model" ? "Needs a model before it can answer" : model.mood(agent) == "idle" ? "Ready" : model.mood(agent).capitalized),subtitle:"The conversation in the center. It is permanent and always open.",icon:nil,link:false)
                             Divider()
-                            Button { settingsTarget = AgentSettingsTarget(tab: "Model") } label:{ DetailRow(title:agent.model.isEmpty ? "Choose a model" : agent.provider + " · " + agent.model,subtitle:"Model" + (agent.effort.isEmpty ? "" : " · " + (agent.effort == "xhigh" ? "extra high" : agent.effort) + " effort"),icon:nil) }
+                            Button { settingsTarget = AgentSettingsTarget(tab: "Model") } label:{ DetailRow(title:agent.model.isEmpty ? "Choose a model" : agent.provider + " · " + agent.model,subtitle:"Model" + (agent.effort.isEmpty ? "" : " · " + (agent.effort == "xhigh" ? "extra high" : agent.effort) + " effort"),icon:nil,provider:agent.provider) }
                             if let session = chats.first(where:{$0.kind == "main"})?.hermesSessionId { Divider(); Text("Session  " + session).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(session).textSelection(.enabled).padding(6) }
                         }
                         InspectorSection(name:"Other chats",actionTitle:composingChat ? "Cancel" : "+ New",action:{composingChat.toggle()}) {

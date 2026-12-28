@@ -11,8 +11,8 @@ const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'kano-run-lif
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- a stand-in for the Hermes gateway ----------
-const hermes = { calls: [], sessionDelay: 0, startDelay: 0, session: null, events: () => [], streams: new Map() };
-const reset = () => Object.assign(hermes, { calls: [], sessionDelay: 0, startDelay: 0, session: null, events: () => [], streams: new Map() });
+const hermes = { calls: [], sent: [], busy: 0, sessionDelay: 0, startDelay: 0, session: null, events: () => [], streams: new Map() };
+const reset = () => Object.assign(hermes, { calls: [], sent: [], busy: 0, sessionDelay: 0, startDelay: 0, session: null, events: () => [], streams: new Map() });
 let runNo = 0;
 const gateway = http.createServer(async (req, res) => {
   const url = req.url.replace(/^\/p\/[^/]+/, '').split('?')[0];
@@ -22,7 +22,12 @@ const gateway = http.createServer(async (req, res) => {
     await sleep(hermes.sessionDelay);
     return hermes.session ? json(200, { session: hermes.session }) : json(404, { error: 'no such session' });
   }
-  if (req.method === 'POST' && url === '/v1/runs') { await sleep(hermes.startDelay); return json(200, { run_id: `h${++runNo}`, status: 'running' }); }
+  if (req.method === 'POST' && url === '/v1/runs') {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    hermes.sent.push({ at: Date.now(), body: JSON.parse(body) });
+    if (hermes.busy-- > 0) { res.setHeader('retry-after', '1'); return json(429, { error: 'too many runs' }); }
+    await sleep(hermes.startDelay); return json(200, { run_id: `h${++runNo}`, status: 'running' }); }
   const m = url.match(/^\/v1\/runs\/([^/]+)\/(events|stop)$/);
   if (m?.[2] === 'events') {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -138,6 +143,27 @@ test('stopping a running Hermes turn closes its unfinished text and tools', asyn
   const rows = shown(chat);
   assert.ok(!rows.some((b) => b.streaming || b.status === 'running'), JSON.stringify(rows));
   assert.equal(timesEnded(run), 1);
+});
+
+test('when Hermes is too busy the same message goes again after the wait, before anything sent later', async () => {
+  hermes.busy = 1;
+  hermes.events = () => [{ event: 'run.completed', output: 'Hi.' }];
+  const { chat, run } = start('hera');
+  await until('the refusal', () => hermes.sent.length === 1);
+  const later = start('hera', { chat }).run;
+  await until('the reply', () => runs.getRunRow(run.id).status === 'completed' && runs.getRunRow(later.id).status === 'completed');
+  assert.equal(hermes.sent.length, 3);
+  assert.deepEqual(hermes.sent[1].body.input, hermes.sent[0].body.input);
+  assert.ok(hermes.sent[1].at - hermes.sent[0].at >= 900, 'not at once');
+  assert.ok(runs.getRunRow(run.id).ended_at <= runs.getRunRow(later.id).started_at, 'in the order they were sent');
+});
+
+test('an empty final answer does not take back what was already written', async () => {
+  hermes.events = () => [{ event: 'message.delta', delta: 'The answer is 42.' }, { event: 'run.completed', output: '' }];
+  const { chat, run } = start('hera');
+  await until('the end', () => runs.getRunRow(run.id).status === 'completed');
+  assert.ok(shown(chat).some((b) => b.type === 'message' && b.text === 'The answer is 42.'), JSON.stringify(shown(chat)));
+  assert.equal(runs.getRunRow(run.id).output, 'The answer is 42.');
 });
 
 test('an agent without a model of its own runs on the model chosen for the chat, and asks for one otherwise', async () => {

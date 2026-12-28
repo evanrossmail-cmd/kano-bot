@@ -1,10 +1,11 @@
 // Typed chat cards. The server decides which card to show and validates every
 // action; nothing here renders model-written markup or runs model-written code.
 import { useEffect, useState } from 'react';
-import { BedDouble, Bell, CalendarDays, Check, CircleHelp, Clock, CloudSun, Droplets, ExternalLink, FileText, FlaskConical, FolderInput, Hourglass, ListChecks, Mail, MapPin, NotebookPen, Plane, Plug, ShieldAlert, ShoppingBag, SlidersHorizontal, Sparkles, Star, Wind, Wrench } from 'lucide-react';
+import { ServiceMark } from './ServiceMark';
+import { BedDouble, Bell, CalendarDays, Check, CircleHelp, Clock, CloudSun, Droplets, ExternalLink, FileText, FlaskConical, FolderInput, ListChecks, Mail, MapPin, NotebookPen, Plane, ShieldAlert, ShoppingBag, SlidersHorizontal, Sparkles, Star, Wind, Wrench } from 'lucide-react';
 import type { Agent, ApprovalChoice, CardBody, Chat, ElicitField, EmailDraft, RichItem, Row, Task } from '@shared/types';
 import { api, ApiError } from '../lib/api';
-import { AppLogo, useConnect } from './apps';
+import { useConnect } from './apps';
 import { ago, dateTime } from '../lib/format';
 import { useAction } from '../lib/hooks';
 import { useStore } from '../store';
@@ -128,7 +129,7 @@ function EmailCard({ body }: { body: CardOf<'email'> }) {
 
   const current: EmailDraft = { ...draft, to: splitList(to), cc: splitList(cc) };
   const dirty = JSON.stringify(current) !== JSON.stringify(body.draft);
-  const editable = body.status === 'draft' || body.status === 'failed';
+  const editable = body.status === 'draft' || body.status === 'failed' || body.status === 'unknown';
 
   const doSave = () => save.run(async () => { setError(null); await api.put(`/drafts/${body.draftId}`, { draft: current, version: body.version }); }, (msg) => setError(msg));
   const review = () => send.run(async () => {
@@ -162,7 +163,7 @@ function EmailCard({ body }: { body: CardOf<'email'> }) {
         <textarea className="email__body" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} disabled={!editable} rows={Math.min(14, Math.max(5, draft.body.split('\n').length + 1))} aria-label="Message" />
       </div>
       {body.status === 'failed' && body.error && <Notice tone="error">It was not sent: {body.error}</Notice>}
-      {body.status === 'unknown' && <Notice tone="warn">Kano Bot stopped while this was being sent, so it cannot tell whether it went. Check your Sent folder before sending it again.</Notice>}
+      {body.status === 'unknown' && <Notice tone="warn">It is not known whether this was sent{body.error ? `: ${body.error}` : '.'} Check your Sent folder. If it is not there, change the text to send a fresh copy; if it is, discard this draft.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       {confirming && route && (
         <Notice tone="warn" action={<span className="confirm"><Button size="sm" variant="agent" busy={send.busy} onClick={doSend}>Send now</Button><Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Not yet</Button></span>}>
@@ -171,7 +172,7 @@ function EmailCard({ body }: { body: CardOf<'email'> }) {
       )}
       {editable && !confirming && (
         <div className="card__actions">
-          {dirty ? <Button size="sm" variant="agent" busy={save.busy} onClick={doSave}>Save changes</Button> : <Button size="sm" variant="agent" busy={send.busy} onClick={review}>{body.status === 'failed' ? 'Review and try again' : 'Review and send'}</Button>}
+          {dirty ? <Button size="sm" variant="agent" busy={save.busy} onClick={doSave}>Save changes</Button> : body.status !== 'unknown' && <Button size="sm" variant="agent" busy={send.busy} onClick={review}>{body.status === 'failed' ? 'Review and try again' : 'Review and send'}</Button>}
           {dirty && <Button size="sm" variant="ghost" onClick={() => { setDraft(body.draft); setTo(body.draft.to.join(', ')); setCc(body.draft.cc.join(', ')); }}>Undo edits</Button>}
           <ConfirmButton variant="ghost" confirm="Discard draft" onConfirm={discard}>Discard</ConfirmButton>
           {dirty && <span className="card__fine">Save your edits before sending, so what is sent is exactly what you reviewed.</span>}
@@ -276,7 +277,7 @@ function ConnectCard({ body, row, chatId, chatAgentId }: { body: CardOf<'connect
   const skip = () => run(() => api.post(`/apps/cards/${chatId}/${row.seq}/skip`));
   const pending = body.status === 'pending';
   return (
-    <Shell icon={body.logo ? <AppLogo src={body.logo} name={body.toolkitName} size={18} /> : <Plug size={16} />} title={`Connect ${body.toolkitName}`} tone={pending ? 'attention' : body.status === 'connected' ? 'done' : 'muted'}
+    <Shell icon={<ServiceMark id={body.toolkit} logo={body.logo} size={18} />} title={`Connect ${body.toolkitName}`} tone={pending ? 'attention' : body.status === 'connected' ? 'done' : 'muted'}
       aside={!pending && <Badge tone={body.status === 'connected' ? 'ok' : 'neutral'}>{body.status === 'connected' ? 'Connected' : body.status === 'skipped' ? 'Skipped' : 'Not available'}</Badge>}>
       <p className="card__text">{body.reason}</p>
       {body.status === 'unavailable' && <p className="card__fine">This app cannot be connected here: either the connection service does not offer it, or it needs a developer app of your own set up first.</p>}
@@ -606,7 +607,7 @@ function ElicitationCard({ body, row, chatId }: { body: CardOf<'elicitation'>; r
   let host = '';
   try { host = body.url ? new URL(body.url).host : ''; } catch { /* shown as is */ }
   return (
-    <Shell icon={<Plug size={16} />} title={<>{body.server} needs your input</>} tone={pending ? 'attention' : body.status === 'accepted' ? 'done' : 'muted'} aside={<Badge tone={pending ? 'warn' : body.status === 'accepted' ? 'ok' : 'neutral'}>{ELICIT_STATUS[body.status]}</Badge>}>
+    <Shell icon={<ServiceMark id={body.server} kind="server" size={16} />} title={<>{body.server} needs your input</>} tone={pending ? 'attention' : body.status === 'accepted' ? 'done' : 'muted'} aside={<Badge tone={pending ? 'warn' : body.status === 'accepted' ? 'ok' : 'neutral'}>{ELICIT_STATUS[body.status]}</Badge>}>
       <p className="card__text question__text">{body.message}</p>
       {body.tool && <p className="card__fine">Asked while running {body.tool}. Your answer goes only to {body.server}.</p>}
       {pending && body.mode === 'url' && body.url && (
@@ -648,7 +649,7 @@ function McpTaskCard({ body, row, chatId }: { body: CardOf<'mcp_task'>; row: Row
   const open = body.status === 'working' || body.status === 'input_required';
   const st = TASK_LABEL[body.status];
   return (
-    <Shell icon={<Hourglass size={16} />} title={<>{body.server}: {body.tool}</>} tone={open ? undefined : body.status === 'completed' ? 'done' : 'muted'} aside={<Badge tone={st.tone}>{st.label}</Badge>}>
+    <Shell icon={<ServiceMark id={body.server} kind="server" size={16} />} title={<>{body.server}: {body.tool}</>} tone={open ? undefined : body.status === 'completed' ? 'done' : 'muted'} aside={<Badge tone={st.tone}>{st.label}</Badge>}>
       {body.statusMessage && open && <p className="card__text">{body.statusMessage}</p>}
       <p className="card__fine">Started {ago(body.startedAt)}{open ? ` · updated ${ago(body.updatedAt)}` : ` · ended ${ago(body.updatedAt)}`}. {open ? 'You can keep chatting; the result comes back here.' : ''}</p>
       {body.resultPreview && <p className="card__answer">{body.resultPreview}</p>}

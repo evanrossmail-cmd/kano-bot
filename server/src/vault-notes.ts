@@ -10,6 +10,7 @@ import { recordChange, type Actor } from './history.js';
 import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { fitName } from './lib/slug.js';
 import { hindsightProvider } from './memory/hindsight-provider.js';
 import { invalidateRecallCache, logMemoryActivity, dropQueuedDocument, queueDocumentDeletion } from './memory/orchestrator.js';
 import { bankIdForScope } from './memory/policies.js';
@@ -178,7 +179,9 @@ function normalizeAttachmentName(raw: string): string {
   if (!base || base === '.' || base === '..' || base.startsWith('.') || base.includes('\0')) {
     throw new Error('Invalid attachment filename.');
   }
-  return base.replace(/[^\w.\- ()]/g, '_').slice(0, 140);
+  const clean = base.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}_.\- ()]/gu, '_');
+  const ext = path.extname(clean).length <= 20 ? path.extname(clean) : '';
+  return fitName(clean.slice(0, clean.length - ext.length), 140) + ext;
 }
 
 function absVaultPath(rel: string): string {
@@ -792,7 +795,7 @@ export function resolveVaultNotePath(ref: string): string | null {
 
 function saveVaultVersion(rel: string, content: string, actorLabel: string, summary: string) {
   const hash = sha256(content);
-  const latest = db.prepare('SELECT content_sha256 FROM vault_versions WHERE path=? ORDER BY created_at DESC LIMIT 1').get(rel) as { content_sha256: string } | undefined;
+  const latest = db.prepare('SELECT content_sha256 FROM vault_versions WHERE path=? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(rel) as { content_sha256: string } | undefined;
   if (latest?.content_sha256 === hash) return;
   db.prepare('INSERT INTO vault_versions(id, path, content, content_sha256, actor, summary, created_at) VALUES (?,?,?,?,?,?,?)')
     .run(newId('vver'), rel, content, hash, actorLabel, summary.slice(0, 200), now());
@@ -819,6 +822,15 @@ export function restoreVaultVersion(relPath: string, versionId: string, actor: A
   const ver = db.prepare('SELECT * FROM vault_versions WHERE id=? AND path=?').get(versionId, rel) as any;
   if (!ver) return null;
   return writeVaultNote(rel, ver.content, actor, { reason: `Restored version from ${new Date(Number(ver.created_at)).toISOString()}` });
+}
+
+/** The path itself, or with a number after it when a note is already there, so a new note never replaces one. */
+export function unusedVaultPath(relPath: string): string {
+  const base = normalizeVaultPath(relPath).replace(/\.md$/i, '');
+  for (let n = 1; ; n++) {
+    const rel = `${base}${n > 1 ? ` ${n}` : ''}.md`;
+    if (!fs.existsSync(absVaultPath(rel))) return rel;
+  }
 }
 
 export function writeVaultNote(
@@ -872,7 +884,7 @@ export function writeVaultNote(
     before: before?.slice(0, 8000) ?? null,
     after: content.slice(0, 8000),
     restorable: false,
-    restoreNote: 'Use Knowledge → Version History to restore any previous snapshot.',
+    restoreNote: 'Open the note and choose Versions to restore an earlier one.',
   });
 
   logMemoryActivity({
@@ -1007,9 +1019,13 @@ export function listVaultAttachments(): VaultAttachmentMeta[] {
 
 export function saveVaultAttachment(filename: string, data: Buffer): VaultAttachmentMeta {
   if (data.byteLength > MAX_ATTACHMENT_BYTES) throw new Error('Attachment exceeds 20 MB limit.');
-  const clean = normalizeAttachmentName(filename);
   const dir = path.join(vaultRoot(), 'Attachments');
   fs.mkdirSync(dir, { recursive: true });
+  const wanted = normalizeAttachmentName(filename);
+  const ext = path.extname(wanted);
+  // Notes link to attachments by name, so a different file must never take the place of one that is there.
+  let clean = wanted;
+  for (let n = 1; fs.existsSync(path.join(dir, clean)) && !fs.readFileSync(path.join(dir, clean)).equals(data); n++) clean = `${wanted.slice(0, wanted.length - ext.length)} ${n}${ext}`;
   const abs = path.join(dir, clean);
   fs.writeFileSync(abs, data);
   const st = fs.statSync(abs);
@@ -1019,9 +1035,13 @@ export function saveVaultAttachment(filename: string, data: Buffer): VaultAttach
 
 export function resolveVaultAttachmentPath(filename: string): { rel: string; abs: string } | null {
   const clean = normalizeAttachmentName(filename);
-  const abs = path.join(vaultRoot(), 'Attachments', clean);
-  if (!fs.existsSync(abs) || fs.lstatSync(abs).isSymbolicLink()) return null;
-  return { rel: `Attachments/${clean}`, abs };
+  // Files put there by Obsidian keep names Kano would not give ("Año & plan, v2.png"), so the name as it stands comes first.
+  const own = path.basename(filename.trim().replace(/\\/g, '/'));
+  for (const name of new Set([own, own.normalize('NFD'), own.normalize('NFC'), clean])) {
+    const abs = path.join(vaultRoot(), 'Attachments', name);
+    if (fs.existsSync(abs) && fs.lstatSync(abs).isFile()) return { rel: `Attachments/${name}`, abs };
+  }
+  return null;
 }
 
 export function readVaultAttachment(filename: string): { path: string; data: Buffer } | null {

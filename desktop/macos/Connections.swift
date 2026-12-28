@@ -3,12 +3,13 @@ import SwiftUI
 struct AppDirectory: Decodable {
     struct Toolkit: Decodable, Identifiable {
         let slug, name: String
-        let logo: URL?
+        let logo: String?
         let connected, needsOwnApp: Bool
         var id: String { slug }
     }
     struct Account: Decodable, Identifiable {
         let id, toolkit, toolkitName, status: String
+        let logo: String?
         let agentIds: [String]
     }
     let configured: Bool
@@ -47,7 +48,10 @@ struct ConnectedAppsView: View {
             if let directory {
                 if !directory.configured {
                     VStack(alignment:.leading,spacing:10) {
-                        Text("# Set up app connections").font(.system(size:11,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            ServiceMark(id: "composio")
+                            Text("# Set up app connections").font(.systemLabel).foregroundStyle(.secondary)
+                        }
                         Text("Use a project API key from Composio Platform → Settings → API Keys.").font(.caption).foregroundStyle(.secondary)
                         SecureField("Composio project API key",text:$key)
                         Button("Save in the vault") { run {
@@ -56,9 +60,9 @@ struct ConnectedAppsView: View {
                     }.padding(14).detailSurface()
                 } else {
                     if let error = directory.error {
-                        HStack {
+                        ActionRow {
                             Text(error).font(.caption).foregroundStyle(.red)
-                            Spacer()
+                        } actions: {
                             Button("Try again") { Task { await load() } }.buttonStyle(RoomControlStyle())
                         }.padding(12).detailSurface()
                     }
@@ -79,7 +83,7 @@ struct ConnectedAppsView: View {
                                         let agents = model.workspace?.agents ?? []
                                         if !agents.isEmpty {
                                             Text("Used by").font(.caption).foregroundStyle(.secondary)
-                                            FlowLayout(spacing:12) {
+                                            FlowLayout(spacing:16,lineSpacing:4) {
                                                 ForEach(agents) { agent in
                                                     Toggle(agent.name,isOn:Binding(get:{account.agentIds.contains(agent.id)},set:{ grant in
                                                         run {
@@ -91,20 +95,23 @@ struct ConnectedAppsView: View {
                                                 }
                                             }
                                         }
-                                        HStack(spacing:8) {
+                                        FlowLayout(spacing:8) {
                                             Button("Check connection") { run { let _:Receipt = try await model.request("apps/recheck/" + account.toolkit,[:]) } }
                                                 .buttonStyle(RoomControlStyle())
                                             Button("Disconnect…",role:.destructive) { disconnecting = account }
                                                 .buttonStyle(RoomControlStyle())
                                         }.padding(.top,2)
-                                    }.padding(.top,6)
+                                    }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,6)
                                 } label: {
                                     HStack(spacing:8) {
-                                        Text(account.toolkitName).font(.system(size:13,weight:.medium))
-                                        Text(account.status).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                        Spacer()
+                                        ServiceMark(id: account.toolkit, size: 22, logo: account.logo)
+                                        VStack(alignment:.leading,spacing:2) {
+                                            Text(account.toolkitName).font(.system(size:13,weight:.medium))
+                                            Text(account.status).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        }.multilineTextAlignment(.leading)
+                                        Spacer(minLength:8)
                                         Text("\(account.agentIds.count) \(account.agentIds.count == 1 ? "agent" : "agents")")
-                                            .font(.caption).foregroundStyle(.secondary)
+                                            .font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                                     }
                                 }.padding(.horizontal,14).padding(.vertical,10)
                             }
@@ -119,7 +126,7 @@ struct ConnectedAppsView: View {
                                 Button("Clear") { search = "" }.buttonStyle(RoomControlStyle())
                             }
                         }.padding(.horizontal,14).padding(.top,12).padding(.bottom,8)
-                        TextField("Search apps…",text:$search).padding(.horizontal,14).padding(.bottom,10)
+                        TextField("Search apps",text:$search).verbatimInput().padding(.horizontal,14).padding(.bottom,10)
                         Divider()
                         if directory.catalog.isEmpty && directory.error == nil {
                             Text("No matching apps.").font(.caption).foregroundStyle(.secondary).padding(14)
@@ -127,17 +134,13 @@ struct ConnectedAppsView: View {
                             ForEach(Array(directory.catalog.enumerated()), id:\.element.id) { index, app in
                                 if index > 0 { Divider() }
                                 HStack(spacing:10) {
-                                    if let logo = app.logo, logo.scheme == "https" {
-                                        AsyncImage(url:logo) { image in image.resizable().scaledToFit() } placeholder:{ Image(systemName:"square.grid.2x2").foregroundStyle(.secondary) }.frame(width:20,height:20)
-                                    } else {
-                                        Image(systemName:"square.grid.2x2").foregroundStyle(.secondary).frame(width:20,height:20)
-                                    }
+                                    ServiceMark(id: app.slug, size: 22, logo: app.logo)
                                     Text(app.name).font(.system(size:13))
                                     Spacer()
                                     if app.connected {
                                         Text("Connected").font(.caption.monospaced()).foregroundStyle(.secondary)
                                     } else if connecting == app.slug {
-                                        Text("Waiting for sign-in…").font(.caption).foregroundStyle(.secondary)
+                                        Text("Waiting…").font(.caption).foregroundStyle(.secondary)
                                         Button("Cancel") { activeTask?.cancel() }.buttonStyle(RoomControlStyle())
                                     } else {
                                         Button(app.needsOwnApp ? "Dev setup required" : "Connect") {

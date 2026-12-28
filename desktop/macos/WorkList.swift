@@ -124,10 +124,10 @@ struct WorkList: View {
             RoutineCode(item: item) { runRequest("routines/\(item.id)/script?agentId=\(agent)", method: "DELETE") }.disabled(operating)
 
             if isPollingRoutine(item) {
-                HStack(spacing: 10) {
+                ActionRow {
                     Text("Looks like a frequent polling loop — an event trigger runs instantly without idle checks.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
+                } actions: {
                     Button("Convert →") { activeSheet = .convert(item, agent) }.disabled(operating)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 7)
@@ -163,7 +163,7 @@ struct WorkList: View {
                 .disabled(operating)
             }
         } else if section == "Feed" {
-            HStack {
+            FlowLayout(spacing: 8) {
                 if let text = item.url, let url = URL(string: text), ["https", "http"].contains(url.scheme) { Link(item.source ?? "Original source", destination: url) }
                 action(item.saved == true ? "Unsave" : "Save", "feed/items/\(item.id)", ["saved": item.saved != true], method: "PATCH")
             }
@@ -260,7 +260,7 @@ struct WorkList: View {
                 routines && routineMode == "watchers" ? (addingWatcher ? "Close" : "New watcher") :
                 routines && routineMode == "playbooks" ? (addingPlaybook ? "Close" : "New playbook") :
                 "New " + singular,
-                systemImage: "plus"
+                systemImage: routines && (routineMode == "events" && addingEventTrigger || routineMode == "watchers" && addingWatcher || routineMode == "playbooks" && addingPlaybook) ? "xmark" : "plus"
             )
         }.buttonStyle(RoomControlStyle(primary: true))
     }
@@ -278,11 +278,9 @@ struct WorkList: View {
             primaryCreateButton
         } content: {
             if routines {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    SquareSegments(label: "Routine mode", selection: $routineMode, options: [
-                        ("scheduled", "Scheduled"), ("events", "Events"), ("watchers", "Watchers"), ("playbooks", "Playbooks")
-                    ])
-                }
+                SquareSegments(label: "Routine mode", selection: $routineMode, options: [
+                    ("scheduled", "Scheduled"), ("events", "Events"), ("watchers", "Watchers"), ("playbooks", "Playbooks")
+                ])
                 QuickAutomationBarView { kind in
                     if kind == "watcher" { routineMode = "watchers" }
                     else if kind == "goal" { model.openChatRoom("goals") }
@@ -297,9 +295,9 @@ struct WorkList: View {
                 PlaybooksView(showCreateForm: $addingPlaybook)
             } else {
                 if !loadError.isEmpty {
-                    HStack {
+                    ActionRow {
                         Text(loadError).foregroundStyle(.red)
-                        Spacer()
+                    } actions: {
                         Button("Retry") { Task { _ = await load() } }
                     }.roomCard(compact: true)
                 }

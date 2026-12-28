@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Plus, RefreshCw, Trash2, Plug } from 'lucide-react';
+import { ServiceMark } from '../../components/ServiceMark';
+import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { McpServerRecord } from '@shared/types';
 import { api } from '../../lib/api';
-import { ago } from '../../lib/format';
+import { ago, plural } from '../../lib/format';
 import { useAction, useLoad } from '../../lib/hooks';
+import { joinArguments, kvToText, splitArguments, textToKv } from '../../lib/mcp-form';
 import { useStore } from '../../store';
 import { Async, Badge, Button, ConfirmButton, Field, Notice, Section, Segmented, Toggle } from '../../components/ui';
 
@@ -22,26 +24,6 @@ interface McpPreset {
 interface HubResponse {
   servers: McpServerRecord[];
   presets: McpPreset[];
-}
-
-function kvToText(map: Record<string, string>): string {
-  return Object.entries(map).map(([k, v]) => `${k}=${v}`).join('\n');
-}
-
-function textToKv(raw: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq > 0) {
-      out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
-    } else {
-      const colon = trimmed.indexOf(':');
-      if (colon > 0) out[trimmed.slice(0, colon).trim()] = trimmed.slice(colon + 1).trim();
-    }
-  }
-  return out;
 }
 
 export function McpHubSettings() {
@@ -65,7 +47,7 @@ export function McpHubSettings() {
     setName(p.name);
     setTransport(p.transport);
     setCommand(p.command ?? 'npx');
-    setArgsText((p.args ?? []).join(' '));
+    setArgsText(joinArguments(p.args ?? []));
     setUrl(p.url ?? '');
     setKvText(kvToText(p.transport === 'http' ? (p.headers ?? {}) : (p.env ?? {})));
     setSelectedAgents([]);
@@ -88,7 +70,7 @@ export function McpHubSettings() {
     e.preventDefault();
     void act.run(async () => {
       setNote(null);
-      const args = argsText.trim() ? argsText.trim().split(/\s+/) : [];
+      const args = splitArguments(argsText);
       const kv = textToKv(kvText);
       const created = await api.post<McpServerRecord>('/mcp-hub/servers', {
         name: name.trim(),
@@ -113,7 +95,7 @@ export function McpHubSettings() {
       try {
         const res = await api.post<{ ok: boolean; tools?: unknown[]; error?: string }>(`/mcp-hub/servers/${s.id}/sync`, {});
         data.reload();
-        if (res.ok) setNote({ tone: 'ok', text: `Synced "${s.name}": ${res.tools?.length ?? 0} tool(s) available.` });
+        if (res.ok) setNote({ tone: 'ok', text: `Synced "${s.name}": ${plural(res.tools?.length ?? 0, 'tool')} available.` });
         else setNote({ tone: 'error', text: res.error || `Could not sync "${s.name}".` });
       } finally {
         setSyncingId(null);
@@ -132,10 +114,8 @@ export function McpHubSettings() {
     }, (msg) => setNote({ tone: 'error', text: msg }));
   };
 
-  const toggleAgentGrant = (s: McpServerRecord, agentId: string) => {
-    const next = s.agentIds.includes(agentId)
-      ? s.agentIds.filter((id) => id !== agentId)
-      : [...s.agentIds, agentId];
+  /** An empty list means every agent, so the last one ticked cannot simply be unticked. */
+  const setGrants = (s: McpServerRecord, next: string[]) => {
     void act.run(async () => {
       await api.patch(`/mcp-hub/servers/${s.id}`, { agentIds: next });
       data.reload();
@@ -155,7 +135,7 @@ export function McpHubSettings() {
       {({ servers, presets }) => (
         <>
           <Section
-            title="External MCP servers"
+            title={<span className="service-name"><ServiceMark id="mcp" size={18} />External MCP servers</span>}
             hint="Connect any stdio or Streamable HTTP MCP server so agents can discover and call its tools. Reference Vault secrets with vault:<name> — raw secrets stay on the server."
           >
             {note && <Notice tone={note.tone}>{note.text}</Notice>}
@@ -191,7 +171,7 @@ export function McpHubSettings() {
                     <Field label="Command">
                       <input className="text-input" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="npx, uvx, node" required />
                     </Field>
-                    <Field label="Arguments" hint="Space-separated. Supports vault:<secret_name>.">
+                    <Field label="Arguments" hint="Put quotes around one with spaces. Supports vault:<secret_name>.">
                       <input className="text-input" value={argsText} onChange={(e) => setArgsText(e.target.value)} placeholder="-y @modelcontextprotocol/server-github" />
                     </Field>
                   </div>
@@ -230,10 +210,9 @@ export function McpHubSettings() {
                     <div className="compact-row__head">
                       <div className="compact-row__main">
                         <div className="compact-row__title">
-                          <Plug size={13} />
-                          <b>{s.name}</b>
+                          <b className="service-name"><ServiceMark id={s.name} kind="server" size={18} />{s.name}</b>
                           <Badge tone={s.lastStatus === 'ok' ? 'ok' : s.lastStatus === 'error' ? 'error' : 'neutral'}>
-                            {s.lastStatus === 'ok' ? `${s.cachedTools.length} tools` : s.lastStatus}
+                            {s.lastStatus === 'ok' ? plural(s.cachedTools.length, 'tool') : s.lastStatus}
                           </Badge>
                           <Badge tone="neutral">{s.transport}</Badge>
                         </div>
@@ -254,21 +233,28 @@ export function McpHubSettings() {
                       </div>
                     </div>
 
-                    <details className="autonomy-more" style={{ marginTop: 8 }}>
+                    <details className="autonomy-more" style={{ padding: '0 12px 10px' }}>
                       <summary>
-                        Access ({s.agentIds.length === 0 ? 'All agents' : `${s.agentIds.length} agent(s)`}) & tools ({s.cachedTools.length})
+                        Access ({s.agentIds.length === 0 ? 'All agents' : `${s.agentIds.length} agent${s.agentIds.length === 1 ? '' : 's'}`}) & tools ({s.cachedTools.length})
                       </summary>
                       <div style={{ display: 'grid', gap: 10, marginTop: 8 }}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                          <span className="card__fine">Used by (leave all unchecked for all agents):</span>
+                          <span className="card__fine">Used by:</span>
+                          <Button size="sm" variant={s.agentIds.length === 0 ? 'primary' : 'secondary'} aria-pressed={s.agentIds.length === 0} onClick={() => setGrants(s, [])}>
+                            All agents
+                          </Button>
                           {agents.map((a) => {
                             const on = s.agentIds.includes(a.id);
+                            const last = on && s.agentIds.length === 1;
                             return (
                               <Button
                                 key={a.id}
                                 size="sm"
                                 variant={on ? 'primary' : 'secondary'}
-                                onClick={() => toggleAgentGrant(s, a.id)}
+                                aria-pressed={on}
+                                disabled={last}
+                                title={last ? 'Turn the server off to block every agent' : undefined}
+                                onClick={() => setGrants(s, on ? s.agentIds.filter((id) => id !== a.id) : [...s.agentIds, a.id])}
                               >
                                 {a.name}
                               </Button>
@@ -283,7 +269,7 @@ export function McpHubSettings() {
                               </div>
                             ))}
                             {s.cachedTools.length > 25 && (
-                              <div className="card__fine">…and {s.cachedTools.length - 25} more tool(s).</div>
+                              <div className="card__fine">…and {plural(s.cachedTools.length - 25, 'more tool')}.</div>
                             )}
                           </div>
                         )}
@@ -307,7 +293,7 @@ export function McpHubSettings() {
                   onClick={() => applyPreset(p)}
                   style={{ textAlign: 'left' }}
                 >
-                  <b>{p.name}</b>
+                  <b className="service-name"><ServiceMark id={p.id} kind="server" size={18} />{p.name}</b>
                   <span>{p.description}</span>
                 </button>
               ))}

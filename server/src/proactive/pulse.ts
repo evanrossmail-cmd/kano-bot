@@ -17,6 +17,7 @@ import { budgetStop } from '../usage.js';
 import { writeVaultNote } from '../vault-notes.js';
 import {
   assessAttentionState,
+  countDailyInterrupts,
   decideDelivery,
   getProactivePreferences,
   hasSignal,
@@ -44,6 +45,7 @@ import type {
   ReadySnapshot,
   ReadySummary,
 } from './types.js';
+import { plural } from '../activity.js';
 
 export interface PulseState {
   lastPulseAt: number | null;
@@ -738,7 +740,7 @@ async function maybeDeliverMorningBrief(
     const n = notify({
       kind: 'agent',
       title: 'Morning briefing ready',
-      text: focusSummary || `${todayEvents.length} event(s), ${overdue.length + dueSoon.length} due loop(s), ${actionableReadyCount} item(s) ready for review.`,
+      text: focusSummary || `${plural(todayEvents.length, 'event')}, ${plural(overdue.length + dueSoon.length, 'due loop')}, ${plural(actionableReadyCount, 'item')} ready for review.`,
       priority: 'low',
       agentId: agent.id,
       chatId: chat.id,
@@ -979,11 +981,10 @@ export async function runProactivePulse(reason = 'scheduled', deps: PulseDeps = 
     });
     followupsTriggered = fupRes.triggered;
     followupsResolved = fupRes.resolved;
-    if (followupsTriggered > 0 && attention.interruptible) {
-      attention.dailyInterruptsUsed += followupsTriggered;
-    }
-
-    const ready = getReadySnapshot(ts);
+    // Every stage below spends from the same daily allowance, so it is read back
+    // from what was really delivered; a silent item costs nothing.
+    const recount = () => { attention.dailyInterruptsUsed = countDailyInterrupts(ts); };
+    recount();
 
     // Stage 2A: Pre-Flight Meeting Briefs for meetings starting within [4m, leadMinutes + 10m]
     if (prefs.meetingPrepEnabled && state.upcomingEvents.length) {
@@ -1002,9 +1003,7 @@ export async function runProactivePulse(reason = 'scheduled', deps: PulseDeps = 
           const sig = await prepareMeetingBrief(ev, ts, decision.delivery, state.correlations, deps.skipLlmPolish);
           if (sig) {
             meetingBriefsPrepared++;
-            if (decision.delivery === 'chat' || decision.delivery === 'notification') {
-              attention.dailyInterruptsUsed++;
-            }
+            recount();
           }
         }
       }
@@ -1027,9 +1026,7 @@ export async function runProactivePulse(reason = 'scheduled', deps: PulseDeps = 
           state.correlations,
           deps.skipLlmPolish,
         );
-        if (draftsPrepared > 0 && mailDecision.delivery === 'notification') {
-          attention.dailyInterruptsUsed++;
-        }
+        if (draftsPrepared > 0) recount();
       }
     }
 
@@ -1040,7 +1037,7 @@ export async function runProactivePulse(reason = 'scheduled', deps: PulseDeps = 
         actionability: 0.9,
       });
       debriefsPrompted = await maybePromptMeetingDebrief(state.upcomingEvents, ts, debDecision.delivery);
-      if (debriefsPrompted > 0) attention.dailyInterruptsUsed++;
+      if (debriefsPrompted > 0) recount();
     }
 
     // Stage 2D: First-Unlock / Morning Briefing (or Focus-Exit catch-up)
@@ -1056,7 +1053,7 @@ export async function runProactivePulse(reason = 'scheduled', deps: PulseDeps = 
       const sent = await maybeDeliverMorningBrief(ts, getReadySnapshot(ts), todayEvents, state.correlations, mDecision.delivery, deps.skipLlmPolish);
       if (sent) {
         morningBriefSent = true;
-        attention.dailyInterruptsUsed++;
+        recount();
       }
     }
 
@@ -1121,7 +1118,7 @@ export async function runProactivePulse(reason = 'scheduled', deps: PulseDeps = 
               createdAt: ts,
             });
             loopsNudged = nudgeable.length;
-            attention.dailyInterruptsUsed++;
+            recount();
           }
         }
       }
