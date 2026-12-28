@@ -219,6 +219,15 @@ function updateTaskCard(taskId: string, fn: (b: TaskCard) => TaskCard) {
   if (where) patchRow<TaskCard>(where.chatId, where.seq, (b) => (b.card === 'mcp_task' ? fn(b) : b));
 }
 
+/**
+ * Progress only. How a task ended is written by `finish`, together with its result: a card that said "Finished" while
+ * the result was still being fetched would never be picked up again if the server stopped in between.
+ */
+function showTaskProgress(t: any) {
+  if (isTerminalTaskStatus(String(t.status))) return;
+  updateTaskCard(String(t.taskId), (b) => (isTerminalTaskStatus(b.status) ? b : { ...b, status: statusOf(t.status, b.status), ...(t.statusMessage ? { statusMessage: String(t.statusMessage).slice(0, 300) } : {}), updatedAt: now() }));
+}
+
 function startFollowUp(ctx: McpCallContext, server: McpServerRecord, tool: string, taskId: string, outcome: { ok: true; result: McpToolOutcome } | { ok: false; error: string }) {
   if (!ctx.chatId) return;
   const chatId = ctx.chatId;
@@ -233,7 +242,7 @@ function startFollowUp(ctx: McpCallContext, server: McpServerRecord, tool: strin
 
 setMcpServerRequestHandlers({
   elicit: requestElicitation,
-  taskStatus: (_serverId, t) => updateTaskCard(String(t.taskId), (b) => (isTerminalTaskStatus(b.status) ? b : { ...b, status: statusOf(t.status, b.status), ...(t.statusMessage ? { statusMessage: String(t.statusMessage).slice(0, 300) } : {}), updatedAt: now() })),
+  taskStatus: (_serverId, t) => showTaskProgress(t),
 });
 
 setMcpTaskHooks({
@@ -247,10 +256,13 @@ setMcpTaskHooks({
     taskRows.set(card.taskId, { chatId: ctx.chatId, seq: row.seq });
   },
   update(_serverId, t) {
-    if (!t?.taskId) return;
-    updateTaskCard(String(t.taskId), (b) => (isTerminalTaskStatus(b.status) ? b : { ...b, status: statusOf(t.status, b.status), ...(t.statusMessage ? { statusMessage: String(t.statusMessage).slice(0, 300) } : {}), updatedAt: now() }));
+    if (t?.taskId) showTaskProgress(t);
   },
   finish(ctx, server, tool, taskId, outcome, background) {
+    const where = findTaskRow(taskId);
+    const shown = where && getRow(where.chatId, where.seq)?.body as TaskCard | undefined;
+    // The owner cancelled it from the card: whatever the server still answers does not change that.
+    if (shown?.status === 'cancelled') { taskRows.delete(taskId); return; }
     updateTaskCard(taskId, (b) => outcome.ok
       ? { ...b, status: outcome.result.isError ? 'failed' : 'completed', updatedAt: now(), resultPreview: outcome.result.text.replace(/\s+/g, ' ').trim().slice(0, 280), ...(outcome.result.isError ? { error: 'The tool reported an error.' } : {}) }
       : { ...b, status: outcome.cancelled ? 'cancelled' : 'failed', updatedAt: now(), ...(outcome.cancelled ? {} : { error: outcome.error.slice(0, 300) }) });

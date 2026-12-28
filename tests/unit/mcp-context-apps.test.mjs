@@ -94,7 +94,7 @@ rl.on('line', (line) => {
       }
       if (p.name === 'slow_report' && p.task) {
         const id = 'task-' + nextId++;
-        tasks.set(id, { polls: 0, finishAfter: Number(p.arguments?.polls ?? 2) });
+        tasks.set(id, { polls: 0, finishAfter: Number(p.arguments?.polls ?? 2), resultAfter: Number(p.arguments?.resultAfter ?? 0), asks: !!p.arguments?.asks });
         return send({ jsonrpc: '2.0', id: msg.id, result: { task: { taskId: id, status: 'working', statusMessage: 'Starting', createdAt: new Date().toISOString(), ttl: p.task.ttl, pollInterval: 60 } } });
       }
       return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'unknown tool' } });
@@ -103,14 +103,19 @@ rl.on('line', (line) => {
       const t = tasks.get(p.taskId);
       if (!t) return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'no task' } });
       t.polls++;
-      const status = t.cancelled ? 'cancelled' : t.polls >= t.finishAfter ? 'completed' : 'working';
+      const status = t.cancelled ? 'cancelled' : t.asks ? 'input_required' : t.polls >= t.finishAfter ? 'completed' : 'working';
       return send({ jsonrpc: '2.0', id: msg.id, result: { taskId: p.taskId, status, statusMessage: 'poll ' + t.polls, pollInterval: 60 } });
     }
-    case 'tasks/result':
-      return send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: 'report for ' + p.taskId }] } });
+    case 'tasks/result': {
+      const t = tasks.get(p.taskId);
+      if (t?.asks) { t.onCancel = () => send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'task was cancelled' } }); return; }
+      return void setTimeout(() => send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: 'report for ' + p.taskId }] } }), t?.resultAfter ?? 0);
+    }
     case 'tasks/cancel': {
       const t = tasks.get(p.taskId); if (t) t.cancelled = true;
-      return send({ jsonrpc: '2.0', id: msg.id, result: { taskId: p.taskId, status: 'cancelled' } });
+      send({ jsonrpc: '2.0', id: msg.id, result: { taskId: p.taskId, status: 'cancelled' } });
+      t?.onCancel?.();
+      return;
     }
     default:
       if (msg.id !== undefined) send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'nope' } });
@@ -237,6 +242,32 @@ test('the owner can cancel a running task from its card', async () => {
   assert.equal(chatsMod.getRow(chat.id, row.seq).body.status, 'cancelled');
   await sleep(300);
   assert.equal(chatsMod.getRow(chat.id, row.seq).body.status, 'cancelled', 'the follower does not overwrite a cancel');
+});
+
+test('a card says a task finished only once its result is there', async () => {
+  mcp.setInlineTaskWaitForTests(30);
+  const out = await mcp.callMcpTool(agent, 'Mock', 'slow_report', { polls: 2, resultAfter: 400 }, { chatId: chat.id, runId: null });
+  const seq = cards('mcp_task').find((r) => r.body.taskId === out.background.taskId).seq;
+  const seen = [];
+  await until(() => { const b = chatsMod.getRow(chat.id, seq).body; seen.push(b); return b.resultPreview; });
+  assert.ok(seen.filter((b) => !b.resultPreview).length > 5, 'the wait for the result was observed');
+  assert.deepEqual([...new Set(seen.filter((b) => !b.resultPreview).map((b) => b.status))], ['working']);
+  assert.equal(seen.at(-1).status, 'completed');
+});
+
+test('cancelling a task that waits for input leaves it cancelled and starts no new turn', async () => {
+  mcp.setInlineTaskWaitForTests(0);
+  const systemRuns = () => db.prepare("SELECT COUNT(*) n FROM runs WHERE chat_id=? AND origin='system'").get(chat.id).n;
+  const out = await mcp.callMcpTool(agent, 'Mock', 'slow_report', { asks: true }, { chatId: chat.id, runId: null });
+  const row = await until(() => cards('mcp_task').find((r) => r.body.taskId === out.background.taskId && r.body.status === 'input_required'));
+  await sleep(100);
+  const before = systemRuns();
+  assert.deepEqual(await interactive.cancelTaskFromCard(chat.id, row.seq), { ok: true });
+  await sleep(300);
+  const body = chatsMod.getRow(chat.id, row.seq).body;
+  assert.equal(body.status, 'cancelled');
+  assert.equal(body.error, undefined);
+  assert.equal(systemRuns(), before);
 });
 
 test('the context drawer shows instructions and facts, and saves with a conflict check', async () => {
