@@ -1,4 +1,5 @@
 import type { Notification } from '@shared/types';
+import { webPushActive } from './webPush';
 
 export type BrowserNotifPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
@@ -24,7 +25,7 @@ export async function requestBrowserNotificationPermission(): Promise<BrowserNot
  */
 export function deliverBrowserNotification(n: Notification, onOpen?: (n: Notification) => void) {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (window.Notification.permission !== 'granted') return;
+  if (window.Notification.permission !== 'granted' || webPushActive()) return;
   if (!document.hidden && n.priority !== 'high') return;
   try {
     const title = n.title?.trim() || 'Kanto Bot';

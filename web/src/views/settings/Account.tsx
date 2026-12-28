@@ -4,6 +4,7 @@ import type { NotificationPreferences } from '@shared/types';
 import { api } from '../../lib/api';
 import { browserNotificationPermission, requestBrowserNotificationPermission } from '../../lib/desktopNotify';
 import { useAction, useLoad } from '../../lib/hooks';
+import { disableWebPush, enableWebPush, needsHomeScreen, refreshWebPush, webPushActive, webPushSupported } from '../../lib/webPush';
 import { useStore, type Theme } from '../../store';
 import { GoogleSignIn } from '../../components/GoogleSignIn';
 import { Badge, Button, Field, Notice, Section, Segmented, Toggle } from '../../components/ui';
@@ -16,6 +17,8 @@ export function AccountSettings() {
   const config = useStore((s) => s.config);
   const notifPrefs = useLoad(() => api.get<NotificationPreferences>('/notifications/preferences'), [], ['notifications']);
   const [browserPerm, setBrowserPerm] = useState(browserNotificationPermission());
+  const [closedAlerts, setClosedAlerts] = useState(webPushActive());
+  useEffect(() => { void refreshWebPush().then(setClosedAlerts, () => {}); }, []);
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
@@ -34,9 +37,19 @@ export function AccountSettings() {
     void act.run(async () => {
       const p = await requestBrowserNotificationPermission();
       setBrowserPerm(p);
-      if (p === 'granted') setNote({ tone: 'ok', text: 'Browser notifications enabled.' });
-      else if (p === 'denied') setNote({ tone: 'error', text: 'Browser notifications are blocked in your browser site settings.' });
-    });
+      if (p === 'denied') return setNote({ tone: 'error', text: 'Notifications for Kanto are blocked. Allow them in this device’s settings, then try again.' });
+      if (p !== 'granted') return;
+      if (webPushSupported()) setClosedAlerts(await enableWebPush());
+      setNote({ tone: 'ok', text: webPushSupported() ? 'Alerts are on for this device, even when Kanto is closed.' : 'Alerts are on while Kanto is open in this browser.' });
+    }, (msg) => setNote({ tone: 'error', text: msg }));
+  };
+
+  const disableClosedAlerts = () => {
+    void act.run(async () => {
+      await disableWebPush();
+      setClosedAlerts(false);
+      setNote({ tone: 'ok', text: 'This device will no longer get alerts when Kanto is closed.' });
+    }, (msg) => setNote({ tone: 'error', text: msg }));
   };
 
   const testNotif = () => {
@@ -61,6 +74,7 @@ export function AccountSettings() {
   };
 
   const signOut = () => act.run(async () => {
+    await disableWebPush().catch(() => {});
     await api.post('/auth/logout');
     useStore.setState({ phase: 'login' });
   });
@@ -96,14 +110,17 @@ export function AccountSettings() {
             </div>
 
             <div className="form__row">
-              {!phone && <Badge tone={browserPerm === 'granted' ? 'ok' : 'neutral'}>
-                Browser permission: {browserPerm}
+              {!phone && <Badge tone={closedAlerts || browserPerm === 'granted' ? 'ok' : 'neutral'}>
+                This device: {closedAlerts ? 'on, even when closed' : browserPerm === 'granted' ? 'only while Kanto is open' : browserPerm === 'denied' ? 'blocked' : 'off'}
               </Badge>}
-              {!phone && browserPerm !== 'granted' && browserPerm !== 'unsupported' && (
-                <Button size="sm" onClick={enableBrowserNotifs}>Allow browser alerts</Button>
+              {!phone && browserPerm !== 'unsupported' && !closedAlerts && (browserPerm !== 'granted' || webPushSupported()) && (
+                <Button size="sm" busy={act.busy} onClick={enableBrowserNotifs}>Turn on alerts on this device</Button>
               )}
+              {closedAlerts && <Button size="sm" variant="ghost" busy={act.busy} onClick={disableClosedAlerts}>Turn off here</Button>}
               <Button size="sm" variant="secondary" busy={act.busy} onClick={testNotif}>Send test notification</Button>
             </div>
+
+            {needsHomeScreen() && <Notice tone="info">To get alerts on this iPhone or iPad, tap Share, then Add to Home Screen. Open Kanto from its new icon, sign in, and turn on alerts here.</Notice>}
 
             <details className="autonomy-more">
               <summary>Notification triggers &amp; quiet hours</summary>

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { requireOwner } from '../auth.js';
+import { requireOwner, sessionHash } from '../auth.js';
 import {
   browserStatus,
   clearBrowserSiteCookies,
@@ -40,6 +40,7 @@ import {
   setNotificationPreferences,
   unregisterPushDevice,
 } from '../notifications.js';
+import { removeWebPush, saveWebPush, webPushKey } from '../web-push.js';
 import { handleNotificationAction } from '../proactive/actions.js';
 import { cancelFollowup, listFollowups, runFollowupNow } from '../proactive/followups.js';
 import { getPulseState, getReadySummary, onOwnerPresence } from '../proactive/pulse.js';
@@ -492,6 +493,21 @@ versatilityApi.delete('/notifications/push-token', async (c) => {
   const b = await body(c);
   const tok = str(b.token || c.req.query('token') || '', 300);
   if (tok) unregisterPushDevice(tok);
+  return c.json({ ok: true });
+});
+
+versatilityApi.get('/notifications/web-push', async (c) => c.json({ key: await webPushKey() }));
+
+versatilityApi.post('/notifications/web-push', async (c) => {
+  const b = await body(c);
+  try {
+    saveWebPush({ endpoint: str(b.endpoint, 1001), p256dh: str(b.p256dh, 200), auth: str(b.auth, 100), label: str(b.label, 80), session: sessionHash(c) });
+    return c.json({ ok: true });
+  } catch (e) { return fail(c, e, 400); }
+});
+
+versatilityApi.delete('/notifications/web-push', (c) => {
+  removeWebPush(c.req.query('endpoint') ?? '');
   return c.json({ ok: true });
 });
 

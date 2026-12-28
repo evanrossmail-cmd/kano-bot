@@ -87,6 +87,9 @@ address that only devices signed in to your tailnet can open:
    `scripts/kano-service.sh restart`. Connected-app sign-ins return to this address.
 5. On the iPhone open the address in Safari, sign in with your passphrase, and use
    Share → Add to Home Screen.
+6. For alerts when it is closed, open Kanto from that Home Screen icon, sign in, and choose
+   Settings → Account → **Turn on alerts on this device**. Apple relays each alert encrypted
+   and cannot read it. Signing out, or changing your passphrase elsewhere, ends the alerts.
 
 Do **not** use `tailscale funnel`: that publishes to the whole internet. Anyone who
 can reach the address still needs your passphrase; wrong attempts are rate-limited.

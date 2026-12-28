@@ -5,6 +5,7 @@ import { hub } from './lib/hub.js';
 import { newId } from './lib/ids.js';
 import { keychain } from './lib/keychain.js';
 import { log } from './lib/log.js';
+import { sendWebPush } from './web-push.js';
 import type { Notification, NotificationPreferences, NotificationPriority } from './types.js';
 
 const DEFAULT_PREFS: NotificationPreferences = {
@@ -126,6 +127,7 @@ export function notify(n: {
   if (shouldDeliverDesktop(item.kind, priority)) {
     hub.emit({ type: 'notification', notification: item });
     void dispatchApnsPush(item).catch((e: any) => log.warn('apns', `push dispatch skipped: ${e?.message ?? e}`));
+    void announceInBrowsers(item).catch((e: any) => log.warn('web-push', `skipped: ${e?.message ?? e}`));
   }
   hub.emit({ type: 'changed', what: 'notifications' });
   return item;
@@ -254,7 +256,8 @@ export async function saveApnsConfig(input: { teamId: string; keyId: string; bun
   if (input.p8Key && input.p8Key.trim()) {
     const pem = input.p8Key.trim();
     if (!pem.includes('BEGIN PRIVATE KEY')) throw new Error('Paste the full .p8 AuthKey PEM file contents.');
-    await keychain.set(APNS_SECRET_KEY, pem);
+    // The secret store keeps single lines only, and Apple's key file has several.
+    await keychain.set(APNS_SECRET_KEY, Buffer.from(pem).toString('base64'));
     cachedJwt = null; // signed with the previous key
   }
   setSetting(APNS_META_KEY, { teamId, keyId, bundleId, sandbox: input.sandbox ?? true });
@@ -321,13 +324,27 @@ async function sendSingleApns(device: PushDeviceRecord, jwt: string, collapseId:
   });
 }
 
+function announceInBrowsers(item: Notification): Promise<void> {
+  const { unreadCount, pendingApprovals } = attention();
+  return sendWebPush({
+    id: item.id,
+    title: item.title || 'Kanto Bot',
+    text: item.text,
+    badge: unreadCount + pendingApprovals,
+    ...(item.agentId ? { agentId: item.agentId } : {}),
+    ...(item.chatId ? { chatId: item.chatId } : {}),
+    ...(getNotificationPreferences().soundEnabled ? {} : { silent: true }),
+  });
+}
+
 async function dispatchApnsPush(item: Notification): Promise<void> {
   const devices = listPushDevices();
   if (!devices.length) return;
   const meta = getSetting<Partial<ApnsMetaConfig>>(APNS_META_KEY, {});
   if (!meta.teamId || !meta.keyId) return;
-  const pem = await keychain.get(APNS_SECRET_KEY).catch(() => null);
-  if (!pem) return;
+  const stored = await keychain.get(APNS_SECRET_KEY).catch(() => null);
+  if (!stored) return;
+  const pem = Buffer.from(stored, 'base64').toString();
 
   const jwt = buildApnsJwt(meta.teamId, meta.keyId, pem);
   const { unreadCount, pendingApprovals } = attention();

@@ -11,6 +11,7 @@ import { ConvoPanel, WorkspacePanel, type PanelMode } from './components/Workspa
 import { api } from './lib/api';
 import { startEvents } from './lib/events';
 import { useNarrow } from './lib/hooks';
+import { refreshWebPush, webPushSupported } from './lib/webPush';
 import { chatById, useSelectedAgent, useStore, workspaceOf, type SettingsTab } from './store';
 const Settings = lazy(() => import('./views/settings/Settings').then((m) => ({ default: m.Settings })));
 
@@ -33,6 +34,39 @@ export function App() {
     return () => window.removeEventListener('kano:signed-out', out);
   }, []);
   useEffect(() => (phase === 'ready' ? startEvents() : undefined), [phase]);
+
+  // Alerts that arrive while Kanto is closed: keep them tied to this sign-in, and open the right chat when one is tapped.
+  useEffect(() => {
+    if (phase !== 'ready' || !webPushSupported()) return;
+    const refresh = () => void refreshWebPush().catch(() => {});
+    refresh();
+    const open = (id?: string | null, agentId?: string | null, chatId?: string | null) => {
+      const st = useStore.getState();
+      if (id) void api.post('/notifications/read', { ids: [id] }).catch(() => {});
+      if (agentId && chatId) void st.openChat(agentId, chatId);
+      else if (agentId) st.selectAgent(agentId);
+    };
+    const q = new URLSearchParams(location.search);
+    if (q.has('notice')) {
+      open(q.get('notice'), q.get('agent'), q.get('chat'));
+      history.replaceState(null, '', '/');
+    }
+    const heard = (e: MessageEvent) => { if (e.data?.type === 'kano:open-notice') open(e.data.id, e.data.agentId, e.data.chatId); };
+    const badge = (s: ReturnType<typeof useStore.getState>) => {
+      const pending = new Set(s.approvals.map((a) => a.id));
+      const count = pending.size + s.notifications.filter((n) => !n.read && !pending.has(String(n.metadata?.approvalId ?? ''))).length;
+      void navigator.setAppBadge?.(count).catch(() => {});
+    };
+    badge(useStore.getState());
+    const unwatch = useStore.subscribe((s, prev) => { if (s.notifications !== prev.notifications || s.approvals !== prev.approvals) badge(s); });
+    navigator.serviceWorker.addEventListener('message', heard);
+    window.addEventListener('kano:session-changed', refresh);
+    return () => {
+      unwatch();
+      navigator.serviceWorker.removeEventListener('message', heard);
+      window.removeEventListener('kano:session-changed', refresh);
+    };
+  }, [phase]);
 
   // Links back into the app: /?settings=<tab> opens that settings page, and ?signin=<result> reports how linking Google went.
   useEffect(() => {

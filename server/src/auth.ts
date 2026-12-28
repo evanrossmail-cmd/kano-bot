@@ -109,6 +109,9 @@ export function createSession(c: Context, label = '') {
   db.prepare('DELETE FROM auth_sessions WHERE expires_at<?').run(now());
   setCookie(c, COOKIE, t, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: TTL_MS / 1000, secure: isHttps(c) });
 }
+/** Identifies this request's sign-in, for things that must end with it. */
+export const sessionHash = (c: Context) => sha256(getCookie(c, COOKIE) ?? '');
+
 export function destroySession(c: Context) {
   const t = getCookie(c, COOKIE);
   if (t) endSession(sha256(t));
