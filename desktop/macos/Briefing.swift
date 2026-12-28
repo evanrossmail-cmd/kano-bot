@@ -108,7 +108,9 @@ struct Briefing: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        SquareSegments(label: "Filter", selection: $filter, options: ["For you", "News", "Agent updates", "Following"].map { ($0, $0) })
+                        SquareSegments(label: "Filter", selection: $filter, options: ["For you", "News", "Agent updates", "Following"].map { ($0, $0) }, icon: { id in
+                            ChoiceIcon.symbol(id == "For you" ? "sparkles" : id == "News" ? "newspaper" : id == "Agent updates" ? "bubble.left.and.text.bubble.right" : "star")
+                        })
                         Toggle("Saved", isOn: $saved)
                     }
                     #if os(iOS)

@@ -37,6 +37,9 @@
 .msg__model { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; background: none; border: 0; padding: 0 4px; cursor: pointer; }
 .msg__model:hover { color: var(--color-text-primary); text-decoration: underline; }
 .msg__time { font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; user-select: none; }
+/* In a narrow conversation the time and model go under a long bubble instead of squeezing it. */
+.chat.is-compact .msg__line { flex-wrap: wrap; }
+@media (max-width: 640px) { .msg__line { flex-wrap: wrap; } }
 .bubble {
   position: relative;
   isolation: isolate;
@@ -177,7 +180,7 @@
 /* tool steps: collapsed by default, detail on demand */
 .steps { display: flex; flex-direction: column; align-items: center; align-self: center; max-width: 100%; }
 .steps__toggle { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 8px; border-radius: var(--radius-xs); font-size: 13px; line-height: 18px; color: var(--color-text-tertiary); }
-.steps__toggle > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps__toggle > .steps__summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps__toggle:hover { background: var(--color-bg-hover); color: var(--color-text-secondary); }
 .steps__failed { color: var(--color-danger-text); flex-shrink: 0; }
 .steps__chev { transition: transform 160ms var(--ease-out); flex-shrink: 0; }
@@ -188,6 +191,7 @@
 .step.is-error .step__dot, .step.is-denied .step__dot { background: var(--color-danger); }
 .step.is-running .step__dot, .step.is-awaiting-approval .step__dot { background: var(--color-warn); animation: breathe 1.2s ease-in-out infinite; }
 .step--note .step__dot { background: var(--color-border-primary); }
+.step__label { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-primary); }
 .step__note { color: var(--color-text-secondary); font-style: italic; overflow-wrap: anywhere; }
 .step__meta, .step__summary { color: var(--color-text-tertiary); font-size: 12px; }
 .step__tool { font-family: var(--font-mono-stack); font-size: 11.5px; }

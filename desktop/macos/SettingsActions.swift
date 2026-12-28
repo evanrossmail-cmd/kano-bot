@@ -15,7 +15,7 @@ struct AgentLimits:View {
                 VStack(alignment:.leading,spacing:8) {
                     Text("# Recent approvals").font(.systemLabel).foregroundStyle(.secondary)
                     if approvals.isEmpty {
-                        Text("Nothing has needed approval yet.").font(.caption).foregroundStyle(.secondary)
+                        EmptyStateCard(symbol: "checkmark.shield", title: "Nothing has needed approval yet", compact: true, framed: false)
                     } else {
                         ForEach(approvals.prefix(20),id:\.identifier) { row in
                             HStack(alignment:.top) {
@@ -316,7 +316,12 @@ struct ProviderKeysPanel:View {
             }
 
             if keys.isEmpty {
-                Text("No provider keys stored yet.").font(.caption).foregroundStyle(.secondary).padding(14).detailSurface()
+                EmptyStateCard(
+                    symbol: "key",
+                    title: "No provider keys stored yet",
+                    detail: "Add a provider API key above or sign in under Model Providers.",
+                    compact: true
+                )
             } else {
                 VStack(alignment:.leading,spacing:0) {
                     ForEach(Array(keys.enumerated()),id:\.offset) { idx, key in

@@ -288,7 +288,10 @@ struct TranscriptBubble: View {
             Text("Question").font(.caption.bold()).foregroundStyle(.secondary)
             QuestionCardView(chatId: chat.id, seq: line.seq, card: body)
         case "approval":
-            Text("Approval").font(.caption.bold()).foregroundStyle(.secondary)
+            HStack(spacing: 7) {
+                ToolMark(name: body.tool ?? "", payload: body.payload, size: 17, fallback: "exclamationmark.shield")
+                Text("Approval").font(.caption.bold()).foregroundStyle(.secondary)
+            }
             Text(body.title ?? "Approval requested")
             if let detail = body.detail { Text(detail).font(.callout).textSelection(.enabled) }
             if body.status == "pending", let id = body.approvalId {

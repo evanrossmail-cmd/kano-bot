@@ -95,6 +95,7 @@ struct Workspace: Decodable {
 
     struct Approval: Decodable, Identifiable {
         let id, agentId, chatId, title, detail: String
+        let tool: String?
         let payload: Value?
     }
 

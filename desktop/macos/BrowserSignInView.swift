@@ -211,8 +211,13 @@ struct BrowserSignInView: View {
                         Button("Refresh") { Task { await loadSites() } }.buttonStyle(RoomControlStyle())
                     }
                     if sites.isEmpty {
-                        Text("No saved browser sessions yet. Open any site above to sign in once.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        EmptyStateCard(
+                            symbol: "globe",
+                            title: "No saved browser sessions yet",
+                            detail: "Open any site above to sign in once.",
+                            compact: true,
+                            framed: false
+                        )
                     } else {
                         ForEach(sites) { site in
                             ActionRow(minimum: 160) {

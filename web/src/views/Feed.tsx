@@ -1,6 +1,6 @@
 import { Choices } from '../components/Choices';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bookmark, ExternalLink, Newspaper, RefreshCw, SlidersHorizontal, Check } from 'lucide-react';
+import { Bookmark, ExternalLink, MessageSquareText, Newspaper, RefreshCw, SlidersHorizontal, Sparkles, Star, Check } from 'lucide-react';
 import type { FeedItem, FeedTopic, NewsArticle, NewsState, NewsPreferences, Task } from '@shared/types';
 import { api } from '../lib/api';
 import { ago, dateTime } from '../lib/format';
@@ -51,7 +51,7 @@ export function Feed({onBack}:{onBack?:()=>void}) {
  <div className="room room-feed">
  <RoomIntro eyebrow={formatFeedDate(tz)} title="Your briefing">The stories you follow. The work moving forward.</RoomIntro>
  {settings&&news.data&&<Preferences data={news.data} topics={feed.data?.topics??[]} save={prefs} reload={()=>{news.reload();feed.reload();}}/>}
- <div className="room-toolbar"><Segmented label="Feed filter" value={filter} onChange={v=>{setFilter(v);setLimit(12);}} options={[{value:'for-you',label:'For you'},{value:'news',label:'News'},{value:'updates',label:'Agent updates'},{value:'following',label:'Following'}]}/><Button size="sm" variant={saved?'primary':'ghost'} icon={<Bookmark size={14}/>} aria-pressed={saved} onClick={()=>setSaved(!saved)}>Saved</Button></div>
+ <div className="room-toolbar"><Segmented label="Feed filter" value={filter} onChange={v=>{setFilter(v);setLimit(12);}} options={[{value:'for-you',label:'For you',icon:Sparkles},{value:'news',label:'News',icon:Newspaper},{value:'updates',label:'Agent updates',icon:MessageSquareText},{value:'following',label:'Following',icon:Star}]}/><Button size="sm" variant={saved?'primary':'ghost'} icon={<Bookmark size={14}/>} aria-pressed={saved} onClick={()=>setSaved(!saved)}>Saved</Button></div>
  <Async state={news}>{data=>{
  const visible=data.articles.filter(a=>(!saved||a.saved)&&(filter!=='following'||a.followed||!a.reason.startsWith('Discovery')&&[...data.preferences.interests.map(i=>i.name),...(feed.data?.topics??[]).filter(t=>!t.muted).map(t=>t.topic)].some(name=>a.reason.includes(name))));
  if(filter==='news')visible.sort((a,b)=>(b.publishedAt??b.fetchedAt)-(a.publishedAt??a.fetchedAt));

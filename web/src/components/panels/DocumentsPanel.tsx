@@ -6,6 +6,7 @@ import { ago, bytes, dateTime } from '../../lib/format';
 import { useAction, useLoad } from '../../lib/hooks';
 import { useStore } from '../../store';
 import { Markdown } from '../Markdown';
+import { FileMark } from '../ServiceMark';
 import { Async, Badge, Button, ConfirmButton, Empty, Notice, Segmented } from '../ui';
 
 type Doc = DocumentMeta & { content: string; shownVersion: number; versions: DocumentVersion[] };
@@ -36,7 +37,7 @@ export function DocumentsPanel({ agent }: { agent: Agent }) {
             {docs.map((d) => (
               <li key={d.id}>
                 <button type="button" className="list__row" onClick={() => show(agent.id, d.id, d.title)}>
-                  <FileText size={16} className="list__icon" />
+                  <FileMark name={d.title} mime={d.mime} kind={d.kind} size={16} className="list__icon" />
                   <span className="list__main"><span className="list__title">{d.title}</span><span className="list__sub">{KIND[d.kind]} · version {d.version} · {ago(d.updatedAt)} by {d.updatedBy} · {bytes(d.size)}{d.agentId ? '' : ' · shared'}</span></span>
                 </button>
               </li>

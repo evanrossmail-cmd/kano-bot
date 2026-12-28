@@ -1,7 +1,8 @@
 import { Choices } from '../components/Choices';
-import { ServiceMark, webhookIcon } from '../components/ServiceMark';
+import { ServiceMark, TriggerTypeIcon, webhookIcon } from '../components/ServiceMark';
+import { eventTriggerService } from '../lib/serviceMarks';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CalendarClock, Play, Plus, ArrowRight, Zap, Copy, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CalendarClock, Eye, ListChecks, Play, Plus, ArrowRight, Target, Zap, Copy, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { EventRoutine, EventRoutineRun, EventRoutineTrigger, Routine, RoutineRun, WebhookProvider, WebhookProviderInfo } from '@shared/types';
 import { api, errorText } from '../lib/api';
 import { ago, dateTime, until } from '../lib/format';
@@ -183,11 +184,11 @@ export function Routines({ onBack }: { onBack?: () => void }) {
       actions={
         <div className="row">
           <div className="autonomy-seg" role="group" aria-label="Automation type">
-            <button type="button" className={mode === 'scheduled' ? 'is-on' : ''} onClick={() => { setMode('scheduled'); setAdding(false); }}>Scheduled</button>
-            <button type="button" className={mode === 'events' ? 'is-on' : ''} onClick={() => { setMode('events'); setAdding(false); }}>Events{eventCount ? ` (${eventCount})` : ''}</button>
-            <button type="button" className={mode === 'watchers' ? 'is-on' : ''} onClick={() => { setMode('watchers'); setAdding(false); }}>Watchers</button>
-            <button type="button" className={mode === 'goals' ? 'is-on' : ''} onClick={() => { setMode('goals'); setAdding(false); }}>Goals</button>
-            <button type="button" className={mode === 'playbooks' ? 'is-on' : ''} onClick={() => { setMode('playbooks'); setAdding(false); }}>Playbooks</button>
+            <button type="button" className={mode === 'scheduled' ? 'is-on' : ''} onClick={() => { setMode('scheduled'); setAdding(false); }}><CalendarClock size={13} aria-hidden />Scheduled</button>
+            <button type="button" className={mode === 'events' ? 'is-on' : ''} onClick={() => { setMode('events'); setAdding(false); }}><Zap size={13} aria-hidden />Events{eventCount ? ` (${eventCount})` : ''}</button>
+            <button type="button" className={mode === 'watchers' ? 'is-on' : ''} onClick={() => { setMode('watchers'); setAdding(false); }}><Eye size={13} aria-hidden />Watchers</button>
+            <button type="button" className={mode === 'goals' ? 'is-on' : ''} onClick={() => { setMode('goals'); setAdding(false); }}><Target size={13} aria-hidden />Goals</button>
+            <button type="button" className={mode === 'playbooks' ? 'is-on' : ''} onClick={() => { setMode('playbooks'); setAdding(false); }}><ListChecks size={13} aria-hidden />Playbooks</button>
           </div>
           {mode === 'events' && hasComposioTrigger && (
             <Button size="sm" busy={pollingApps} onClick={() => void pollNow()}>Check apps</Button>
@@ -646,8 +647,12 @@ function EventRoutineEntry({
           <div className="compact-row__title">
             <span>{r.name}</span>
             <Badge>
-              {pInfo && <ServiceMark id={pInfo.id} kind="webhook" size={14} />}
-              {r.triggerType === 'composio_event' && <ServiceMark id="composio" size={14} />}
+              {(() => {
+                const svc = eventTriggerService(r.triggerType, r.webhookProvider, r.filter);
+                return svc
+                  ? <ServiceMark id={svc} kind={r.triggerType === 'webhook' ? 'webhook' : 'service'} size={14} />
+                  : <TriggerTypeIcon triggerType={r.triggerType} size={13} />;
+              })()}
               {sourceBadge}
             </Badge>
             {r.triggerType === 'webhook' && r.hasWebhookSecret && <Badge tone="ok"><ShieldCheck size={11} /> Signed</Badge>}

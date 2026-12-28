@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { serviceKey, serviceMark } from '../../web/src/lib/serviceMarks.ts';
+import { eventTriggerService, fileKind, serviceKey, serviceMark, toolMarkTarget, watcherSiteHost } from '../../web/src/lib/serviceMarks.ts';
 
 const folder = new URL('../../assets/Brands/', import.meta.url);
 const catalogue = JSON.parse(readFileSync(new URL('marks.json', folder), 'utf8'));
@@ -56,4 +56,37 @@ test('only recognized hostnames match a saved site, and unrecognized services ke
   for (const id of ['custom', 'auto', 'unknown', 'github.com', '__proto__', '', undefined]) {
     assert.equal(serviceMark(id, 'provider'), undefined);
   }
+});
+
+test('tool calls, approvals, watchers, triggers and attachments resolve cleanly without false positives', () => {
+  assert.deepEqual(toolMarkTarget('gmail_send_email'), { kind: 'service', id: 'gmail' });
+  assert.deepEqual(toolMarkTarget('mcp_linear_create_issue'), { kind: 'service', id: 'linear' });
+  assert.deepEqual(toolMarkTarget('app_action', { toolkit: 'slack', action: 'post_message' }), { kind: 'service', id: 'slack' });
+  assert.deepEqual(toolMarkTarget('mcp_unknown_ping'), { kind: 'category', category: 'mcp' });
+  assert.deepEqual(toolMarkTarget('terminal'), { kind: 'category', category: 'terminal' });
+  assert.deepEqual(toolMarkTarget('web_search'), { kind: 'category', category: 'search' });
+  for (const [name, category] of [['list_tasks', 'task'], ['task_update', 'task'], ['mac_reminders_list', 'calendar'], ['list_routines', 'schedule'], ['run_code', 'code'],
+    ['computer_screenshot', 'mac'], ['browser_screenshot', 'browser'], ['computer_shell', 'terminal'], ['list_agents', 'delegate'], ['apps_run', 'mcp'], ['process', 'terminal'], ['feed_post', 'search']]) {
+    assert.deepEqual(toolMarkTarget(name), { kind: 'category', category }, name);
+  }
+  assert.deepEqual(toolMarkTarget('your_mac_click'), { kind: 'category', category: 'mac' });
+  assert.deepEqual(toolMarkTarget('x_position', undefined, 'approval'), { kind: 'category', category: 'approval' });
+
+  assert.equal(watcherSiteHost('web', 'https://github.com/owner/repo/releases'), 'github.com');
+  assert.equal(watcherSiteHost('web', 'https://intranet.example/status'), undefined);
+  assert.equal(watcherSiteHost('folder', '~/Downloads'), undefined);
+
+  assert.equal(eventTriggerService('webhook', 'github', {}), 'github');
+  assert.equal(eventTriggerService('webhook', 'generic', {}), undefined);
+  assert.equal(eventTriggerService('composio_event', undefined, { source: 'gmail_new_email' }), 'gmail');
+  assert.equal(eventTriggerService('composio_event', undefined, {}), 'composio');
+  assert.equal(eventTriggerService('vault_change', undefined, {}), undefined);
+
+  assert.equal(fileKind('report.pdf'), 'pdf');
+  assert.equal(fileKind('budget.xlsx'), 'spreadsheet');
+  assert.equal(fileKind('main.swift'), 'code');
+  assert.equal(fileKind('notes.md'), 'markdown');
+  assert.equal(fileKind('archive.tar.gz'), 'archive');
+  assert.equal(fileKind('Landing', 'text/html', 'page'), 'web');
+  assert.equal(fileKind('clip.m4a', 'audio/mp4'), 'audio');
 });

@@ -491,15 +491,15 @@ struct CuratorSettingsView: View {
                                 .buttonStyle(RoomControlStyle())
                                 .accessibilityLabel("More curator actions")
                                 .actionPanel("Curator actions", isPresented: $moreActionsOpen, alignTrailing: true) {
-                                    PanelAction("Preview (Dry run)") { triggerRun(snap, dryRun: true, consolidate: false) }
+                                    PanelAction("Preview (Dry run)", symbol: "eye") { triggerRun(snap, dryRun: true, consolidate: false) }
                                         .disabled(busy || !data.hermesInstalled)
-                                    PanelAction("Run + Consolidate") { triggerRun(snap, dryRun: false, consolidate: true) }
+                                    PanelAction("Run + Consolidate", symbol: "sparkles") { triggerRun(snap, dryRun: false, consolidate: true) }
                                         .disabled(busy || !data.hermesInstalled)
-                                    PanelAction("Take snapshot") { takeBackup(snap) }
+                                    PanelAction("Take snapshot", symbol: "camera") { takeBackup(snap) }
                                         .disabled(busy || !data.hermesInstalled)
                                     if let report = snap.lastReport, !report.isEmpty {
                                         PanelAction.divider
-                                        PanelAction(showLastReport ? "Hide last report" : "View last report") {
+                                        PanelAction(showLastReport ? "Hide last report" : "View last report", symbol: "doc.text") {
                                             showLastReport.toggle()
                                         }
                                     }
@@ -797,14 +797,14 @@ private struct CuratorSkillRow: View {
                     .buttonStyle(RoomControlStyle())
                     .accessibilityLabel("Actions for \(skill.name)")
                     .actionPanel(skill.name, isPresented: $menuOpen, alignTrailing: true) {
-                        PanelAction(skill.pinned ? "Unpin" : "Pin") { onAction(skill.pinned ? "unpin" : "pin") }.disabled(busy)
-                        PanelAction(skill.locked ? "Unlock" : "Lock") { onAction(skill.locked ? "unlock" : "lock") }.disabled(busy)
+                        PanelAction(skill.pinned ? "Unpin" : "Pin", symbol: skill.pinned ? "pin.slash" : "pin") { onAction(skill.pinned ? "unpin" : "pin") }.disabled(busy)
+                        PanelAction(skill.locked ? "Unlock" : "Lock", symbol: skill.locked ? "lock.open" : "lock") { onAction(skill.locked ? "unlock" : "lock") }.disabled(busy)
                         if skill.unmanaged {
-                            PanelAction("Adopt") { onAction("adopt") }.disabled(busy)
+                            PanelAction("Adopt", symbol: "checkmark.circle") { onAction("adopt") }.disabled(busy)
                         }
                         if skill.provenance != "bundled" && skill.provenance != "hub" && hermesInstalled {
                             PanelAction.divider
-                            PanelAction("Archive", role: .destructive) { onArchive() }.disabled(busy)
+                            PanelAction("Archive", symbol: "archivebox", role: .destructive) { onArchive() }.disabled(busy)
                         }
                     }
             }

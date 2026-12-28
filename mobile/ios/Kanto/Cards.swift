@@ -19,7 +19,10 @@ struct ApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let name = store.workspace?.agent(item.agentId)?.name ?? "Kanto"
-            Text(showChat ? name + " · Approval" : "Approval").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
+            HStack(spacing: 7) {
+                ToolMark(name: item.tool ?? "", payload: item.payload, size: 17, fallback: "exclamationmark.shield")
+                Text(showChat ? name + " · Approval" : "Approval").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
+            }
             Text(item.title)
             if !item.detail.isEmpty { Text(item.detail).font(.callout).textSelection(.enabled) }
             ApprovalActions(id: item.id, choices: choices, payload: item.payload)
@@ -105,7 +108,7 @@ struct AttachmentButton: View {
                 } catch { store.report(error) }
             }
         } label: {
-            Label(busy ? "Downloading…" : file.name, systemImage: "paperclip")
+            Label(busy ? "Downloading…" : file.name, systemImage: ServiceMarks.fileSymbol(name: file.name, mime: file.mime))
                 .font(.system(size: 13, design: .monospaced))
                 .lineLimit(2)
                 .frame(minHeight: 32)

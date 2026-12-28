@@ -1,217 +1,223 @@
 {
-  "at": "2026-12-27T15:52:44.441Z",
+  "at": "2026-12-28T16:50:39.738Z",
   "node": "v22.23.1",
-  "passed": 43,
+  "passed": 44,
   "failed": 0,
   "results": [
     {
       "name": "security: API refuses requests without a session",
       "ok": true,
-      "ms": 4,
+      "ms": 3,
       "evidence": "GET /api/agents -> 401 before sign-in"
     },
     {
       "name": "security: first-run setup is refused when it does not come from this machine",
       "ok": true,
-      "ms": 5,
+      "ms": 4,
       "evidence": "setup via a proxy header -> 403"
     },
     {
       "name": "setup: owner and main agent are created",
       "ok": true,
-      "ms": 2031,
-      "evidence": "agent \"Kano\" -> Hermes profile kanokano; Main chat session kano-chat_MaGzxcss8s5w"
+      "ms": 2039,
+      "evidence": "agent \"Kanto\" -> Hermes profile kanokanto; Main chat session kano-chat_1ogvzbgONl70"
     },
     {
       "name": "security: a cross-site POST is refused even with a valid session",
       "ok": true,
-      "ms": 80,
+      "ms": 81,
       "evidence": "foreign Origin -> 403; wrong passphrase -> 401"
     },
     {
       "name": "runtime: diagnostics report the pinned Hermes and a reachable profile",
       "ok": true,
-      "ms": 44,
-      "evidence": "Hermes v0.23.1 @ 3b4215785882 (pin v0.23.1); profile kanokano model custom/kano-scripted-test"
+      "ms": 43,
+      "evidence": "Hermes v0.23.1 @ 3b4215785882 (pin v0.23.1); profile kanokanto model custom/kano-scripted-test"
     },
     {
       "name": "chat: a message runs in Hermes and performs a real tool action",
       "ok": true,
-      "ms": 1817,
-      "evidence": "Kano run run_ELBf-a4tXQmx = Hermes run_e108c69e446e4308856cda70e00e497f; Hermes session kano-chat_MaGzxcss8s5w has 5 messages incl. tool call; tokens in/out 8724/33"
+      "ms": 2074,
+      "evidence": "Kanto run run_8Q-4RzbAbVpw = Hermes run_f8239a9ef7a64802b227ae3c4e23a399; Hermes session kano-chat_1ogvzbgONl70 has 5 messages incl. tool call; tokens in/out 8770/33"
     },
     {
       "name": "chat: activity shown comes from real tool events",
       "ok": true,
-      "ms": 2,
+      "ms": 3,
       "evidence": "tool row label: \"Writing \"Packing list\"\""
     },
     {
       "name": "agents: a new agent works on its first message, with its own Hermes profile",
       "ok": true,
-      "ms": 4302,
-      "evidence": "Scout -> kanoscout, Quill -> kanoquill; first message used a Kano tool"
+      "ms": 4240,
+      "evidence": "Scout -> kanoscout, Quill -> kanoquill; first message used a Kanto tool"
     },
     {
       "name": "models: logins from other tools on this Mac are never adopted",
       "ok": true,
-      "ms": 1079,
+      "ms": 1034,
       "evidence": "50 providers listed by Hermes, none signed in; auth.adopt_external_logins is false for the profile and the root"
     },
     {
       "name": "agents: settings are independent per agent",
       "ok": true,
-      "ms": 67,
-      "evidence": "Quill effort=high, others unchanged; profiles: Kano:kanokano, Scout:kanoscout, Quill:kanoquill"
+      "ms": 83,
+      "evidence": "Quill effort=high, others unchanged; profiles: Kanto:kanokanto, Scout:kanoscout, Quill:kanoquill"
     },
     {
       "name": "memory: shared facts reach every agent, private facts stay with one",
       "ok": true,
-      "ms": 1069,
-      "evidence": "shared fact visible to Scout; private fact only in kanokano's memory files; provenance chat=chat_MaGzxcss8s5w"
+      "ms": 1060,
+      "evidence": "shared fact visible to Scout; private fact only in kanokanto's memory files; provenance chat=chat_1ogvzbgONl70"
     },
     {
       "name": "memory: correct, re-scope and forget are honoured in the agents' files",
       "ok": true,
-      "ms": 26,
+      "ms": 24,
       "evidence": "edit -> files updated; private -> shared re-scope applied; forget removed it everywhere local; Honcho off (no key) and app still fully usable"
     },
     {
       "name": "chats: Main and a specialist chat are separate Hermes sessions and survive a restart",
       "ok": true,
-      "ms": 7752,
-      "evidence": "sessions kano-chat_MaGzxcss8s5w and kano-chat_isRSkqT3WxV4; 5 Hermes messages in the specialist chat across the restart"
+      "ms": 6204,
+      "evidence": "sessions kano-chat_1ogvzbgONl70 and kano-chat_ucOgj8NNSI9x; 5 Hermes messages in the specialist chat across the restart"
     },
     {
       "name": "delegation: agent A asks agent B; the exchange is inspectable and bounded",
       "ok": true,
-      "ms": 2349,
-      "evidence": "request req_3CTeBUMiyoPx: depth 1, child run run_DPZE5hLuLcoy parent run_V_G1GWKUM_Cx; team chat \"Kano and Scout\" has 2 messages; loop back refused"
+      "ms": 2594,
+      "evidence": "request req_IjoLI8juopeP: depth 1, child run run_pS_YDYrlb-9l parent run_tneDB5PGHv8T; team chat \"Kanto and Scout\" has 2 messages; loop back refused"
     },
     {
       "name": "cards: an email draft can be edited; a changed draft invalidates approval; retries never send twice",
       "ok": true,
-      "ms": 304,
+      "ms": 297,
       "evidence": "stale approval -> 409; sent once; 3 retries replayed; outbox holds 1 message with the edited body; history marks it irreversible"
     },
     {
       "name": "cards: weather card carries real forecast data (needs internet)",
       "ok": true,
-      "ms": 1300,
-      "evidence": "London, England, United Kingdom: 10.2°C Overcast, 5 days, source Open-Meteo"
+      "ms": 1296,
+      "evidence": "London, England, United Kingdom: 10.3°C Partly cloudy, 5 days, source Open-Meteo"
     },
     {
       "name": "cards: tasks created by an agent appear on the Tasks list and update",
       "ok": true,
-      "ms": 284,
-      "evidence": "task tsk_wkmmdVli5l-q \"Book train tickets\" working 40% -> done"
+      "ms": 283,
+      "evidence": "task tsk_-8bC-Ee95T8w \"Book train tickets\" working 40% -> done"
     },
     {
       "name": "approvals: bound to the exact payload, single use, and denial blocks the action",
       "ok": true,
-      "ms": 2427,
+      "ms": 2414,
       "evidence": "approve-once ran exactly that payload (hash 2feb087ab9…); a different payload asked again and was denied; reuse asked again; stopping the run expired its request"
     },
     {
       "name": "permissions: local execution needs an explicit grant and stays inside the workspace",
       "ok": true,
-      "ms": 2369,
+      "ms": 2373,
       "evidence": "without grant: blocked; grant needs confirm (409 without); in-workspace write ok at workspaces/kanoquill; outside path blocked"
     },
     {
       "name": "specialists: Hermes loads the handbook, runs its script, and an existing agent can become one or several mid-conversation",
       "ok": true,
-      "ms": 23425,
+      "ms": 23077,
       "evidence": "handbook, reference file and mesh check used through Hermes; an existing agent became a teacher, then a teacher and a chef, in the same conversation; Mac commands need an explicit yes"
     },
     {
       "name": "approvals: Hermes's own dangerous-command gate is surfaced and deny holds",
       "ok": true,
-      "ms": 1573,
+      "ms": 1567,
       "evidence": "rm -rf paused for approval with the exact command; denied; folder untouched"
     },
     {
       "name": "history: agent file changes can be previewed and undone; later edits are respected",
       "ok": true,
-      "ms": 19,
-      "evidence": "change chg_VkNOjxLOkDqT by Quill (run run_HW3mPbkFHtvp); conflict detected; default undo kept the later edit; explicit overwrite restored; sent email not reversible"
+      "ms": 16,
+      "evidence": "change chg_L5JKS3DCsC5B by Quill (run run_nIft5pdRc12t); conflict detected; default undo kept the later edit; explicit overwrite restored; sent email not reversible"
     },
     {
       "name": "documents: versions, conflict detection and restore",
       "ok": true,
-      "ms": 805,
+      "ms": 799,
       "evidence": "v1 -> v2; stale writes (owner and agent) -> conflict; restore made v3 with 3 versions kept"
     },
     {
       "name": "runs: simultaneous sessions, queueing, waiting and stop are tracked truthfully",
       "ok": true,
-      "ms": 831,
+      "ms": 816,
       "evidence": "Quill running (\"Running a command\") with 1 queued while Scout completed a run; stop cancelled both"
     },
     {
       "name": "permissions: global pause holds new work and resume releases it",
       "ok": true,
-      "ms": 5006,
+      "ms": 5036,
       "evidence": "paused: run queued and shown as paused; resumed: run completed"
     },
     {
       "name": "routines: an agent diagnoses and repairs an existing schedule with owner approval",
       "ok": true,
-      "ms": 3454,
+      "ms": 3184,
       "evidence": "Hermes exposed the diagnostic tools, waited for owner approval and kept the same paused job id."
     },
     {
       "name": "routines: only the owner can apply a scheduled model repair, and the pin can be released",
       "ok": true,
-      "ms": 6512,
+      "ms": 5976,
       "evidence": ""
     },
     {
       "name": "routines: an agent requests an event test and verifies its actual outcome",
       "ok": true,
-      "ms": 2136,
+      "ms": 2132,
       "evidence": ""
     },
     {
       "name": "routines: a scheduled task lives in Hermes cron, survives a restart and is shown once per run",
       "ok": true,
-      "ms": 55287,
-      "evidence": "Hermes job cdf033f151db (07:00 Europe/London); unchanged across restart; 1 run, surfaced once (2 chats before)"
+      "ms": 54100,
+      "evidence": "Hermes job 543f0585bba9 (07:00 Europe/London); unchanged across restart; 1 run, surfaced once (2 chats before)"
+    },
+    {
+      "name": "code mode: a scheduled run keeps its script, a later one is told to reuse it, and Hermes runs web tools for it",
+      "ok": true,
+      "ms": 97252,
+      "evidence": "saved in run 1, offered in run 2, retired with its instructions"
     },
     {
       "name": "routines: a quiet scheduled run stays in history without posting or incrementing unread",
       "ok": true,
-      "ms": 62612,
+      "ms": 84409,
       "evidence": ""
     },
     {
       "name": "routines: event outcomes and cards reach Main once without creating a separate routine chat",
       "ok": true,
-      "ms": 853,
+      "ms": 846,
       "evidence": ""
     },
     {
       "name": "vault: secret values never reach prompts, transcripts, logs, memory or the database",
       "ok": true,
-      "ms": 8951,
+      "ms": 9304,
       "evidence": "values exist only in the secret store (test file standing in for the Keychain); absent from kano.db, Hermes state, sessions, memory files and logs; revoke removed it"
     },
     {
       "name": "usage: totals come from Hermes token counts and unknown costs are labelled, not invented",
       "ok": true,
       "ms": 16,
-      "evidence": "44 runs, 435286/3317 tokens (from Hermes); cost basis \"unavailable\"; USD until a rate is entered (was null), then GBP"
+      "evidence": "44 runs, 437444/3321 tokens (from Hermes); cost basis \"unavailable\"; USD until a rate is entered (was null), then GBP"
     },
     {
       "name": "voice: a spoken request runs through the same Hermes path as chat (no voice provider configured)",
       "ok": true,
-      "ms": 1291,
-      "evidence": "voice request -> run run_CiD8NGbQ7zeg (origin voice) -> Hermes run_8a055363948c4b968b0cf61c2abcbfbd on custom/kano-scripted-test; live xAI audio not verified (no key)"
+      "ms": 1288,
+      "evidence": "voice request -> run run_sOQOCsU1NdtU (origin voice) -> Hermes run_fe5f9ac7a46b4e4aa8ffff0b0011af7f on custom/kano-scripted-test; live xAI audio not verified (no key)"
     },
     {
       "name": "computer: the Linux computer on this Mac is the default backend, reports its real state, and is never set up unasked",
       "ok": true,
-      "ms": 1116,
+      "ms": 1128,
       "evidence": "local backend, status \"absent\", sized 4 cores / 6 GB on a 10-core, 24 GB Mac; create needs confirmation; an agent asking for it got a setup card and nothing was provisioned"
     },
     {
@@ -223,44 +229,44 @@
     {
       "name": "connected apps: the platform underneath is infrastructure, not an app; without its key nothing is listed or pretended",
       "ok": true,
-      "ms": 1324,
+      "ms": 1323,
       "evidence": "no app catalogue and no connections without the platform key; starting a sign-in is refused; an agent asking for Gmail got a setup card"
     },
     {
       "name": "agents: pins and their order are stored on the server",
       "ok": true,
-      "ms": 19,
+      "ms": 23,
       "evidence": "pin, order and unpin are saved; workspace tabs are saved per agent"
     },
     {
       "name": "experiments: variants are built in isolated branches and compared on measured evidence; merge needs a choice",
       "ok": true,
-      "ms": 1600,
-      "evidence": "right: check passed, 1 file, 9494 tokens; wrong: check exit 1; merged only after choosing \"right\""
+      "ms": 1614,
+      "evidence": "right: check passed, 1 file, 9538 tokens; wrong: check exit 1; merged only after choosing \"right\""
     },
     {
       "name": "related: links are explicit, sourced and editable",
       "ok": true,
-      "ms": 291,
+      "ms": 293,
       "evidence": "agent-suggested link (reason: \"The packing list is for this trip.\") confirmed by owner; owner link added and removed"
     },
     {
       "name": "prompt queue: every change answers with the whole queue, and a queued slash command runs as that command",
       "ok": true,
-      "ms": 2923,
+      "ms": 2938,
       "evidence": "add, edit, run, remove and run-empty all answer with the queue; \"/orchestrator status\" from the queue ran as a command; an armed prompt went out on resume"
     },
     {
       "name": "group chat: @mentions route to the named agents, each in its own Hermes session",
       "ok": true,
-      "ms": 2374,
-      "evidence": "runs routed by mention; speakers Scout, Quill, Kano; Scout session kano-chat_ELvq819RG9jw-agt_3GmvsBoPv6o8"
+      "ms": 2640,
+      "evidence": "runs routed by mention; speakers Scout, Quill, Kanto; Scout session kano-chat_wnfjB5b8l5jO-agt_QS1riatj1NPz"
     },
     {
-      "name": "recovery: a run in progress when Kano restarts is picked up again, not duplicated",
+      "name": "recovery: a run in progress when Kanto restarts is picked up again, not duplicated",
       "ok": true,
-      "ms": 15393,
-      "evidence": "run run_4ZpzMNuiqsu1 ended \"completed\" after the restart; message delivered to Hermes once"
+      "ms": 15035,
+      "evidence": "run run_g6FzTLFWgXv8 ended \"completed\" after the restart; message delivered to Hermes once"
     }
   ]
 }

@@ -5,6 +5,7 @@ import { api, errorText } from '../lib/api';
 import { useLoad } from '../lib/hooks';
 import { useStore } from '../store';
 import { Badge, Button, IconButton, Spinner } from './ui';
+import { SlashCommandIcon } from './ServiceMark';
 
 export const FALLBACK_SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'goal', usage: '/goal <desired outcome>', description: 'Work non-stop in execute-verify iterations until verified complete', category: 'execution' },
@@ -96,6 +97,7 @@ export function SlashPalette({
             onMouseDown={(e) => { e.preventDefault(); onSelect(cmd); }}
           >
             <div className="slash-palette__main">
+              <SlashCommandIcon name={cmd.name} size={14} />
               <span className="slash-palette__cmd">/{cmd.name}</span>
               <span className="slash-palette__usage">{cmd.usage.replace(`/${cmd.name}`, '').trim()}</span>
             </div>

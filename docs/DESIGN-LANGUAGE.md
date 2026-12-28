@@ -17,7 +17,7 @@ The foundation is a calm working tool, with characters doing useful jobs. Inspir
 
 Keep a familiar symbol beside each Settings section and use the same symbol in search results. Short labels fit under the symbols on a phone. Preserve the full section names for accessibility.
 
-Use `ServiceMark` beside the service name in provider choices, connected accounts and sign-in controls. The [shared catalogue](../assets/Brands/marks.json) supplies local artwork for all three clients. A connector may also supply an HTTPS image. Unknown services keep a category icon. Match saved sites locally by exact hostname. [Artwork sources and instructions](../licenses/brands/README.md) cover new marks.
+Use `ServiceMark` beside the service name in provider choices, connected accounts and sign-in controls. Use `ToolMark` on chat tool steps and approval cards, `WatcherMark` on watched URLs, and file-type symbols on attachments, documents and vault notes. Keep action menus, slash commands and room tabs labelled with quiet decorative symbols alongside text, and use `EmptyStateCard` / `Empty` for unconfigured sections. The [shared catalogue](../assets/Brands/marks.json) supplies local artwork for all three clients. A connector may also supply an HTTPS image. Unknown services keep a category icon. Match saved sites and watched hosts locally by exact hostname. [Artwork sources and instructions](../licenses/brands/README.md) cover new marks.
 
 ## Avatars
 

@@ -13,6 +13,49 @@ struct SettingsHeading: View {
     }
 }
 
+/// Shared empty state for native Mac and iPhone sections: quiet symbol, clear heading, optional detail and next action.
+struct EmptyStateCard: View {
+    let symbol: String
+    let title: String
+    var detail: String = ""
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+    var compact = false
+    var framed = true
+
+    var body: some View {
+        let content = VStack(spacing: compact ? 6 : 10) {
+            Image(systemName: symbol)
+                .font(.system(size: compact ? 18 : 24))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(compact ? .system(size: 13, weight: .semibold) : .headline)
+                .multilineTextAlignment(.center)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 440)
+            }
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(RoomControlStyle(primary: true))
+                    .padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(compact ? 14 : 24)
+
+        if framed {
+            content.detailSurface()
+        } else {
+            content
+        }
+    }
+}
+
 struct DetailNavButton:View {
     let title:String, symbol:String, selected:Bool, choose:()->Void
     @State private var over = false

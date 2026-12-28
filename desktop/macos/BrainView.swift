@@ -551,19 +551,23 @@ struct BrainView: View {
                         ("memories", "Memories"),
                         ("vault", "Vault"),
                         ("setup", "Setup"),
-                    ])
+                    ], icon: { id in
+                        ChoiceIcon.symbol(id == "overview" ? "square.grid.2x2" : id == "memories" ? "brain" : id == "vault" ? "book" : "gearshape")
+                    })
 
                     if primaryTab == "memories" {
                         SquareSegments(label: "Memories view", selection: $tab, options: [
                             ("memories", "All Memories"),
                             ("projects", "Projects"),
-                        ])
+                        ], icon: { ChoiceIcon.symbol($0 == "memories" ? "list.bullet" : "folder") })
                     } else if primaryTab == "setup" {
                         SquareSegments(label: "Setup tools", selection: $tab, options: [
                             ("settings", "Engine & MCP"),
                             ("connections", "Graph Explorer"),
                             ("activity", "Activity Log"),
-                        ])
+                        ], icon: { id in
+                            ChoiceIcon.symbol(id == "settings" ? "cpu" : id == "connections" ? "point.3.connected.trianglepath.dotted" : "clock.arrow.circlepath")
+                        })
                     }
                 }
 
@@ -876,7 +880,9 @@ struct BrainView: View {
                 .textFieldStyle(.plain).padding(8).background(Color.floating).border(softEdge)
                 .onSubmit { runMemQuery() }
         } actions: {
-            SquareSegments(label: "Mode", selection: $memMode, options: [("list", "List"), ("recall", "Recall"), ("reflect", "Reflect")])
+            SquareSegments(label: "Mode", selection: $memMode, options: [("list", "List"), ("recall", "Recall"), ("reflect", "Reflect")], icon: { id in
+                ChoiceIcon.symbol(id == "list" ? "list.bullet" : id == "recall" ? "magnifyingglass" : "sparkles")
+            })
             if memMode != "list" {
                 Button(memMode == "reflect" ? "Reflect" : "Recall") { runMemQuery() }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
             } else {
@@ -964,17 +970,33 @@ struct BrainView: View {
         }
 
         if memories.isEmpty {
-            Text("No matching memories.").font(.caption).foregroundStyle(.secondary).padding(12)
+            EmptyStateCard(
+                symbol: "brain",
+                title: "No matching memories",
+                detail: "Adjust filters or add a memory above.",
+                actionTitle: composerOpen ? nil : "Add memory",
+                action: { composerOpen = true },
+                compact: true
+            )
         } else {
             LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(memories, id: \.brainKey) { m in
                     let mid = m.string("id")
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
-                            Text(friendlyScope(m.string("scope")).uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
-                            Text(friendlyEpistemic(m.string("epistemicType"))).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            HStack(spacing: 4) {
+                                Image(systemName: ServiceMarks.memorySymbol(for: m.string("scope"))).font(.system(size: 9)).accessibilityHidden(true)
+                                Text(friendlyScope(m.string("scope")).uppercased())
+                            }.font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
+                            HStack(spacing: 4) {
+                                Image(systemName: ServiceMarks.memorySymbol(for: m.string("epistemicType"))).font(.system(size: 9)).accessibilityHidden(true)
+                                Text(friendlyEpistemic(m.string("epistemicType")))
+                            }.font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                             if m.boolValue("pinnedCore") {
-                                Text("PINNED CORE").font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.14))
+                                HStack(spacing: 3) {
+                                    Image(systemName: "pin").font(.system(size: 9)).accessibilityHidden(true)
+                                    Text("PINNED CORE")
+                                }.font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.14))
                             }
                             Spacer()
                             Text(friendlySyncState(m.string("syncState"))).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
@@ -1102,9 +1124,13 @@ struct BrainView: View {
                         let p = n.string("path")
                         let sel = selectedVaultPath == p
                         Button { Task { await openVaultNote(p) } } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(n.string("title").isEmpty ? p : n.string("title")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                                Text(p).font(.system(size: 10, design: .monospaced)).foregroundStyle(sel ? Color.canvas.opacity(0.8) : .secondary).lineLimit(1)
+                            HStack(spacing: 7) {
+                                Image(systemName: ServiceMarks.fileSymbol(name: p)).font(.system(size: 12))
+                                    .foregroundStyle(sel ? Color.canvas.opacity(0.85) : .secondary).frame(width: 15).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(n.string("title").isEmpty ? p : n.string("title")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                                    Text(p).font(.system(size: 10, design: .monospaced)).foregroundStyle(sel ? Color.canvas.opacity(0.8) : .secondary).lineLimit(1)
+                                }
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(7)
                                 .background(sel ? Color.primary : Color.canvas)
                                 .foregroundStyle(sel ? Color.canvas : Color.primary)
@@ -1114,7 +1140,7 @@ struct BrainView: View {
                     }
                 }
                 if filteredNotes.isEmpty {
-                    Text("No notes found.").font(.caption).foregroundStyle(.secondary).padding(6)
+                    EmptyStateCard(symbol: "doc.text", title: "No notes found", compact: true, framed: false)
                 }
             }
 
@@ -1149,7 +1175,7 @@ struct BrainView: View {
                         Text(selPath + (wordCount > 0 ? " · \(wordCount)\u{a0}word\(wordCount == 1 ? "" : "s")" : ""))
                             .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                     } actions: {
-                        SquareSegments(label: "View mode", selection: $vaultMode, options: [("preview", "Preview"), ("edit", "Edit")])
+                        SquareSegments(label: "View mode", selection: $vaultMode, options: [("preview", "Preview"), ("edit", "Edit")], icon: { ChoiceIcon.symbol($0 == "preview" ? "eye" : "pencil") })
                         Button("Versions (\(versions.count))") { showVersions.toggle() }.buttonStyle(RoomControlStyle())
                         if vaultDirty {
                             Button("Save") { saveVaultNote(selPath) }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
@@ -1323,8 +1349,14 @@ struct BrainView: View {
         }
 
         if projects.isEmpty {
-            Text("No projects yet. Create one above to scope memories and vault docs across agents.")
-                .font(.caption).foregroundStyle(.secondary).padding(12)
+            EmptyStateCard(
+                symbol: "folder",
+                title: "No projects yet",
+                detail: "Create one above to scope memories and vault docs across agents.",
+                actionTitle: creatingProject ? nil : "New project",
+                action: { creatingProject = true },
+                compact: true
+            )
         } else {
             let projectList = VStack(alignment: .leading, spacing: 6) {
                     ForEach(projects, id: \.brainKey) { p in
@@ -1495,13 +1527,16 @@ struct BrainView: View {
         ])
 
         if activityEvents.isEmpty {
-            Text("No memory activity recorded yet.").font(.caption).foregroundStyle(.secondary).padding(12)
+            EmptyStateCard(symbol: "clock.arrow.circlepath", title: "No memory activity recorded yet", compact: true)
         } else {
             LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(activityEvents, id: \.brainKey) { ev in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text(ev.string("kind").uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
+                            HStack(spacing: 4) {
+                                Image(systemName: ServiceMarks.memorySymbol(for: ev.string("kind"))).font(.system(size: 9)).accessibilityHidden(true)
+                                Text(ev.string("kind").uppercased())
+                            }.font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.primary.opacity(0.08))
                             Text(ev.string("actor")).font(.system(size: 12, weight: .semibold))
                             if !ev.string("scope").isEmpty {
                                 Text("scope: \(ev.string("scope"))").font(.caption).foregroundStyle(.secondary)

@@ -416,7 +416,7 @@ struct EventRoutinesPanel: View {
                     }
                     TextField("Trigger name", text: $newName)
                     SquareChoices(label: "Agent", selection: $newAgentId, options: model.agentChoices("Main agent"))
-                    SquareChoices(label: "Trigger source", selection: $newTrigger, options: triggerMeta.map { ($0.id, $0.label) })
+                    SquareChoices(label: "Trigger source", selection: $newTrigger, options: triggerMeta.map { ($0.id, $0.label) }, icon: { ChoiceIcon.symbol(ServiceMarks.eventTriggerSymbol($0)) })
                     if newTrigger == "webhook" {
                         SquareChoices(label: "Webhook provider", selection: $newWebhookProvider, options: webhookProviders.map { ($0.id, $0.label) }, icon: ChoiceIcon.webhook)
                     }
@@ -447,14 +447,13 @@ struct EventRoutinesPanel: View {
             if !loaded {
                 ProgressView("Loading event triggers…")
             } else if routines.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "bolt").font(.system(size: 24))
-                    Text("No event triggers yet").font(.headline)
-                    Text("Fire agents instantly on verified GitHub, Slack, Linear, Stripe, Sentry, or generic webhooks, Knowledge Vault edits, Feed matches, or Composio events.")
-                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
-                    Button("Create event trigger") { showCreateForm = true }
-                        .buttonStyle(RoomControlStyle(primary: true))
-                }.frame(maxWidth: .infinity).padding(24).detailSurface()
+                EmptyStateCard(
+                    symbol: "bolt",
+                    title: "No event triggers yet",
+                    detail: "Fire agents instantly on verified GitHub, Slack, Linear, Stripe, Sentry, or generic webhooks, Knowledge Vault edits, Feed matches, or Composio events.",
+                    actionTitle: "Create event trigger",
+                    action: { showCreateForm = true }
+                )
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(routines.enumerated()), id: \.element.id) { idx, r in
@@ -482,8 +481,11 @@ struct EventRoutinesPanel: View {
                                             FlowLayout(spacing: 6) {
                                                 Text(r.name).font(.system(size: 14, weight: .semibold)).lineLimit(2)
                                                 HStack(spacing: 4) {
-                                                    if let pInfo { ServiceMark(id: pInfo.id, kind: .webhook, size: 14) }
-                                                    if r.triggerType == "composio_event" { ServiceMark(id: "composio", size: 14) }
+                                                    if let serviceId = ServiceMarks.shared.eventTriggerService(triggerType: r.triggerType, webhookProvider: r.webhookProvider, filter: r.filter) {
+                                                        ServiceMark(id: serviceId, kind: r.triggerType == "webhook" ? .webhook : .service, size: 14)
+                                                    } else {
+                                                        Image(systemName: ServiceMarks.eventTriggerSymbol(r.triggerType)).font(.system(size: 11)).accessibilityHidden(true)
+                                                    }
                                                     Text(badgeText)
                                                 }
                                                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))

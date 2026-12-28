@@ -1206,17 +1206,17 @@ struct Root: View {
          .modifier(PinReorder(pin:isAgent ? (agent.pinned || agent.isMain ? .agent(agent.id) : nil) : (chat.pinPosition != nil ? .chat(chat.id) : nil),movable:!isAgent || !agent.isMain))
     }
     @PanelActions func tileActions(_ chat:Chat,_ agent:Agent,_ isAgent:Bool) -> [PanelAction] {
-            if isAgent && !agent.isMain { PanelAction(agent.pinned ? "Unpin agent" : "Pin agent") { Task {
+            if isAgent && !agent.isMain { PanelAction(agent.pinned ? "Unpin agent" : "Pin agent",symbol:agent.pinned ? "pin.slash" : "pin") { Task {
                 do { let _: Receipt = try await model.request("agents/" + agent.id,["pinned":!agent.pinned],method:"PATCH"); await model.connect() }
                 catch { model.report(error) }
             } } }
             if isAgent {
-                PanelAction("Open workspace") { model.requestedWorkspace = chat.id; show(chat,asAgent:true) }
-                PanelAction("Agent settings") { editingAgent = AgentEditTarget(agent: agent, tab: "Identity") }
+                PanelAction("Open workspace",symbol:"sidebar.right") { model.requestedWorkspace = chat.id; show(chat,asAgent:true) }
+                PanelAction("Agent settings",symbol:"gearshape") { editingAgent = AgentEditTarget(agent: agent, tab: "Identity") }
                 if !agent.isMain {
-                    PanelAction("Make main agent") { Task { do { let _:Receipt = try await model.request("agents/" + agent.id + "/main",[:]); await model.connect() } catch { model.report(error) } } }
+                    PanelAction("Make main agent",symbol:"star") { Task { do { let _:Receipt = try await model.request("agents/" + agent.id + "/main",[:]); await model.connect() } catch { model.report(error) } } }
                     if agent.pinned, let peers = model.workspace?.agents.filter({$0.pinned || $0.isMain}), let index = peers.firstIndex(where:{$0.id == agent.id}) {
-                        for step in [-1,1] { PanelAction(step < 0 ? "Move agent earlier" : "Move agent later") {
+                        for step in [-1,1] { PanelAction(step < 0 ? "Move agent earlier" : "Move agent later",symbol:step < 0 ? "arrow.left" : "arrow.right") {
                             let dest = peers[index + step]
                             Task { do { try await model.reorderPin(SidebarPin.agent(agent.id).token,onto:.agent(dest.id)) } catch { model.report(error) } }
                         }.disabled(index + step < 1 || index + step >= peers.count) }
@@ -1227,7 +1227,7 @@ struct Root: View {
 
     }
     @PanelActions func pinMenu(_ chat: Chat) -> [PanelAction] {
-        PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation") {
+        PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation",symbol:chat.pinPosition == nil ? "pin" : "pin.slash") {
             Task {
                 do {
                     let _: Receipt = try await model.request("chats/\(chat.id)/pin", ["action":chat.pinPosition == nil ? "pin" : "unpin"])
@@ -1236,7 +1236,7 @@ struct Root: View {
             }
         }
         if chat.pinPosition != nil {
-            for direction in ["up","down"] { PanelAction("Move " + direction) { Task {
+            for direction in ["up","down"] { PanelAction("Move " + direction,symbol:direction == "up" ? "arrow.up" : "arrow.down") { Task {
                 do { let _:Receipt = try await model.request("chats/\(chat.id)/pin",["action":direction]); await model.connect() }
                 catch { model.report(error) }
             } } }

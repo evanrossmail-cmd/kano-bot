@@ -149,18 +149,18 @@ struct WorkList: View {
                     get: { routineMenuId == item.id },
                     set: { if !$0 && routineMenuId == item.id { routineMenuId = nil } }
                 ), alignTrailing: true) {
-                    PanelAction("Edit schedule") { activeSheet = .editor(UUID(), item) }
-                    PanelAction(item.continuity == true ? "Turn continuity off" : "Turn continuity on") {
+                    PanelAction("Edit schedule", symbol: "calendar.badge.clock") { activeSheet = .editor(UUID(), item) }
+                    PanelAction(item.continuity == true ? "Turn continuity off" : "Turn continuity on", symbol: "arrow.triangle.2.circlepath") {
                         runRequest("routines/\(item.id)?agentId=\(agent)", ["continuity": item.continuity != true], method: "PATCH")
                     }
                     if let codeMode = item.codeMode {
-                        PanelAction(codeMode ? "Turn Code Mode off" : "Turn Code Mode on") {
+                        PanelAction(codeMode ? "Turn Code Mode off" : "Turn Code Mode on", symbol: "chevron.left.forwardslash.chevron.right") {
                             runRequest("routines/\(item.id)?agentId=\(agent)", ["codeMode": !codeMode], method: "PATCH")
                         }
                     }
-                    PanelAction("Switch to event trigger") { activeSheet = .convert(item, agent) }
+                    PanelAction("Switch to event trigger", symbol: "bolt") { activeSheet = .convert(item, agent) }
                     PanelAction.divider
-                    PanelAction("Delete routine", role: .destructive) { deletingRoutine = item }
+                    PanelAction("Delete routine", symbol: "trash", role: .destructive) { deletingRoutine = item }
                 }
                 .disabled(operating)
             }
@@ -282,7 +282,9 @@ struct WorkList: View {
             if routines {
                 SquareSegments(label: "Routine mode", selection: $routineMode, options: [
                     ("scheduled", "Scheduled"), ("events", "Events"), ("watchers", "Watchers"), ("playbooks", "Playbooks")
-                ])
+                ], icon: { id in
+                    ChoiceIcon.symbol(id == "scheduled" ? "calendar.badge.clock" : id == "events" ? "bolt" : id == "watchers" ? "eye" : "list.bullet.rectangle")
+                })
                 QuickAutomationBarView { kind in
                     if kind == "watcher" { routineMode = "watchers" }
                     else if kind == "goal" { model.openChatRoom("goals") }
@@ -309,12 +311,13 @@ struct WorkList: View {
                         Button("Back to all " + section.lowercased()) { self.focusedItem = nil }
                         entry(latest)
                     } else if items.isEmpty {
-                        VStack(spacing: 10) {
-                            Image(systemName: goals ? "target" : routines ? "clock" : "flask").font(.system(size: 26))
-                            Text(goals ? "Start with something you care about" : "No " + section.lowercased() + " yet").font(.headline)
-                            Text(goals ? "Choose an outcome. Your agent can help you find a manageable first step." : routines ? "Turn a regular request into a schedule. Your agent keeps the same permissions and asks when approval is needed." : "Describe a change to a project and two or more ways of doing it. An agent builds each in its own branch, your check command is run against each, and you pick the winner.").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
-                            if goals || routines { Button(goals ? "Create your first goal" : "Plan a routine", action: create).buttonStyle(RoomControlStyle(primary: true)) }
-                        }.frame(maxWidth: .infinity).padding(24).detailSurface()
+                        EmptyStateCard(
+                            symbol: goals ? "target" : routines ? "clock" : "flask",
+                            title: goals ? "Start with something you care about" : "No " + section.lowercased() + " yet",
+                            detail: goals ? "Choose an outcome. Your agent can help you find a manageable first step." : routines ? "Turn a regular request into a schedule. Your agent keeps the same permissions and asks when approval is needed." : "Describe a change to a project and two or more ways of doing it. An agent builds each in its own branch, your check command is run against each, and you pick the winner.",
+                            actionTitle: (goals || routines) ? (goals ? "Create your first goal" : "Plan a routine") : nil,
+                            action: (goals || routines) ? create : nil
+                        )
                     } else if routines {
                         let upcomingLabel = "Coming up · " + model.timezoneIdentifier
                         ForEach(["Right now", upcomingLabel, "On hold"], id: \.self) { group in

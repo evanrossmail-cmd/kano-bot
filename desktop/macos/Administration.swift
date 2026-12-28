@@ -205,7 +205,12 @@ struct Administration:View {
             }
 
             if secrets.isEmpty {
-                Text("No secrets saved in Keychain yet.").font(.caption).foregroundStyle(.secondary).padding(14).detailSurface()
+                EmptyStateCard(
+                    symbol: "lock",
+                    title: "No secrets saved in Keychain yet",
+                    detail: "Add a login or API secret above to keep values out of prompts.",
+                    compact: true
+                )
             } else {
                 VStack(alignment:.leading,spacing:0) {
                     ForEach(Array(secrets.enumerated()),id:\.element.identifier) { idx, secret in

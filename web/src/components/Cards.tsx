@@ -1,8 +1,8 @@
 // Typed chat cards. The server decides which card to show and validates every
 // action; nothing here renders model-written markup or runs model-written code.
 import { useEffect, useState } from 'react';
-import { ServiceMark } from './ServiceMark';
-import { BedDouble, Bell, CalendarDays, Check, CircleHelp, Clock, CloudSun, Droplets, ExternalLink, FileText, FlaskConical, FolderInput, ListChecks, Mail, MapPin, NotebookPen, Plane, ShieldAlert, ShoppingBag, SlidersHorizontal, Sparkles, Star, Wind, Wrench } from 'lucide-react';
+import { FileMark, ServiceMark, ToolMark } from './ServiceMark';
+import { BedDouble, Bell, CalendarDays, Check, CircleHelp, Clock, CloudSun, Droplets, ExternalLink, FileText, FlaskConical, FolderInput, ListChecks, Mail, MapPin, NotebookPen, Plane, ShoppingBag, SlidersHorizontal, Sparkles, Star, Wind, Wrench } from 'lucide-react';
 import type { Agent, ApprovalChoice, CardBody, Chat, ElicitField, EmailDraft, RichItem, Row, Task } from '@shared/types';
 import { api, ApiError } from '../lib/api';
 import { useConnect } from './apps';
@@ -92,7 +92,7 @@ function ApprovalCard({ body }: { body: CardOf<'approval'> }) {
   const payload = body.payload == null ? '' : typeof body.payload === 'string' ? body.payload : JSON.stringify(body.payload, null, 2);
   const answer = (choice: ApprovalChoice) => run(async () => { setError(null); await api.post(`/approvals/${body.approvalId}`, { choice }); }, (msg) => setError(msg));
   return (
-    <Shell icon={<ShieldAlert size={16} />} title={body.title} tone={pending ? 'attention' : body.status === 'denied' ? 'muted' : 'done'} aside={!pending && <Badge tone={body.status === 'allowed' || body.status === 'always' ? 'ok' : 'neutral'}>{APPROVAL_STATUS[body.status]}</Badge>}>
+    <Shell icon={<ToolMark name={body.tool} payload={body.payload} size={18} fallback="approval" />} title={body.title} tone={pending ? 'attention' : body.status === 'denied' ? 'muted' : 'done'} aside={!pending && <Badge tone={body.status === 'allowed' || body.status === 'always' ? 'ok' : 'neutral'}>{APPROVAL_STATUS[body.status]}</Badge>}>
       {body.detail && <p className="card__text">{body.detail}</p>}
       {payload && (
         <div className="card__payload">
@@ -251,7 +251,7 @@ function TaskCard({ task, agent }: { task?: Task; agent: Agent }) {
 function DocumentCard({ body, agent }: { body: CardOf<'document'>; agent: Agent }) {
   const showDocument = useStore((s) => s.showDocument);
   return (
-    <Shell icon={<FileText size={16} />} title={body.title} aside={<Badge>{body.docKind === 'page' ? 'Page' : body.docKind === 'file' ? 'File' : 'Note'} · v{body.version}</Badge>}>
+    <Shell icon={<FileMark name={body.title} kind={body.docKind} size={16} />} title={body.title} aside={<Badge>{body.docKind === 'page' ? 'Page' : body.docKind === 'file' ? 'File' : 'Note'} · v{body.version}</Badge>}>
       {body.excerpt && <p className="card__text card__excerpt">{body.excerpt}</p>}
       <div className="card__actions"><Button size="sm" variant="agent" onClick={() => showDocument(agent.id, body.documentId)}>Open</Button></div>
     </Shell>

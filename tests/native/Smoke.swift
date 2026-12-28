@@ -46,6 +46,19 @@ import WebKit
         precondition(marks.lookup(".www.github.com", kind:.site)?.name == "github")
         precondition(marks.lookup("github.com.example.org", kind:.site) == nil)
         precondition(marks.lookup("Google Calendar", kind:.service)?.name == "googlecalendar")
+        precondition(marks.toolTarget(name: "gmail_send_email") == .service("gmail"))
+        precondition(marks.toolTarget(name: "mcp_linear_create_issue") == .service("linear"))
+        precondition(marks.toolTarget(name: "terminal") == .symbol("terminal"))
+        for (name, symbol) in [("list_tasks", "checklist"), ("mac_reminders_list", "calendar"), ("list_routines", "calendar.badge.clock"), ("run_code", "chevron.left.forwardslash.chevron.right"),
+                               ("computer_screenshot", "desktopcomputer"), ("computer_shell", "terminal"), ("list_agents", "person.2"), ("apps_run", "powerplug"), ("process", "terminal")] {
+            precondition(marks.toolTarget(name: name) == .symbol(symbol), name)
+        }
+        precondition(marks.toolTarget(name: "x_position", fallback: "exclamationmark.shield") == .symbol("exclamationmark.shield"))
+        precondition(marks.watcherSiteHost(kind: "web", target: "https://github.com/owner/repo") == "github.com")
+        precondition(marks.watcherSiteHost(kind: "web", target: "https://intranet.example") == nil)
+        precondition(marks.eventTriggerService(triggerType: "composio_event", webhookProvider: nil, filter: ["source": "gmail_new_email"]) == "gmail")
+        precondition(ServiceMarks.fileSymbol(name: "budget.xlsx") == "tablecells")
+        precondition(ServiceMarks.fileSymbol(name: "main.swift") == "chevron.left.forwardslash.chevron.right")
         precondition(Bundle.main.url(forResource:"github", withExtension:"png", subdirectory:"Brands") != nil)
         print("PASS shared provider, connector and saved-site logos are bundled and matched locally")
         let model = Model(base:URL(string:"http://127.0.0.1:18864/api/")!)

@@ -169,7 +169,7 @@ struct WatchersPanelView: View {
                     SquareSegments(label: "Type", selection: $kind, options: [
                         ("web", "Web page"),
                         ("folder", "Local folder")
-                    ])
+                    ], icon: { ChoiceIcon.symbol($0 == "web" ? "globe" : "folder") })
                     TextField(kind == "web" ? "https://…" : "Folder, e.g. ~/Downloads", text: $target).verbatimInput(code: true)
                     TextField(kind == "web" ? "CSS selector (optional)" : "File filter, e.g. *.pdf, *.csv", text: $selector).verbatimInput(code: true)
                     if kind == "web" {
@@ -208,20 +208,19 @@ struct WatchersPanelView: View {
             if !loaded {
                 ProgressView()
             } else if watchers.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "eye").font(.system(size: 24))
-                    Text("No watchers yet").font(.headline)
-                    Text("Watch web pages for price drops or updates, or watch local folders like ~/Downloads for new files. Watchers stay silent until something changes.")
-                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
-                    Button("Add a watcher") { showCreateForm = true }.buttonStyle(RoomControlStyle(primary: true))
-                }
-                .frame(maxWidth: .infinity).padding(24).detailSurface()
+                EmptyStateCard(
+                    symbol: "eye",
+                    title: "No watchers yet",
+                    detail: "Watch web pages for price drops or updates, or watch local folders like ~/Downloads for new files. Watchers stay silent until something changes.",
+                    actionTitle: "Add a watcher",
+                    action: { showCreateForm = true }
+                )
             } else {
                 ForEach(watchers) { w in
                     VStack(alignment: .leading, spacing: 8) {
                         ActionRow {
                             FlowLayout(spacing: 8) {
-                            Image(systemName: w.kind == "web" ? "globe" : "folder").foregroundStyle(.secondary)
+                            WatcherMark(kind: w.kind, target: w.target, size: 16)
                             Text(w.name).font(.headline)
                             Text(w.lastStatus.uppercased())
                                 .font(.caption.monospaced())
@@ -428,12 +427,12 @@ struct CustomToolsPanelView: View {
                     SquareSegments(label: "Runtime", selection: $runtime, options: [
                         ("node", "Node.js"),
                         ("python", "Python 3")
-                    ])
+                    ], icon: { ChoiceIcon.symbol($0 == "node" ? "chevron.left.forwardslash.chevron.right" : "terminal") })
                     SquareSegments(label: "Risk level", selection: $risk, options: [
                         ("read", "Read"),
                         ("internal", "Internal"),
                         ("external-send", "External")
-                    ])
+                    ], icon: { ChoiceIcon.symbol($0 == "read" ? "eye" : $0 == "internal" ? "wrench" : "paperplane") })
                     TextField("Vault secrets, comma-separated", text: $secretsText).verbatimInput()
                     Text("Script source").font(.caption).foregroundStyle(.secondary)
                     TextField("Source code", text: $code, axis: .vertical).lineLimit(5...12).verbatimInput(code: true)
@@ -453,9 +452,13 @@ struct CustomToolsPanelView: View {
             if !loaded {
                 ProgressView()
             } else if tools.isEmpty {
-                Text("No custom tools yet. Create one above or ask an agent in chat to forge a reusable tool.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                EmptyStateCard(
+                    symbol: "wrench.and.screwdriver",
+                    title: "No custom tools yet",
+                    detail: "Create one above or ask an agent in chat to forge a reusable tool.",
+                    actionTitle: addingOpen ? nil : "New tool",
+                    action: { addingOpen = true }
+                )
             } else {
                 ForEach(tools) { t in
                     VStack(alignment: .leading, spacing: 8) {

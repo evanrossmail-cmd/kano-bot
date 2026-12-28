@@ -25,7 +25,7 @@ struct MessageActions: ViewModifier {
     let react: (String) -> Void
     func body(content: Content) -> some View {
         content.secondaryActions("Message") {
-            if !text.isEmpty { PanelAction("Copy") { copyChatText(text) } }
+            if !text.isEmpty { PanelAction("Copy",symbol:"doc.on.doc") { copyChatText(text) } }
             for reaction in ChatReactions.options { PanelAction(reaction.emoji) { react(reaction.emoji) } }
         }
     }
@@ -72,8 +72,8 @@ private struct MessageImage:View {
         }
         .accessibilityElement(children:.ignore).accessibilityLabel(file.name).accessibilityAddTraits(.isImage)
         .secondaryActions(file.name) {
-            PanelAction("Save image…") { save() }.disabled(image == nil)
-            PanelAction("Copy image") { if let image { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]) } }.disabled(image == nil)
+            PanelAction("Save image…",symbol:"square.and.arrow.down") { save() }.disabled(image == nil)
+            PanelAction("Copy image",symbol:"doc.on.doc") { if let image { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]) } }.disabled(image == nil)
         }
         .task(id:file.id) {
             let key = file.id as NSString

@@ -176,6 +176,11 @@ struct SlashPaletteView: View {
                             let selected = idx == selectedIndex
                             Button { onSelect(cmd) } label: {
                                 HStack(spacing: 10) {
+                                    Image(systemName: ServiceMarks.slashSymbol(for: cmd.name))
+                                        .font(.system(size: 12))
+                                        .frame(width: 16)
+                                        .foregroundStyle(selected ? Color.canvas : Color.secondary)
+                                        .accessibilityHidden(true)
                                     Text("/" + cmd.name)
                                         .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                                         .frame(minWidth: 92, alignment: .leading)

@@ -73,8 +73,13 @@ struct ConnectedAppsView: View {
                             Spacer()
                         }.padding(.horizontal,14).padding(.top,12).padding(.bottom,8)
                         if directory.connections.isEmpty {
-                            Text("No accounts connected yet. Choose an app below to get started.").font(.caption).foregroundStyle(.secondary)
-                                .padding(.horizontal,14).padding(.bottom,12)
+                            EmptyStateCard(
+                                symbol: "square.grid.2x2",
+                                title: "No accounts connected yet",
+                                detail: "Choose an app below to get started.",
+                                compact: true,
+                                framed: false
+                            )
                         } else {
                             ForEach(Array(directory.connections.enumerated()), id:\.element.id) { index, account in
                                 if index > 0 { Divider() }
@@ -129,7 +134,7 @@ struct ConnectedAppsView: View {
                         TextField("Search apps",text:$search).verbatimInput().padding(.horizontal,14).padding(.bottom,10)
                         Divider()
                         if directory.catalog.isEmpty && directory.error == nil {
-                            Text("No matching apps.").font(.caption).foregroundStyle(.secondary).padding(14)
+                            EmptyStateCard(symbol: "magnifyingglass", title: "No matching apps", compact: true, framed: false)
                         } else {
                             ForEach(Array(directory.catalog.enumerated()), id:\.element.id) { index, app in
                                 if index > 0 { Divider() }

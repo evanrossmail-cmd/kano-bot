@@ -59,7 +59,7 @@ struct DraftAttachment:View {
                 }
             } else {
                 HStack(spacing:6) {
-                    Image(systemName:"doc")
+                    Image(systemName:ServiceMarks.fileSymbol(name:file.name,mime:file.mime)).accessibilityHidden(true)
                     Text(file.name).lineLimit(1).truncationMode(.middle).frame(maxWidth:140)
                     Button(action:remove) {
                         Image(systemName:"xmark").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary).frame(width:16,height:16).contentShape(Rectangle())
@@ -288,6 +288,6 @@ struct AttachmentButton:View {
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 try await Task.detached(priority:.userInitiated) { try data.write(to:destination,options:.atomic) }.value
             } catch { model.report(error) } }
-        } label: { Label(file.name,systemImage:"paperclip").contentShape(Rectangle()) }.buttonStyle(.plain).disabled(saving).help("Save attachment")
+        } label: { Label(file.name,systemImage:ServiceMarks.fileSymbol(name:file.name,mime:file.mime)).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(saving).help("Save attachment")
     }
 }

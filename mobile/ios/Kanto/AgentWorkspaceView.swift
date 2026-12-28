@@ -433,18 +433,24 @@ struct AgentWorkspacePanel: View {
             }
             Menu {
                 ForEach(["Tasks", "Documents", "Computer", "Terminal", "Context"], id: \.self) { id in
-                    Button(id == "Documents" ? "Library" : id) { select(id) }
+                    Button { select(id) } label: {
+                        Label(id == "Documents" ? "Library" : id, systemImage: ServiceMarks.workspaceTabSymbol(id))
+                    }
                 }
                 if !apps.isEmpty {
                     Divider()
                     ForEach(apps.prefix(12), id: \.identifier) { app in
-                        Button(app.string("title")) { select("app:" + app.identifier) }
+                        Button { select("app:" + app.identifier) } label: {
+                            Label(app.string("title"), systemImage: "macwindow")
+                        }
                     }
                 }
                 if !extraChats.isEmpty {
                     Divider()
                     ForEach(extraChats) { item in
-                        Button(item.title) { store.showChat(item.id) }
+                        Button { store.showChat(item.id) } label: {
+                            Label(item.title, systemImage: "bubble.left")
+                        }
                     }
                 }
             } label: {
@@ -466,7 +472,12 @@ struct AgentWorkspacePanel: View {
     private func tabItem(_ id: String) -> some View {
         let title = id == "Overview" ? "Activity" : id == "Documents" ? "Library" : label(id)
         return HStack(spacing: 3) {
-            Button(title) { select(id) }.lineLimit(1)
+            Button { select(id) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: ServiceMarks.workspaceTabSymbol(id)).font(.system(size: 11)).accessibilityHidden(true)
+                    Text(title)
+                }
+            }.lineLimit(1).accessibilityLabel(title)
             if id != "Overview" && id != "Documents" {
                 Button { closeTab(id) } label: {
                     Image(systemName: "xmark").font(.caption2).frame(width: 22, height: 26).contentShape(Rectangle())

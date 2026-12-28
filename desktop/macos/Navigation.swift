@@ -19,13 +19,13 @@ struct ChatMenu:View {
     var body:some View {
         Button { open = true } label:{ Image(systemName:"ellipsis").frame(width:26,height:22).contentShape(Rectangle()) }.buttonStyle(.plain).help("Conversation options").accessibilityLabel("Conversation options")
         .actionPanel(chat.title,isPresented:$open,alignTrailing:true) {
-            PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation") { update("/pin",["action":chat.pinPosition == nil ? "pin" : "unpin"]) }
-            PanelAction("Conversation settings & trace") { details = true }
+            PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation",symbol:chat.pinPosition == nil ? "pin" : "pin.slash") { update("/pin",["action":chat.pinPosition == nil ? "pin" : "unpin"]) }
+            PanelAction("Conversation settings & trace",symbol:"slider.horizontal.3") { details = true }
             if chat.kind != "main" {
-                PanelAction("Rename conversation") { title = chat.title; rename = true }
+                PanelAction("Rename conversation",symbol:"pencil") { title = chat.title; rename = true }
                 PanelAction.divider
-                PanelAction("Archive conversation") { archive = true }
-                PanelAction("Delete conversation…",role:.destructive) { deleting = true }
+                PanelAction("Archive conversation",symbol:"archivebox") { archive = true }
+                PanelAction("Delete conversation…",symbol:"trash",role:.destructive) { deleting = true }
             }
         }
         .sheet(isPresented:$details) { ChatDetails(chat:chat) }

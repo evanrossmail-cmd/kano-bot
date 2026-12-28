@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { providerIcon } from '../components/ServiceMark';
+import { FileMark, MemoryTypeIcon, providerIcon } from '../components/ServiceMark';
 import {
   Activity as ActivityIcon,
   BookOpen,
@@ -13,6 +13,7 @@ import {
   FolderKanban,
   History,
   LayoutDashboard,
+  List,
   Network,
   Pencil,
   Pin,
@@ -284,7 +285,7 @@ export function Brain({ onBack }: { onBack?: () => void }) {
       {primaryTab === 'memories' && (
         <div className="brain-subtabs" role="tablist" aria-label="Memory views">
           <button type="button" role="tab" aria-selected={tab === 'memories'} className={`brain-subtab${tab === 'memories' ? ' is-active' : ''}`} onClick={() => setTab('memories')}>
-            All Memories
+            <List size={12} aria-hidden /> All Memories
           </button>
           <button type="button" role="tab" aria-selected={tab === 'projects'} className={`brain-subtab${tab === 'projects' ? ' is-active' : ''}`} onClick={() => setTab('projects')}>
             <FolderKanban size={12} /> Projects
@@ -885,11 +886,11 @@ function MemoriesTab({ onOpenVault }: { onOpenVault: (p: string) => void }) {
                 <div key={m.id} className="brain-mem-card">
                   <div className="brain-mem-card__top">
                     <div className="brain-mem-card__badges">
-                      <Badge tone={m.scope === 'core' ? 'ok' : 'neutral'}>{SCOPE_LABELS[m.scope]}</Badge>
+                      <Badge tone={m.scope === 'core' ? 'ok' : 'neutral'}><MemoryTypeIcon kind={m.scope} size={11} />{SCOPE_LABELS[m.scope]}</Badge>
                       <Badge tone={m.epistemicType === 'user_explicit' || m.epistemicType === 'verified_external' ? 'ok' : m.epistemicType === 'unconfirmed' ? 'warn' : 'neutral'}>
-                        {EPISTEMIC_LABELS[m.epistemicType]}
+                        <MemoryTypeIcon kind={m.epistemicType} size={11} />{EPISTEMIC_LABELS[m.epistemicType]}
                       </Badge>
-                      {m.pinnedCore && <Badge tone="ok">Pinned core</Badge>}
+                      {m.pinnedCore && <Badge tone="ok"><Pin size={10} aria-hidden />Pinned core</Badge>}
                       {m.status !== 'active' && <Badge tone="warn">{m.status}</Badge>}
                       {m.agentId && <span className="muted">agent: {agentName(m.agentId)}</span>}
                       {m.projectId && <span className="muted">project: {projectName(m.projectId)}</span>}
@@ -1307,7 +1308,7 @@ function KnowledgeTab({ initialPath, onConsumedPath }: { initialPath: string | n
                       className={`brain-list__item${selectedPath === n.path ? ' is-selected' : ''}`}
                       onClick={() => { setSelectedPath(n.path); setShowVersions(false); }}
                     >
-                      <b>{n.title}</b>
+                      <b className="service-name"><FileMark name={n.path} size={13} />{n.title}</b>
                       <div className="brain-list__meta">
                         <span>{n.folder || 'Root'}</span>
                         <span>{ago(n.updatedAt)}</span>
@@ -1814,7 +1815,7 @@ function ActivityTab() {
                 <div key={ev.id} className="brain-mem-card">
                   <div className="brain-mem-card__top">
                     <div className="brain-mem-card__badges">
-                      <Badge tone={ev.kind === 'delete' || ev.kind === 'flag' ? 'warn' : ev.kind === 'retain' ? 'ok' : 'neutral'}>{ev.kind}</Badge>
+                      <Badge tone={ev.kind === 'delete' || ev.kind === 'flag' ? 'warn' : ev.kind === 'retain' ? 'ok' : 'neutral'}><MemoryTypeIcon kind={ev.kind} size={11} />{ev.kind}</Badge>
                       <b>{ev.actor}</b>
                       {ev.scope && <span className="muted">scope: {ev.scope}</span>}
                     </div>

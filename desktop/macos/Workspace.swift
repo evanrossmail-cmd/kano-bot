@@ -78,19 +78,25 @@ struct AgentWorkspace: View {
         return true
     }
     func tabButton(_ id:String) -> some View {
-        HStack(spacing:3) {
-            Button(id == "Documents" ? "Library" : label(id)) { select(id) }.lineLimit(1)
+        let title = id == "Documents" ? "Library" : label(id)
+        return HStack(spacing:3) {
+            Button { select(id) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: ServiceMarks.workspaceTabSymbol(id)).font(.system(size: 11)).accessibilityHidden(true)
+                    Text(title)
+                }
+            }.lineLimit(1).accessibilityLabel(title)
             if id != "Overview" && id != "Documents" {
                 Button { close(id) } label:{ Image(systemName:"xmark").font(.caption2).frame(width:20,height:24).contentShape(Rectangle()) }.help("Close " + label(id)).accessibilityLabel("Close " + label(id))
             }
         }.buttonStyle(.plain).inspectorTab(tab == id, accent: agent.adaptiveAccent)
         .draggable("kano.tab." + agent.id + "." + id)
         .dropDestination(for:String.self,action:{ tokens,location in reorderTab(tokens,onto:id) })
-        .secondaryActions(id == "Documents" ? "Library" : label(id)) {
+        .secondaryActions(title) {
             if let index = tabs.firstIndex(of:id), index > 0 {
-                PanelAction("Move left") { tabs.swapAt(index,index-1) }.disabled(index <= 1)
-                PanelAction("Move right") { tabs.swapAt(index,index+1) }.disabled(index >= tabs.count-1)
-                if id != "Documents" { PanelAction.divider; PanelAction("Close tab") { close(id) } }
+                PanelAction("Move left",symbol:"arrow.left") { tabs.swapAt(index,index-1) }.disabled(index <= 1)
+                PanelAction("Move right",symbol:"arrow.right") { tabs.swapAt(index,index+1) }.disabled(index >= tabs.count-1)
+                if id != "Documents" { PanelAction.divider; PanelAction("Close tab",symbol:"xmark") { close(id) } }
             }
         }
     }
@@ -103,16 +109,16 @@ struct AgentWorkspace: View {
     @State private var creatingChat = false
     private func addTabActions() -> [PanelAction] {
         var list = ["Tasks", "Documents", "Computer", "Terminal", "Context"].map { id in
-            PanelAction(id == "Documents" ? "Library" : id) { select(id) }
+            PanelAction(id == "Documents" ? "Library" : id, symbol: ServiceMarks.workspaceTabSymbol(id)) { select(id) }
         }
         if !apps.isEmpty {
             list.append(.divider)
-            list.append(contentsOf: apps.prefix(12).map { app in PanelAction(app.string("title")) { select("app:" + app.identifier) } })
+            list.append(contentsOf: apps.prefix(12).map { app in PanelAction(app.string("title"), symbol: "macwindow") { select("app:" + app.identifier) } })
         }
         let extraChats = chats.filter { !["main", "team", "group"].contains($0.kind) }
         if !extraChats.isEmpty {
             list.append(.divider)
-            list.append(contentsOf: extraChats.map { chat in PanelAction(chat.title) { select(chat.id) } })
+            list.append(contentsOf: extraChats.map { chat in PanelAction(chat.title, symbol: "bubble.left") { select(chat.id) } })
         }
         return list
     }
@@ -133,7 +139,12 @@ struct AgentWorkspace: View {
                             ForEach(tabs,id:\.self) { id in
                                 Group {
                                     if id == "Overview" {
-                                        Button { select(id) } label:{ Text("Activity") }.buttonStyle(.plain).inspectorTab(tab == id, accent: agent.adaptiveAccent)
+                                        Button { select(id) } label:{
+                                            HStack(spacing: 5) {
+                                                Image(systemName: ServiceMarks.workspaceTabSymbol(id)).font(.system(size: 11)).accessibilityHidden(true)
+                                                Text("Activity")
+                                            }
+                                        }.buttonStyle(.plain).inspectorTab(tab == id, accent: agent.adaptiveAccent)
                                             .accessibilityLabel("Main workspace tab")
                                     } else { tabButton(id) }
                                 }.id(id)
@@ -200,7 +211,7 @@ struct AgentWorkspace: View {
                             if other.isEmpty && !composingChat { Text("Start a separate conversation with " + agent.name + " for a new piece of work.").foregroundStyle(.secondary).padding(8) }
                             ForEach(other) { chat in
                                 Button { select(chat.id) } label:{ DetailRow(title:chat.title,subtitle:chat.lastPreview ?? "",icon:"bubble.left") }.accessibilityLabel(chat.title)
-                                .secondaryActions(chat.title) { PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation") { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/pin",["action":chat.pinPosition == nil ? "pin" : "unpin"]); await model.connect() } catch { model.report(error) } } } }
+                                .secondaryActions(chat.title) { PanelAction(chat.pinPosition == nil ? "Pin conversation" : "Unpin conversation", symbol: chat.pinPosition == nil ? "pin" : "pin.slash") { Task { do { let _:Receipt = try await model.request("chats/" + chat.id + "/pin",["action":chat.pinPosition == nil ? "pin" : "unpin"]); await model.connect() } catch { model.report(error) } } } }
                             }
                             if composingChat { HStack { TextField("New conversation",text:$newChat); Button("Create") {
                                 let trimmed = newChat.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -305,11 +316,18 @@ struct WorkspaceRecords: View {
                     }
                 }
                 if !loaded && loadError.isEmpty { ProgressView() }
-                else if loaded && records.isEmpty { Text(documents ? "Nothing written yet." : "No tasks yet.").foregroundStyle(.secondary) }
+                else if loaded && records.isEmpty {
+                    EmptyStateCard(
+                        symbol: documents ? "doc.text" : "checklist",
+                        title: documents ? "Nothing written yet" : "No tasks yet",
+                        detail: documents ? "Notes, pages and documents from \(agent.name) stay here with every version." : "Add a task above or ask \(agent.name) in chat.",
+                        compact: true
+                    )
+                }
                 ForEach(records,id:\.identifier) { row in
                     if documents {
                         Button { openDocument(row.identifier,row.string("title")) } label:{
-                            DetailRow(title:row.string("title"),subtitle:row.string("kind").capitalized + " · Version " + row["version"].display,icon:"doc.text").detailSurface()
+                            DetailRow(title:row.string("title"),subtitle:row.string("kind").capitalized + " · Version " + row["version"].display,icon:ServiceMarks.fileSymbol(name:row.string("title"),mime:row.string("mime"),docKind:row.string("kind"))).detailSurface()
                         }.buttonStyle(.plain)
                     } else {
                         let closed = ["done","cancelled","failed"].contains(row.string("state"))
@@ -329,7 +347,9 @@ struct WorkspaceRecords: View {
                 }
                 if !documents {
                     Text("Work sessions").font(.headline)
-                    if loaded && sessions.isEmpty { Text("Nothing has run yet.").foregroundStyle(.secondary) }
+                    if loaded && sessions.isEmpty {
+                        EmptyStateCard(symbol: "clock", title: "Nothing has run yet", compact: true)
+                    }
                     ForEach(sessions,id:\.identifier) { run in
                         DisclosureGroup(run.string("status").capitalized + " · " + run.string("origin").capitalized) {
                             VStack(alignment:.leading) {

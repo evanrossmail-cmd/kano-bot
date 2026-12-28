@@ -109,7 +109,12 @@ struct HistoryDetails: View {
             }
             if let changes {
                 if changes.isEmpty {
-                    Text("No changes recorded here yet.").font(.caption).foregroundStyle(.secondary).padding(14).detailSurface()
+                    EmptyStateCard(
+                        symbol: "clock.arrow.circlepath",
+                        title: "No changes recorded here yet",
+                        detail: "Edits, deletions and restorations appear here so you can undo them.",
+                        compact: true
+                    )
                 } else {
                     VStack(alignment:.leading,spacing:0) {
                         ForEach(Array(changes.enumerated()),id:\.element.id) { idx, row in

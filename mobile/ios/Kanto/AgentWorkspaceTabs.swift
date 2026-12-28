@@ -161,14 +161,19 @@ struct WorkspaceRecordsTab: View {
                 if !loaded && loadError.isEmpty {
                     ProgressView()
                 } else if loaded && records.isEmpty {
-                    Text(documents ? "Nothing written yet." : "No tasks yet.").foregroundStyle(.secondary)
+                    EmptyStateCard(
+                        symbol: documents ? "doc.text" : "checklist",
+                        title: documents ? "Nothing written yet" : "No tasks yet",
+                        detail: documents ? "Notes, pages and documents from \(agent.name) stay here with every version." : "Add a task above or ask \(agent.name) in chat.",
+                        compact: true
+                    )
                 }
                 ForEach(records, id: \.identifier) { row in
                     if documents {
                         Button { openDocument(row.identifier, row.string("title")) } label: {
                             DetailRow(title: row.string("title"),
                                       subtitle: row.string("kind").capitalized + " · Version " + row["version"].display,
-                                      icon: "doc.text").detailSurface()
+                                      icon: ServiceMarks.fileSymbol(name: row.string("title"), mime: row.string("mime"), docKind: row.string("kind"))).detailSurface()
                         }.buttonStyle(.plain)
                     } else {
                         let closed = ["done", "cancelled", "failed"].contains(row.string("state"))
@@ -192,7 +197,7 @@ struct WorkspaceRecordsTab: View {
                 if !documents {
                     Text("Work sessions").font(.headline).padding(.top, 6)
                     if loaded && sessions.isEmpty {
-                        Text("Nothing has run yet.").foregroundStyle(.secondary)
+                        EmptyStateCard(symbol: "clock", title: "Nothing has run yet", compact: true)
                     }
                     ForEach(sessions, id: \.identifier) { run in
                         DisclosureGroup(run.string("status").capitalized + " · " + run.string("origin").capitalized) {

@@ -263,9 +263,16 @@ struct TranscriptSteps:View {
     let rows:[Line]
     let focused:Int?
     @State private var expanded = false
+    private var leadTool: Line? {
+        rows.first { $0.kind == "tool" && ["running", "awaiting-approval"].contains($0.body.status ?? "") }
+            ?? rows.first { $0.kind == "tool" }
+    }
     private var title:String {
         let active = rows.first { ["running","awaiting-approval"].contains($0.body.status ?? "") }
         return active?.body.label ?? (String(rows.count) + (rows.count == 1 ? " step" : " steps") + (rows.first?.body.label.map { " · " + $0 } ?? ""))
+    }
+    private func formattedDuration(_ ms: Double) -> String {
+        ms < 1000 ? "\(Int(ms.rounded()))ms" : String(format: "%.1fs", ms / 1000)
     }
     var body:some View {
         VStack(alignment:.center,spacing:6) {
@@ -274,6 +281,10 @@ struct TranscriptSteps:View {
                     Image(systemName:"chevron.right")
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                         .font(.system(size:9,weight:.medium))
+                        .accessibilityHidden(true)
+                    if let leadTool {
+                        ToolMark(name: leadTool.body.name ?? leadTool.body.tool ?? "", payload: leadTool.body.payload, size: 13)
+                    }
                     Text(title)
                         .font(.system(size:12,design:.monospaced))
                         .lineLimit(1)
@@ -288,8 +299,20 @@ struct TranscriptSteps:View {
                 VStack(alignment:.leading,spacing:8) {
                     ForEach(rows) { row in
                         VStack(alignment:.leading,spacing:3) {
-                            Text(row.body.label ?? row.body.text ?? "").font(.system(size:12,weight:.medium,design:.monospaced))
-                            if let status = row.body.status { Text(status.replacingOccurrences(of:"-",with:" ").capitalized).font(.caption) }
+                            HStack(spacing: 6) {
+                                if row.kind == "tool" {
+                                    ToolMark(name: row.body.name ?? row.body.tool ?? "", payload: row.body.payload, size: 14)
+                                } else {
+                                    Image(systemName: "text.bubble").font(.system(size: 11)).frame(width: 14).accessibilityHidden(true)
+                                }
+                                Text(row.body.label ?? row.body.text ?? "").font(.system(size:12,weight:.medium,design:.monospaced)).foregroundStyle(Color.primary)
+                            }
+                            let meta = [
+                                row.body.status.map { $0.replacingOccurrences(of: "-", with: " ").capitalized },
+                                row.body.durationMs.map(formattedDuration),
+                                row.kind == "tool" ? (row.body.name ?? row.body.tool) : nil,
+                            ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                            if !meta.isEmpty { Text(meta).font(.caption.monospaced()) }
                             if let preview = row.body.preview { Text(preview).font(.caption.monospaced()) }
                             if let summary = row.body.summary { Text(summary).font(.caption) }
                         }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)

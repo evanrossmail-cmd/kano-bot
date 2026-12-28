@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, FileText, Flag, Globe, ListPlus, Lock, Mic, Pencil, Phone, PhoneOff, Play, Plus, Shield, SmilePlus, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, AudioLines, Brain, ChevronDown, Flag, Globe, ListPlus, Lock, Mic, Pencil, Phone, PhoneOff, Play, Plus, Shield, SmilePlus, Square, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { Agent, Attachment, Chat, MessageBody, QueuedPrompt, Row, Task, ToolBody } from '@shared/types';
 import { AgentAvatar } from '../avatar/AgentAvatar';
@@ -12,7 +12,7 @@ import { useLoad } from '../lib/hooks';
 import { chatLive, useStore } from '../store';
 import { endCall, isCallActive, startCall, useVoice } from '../voice/call';
 import { useDictation } from '../voice/dictation';
-import { ServiceMark } from './ServiceMark';
+import { FileMark, ServiceMark, ToolMark } from './ServiceMark';
 import { Card } from './Cards';
 import { Markdown } from './Markdown';
 import { AutomationBar, BtwPopout, FALLBACK_SLASH_COMMANDS, filterSlashCommands, SlashPalette } from './SlashControls';
@@ -394,10 +394,12 @@ const Steps = memo(function Steps({ rows }: { rows: Row[] }) {
   const failed = tools.filter((t) => t.status === 'error' || t.status === 'denied').length;
   const labels = [...new Set(tools.map((t) => t.label))];
   const summary = running ? running.label : `${tools.length || rows.length} ${tools.length === 1 ? 'step' : 'steps'}${labels.length ? `: ${labels.slice(0, 2).join(', ')}${labels.length > 2 ? ` and ${labels.length - 2} more` : ''}` : ''}`;
+  const leadTool = running ?? tools[0];
   return (
     <div className={`steps${open ? ' is-open' : ''}`}>
       <button type="button" className="steps__toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className={running ? 'shimmer' : ''}>{summary}</span>
+        {leadTool && <ToolMark name={leadTool.name} size={13} />}
+        <span className={`steps__summary${running ? ' shimmer' : ''}`}>{summary}</span>
         {failed > 0 && <span className="steps__failed">{failed} did not finish</span>}
         <ChevronDown size={13} className="steps__chev" />
       </button>
@@ -410,7 +412,7 @@ const Steps = memo(function Steps({ rows }: { rows: Row[] }) {
             return (
               <li key={r.seq} className={`step is-${b.status}`}>
                 <span className="step__dot" />
-                <span className="step__label">{b.label}</span>
+                <span className="step__label"><ToolMark name={b.name} size={13} />{b.label}</span>
                 <span className="step__meta">
                   {b.status === 'running' ? 'running' : b.status === 'awaiting-approval' ? 'waiting for your approval' : b.status === 'denied' ? 'not allowed' : b.status === 'error' ? 'failed' : b.durationMs != null ? elapsed(b.durationMs) : ''}
                   <span className="step__tool"> · {b.name}</span>
@@ -615,7 +617,7 @@ function Attachments({ list }: { list: Attachment[] }) {
       {list.map((a) =>
         /^image\/(png|jpeg|gif|webp)$/.test(a.mime)
           ? <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="attachment-img"><img src={`/api/attachments/${a.id}`} alt={a.name} loading="lazy" /></a>
-          : <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="attachment"><FileText size={14} /><span>{a.name}</span><span className="attachment__size">{bytes(a.size)}</span></a>,
+          : <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="attachment"><FileMark name={a.name} mime={a.mime} size={14} /><span>{a.name}</span><span className="attachment__size">{bytes(a.size)}</span></a>,
       )}
     </div>
   );
@@ -722,7 +724,7 @@ function PromptQueueTray({
               {item.attachments.length > 0 && (
                 <div className="prompt-queue__files">
                   {item.attachments.map((f) => (
-                    <span key={f.id} className="prompt-queue__file"><FileText size={11} /> {f.name}</span>
+                    <span key={f.id} className="prompt-queue__file"><FileMark name={f.name} mime={f.mime} size={11} /> {f.name}</span>
                   ))}
                 </div>
               )}
@@ -999,7 +1001,7 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
               const isImg = f.mime.startsWith('image/');
               return (
                 <span key={f.id} className={isImg ? 'file-chip is-image' : 'file-chip'}>
-                  {isImg ? <img className="composer-thumb" src={`/api/attachments/${f.id}`} alt={f.name} /> : <><FileText size={15} /><span className="file-chip__name">{f.name}</span></>}
+                  {isImg ? <img className="composer-thumb" src={`/api/attachments/${f.id}`} alt={f.name} /> : <><FileMark name={f.name} mime={f.mime} size={15} /><span className="file-chip__name">{f.name}</span></>}
                   <button type="button" onClick={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))} aria-label={`Remove ${f.name}`}><X size={12} /></button>
                 </span>
               );

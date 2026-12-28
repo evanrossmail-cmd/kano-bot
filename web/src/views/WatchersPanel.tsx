@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Eye, FolderOpen, Globe, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { WatcherMark } from '../components/ServiceMark';
 import type { WatcherConditionType, WatcherEventRecord, WatcherKind, WatcherRecord } from '@shared/types';
 import { api, ApiError } from '../lib/api';
 import { ago } from '../lib/format';
@@ -150,8 +151,8 @@ export function WatchersPanel() {
                     value={kind}
                     onChange={setKind}
                     options={[
-                      { value: 'web', label: 'Web page' },
-                      { value: 'folder', label: 'Local folder' },
+                      { value: 'web', label: 'Web page', icon: Globe },
+                      { value: 'folder', label: 'Local folder', icon: FolderOpen },
                     ]}
                   />
                 </Field>
@@ -261,7 +262,7 @@ export function WatchersPanel() {
                   <div className="compact-row__head">
                     <div className="compact-row__main">
                       <div className="compact-row__title">
-                        {w.kind === 'web' ? <Globe size={13} /> : <FolderOpen size={13} />}
+                        <WatcherMark kind={w.kind} target={w.target} size={15} />
                         <b>{w.name}</b>
                         <Badge tone={STATUS_TONE[w.lastStatus] ?? 'neutral'}>{w.lastStatus}</Badge>
                         {w.changeCount > 0 && <Badge tone="neutral">{w.changeCount} trigger{w.changeCount === 1 ? '' : 's'}</Badge>}

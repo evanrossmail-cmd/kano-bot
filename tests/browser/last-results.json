@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-27T15:40:58.084Z",
+  "at": "2026-12-28T17:18:25.636Z",
   "node": "v22.23.1",
   "browser": "Google Chrome (Playwright)",
   "passed": 29,
@@ -8,176 +8,176 @@
     {
       "name": "setup: first run asks for an owner and a passphrase, then opens the main agent",
       "ok": true,
-      "detail": "owner created; main agent \"Kano\" with its permanent Main chat; test mode banner shown",
-      "ms": 2751
+      "detail": "owner created; main agent \"Kanto\" with its permanent Main chat; test mode banner shown",
+      "ms": 2675
     },
     {
       "name": "chat: a message runs through Hermes; live activity shows under the pill; a weather card arrives",
       "ok": true,
       "detail": "activity bubble said \"Thinking · 0s\"; card shows 10° for London; steps expand to the real tool call",
-      "ms": 2526
+      "ms": 2524
     },
     {
       "name": "email card: edit, save, review, send once; the outbox holds exactly the reviewed text",
       "ok": true,
       "detail": "edited subject saved as v2; send needed a second confirmation; test outbox holds one email with the edited subject (no real mailbox involved)",
-      "ms": 769
+      "ms": 748
     },
     {
       "name": "agents: add a second agent with its own look; it answers straight away",
       "ok": true,
       "detail": "Scout created from the sidebar and replied on its first message",
-      "ms": 3237
+      "ms": 3226
     },
     {
       "name": "specialists: a new agent takes the specialist's name, character, tools and first questions; an existing one can hold several, be changed and be cleared",
       "ok": true,
       "detail": "Teacher made from the gallery without typing a name; given Video editor as well, with and without commands on this Mac; cleared",
-      "ms": 11681
+      "ms": 10013
     },
     {
       "name": "layout: the agent button and the Workspace button each open and close the workspace; the name stays at the top left",
       "ok": true,
       "detail": "the agent button opened the workspace; the close button, a second click on the agent button, and the Workspace button each closed it; the name stayed at the top left throughout",
-      "ms": 910
+      "ms": 1029
     },
     {
       "name": "workspace tabs: a specialist chat opens beside Main as its own session; tabs open once, reorder and close",
       "ok": true,
-      "detail": "\"Trip planning\" is session kano-chat_7ryWQCtvDY4N, Main is kano-chat_VBzwdJxpIvBl; messages stayed in their own conversation; Tasks opened once; tabs reordered by menu and by dragging; the closed chat was still there to reopen",
-      "ms": 1886
+      "detail": "\"Trip planning\" is session kano-chat_PAPqyIDa4KoT, Main is kano-chat_pUyXjZiTWmyE; messages stayed in their own conversation; Tasks opened once; tabs reordered by menu and by dragging; the closed chat was still there to reopen",
+      "ms": 1834
     },
     {
       "name": "state: each agent keeps its own tabs and selected tab, across agents and across a reload",
       "ok": true,
-      "detail": "Scout: Activity | Packing list | Tasks | Trip planning (Trip planning selected); Kano: Main | Terminal (Terminal selected); both restored after switching agents and after reloading the page",
-      "ms": 1608
+      "detail": "Scout: Activity | Packing list | Tasks | Trip planning (Trip planning selected); Kanto: Main | Terminal (Terminal selected); both restored after switching agents and after reloading the page",
+      "ms": 1609
     },
     {
       "name": "workspace: Tasks, Computer and Terminal tabs show real state, including what is not set up",
       "ok": true,
       "detail": "task added; runs listed; Computer reports the local Linux backend as not set up and offers to set it up; an agent that asked for it got a setup card and nothing was provisioned; Terminal targets the agents' computer",
-      "ms": 1640
+      "ms": 1657
     },
     {
       "name": "delegation: one agent asks another; the exchange opens as a conversation and closes back to the initiating chat",
       "ok": true,
       "detail": "answered request opened its own conversation and returned to the initiating chat",
-      "ms": 1250
+      "ms": 1255
     },
     {
       "name": "voice: without a voice key the call explains what is missing instead of pretending",
       "ok": true,
       "detail": "microphone opened, then the call bar reported that voice needs an xAI or OpenAI key and offered to open the settings for it",
-      "ms": 547
+      "ms": 590
     },
     {
       "name": "pinning: pin from the agent menu, reorder pinned agents, and keep both across a reload",
       "ok": true,
-      "detail": "Scout pinned from its menu; Quill created pinned and moved ahead of Scout; order Kano, Quill, Scout survived a reload; Quill unpinned and stayed unpinned; the main agent cannot be unpinned",
-      "ms": 3710
+      "detail": "Scout pinned from its menu; Quill created pinned and moved ahead of Scout; order Kanto, Quill, Scout survived a reload; Quill unpinned and stayed unpinned; the main agent cannot be unpinned",
+      "ms": 3696
     },
     {
       "name": "navigation: Feed, Automations, Goals, Experiments and Brain sit at the bottom of the sidebar; Related opens from a goal and History is in Settings",
       "ok": true,
       "detail": "sidebar links: Feed, Automations, Goals, Experiments, Brain; Related opened from the goal's related work; History opened from Settings and lists recorded changes; a goal can be added",
-      "ms": 1157
+      "ms": 1067
     },
     {
-      "name": "connected apps: Kano Bot's own screen; the platform key behind it is set up separately and is not listed as an app",
+      "name": "connected apps: Kanto Bot's own screen; the platform key behind it is set up separately and is not listed as an app",
       "ok": true,
       "detail": "Connected apps explains that the platform is not switched on and points to Settings → Platform, where the key is listed as \"Connected apps · provided by Composio\"; no app catalogue is invented; the server refuses a sign-in",
-      "ms": 510
+      "ms": 499
     },
     {
       "name": "settings: computer, memory, usage and runtime show honest, live information",
       "ok": true,
       "detail": "computer settings show the local backend selected and not set up, with this Mac's capacity; the remembered fact shows scope and basis in Brain → Memories; usage has a chart and a labelled cost basis; runtime reports the pinned Hermes and each profile; pause shows a banner and resumes",
-      "ms": 1847
+      "ms": 1844
     },
     {
       "name": "approvals: a standing \"always ask\" rule produces an approval card bound to the exact action",
       "ok": true,
       "detail": "rule added in Settings; the agent paused with a waiting bubble and an approval card showing the payload; Allow once let exactly that through; rule removed",
-      "ms": 2533
+      "ms": 2440
     },
     {
       "name": "chat tools: attach a file, react to a message, find it again with search",
       "ok": true,
       "detail": "file attached and shown on the message; reaction added; search (opened with the keyboard) from another agent jumped back to the message",
-      "ms": 1473
+      "ms": 1524
     },
     {
       "name": "group chat: several agents in one conversation, routed by @mention",
       "ok": true,
       "detail": "group created from the sidebar; a message mentioning @Scout was answered by Scout, labelled with its name; the pill opened the list of members",
-      "ms": 1170
+      "ms": 1148
     },
     {
       "name": "agent settings: profile, personality, model, skills and where it works",
       "ok": true,
       "detail": "role and colour saved; personality file shown; provider \"custom\" listed by Hermes; 45 skills listed; local execution asks for an explicit confirmation and was cancelled",
-      "ms": 2470
+      "ms": 2487
     },
     {
       "name": "runtime trace: the conversation can show what Hermes itself holds",
       "ok": true,
-      "detail": "profile kanokano, session kano-chat_qlO8RZEuzt1I, with tool calls in Hermes's own transcript",
-      "ms": 319
+      "detail": "profile kanokanto, session kano-chat_oDNO7YXLsNlV, with tool calls in Hermes's own transcript",
+      "ms": 318
     },
     {
       "name": "memory: correct a remembered fact in Brain, then delete it",
       "ok": true,
       "detail": "fact corrected in Brain → Memories (the old wording kept as superseded history), then deleted",
-      "ms": 390
+      "ms": 388
     },
     {
       "name": "routines, feed and history: create a routine, follow a topic, undo a change",
       "ok": true,
-      "detail": "routine created in Hermes cron (Kano · 0 8 * * *), shown under Routines on the agent's Activity tab, and deleted; feed topic followed and removed; the \"Shopping\" document change was previewed and undone from Settings → History",
-      "ms": 2043
+      "detail": "routine created in Hermes cron (Kanto · 0 8 * * *), shown under Routines on the agent's Activity tab, and deleted; feed topic followed and removed; the \"Shopping\" document change was previewed and undone from Settings → History",
+      "ms": 2032
     },
     {
       "name": "dark theme: the same screen renders in dark",
       "ok": true,
       "detail": "dark theme applied and restored",
-      "ms": 944
+      "ms": 1060
     },
     {
       "name": "medium width: the workspace becomes a drawer over the conversation instead of a third column",
       "ok": true,
       "detail": "at 1040px the workspace slid over the conversation with a dimmed backdrop; Escape closed it",
-      "ms": 450
+      "ms": 351
     },
     {
       "name": "desktop: no page errors and no sideways scrolling",
       "ok": true,
       "detail": "clean",
-      "ms": 1
+      "ms": 2
     },
     {
       "name": "iPhone: sign in with the passphrase and see the agents",
       "ok": true,
       "detail": "wrong passphrase refused; signed in; the agent tiles are shown on their own",
-      "ms": 646
+      "ms": 673
     },
     {
       "name": "iPhone: conversation, then the workspace as a full screen; state restored; a message can be sent",
       "ok": true,
       "detail": "chat only, then the workspace full screen with its tabs; Scout reopened on the tab it was left on; message sent and answered",
-      "ms": 2496
+      "ms": 2484
     },
     {
       "name": "iPhone: settings and sections fit the screen",
       "ok": true,
       "detail": "Connected apps, Usage, History, automatic models and Computer fit a 390px screen without sideways scrolling; no page errors",
-      "ms": 1797
+      "ms": 1790
     },
     {
       "name": "iPhone: the specialist gallery and the new-agent form take turns, and both fit the screen",
       "ok": true,
       "detail": "chose Chef and Fitness coach, saw the form, went back to the gallery, cancelled",
-      "ms": 750
+      "ms": 739
     }
   ]
 }

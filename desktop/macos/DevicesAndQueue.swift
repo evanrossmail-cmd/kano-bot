@@ -431,8 +431,12 @@ struct DevicesSettingsView: View {
 
                         if d.remoteDevices.isEmpty {
                             if !showPairForm {
-                                Text("No remote SSH/Tailscale machines paired yet.").font(.caption).foregroundStyle(.secondary)
-                                    .padding(.horizontal, 14).padding(.bottom, 12)
+                                EmptyStateCard(
+                                    symbol: "network",
+                                    title: "No remote SSH/Tailscale machines paired yet",
+                                    compact: true,
+                                    framed: false
+                                )
                             }
                         } else {
                             ForEach(Array(d.remoteDevices.enumerated()), id: \.element.id) { index, dev in

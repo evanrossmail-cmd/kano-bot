@@ -291,9 +291,12 @@ struct McpHubView: View {
                 if !loaded {
                     ProgressView()
                 } else if servers.isEmpty {
-                    Text("No MCP servers configured yet. Pick a preset above or click Add server.")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .padding(14).frame(maxWidth: .infinity, alignment: .leading).detailSurface()
+                    EmptyStateCard(
+                        symbol: "server.rack",
+                        title: "No MCP servers configured yet",
+                        detail: "Pick a quick preset above or add a custom stdio or HTTP server.",
+                        compact: true
+                    )
                 } else {
                     ForEach(servers) { server in
                         VStack(alignment: .leading, spacing: 8) {

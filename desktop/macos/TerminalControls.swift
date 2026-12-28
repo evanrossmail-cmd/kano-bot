@@ -54,11 +54,15 @@ struct SquareSegments<Value:Hashable>:View {
 /// press runs the button's own action without going through the style.
 struct PanelAction {
     let title:String
+    var symbol:String?
+    var shortcut:String?
     var role:ButtonRole?
     var off = false
     var separator = false
     let run:() -> Void
-    init(_ title:String,role:ButtonRole? = nil,run:@escaping () -> Void) { self.title = title; self.role = role; self.run = run }
+    init(_ title:String,symbol:String? = nil,shortcut:String? = nil,role:ButtonRole? = nil,run:@escaping () -> Void) {
+        self.title = title; self.symbol = symbol; self.shortcut = shortcut; self.role = role; self.run = run
+    }
     static var divider:PanelAction { var line = PanelAction("") {}; line.separator = true; return line }
     func disabled(_ off:Bool) -> PanelAction { var copy = self; copy.off = off; return copy }
 }
@@ -75,11 +79,22 @@ private struct PanelRow:View {
     let action:PanelAction, choose:() -> Void
     @State private var over = false
     var body:some View {
+        let fg: Color = over && !action.off ? (action.role == .destructive ? Color.white : Color.canvas) : action.role == .destructive ? Color.red : Color.primary
         Button(role:action.role,action:choose) {
-            Text(action.title).font(.system(size:13,design:.monospaced)).padding(.horizontal,12).frame(maxWidth:.infinity,minHeight:34,alignment:.leading)
-                .foregroundStyle(over && !action.off ? (action.role == .destructive ? Color.white : Color.canvas) : action.role == .destructive ? Color.red : Color.primary)
-                .background(over && !action.off ? (action.role == .destructive ? Color.red : Color.primary) : .clear).contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(action.off).opacity(action.off ? 0.45 : 1).onHover { over = $0 }
+            HStack(spacing:8) {
+                if let symbol = action.symbol {
+                    Image(systemName:symbol).font(.system(size:12)).frame(width:16).accessibilityHidden(true)
+                }
+                Text(action.title).font(.system(size:13,design:.monospaced)).lineLimit(1)
+                if let shortcut = action.shortcut {
+                    Spacer(minLength:8)
+                    Text(shortcut).font(.system(size:11,design:.monospaced)).opacity(0.6).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal,12).frame(maxWidth:.infinity,minHeight:34,alignment:.leading)
+            .foregroundStyle(fg)
+            .background(over && !action.off ? (action.role == .destructive ? Color.red : Color.primary) : .clear).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(action.off).opacity(action.off ? 0.45 : 1).onHover { over = $0 }.accessibilityLabel(action.title)
     }
 }
 /// Flat square terminal action list anchored beneath its trigger button (no centered sheet, no system blue menu).
@@ -216,7 +231,7 @@ struct KantoDropdownHost: View {
                     .allowsHitTesting(false)
 
                 if let item = controller.active, owns(item.anchor) {
-                    let width: CGFloat = 260
+                    let width: CGFloat = min(296, max(220, geo.size.width - 16))
                     let estHeight = min(340, CGFloat(item.actions.reduce(0) { $0 + ($1.separator ? 1 : 34) }) + 4)
                     let height = measuredHeight > 0 ? measuredHeight : estHeight
                     let rect = resolveAnchor(item.anchor, in: geo.size)
