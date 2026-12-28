@@ -164,7 +164,13 @@ final class KantoNotificationManager: NSObject, UNUserNotificationCenterDelegate
         let pending = Set(workspace?.pendingApprovals.map(\.id) ?? [])
         let notices = workspace?.notifications.filter { !$0.read && !pending.contains($0.metadata?.string("approvalId") ?? "") } ?? []
         let total = notices.count + pending.count
-        if let newest = workspace?.notifications.map(\.createdAt).max() {
+        // Loading the workspace in the background shows nobody anything: background refresh still has to announce these.
+        #if os(iOS)
+        let onScreen = UIApplication.shared.applicationState != .background
+        #else
+        let onScreen = true
+        #endif
+        if onScreen, let newest = workspace?.notifications.map(\.createdAt).max() {
             recordSeen(newest)
         }
         guard canUseSystemNotifications else { return }

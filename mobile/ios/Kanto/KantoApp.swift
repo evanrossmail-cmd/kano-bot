@@ -27,6 +27,11 @@ struct RootView: View {
     @AppStorage("workspaceAddress") private var address = ""
     @AppStorage("rememberSession") private var remember = true
     @State private var restoring = true
+    /// Counts the times the app starts listening for live events; 0 until it is first opened.
+    @State private var listening = 0
+    #if os(iOS)
+    @State private var grace = BackgroundGrace()
+    #endif
 
     var body: some View {
         Group {
@@ -52,21 +57,71 @@ struct RootView: View {
                 catch { store.report(error) }
             }
         }
-        .task(id: phase == .active && store.workspace != nil) {
-            if phase == .active && store.workspace != nil { await store.watch() }
+        .task(id: store.workspace == nil ? 0 : listening) {
+            if listening > 0 && store.workspace != nil { await store.watch() }
         }
-        #if os(iOS)
-        .onChange(of: phase) { _, next in
-            if next == .background && store.workspace != nil {
+        .onChange(of: phase, initial: true) { _, next in
+            #if os(iOS)
+            if next == .background {
+                guard listening > 0, store.workspace != nil else { return }
                 KantoNotificationManager.shared.scheduleBackgroundRefresh()
+                store.leave()
+                grace.begin { store.stopWatching() }
+            } else if next == .active {
+                let stillListening = grace.cancel()
+                store.comeBack()
+                if !stillListening { listening += 1 }
             }
+            #else
+            if next == .active && listening == 0 { listening = 1 }
+            #endif
         }
-        #endif
         .alert("Kanto", isPresented: Binding(get: { !store.message.isEmpty }, set: { if !$0 { store.message = "" } })) {
             Button("OK") { store.message = "" }
         } message: { Text(store.message) }
     }
 }
+
+#if os(iOS)
+/// iOS allows about 30 seconds after leaving an app. Keep listening for them, so an answer
+/// that arrives just after the phone is put down is still announced.
+@MainActor
+private final class BackgroundGrace {
+    private var task = UIBackgroundTaskIdentifier.invalid
+    private var timer: Task<Void, Never>?
+    private var onEnd: (() -> Void)?
+
+    func begin(onEnd: @escaping () -> Void) {
+        guard task == .invalid else { return }
+        self.onEnd = onEnd
+        task = UIApplication.shared.beginBackgroundTask(withName: "Finish listening") { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+        guard task != .invalid else { return end() }
+        timer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(25))
+            if !Task.isCancelled { self?.end() }
+        }
+    }
+
+    /// True when the app came back before listening stopped.
+    func cancel() -> Bool {
+        guard onEnd != nil else { return false }
+        onEnd = nil
+        end()
+        return true
+    }
+
+    private func end() {
+        timer?.cancel()
+        timer = nil
+        onEnd?()
+        onEnd = nil
+        if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+        task = .invalid
+    }
+}
+#endif
 
 struct PhoneWorkspace: View {
     @Environment(WorkspaceStore.self) var store

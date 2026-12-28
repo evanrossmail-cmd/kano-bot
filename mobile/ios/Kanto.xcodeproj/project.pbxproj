@@ -480,8 +480,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Use the microphone for voice messages and calls with your agents.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo to attach to a Kanto conversation.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your Kanto workspace on your Mac.";
-				INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers = "dev.kanobot.iphone.refresh";
-				INFOPLIST_KEY_UIBackgroundModes = "fetch remote-notification";
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -507,8 +506,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Use the microphone for voice messages and calls with your agents.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo to attach to a Kanto conversation.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your Kanto workspace on your Mac.";
-				INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers = "dev.kanobot.iphone.refresh";
-				INFOPLIST_KEY_UIBackgroundModes = "fetch remote-notification";
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

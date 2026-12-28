@@ -23,6 +23,9 @@ test -s "$app/Characters/models.json"
 test -s "$app/Brands/marks.json"
 test -s "$app/Brands/openai.png"
 test -s "$app/Assets.car"
+# Xcode drops these without a word when they are only build settings, and background alerts then never run.
+test "$(plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw "$app/Info.plist")" = dev.kanobot.iphone.refresh
+test "$(plutil -extract UIBackgroundModes.0 raw "$app/Info.plist")" = fetch
 test -s "$app/message.js"
 test -s "$app/message.css"
 test -s "$app/message-mermaid.js"

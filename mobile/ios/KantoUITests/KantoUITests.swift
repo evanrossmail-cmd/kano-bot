@@ -21,7 +21,7 @@ final class KantoUITests: XCTestCase {
     }
 
     // Only the disposable workspace created by tests/ios/simulator.mjs receives this test login.
-    func testWorkspace() throws {
+    func testWorkspace() async throws {
         continueAfterFailure = false
         guard let port = ProcessInfo.processInfo.environment["KANO_FIXTURE_PORT"].flatMap(UInt16.init) else {
             throw XCTSkip("Use npm run test:ios:simulator for the isolated workspace test.")
@@ -55,6 +55,10 @@ final class KantoUITests: XCTestCase {
         password.tap()
         password.typeText(newPassphrase)
         app.buttons["Sign in with passphrase"].tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 15), "Signing in should ask to send notifications.")
+        allow.tap()
 
         let sidebar = app.buttons["Agents and conversations"]
         // The drawer enters the accessibility tree when the slide finishes and it accepts taps.
@@ -231,5 +235,29 @@ final class KantoUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS[c] 'FPV GATE RUNNER READY'")).firstMatch
         XCTAssertTrue(artifactText.waitForExistence(timeout: 12), "Interactive HTML artifacts should render inline.")
         capture("Rich artifact")
+
+        // Something that happens just after the app is left still reaches the owner.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 8))
+        try await Task.sleep(for: .seconds(3))
+        let base = "https://127.0.0.1:\(port)/api/"
+        try await post(base + "auth/login", ["passphrase": newPassphrase])
+        try await post(base + "notifications/test", ["title": "Scout", "text": "Sent while the app was closed"])
+        let banner = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Sent while the app was closed'")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 10), "An alert should appear while the app is in the background.")
+        capture("Background alert")
+        app.activate()
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 8))
+    }
+
+    private func post(_ address: String, _ body: [String: String]) async throws {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: address)))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(address.components(separatedBy: "/api/")[0], forHTTPHeaderField: "Origin")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, String(decoding: data, as: UTF8.self))
     }
 }

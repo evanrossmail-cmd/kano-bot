@@ -97,3 +97,19 @@ test('a pending approval counts once towards the badge and its notice is retired
   const after = listNotificationsSince(0);
   assert.deepEqual([after.unreadCount, after.pendingApprovals], [1, 0]);
 });
+
+test('a phone catching up is not sent alerts that are switched off or arrived in quiet hours', () => {
+  db.prepare('UPDATE notifications SET read=1').run();
+  const chatId = db.prepare('SELECT id FROM chats LIMIT 1').get().id;
+  const texts = () => listNotificationsSince(0).notifications.map((n) => n.text);
+  notify({ kind: 'routine', text: 'Morning summary', agentId: 'b', chatId });
+  notify({ kind: 'agent', text: 'Urgent', priority: 'high', agentId: 'b', chatId });
+  assert.deepEqual(texts(), ['Morning summary', 'Urgent']);
+  setNotificationPreferences({ onRoutine: false });
+  assert.deepEqual(texts(), ['Urgent']);
+  const clock = (offset) => { const d = new Date(Date.now() + offset); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  setNotificationPreferences({ onRoutine: true, quietHoursEnabled: true, quietStart: clock(-3600000), quietEnd: clock(3600000) });
+  assert.deepEqual(texts(), ['Urgent']);
+  assert.equal(listNotificationsSince(0).unreadCount, 2);
+  setNotificationPreferences({ quietHoursEnabled: false });
+});

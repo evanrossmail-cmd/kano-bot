@@ -170,7 +170,10 @@ export function clearApprovalNotice(approvalId: string) {
 
 /** Lightweight delta query for iOS background refresh & reconnect catch-up. */
 export function listNotificationsSince(afterMs: number): { notifications: Notification[]; unreadCount: number; pendingApprovals: number; serverTime: number } {
-  const rows = (db.prepare('SELECT * FROM notifications WHERE read=0 AND created_at > ? ORDER BY created_at ASC LIMIT 30').all(Math.max(0, Math.floor(afterMs))) as any[]).map(rowToNotification);
+  const prefs = getNotificationPreferences();
+  const rows = (db.prepare('SELECT * FROM notifications WHERE read=0 AND created_at > ? ORDER BY created_at ASC LIMIT 30').all(Math.max(0, Math.floor(afterMs))) as any[]).map(rowToNotification)
+    // Same rules as a live alert: a phone catching up must not announce what the owner turned off or what came in quiet hours.
+    .filter((n) => shouldDeliverDesktop(n.kind, n.priority, prefs, new Date(n.createdAt)));
   return { notifications: rows, ...attention(), serverTime: now() };
 }
 

@@ -227,6 +227,8 @@ final class WorkspaceStore {
     private var refreshVersion = 0
     private var chatVersion = 0
     private var watchVersion = 0
+    /// The owner has left the app while it still listens: nothing on screen is being read.
+    private(set) var away = false
     private var rememberedUntil: Date?
     private var remember = false
     private let vault = SessionVault()
@@ -422,6 +424,7 @@ final class WorkspaceStore {
         }
         transcript.merge(snapshot.rows)
         queue = snapshot.queue ?? []
+        if away { return }
         do { try await client.post(["chats", id, "read"]) }
         catch let error as ServerError where error.status == 401 { throw error }
         catch {
@@ -467,6 +470,19 @@ final class WorkspaceStore {
         }
     }
 
+    func leave() { away = true }
+
+    func comeBack() {
+        guard away else { return }
+        away = false
+        if let client = api, let id = chatID, let chat = workspace?.chat(id), chat.unread > 0 {
+            Task { try? await client.post(["chats", id, "read"]) }
+        }
+    }
+
+    /// iOS is about to suspend the app. Close the stream now rather than leave it to go stale.
+    func stopWatching() { watchVersion += 1 }
+
     func watch() async {
         guard let client = api, workspace != nil else { return }
         watchVersion += 1
@@ -488,8 +504,8 @@ final class WorkspaceStore {
                         backoff = 1
                     case .notice(let notice):
                         // Nothing to announce about the chat already on screen.
-                        if !notice.read && (notice.chatId == nil || notice.chatId != self.chatID) {
-                            self.banner = notice
+                        if !notice.read && (self.away || notice.chatId == nil || notice.chatId != self.chatID) {
+                            if !self.away { self.banner = notice }
                             KantoNotificationManager.shared.deliver(notice)
                         }
                         self.scheduleRefresh()
@@ -500,7 +516,7 @@ final class WorkspaceStore {
                         if updates.contains(where: { $0.body.card == "approval" }) { self.scheduleRefresh() }
                     case .chat(let chat):
                         self.workspace?.update(chat)
-                        if chat.id == self.chatID && chat.unread > 0 {
+                        if chat.id == self.chatID && chat.unread > 0 && !self.away {
                             // Not awaited: a slow or failed receipt must not hold up or end the stream.
                             Task { try? await client.post(["chats", chat.id, "read"]) }
                         }
