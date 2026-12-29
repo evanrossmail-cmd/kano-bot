@@ -4,6 +4,10 @@
 #
 #   scripts/kano-backup.sh [destination-folder]     default: ~/.kanobot/backups
 #
+# In the default folder only the 5 newest are kept; the rest are removed once the
+# new one has been written and read back. KANO_BACKUPS_KEEP=10 keeps ten, 0 keeps
+# all. Backups in a folder you name are never removed.
+#
 # Safe to run while Kanto Bot is running: each SQLite database is copied with
 # SQLite's own online backup, so the copy is consistent.
 #
@@ -24,6 +28,9 @@ set -euo pipefail
 umask 077
 KANO_HOME="${KANO_HOME:-$HOME/.kanobot}"
 DEST="${1:-$KANO_HOME/backups}"
+OWN_FOLDER=$([ $# -eq 0 ] && echo 1 || echo 0)
+KEEP="${KANO_BACKUPS_KEEP:-5}"
+case "$KEEP" in ''|*[!0-9]*) echo "KANO_BACKUPS_KEEP must be a number (0 keeps every backup)." >&2; exit 1 ;; esac
 STAMP="$(date +%Y%m%d-%H%M%S)"
 [ -d "$KANO_HOME/data" ] || { echo "Nothing to back up: $KANO_HOME/data does not exist." >&2; exit 1; }
 mkdir -p "$DEST"
@@ -63,4 +70,15 @@ OUT="$DEST/kano-backup-$STAMP.tar.gz"
 /usr/bin/tar -czf "$OUT" -C "$STAGE" kanobot
 chmod 600 "$OUT"
 echo "Backup written: $OUT ($(du -h "$OUT" | cut -f1), $count databases)"
-echo "Backups in $DEST: $(find "$DEST" -maxdepth 1 -name 'kano-backup-*.tar.gz' | wc -l | tr -d ' ') (older ones are not removed automatically)"
+
+# Keep the newest few in Kanto Bot's own folder, and only once this one is known to be readable. A folder
+# given by hand is never cleaned, nor is anything not named exactly like a backup this script made.
+if [ "$OWN_FOLDER" = 1 ] && [ "$KEEP" -gt 0 ]; then
+  /usr/bin/tar -tzf "$OUT" > /dev/null || { echo "The new backup cannot be read back, so no older one was removed." >&2; exit 1; }
+  find "$DEST" -maxdepth 1 -type f -name 'kano-backup-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].tar.gz' \
+    | sort -r | tail -n "+$((KEEP + 1))" | while IFS= read -r old; do
+      rm -f "$old"
+      echo "Removed older backup: $(basename "$old")"
+    done
+fi
+echo "Backups in $DEST: $(find "$DEST" -maxdepth 1 -name 'kano-backup-*.tar.gz' | wc -l | tr -d ' ')"

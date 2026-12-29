@@ -209,8 +209,10 @@ scripts/kano-restore.sh <file>         # stops the service, restores, starts it 
 
 A backup holds Kanto Bot's database, uploaded files, agent workspaces, and each
 agent's Hermes profile (conversations, personality, schedules, skills, memory
-files). It is safe to take while Kanto Bot is running. Old backups are not deleted
-for you.
+files). It is safe to take while Kanto Bot is running. The 5 newest
+are kept in `~/.kanobot/backups`: once a new one is written and read back, older
+ones are removed. `KANO_BACKUPS_KEEP=10` in front of the command keeps ten, `0`
+keeps all. Backups in a folder you name yourself are never removed.
 
 Not in a backup:
 
