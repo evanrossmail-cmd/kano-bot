@@ -1,4 +1,5 @@
 import { ANTIGRAVITY_SLUG } from './antigravity.js';
+import { CLAUDE_CODE_SLUG } from './claude-code.js';
 import { config as env } from './config.js';
 import { db, deleteSetting, getSetting, now, setSetting } from './db.js';
 import { hub } from './lib/hub.js';
@@ -133,11 +134,11 @@ function usedShare(p: ProviderOption, model: string): number | null {
   return ws.length ? Math.max(...ws.map((w) => w.usedPercent)) / 100 : null;
 }
 
-/** The models worth choosing between: for each provider and tier, only its newest. */
+/** The models worth choosing between: for each provider and tier, only its newest. Claude Code is only used where the owner chose it. */
 export function candidatesFrom(options: ProviderOption[]): Candidate[] {
   const out: Candidate[] = [];
   for (const p of options) {
-    if (!p.authenticated || p.slug === 'custom' || p.access === 'local' || p.access === 'test' || p.access === 'unsupported') continue;
+    if (!p.authenticated || p.slug === CLAUDE_CODE_SLUG || p.slug === 'custom' || p.access === 'local' || p.access === 'test' || p.access === 'unsupported') continue;
     const listed = (p.featured?.length ? p.models.filter((m) => p.featured!.includes(m)) : p.models).filter(canChat);
     const newest = new Map<string, number>();
     for (const m of listed) newest.set(maker(m), Math.max(newest.get(maker(m)) ?? 0, Math.floor(versionOf(m))));
@@ -166,7 +167,7 @@ export function candidatesFrom(options: ProviderOption[]): Candidate[] {
 
 // ---------- failures ----------
 export function isQuotaOrRateLimitError(msg: string): boolean {
-  return /\b429\b|RESOURCE_EXHAUSTED|quota\s+(?:reached|exceeded|limit)|individual\s+quota|rate[\s-]*limit|too\s+many\s+requests|overloaded|capacity\s+exhausted|usage\s+limit/i.test(msg);
+  return /\b429\b|RESOURCE_EXHAUSTED|quota\s+(?:reached|exceeded|exhausted|limit)|individual\s+quota|rate[\s-]*limit|too\s+many\s+requests|overloaded|capacity\s+exhausted|usage\s+limit/i.test(msg);
 }
 /** The provider is down or not answering (server errors, timeouts, empty replies) after Hermes's own retries. */
 export function isProviderOutageError(msg: string): boolean {
@@ -303,7 +304,7 @@ export interface PickInput {
 }
 
 /** Also true for a plan whose login has lapsed: an agent still set to it means the owner has one, and keys must not quietly take over. */
-const hasSubscription = (options: ProviderOption[]) => options.some((p) => p.authenticated && p.access === 'subscription-login')
+const hasSubscription = (options: ProviderOption[]) => options.some((p) => p.authenticated && p.access === 'subscription-login' && p.slug !== CLAUDE_CODE_SLUG)
   || (db.prepare('SELECT DISTINCT provider FROM agents').all() as { provider: string }[]).some((r) => SIGN_IN_PROVIDERS.has(r.provider));
 
 /** What was spent today through providers that bill per use, on any agent. */
@@ -322,7 +323,7 @@ export function paidToday(options: ProviderOption[]): number {
 export async function paidUseAllowed(agent: Agent): Promise<boolean> {
   const options = knownOptions(agent.profile)?.options ?? await providerOptions(agent).catch(() => [] as ProviderOption[]);
   const cfg = getAutoConfig();
-  return !hasSubscription(options) || (cfg.allowPaid && paidToday(options) < cfg.paidDailyUsd);
+  return (!hasSubscription(options) && agent.provider !== CLAUDE_CODE_SLUG) || (cfg.allowPaid && paidToday(options) < cfg.paidDailyUsd);
 }
 
 /** What stops a provider or one of its models from being used now. */
@@ -452,6 +453,28 @@ export function updateAutoRoute(agent: Agent, options: ProviderOption[]): boolea
   const next: AutoRoute = { primary: only(first), fallbacks: spare.map(only), basis };
   setSetting(`auto.route:${agent.id}`, next);
   return !cur || JSON.stringify([cur.primary, cur.fallbacks]) !== JSON.stringify([next.primary, next.fallbacks]);
+}
+
+/** Plain-English reason Auto could not switch to another provider after a failure, or null when the provider list is unknown. */
+export function whyNoOtherProvider(options: ProviderOption[], failedProviders: string[], hermesOnly = false): string | null {
+  if (!options.length) return null;
+  const cfg = getAutoConfig();
+  const rests = resting();
+  const bySlug = new Map(options.filter((p) => p.slug !== 'custom').map((p) => [p.slug, p]));
+  const failed = new Set(failedProviders);
+  const others = candidatesFrom(options).filter((c) => !failed.has(c.provider));
+  const usableOthers = others.filter((c) => !blocked(bySlug.get(c.provider)!, c.model, rests));
+  const onlyPaid = !hasSubscription(options);
+  if (!onlyPaid && usableOthers.some((c) => c.billing === 'paid' && !(hermesOnly && c.provider === ANTIGRAVITY_SLUG))) {
+    return !cfg.allowPaid
+      ? 'No other subscription is available; turn on "Pay per use when subscriptions run out" in Settings → Models & AI to use your API keys.'
+      : `No other subscription is available, and today's pay-per-use limit ($${cfg.paidDailyUsd}) has been reached.`;
+  }
+  if (hermesOnly && usableOthers.some((c) => c.provider === ANTIGRAVITY_SLUG)) {
+    return 'No other provider that can handle images is available right now.';
+  }
+  if (others.length) return 'Every other linked provider is also out of quota or unavailable right now.';
+  return failed.size > 1 ? 'No other linked provider is available.' : 'No other provider is signed in to switch to.';
 }
 
 // ---------- for the settings page ----------

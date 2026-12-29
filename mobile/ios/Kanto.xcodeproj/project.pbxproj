@@ -35,6 +35,7 @@
 		00000000000000000000004B /* ../../desktop/macos/ArtifactPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000004A /* ../../desktop/macos/ArtifactPreview.swift */; };
 		00000000000000000000004D /* ../../desktop/macos/ArtifactCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000004C /* ../../desktop/macos/ArtifactCard.swift */; };
 		00000000000000000000004F /* ../../desktop/macos/ChoiceControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000004E /* ../../desktop/macos/ChoiceControls.swift */; };
+		0000000000000000000000D1 /* ../../desktop/macos/DictationPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000D0 /* ../../desktop/macos/DictationPanel.swift */; };
 		000000000000000000000051 /* ../../desktop/macos/RichCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000050 /* ../../desktop/macos/RichCards.swift */; };
 		000000000000000000000053 /* ../../desktop/macos/McpCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000052 /* ../../desktop/macos/McpCards.swift */; };
 		000000000000000000000055 /* ../../desktop/macos/EmailCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000054 /* ../../desktop/macos/EmailCard.swift */; };
@@ -117,6 +118,7 @@
 		00000000000000000000004A /* ../../desktop/macos/ArtifactPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ArtifactPreview.swift; sourceTree = "<group>"; };
 		00000000000000000000004C /* ../../desktop/macos/ArtifactCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ArtifactCard.swift; sourceTree = "<group>"; };
 		00000000000000000000004E /* ../../desktop/macos/ChoiceControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/ChoiceControls.swift; sourceTree = "<group>"; };
+		0000000000000000000000D0 /* ../../desktop/macos/DictationPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/DictationPanel.swift; sourceTree = "<group>"; };
 		000000000000000000000050 /* ../../desktop/macos/RichCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/RichCards.swift; sourceTree = "<group>"; };
 		000000000000000000000052 /* ../../desktop/macos/McpCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/McpCards.swift; sourceTree = "<group>"; };
 		000000000000000000000054 /* ../../desktop/macos/EmailCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../desktop/macos/EmailCard.swift; sourceTree = "<group>"; };
@@ -199,6 +201,7 @@
 				00000000000000000000004A /* ../../desktop/macos/ArtifactPreview.swift */,
 				00000000000000000000004C /* ../../desktop/macos/ArtifactCard.swift */,
 				00000000000000000000004E /* ../../desktop/macos/ChoiceControls.swift */,
+				0000000000000000000000D0 /* ../../desktop/macos/DictationPanel.swift */,
 				000000000000000000000050 /* ../../desktop/macos/RichCards.swift */,
 				000000000000000000000052 /* ../../desktop/macos/McpCards.swift */,
 				000000000000000000000054 /* ../../desktop/macos/EmailCard.swift */,
@@ -372,6 +375,7 @@
 				00000000000000000000004B /* ../../desktop/macos/ArtifactPreview.swift in Sources */,
 				00000000000000000000004D /* ../../desktop/macos/ArtifactCard.swift in Sources */,
 				00000000000000000000004F /* ../../desktop/macos/ChoiceControls.swift in Sources */,
+				0000000000000000000000D1 /* ../../desktop/macos/DictationPanel.swift in Sources */,
 				000000000000000000000051 /* ../../desktop/macos/RichCards.swift in Sources */,
 				000000000000000000000053 /* ../../desktop/macos/McpCards.swift in Sources */,
 				000000000000000000000055 /* ../../desktop/macos/EmailCard.swift in Sources */,

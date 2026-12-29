@@ -11,9 +11,10 @@ import {
   startAntigravityLogin,
   submitAntigravityLoginCode,
 } from './antigravity.js';
+import { CLAUDE_CODE_NAME, CLAUDE_CODE_SLUG, claudeCodeModels, claudeCodeStatus, linkClaudeCode, unlinkClaudeCode } from './claude-code.js';
 import { hermesBin, paths } from './config.js';
 import { hermes, hermesEnv, hermesInstalled } from './hermes/cli.js';
-import { profileChanged } from './hermes/gateway.js';
+import { profileChanged, profileSettled } from './hermes/gateway.js';
 import { touchProfileEnv } from './hermes/profiles.js';
 import { hub } from './lib/hub.js';
 import { newId as makeId } from './lib/ids.js';
@@ -35,6 +36,7 @@ interface ProviderMeta {
 
 const PROVIDER_META: Record<string, ProviderMeta> = {
   antigravity: { rank: 0, name: ANTIGRAVITY_NAME, docsUrl: 'https://antigravity.google', oauthDevice: true, oauthRootShared: true },
+  'claude-code': { rank: 0, name: CLAUDE_CODE_NAME, docsUrl: 'https://code.claude.com/docs/en/authentication', oauthDevice: true, oauthRootShared: true },
   anthropic: { rank: 1, name: 'Anthropic', keyEnv: 'ANTHROPIC_API_KEY', docsUrl: 'https://console.anthropic.com/settings/keys' },
   openai: { rank: 2, name: 'OpenAI', keyEnv: 'OPENAI_API_KEY', docsUrl: 'https://platform.openai.com/api-keys' },
   'openai-codex': { rank: 3, name: 'OpenAI Codex (ChatGPT)', docsUrl: 'https://chatgpt.com', oauthDevice: true, oauthRootShared: true },
@@ -55,9 +57,9 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
 };
 
 /** Fallback provider cards shown if Hermes is temporarily offline so the owner can still manage API keys. */
-const FALLBACK_SLUGS = ['antigravity', 'anthropic', 'openai', 'openai-codex', 'gemini', 'openrouter', 'xai', 'deepseek', 'groq'] as const;
+const FALLBACK_SLUGS = ['antigravity', 'claude-code', 'anthropic', 'openai', 'openai-codex', 'gemini', 'openrouter', 'xai', 'deepseek', 'groq'] as const;
 
-export const OAUTH_DEVICE_PROVIDERS = new Set(['antigravity', 'openai-codex', 'nous', 'xai-oauth', 'minimax-oauth', 'qwen-oauth']);
+export const OAUTH_DEVICE_PROVIDERS = new Set(['antigravity', 'claude-code', 'openai-codex', 'nous', 'xai-oauth', 'minimax-oauth', 'qwen-oauth']);
 
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
@@ -137,13 +139,22 @@ function cleanupProcess(rec: ActiveFlowRecord) {
 
 async function refreshAllProfilesAfterAuth() {
   forgetModelCache();
-  for (const a of listAgents()) {
+  const agents = listAgents();
+  for (const a of agents) {
     try {
       touchProfileEnv(a.profile);
       void profileChanged(a.profile);
     } catch (e: any) {
       log.warn('model-providers', `reload ${a.profile}: ${e?.message ?? e}`);
     }
+  }
+  const anchor = primaryAgent();
+  if (anchor) {
+    let settleTimer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      profileSettled(anchor.profile),
+      new Promise<void>((r) => { settleTimer = setTimeout(r, 3_000); settleTimer.unref?.(); }),
+    ]).finally(() => clearTimeout(settleTimer));
   }
   hub.emit({ type: 'changed', what: 'vault' });
 }
@@ -189,6 +200,7 @@ export async function listModelProviders(refresh = false): Promise<ModelProvider
   const agyRefresh = refresh && !rawOptions.length;
   const agyStatus = await antigravityStatus(agyRefresh);
   const agyModels = agyStatus.authenticated ? await antigravityModels(agyRefresh) : [];
+  const claudeStatus = await claudeCodeStatus(agyRefresh);
 
   for (const opt of rawOptions) {
     seen.add(opt.slug);
@@ -196,7 +208,7 @@ export async function listModelProviders(refresh = false): Promise<ModelProvider
     const keyEnv = opt.keyEnv ?? meta?.keyEnv ?? null;
     const envInfo = keyEnv ? envByName.get(keyEnv) : undefined;
     const isAgy = opt.slug === ANTIGRAVITY_SLUG;
-    const oauthSupported = isAgy ? agyStatus.installed : OAUTH_DEVICE_PROVIDERS.has(opt.slug);
+    const oauthSupported = isAgy ? agyStatus.installed : opt.slug === CLAUDE_CODE_SLUG ? claudeStatus.installed : OAUTH_DEVICE_PROVIDERS.has(opt.slug);
     const agentsUsing = agents
       .filter((a) => a.provider === opt.slug)
       .map((a) => ({ id: a.id, name: a.name, model: a.model }));
@@ -211,7 +223,7 @@ export async function listModelProviders(refresh = false): Promise<ModelProvider
       keyStored: !!envInfo?.present,
       keyScopes: envInfo?.scopes ?? [],
       modelsCount: isAgy ? agyModels.length : (opt.totalModels || opt.models.length),
-      models: isAgy ? agyModels.map((m) => m.id) : opt.models.slice(0, 80),
+      models: isAgy ? agyModels.map((m) => m.id) : opt.models,
       setupHint: isAgy
         ? (agyStatus.authenticated
           ? (agyStatus.account ? `Signed in as ${agyStatus.account}` : 'Signed in via Google Antigravity')
@@ -231,26 +243,28 @@ export async function listModelProviders(refresh = false): Promise<ModelProvider
       seen.add(slug);
       const meta = PROVIDER_META[slug];
       const isAgy = slug === ANTIGRAVITY_SLUG;
+      const isClaude = slug === CLAUDE_CODE_SLUG;
+      const claudeModels = isClaude ? await claudeCodeModels() : [];
       const keyEnv = meta.keyEnv ?? null;
       const envInfo = keyEnv ? envByName.get(keyEnv) : undefined;
-      const oauthSupported = isAgy ? agyStatus.installed : !!meta.oauthDevice;
+      const oauthSupported = isAgy ? agyStatus.installed : isClaude ? claudeStatus.installed : !!meta.oauthDevice;
       const agentsUsing = agents
         .filter((a) => a.provider === slug)
         .map((a) => ({ id: a.id, name: a.name, model: a.model }));
       entries.push({
         slug,
         name: meta.name,
-        authenticated: isAgy ? agyStatus.authenticated : !!envInfo?.present,
-        authType: oauthSupported || isAgy ? 'oauth' : 'api_key',
-        access: oauthSupported || isAgy ? 'subscription-login' : 'api-key-billing',
+        authenticated: isAgy ? agyStatus.authenticated : isClaude ? claudeStatus.authenticated : !!envInfo?.present,
+        authType: oauthSupported || isAgy || isClaude ? 'oauth' : 'api_key',
+        access: oauthSupported || isAgy || isClaude ? 'subscription-login' : 'api-key-billing',
         keyEnv,
         keyStored: !!envInfo?.present,
         keyScopes: envInfo?.scopes ?? [],
-        modelsCount: isAgy ? agyModels.length : 0,
-        models: isAgy ? agyModels.map((m) => m.id) : [],
+        modelsCount: isAgy ? agyModels.length : claudeModels.length,
+        models: isAgy ? agyModels.map((m) => m.id) : claudeModels.map((m) => m.id),
         setupHint: isAgy
           ? (agyStatus.authenticated ? (agyStatus.account ? `Signed in as ${agyStatus.account}` : 'Signed in') : agyStatus.detail)
-          : (oauthSupported ? null : keyEnv ? `Add ${keyEnv} below. It is stored in your Keychain.` : null),
+          : isClaude ? claudeStatus.detail : (oauthSupported ? null : keyEnv ? `Add ${keyEnv} below. It is stored in your Keychain.` : null),
         docsUrl: meta.docsUrl ?? null,
         oauthSupported,
         agentsUsing,
@@ -323,6 +337,12 @@ export async function startProviderOAuth(slug: string, profile?: string): Promis
       forgetModelCache();
       hub.emit({ type: 'changed', what: 'vault' });
     });
+  }
+  if (slug === CLAUDE_CODE_SLUG) {
+    const flow = await linkClaudeCode();
+    forgetModelCache();
+    if (flow.status === 'succeeded') hub.emit({ type: 'changed', what: 'vault' });
+    return flow;
   }
   if (!hermesInstalled()) {
     throw new Error('Hermes is not installed on this host yet.');
@@ -503,6 +523,12 @@ export async function disconnectProviderOAuth(slug: string): Promise<ModelProvid
   }
   if (slug === ANTIGRAVITY_SLUG) {
     await logoutAntigravity();
+    forgetModelCache();
+    hub.emit({ type: 'changed', what: 'vault' });
+    return listModelProviders(true);
+  }
+  if (slug === CLAUDE_CODE_SLUG) {
+    unlinkClaudeCode();
     forgetModelCache();
     hub.emit({ type: 'changed', what: 'vault' });
     return listModelProviders(true);

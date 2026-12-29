@@ -5,6 +5,7 @@ import type { ModelProviderEntry, ModelProviderOAuthFlow, ModelProvidersOverview
 import { api } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { Choices } from '../../components/Choices';
+import { Dropdown } from '../../components/Dropdown';
 import { Async, Badge, Button, ConfirmButton, Field, Notice, Section } from '../../components/ui';
 import { AutoModelsSection } from './AutoModels';
 
@@ -221,6 +222,7 @@ function ProviderRow({
   const [assigning, setAssigning] = useState(false);
   const [assignAgent, setAssignAgent] = useState(agents[0]?.id ?? 'all');
   const [assignModel, setAssignModel] = useState(p.models[0] ?? '');
+  const [customModel, setCustomModel] = useState(false);
   const [assignDone, setAssignDone] = useState<string | null>(null);
   const [flow, setFlow] = useState<ModelProviderOAuthFlow | null>(p.oauthFlow);
   const [oauthCode, setOAuthCode] = useState('');
@@ -234,6 +236,7 @@ function ProviderRow({
 
   useEffect(() => {
     if (!assignModel && p.models[0]) setAssignModel(p.models[0]);
+    if (p.models.length > 0 && customModel && p.models.includes(assignModel)) setCustomModel(false);
   }, [p.models, assignModel]);
 
   // Poll live OAuth status while waiting for user approval in browser.
@@ -340,7 +343,7 @@ function ProviderRow({
           <div className="compact-row__meta">
             {p.modelsCount > 0 ? `${p.modelsCount} model${p.modelsCount === 1 ? '' : 's'}` : p.keyEnv ? p.keyEnv : p.slug}
             {p.keyEnv && p.modelsCount > 0 ? ` · ${p.keyEnv}` : ''}
-            {p.setupHint && p.slug === 'antigravity' ? ` · ${p.setupHint}` : ''}
+            {p.setupHint && (p.slug === 'antigravity' || p.slug === 'claude-code') ? ` · ${p.setupHint}` : ''}
             {p.agentsUsing.length > 0 && ` · Used by ${p.agentsUsing.map((a) => `${a.name} (${a.model || 'unset'})`).join(', ')}`}
           </div>
         </div>
@@ -351,9 +354,9 @@ function ProviderRow({
               <Sparkles size={12} /> Use on agent
             </Button>
           )}
-          {p.oauthSupported && !flowActive && (
+          {p.oauthSupported && !flowActive && !(p.slug === 'claude-code' && p.authenticated) && (
             <Button size="sm" variant={p.authenticated ? 'ghost' : 'primary'} busy={act.busy} onClick={startOAuth}>
-              <LogIn size={12} /> {p.authenticated ? 'Re-link' : 'Sign in'}
+              <LogIn size={12} /> {p.authenticated ? 'Re-link' : p.slug === 'claude-code' ? 'Link' : 'Sign in'}
             </Button>
           )}
           {canAddKey && !editingKey && (
@@ -373,7 +376,7 @@ function ProviderRow({
           )}
           {p.docsUrl && (
             <a className="link-btn" href={p.docsUrl} target="_blank" rel="noreferrer noopener">
-              <ExternalLink size={12} /> {p.slug === 'antigravity' ? 'Set-up guide' : p.oauthSupported ? 'Account' : 'Get key'}
+              <ExternalLink size={12} /> {p.slug === 'antigravity' || p.slug === 'claude-code' ? 'Set-up guide' : p.oauthSupported ? 'Account' : 'Get key'}
             </a>
           )}
         </div>
@@ -409,6 +412,11 @@ function ProviderRow({
             <Button size="sm" variant="primary" busy={act.busy} disabled={keyValue.trim().length < 8} onClick={saveKey}>
               Store key
             </Button>
+            {p.docsUrl && (
+              <a className="link-btn" href={p.docsUrl} target="_blank" rel="noreferrer noopener">
+                <ExternalLink size={12} /> Get API key
+              </a>
+            )}
             <Button size="sm" variant="ghost" onClick={() => { setEditingKey(false); setKeyValue(''); setError(null); }}>
               Cancel
             </Button>
@@ -484,28 +492,53 @@ function ProviderRow({
 
       {assigning && (
         <div className="compact-row__drawer">
-          <div className="inline-form" style={{ flexWrap: 'wrap' }}>
-            <Choices value={assignAgent} onChange={(e) => setAssignAgent(e.target.value)} aria-label="Choose agent">
-              {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              {agents.length > 1 && <option value="all">All agents ({agents.length})</option>}
-            </Choices>
-            {p.models.length > 0 ? (
-              <Choices value={assignModel} onChange={(e) => setAssignModel(e.target.value)} aria-label="Choose model">
-                {p.models.map((m) => <option key={m} value={m}>{m}</option>)}
-              </Choices>
-            ) : (
-              <input
-                className="text-input"
-                value={assignModel}
-                onChange={(e) => setAssignModel(e.target.value)}
-                placeholder="Model ID"
-                spellCheck={false}
+          <div className="stack" style={{ gap: 8 }}>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <Dropdown
+                aria-label="Choose agent"
+                value={assignAgent}
+                onChange={setAssignAgent}
+                options={[
+                  ...agents.map((a) => ({ value: a.id, label: a.name })),
+                  ...(agents.length > 1 ? [{ value: 'all', label: `All agents (${agents.length})` }] : []),
+                ]}
               />
-            )}
-            <Button size="sm" variant="primary" busy={act.busy} disabled={!assignModel.trim()} onClick={applyModel}>
-              Apply
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setAssigning(false)}>Cancel</Button>
+              {p.models.length > 0 && !customModel ? (
+                <Dropdown
+                  aria-label="Choose model"
+                  value={assignModel}
+                  placeholder="Choose a model…"
+                  onChange={setAssignModel}
+                  options={[
+                    ...(assignModel && !p.models.includes(assignModel) ? [{ value: assignModel, label: assignModel, badge: 'Custom', badgeTone: 'muted' as const }] : []),
+                    ...p.models.map((m) => ({ value: m, label: m })),
+                  ]}
+                  footerAction={{ label: 'Enter a custom model ID…', onSelect: () => setCustomModel(true) }}
+                />
+              ) : (
+                <div className="row" style={{ flex: '1 1 220px', gap: 6 }}>
+                  <input
+                    className="text-input"
+                    value={assignModel}
+                    onChange={(e) => setAssignModel(e.target.value)}
+                    placeholder="Exact model ID"
+                    spellCheck={false}
+                  />
+                  {p.models.length > 0 && (
+                    <Button size="sm" variant="ghost" onClick={() => setCustomModel(false)}>List</Button>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <Button size="sm" variant="primary" busy={act.busy} disabled={!assignModel.trim()} onClick={applyModel}>
+                Apply
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onReload}>
+                <RefreshCw size={12} /> Refresh models
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setAssigning(false)}>Cancel</Button>
+            </div>
           </div>
         </div>
       )}

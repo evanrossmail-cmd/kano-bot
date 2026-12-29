@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ANTIGRAVITY_SLUG, runAntigravityTurn } from './antigravity.js';
+import { CLAUDE_CODE_SLUG, runClaudeTurn } from './claude-code.js';
+import { cliRuntime } from './cli-runtimes.js';
 import { agentUsesAuto, autoOptions, chatUsesAuto, getAutoConfig, judgeTask, KEEP_MODEL_MS, pick, tierOf } from './auto-model.js';
 import { db } from './db.js';
 import { hermesClient, type HermesSession, type HermesUsage } from './hermes/client.js';
@@ -78,7 +80,7 @@ export async function routeRun(o: { agent: Agent; chat: Chat; run: any; text: st
   if (run.origin === 'voice' && level === 'hard') level = 'normal'; // someone is waiting on the line
   if (isBackground(run.origin) && level === 'quick') level = 'normal'; // nobody is there to ask again
   const chosen = pick({ ...base, level });
-  if (!chosen) return fixed;
+  if (!chosen) return fixed.provider === 'custom' ? fixed : { ...fixed, auto: true };
   const route: Route = { auto: true, provider: chosen.provider, model: chosen.model, effort: over?.effort ?? chosen.effort, level, why: chosen.why };
   if (level === 'hard' && run.origin !== 'voice' && run.origin !== 'system' && !String(run.instructions ?? '').includes(NO_PLAN)) {
     const plan = pick({ agent, options, level, extra: 1 });
@@ -93,7 +95,7 @@ export async function routeRun(o: { agent: Agent; chat: Chat; run: any; text: st
 
 const NO_PLAN = '[ORCHESTRATOR_NO_RECURSE]';
 /** Antigravity is handed text only. */
-const hasPictures = (run: any) => /"type"\s*:\s*"(?:input_image|image|image_url)"/.test(run.input_parts ?? '');
+export const hasPictures = (run: any) => /"type"\s*:\s*"(?:input_image|image|image_url)"/.test(run.input_parts ?? '');
 const isBackground = (origin: string) => origin === 'routine' || origin === 'feed';
 const isStronger = (options: ProviderOption[], a: { provider: string; model: string }, b: { provider: string; model: string }) => {
   const tier = (x: { provider: string; model: string }) => tierOf(x.model, options.find((p) => p.slug === x.provider)?.pricing?.[x.model]);
@@ -110,12 +112,14 @@ export async function rerouteRun(o: { agent: Agent; chat: Chat; run: any; from: 
     // What someone chose is replaced by something as capable where possible.
     ...(o.from.auto ? {} : { atLeast: tierOf(o.from.model) }),
   });
+  // Auto does not count a Claude plan as a subscription, but someone using one has not agreed to pay per use.
+  if (next?.paid && o.from.provider === CLAUDE_CODE_SLUG && !getAutoConfig().allowPaid) return null;
   return next && { auto: o.from.auto, provider: next.provider, model: next.model, effort: next.effort, level: o.from.level, why: `${next.why} · ${o.tried[0].split('/').slice(1).join('/')} could not answer` };
 }
 
 /**
  * The model for a one-off turn beside a chat (a side question, a research thread). Hermes knows an agent's own from
- * its profile, but not one chosen for a chat, nor an agent that runs on Antigravity.
+ * its profile, but not one chosen for a chat, nor an agent that runs on Antigravity or Claude Code.
  */
 export async function turnModel(agent: Agent, chat?: Chat | null, level: TaskLevel = 'normal'): Promise<{ provider?: string; model?: string; effort?: Effort }> {
   const o = chat?.modelOverride;
@@ -125,7 +129,7 @@ export async function turnModel(agent: Agent, chat?: Chat | null, level: TaskLev
     if (p) return { provider: p.provider, model: p.model, effort: p.effort };
   }
   // An Auto agent's profile holds the model for its schedules, which is not the agent's own.
-  return agent.model && (agent.provider === ANTIGRAVITY_SLUG || agentUsesAuto(agent)) ? { provider: agent.provider, model: agent.model } : {};
+  return agent.model && (cliRuntime(agent.provider) || agentUsesAuto(agent)) ? { provider: agent.provider, model: agent.model } : {};
 }
 
 /**
@@ -134,7 +138,7 @@ export async function turnModel(agent: Agent, chat?: Chat | null, level: TaskLev
  * Cleans up its disposable Hermes session immediately after finishing.
  */
 export async function runEphemeralHermesTurn(opts: EphemeralTurn): Promise<EphemeralResult> {
-  const res = opts.provider === ANTIGRAVITY_SLUG ? await runEphemeralAntigravityTurn(opts) : await runHermesTurn(opts);
+  const res = cliRuntime(opts.provider) ? await runEphemeralCliTurn(opts) : await runHermesTurn(opts);
   if (opts.usage) recordSideTurnUsage({ ...opts.usage, provider: res.provider, model: res.model, session: res.session, eventUsage: res.usage });
   return res;
 }
@@ -210,13 +214,16 @@ async function runHermesTurn(opts: EphemeralTurn): Promise<EphemeralResult> {
   }
 }
 
-/** The same one-off turn for agents that run on the Antigravity CLI, which Hermes cannot reach. */
-async function runEphemeralAntigravityTurn(opts: EphemeralTurn): Promise<EphemeralResult> {
-  if (!opts.model) throw new Error('Choose an Antigravity model for this first.');
+/** The same one-off turn for agents that run on Antigravity or Claude Code, which Hermes cannot reach. */
+async function runEphemeralCliTurn(opts: EphemeralTurn): Promise<EphemeralResult> {
+  const claude = opts.provider === CLAUDE_CODE_SLUG;
+  const name = claude ? 'Claude Code' : 'Antigravity';
+  if (!opts.model) throw new Error(`Choose a model from ${name} for this first.`);
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'kano-agy-'));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'kano-cli-'));
   try {
-    const res = await runAntigravityTurn({
+    const res = await (claude ? runClaudeTurn : runAntigravityTurn)({
+      ephemeral: true,
       model: opts.model,
       effort: opts.effort,
       prompt: `<kano_instructions>\n${opts.instructions}\n</kano_instructions>\n\n${opts.input}`,
@@ -225,8 +232,8 @@ async function runEphemeralAntigravityTurn(opts: EphemeralTurn): Promise<Ephemer
       signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
       onEvent: () => {},
     });
-    if (res.cancelled) throw new Error(timeout.aborted ? 'Antigravity took too long to answer.' : 'Stopped.');
-    return { output: res.output.trim(), provider: ANTIGRAVITY_SLUG, model: res.model, usage: res.usage, session: null };
+    if (res.cancelled) throw new Error(timeout.aborted ? `${name} took too long to answer.` : 'Stopped.');
+    return { output: res.output.trim(), provider: opts.provider!, model: res.model, usage: res.usage, session: null };
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

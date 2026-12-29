@@ -12,6 +12,7 @@ import { useLoad } from '../lib/hooks';
 import { chatLive, useStore } from '../store';
 import { endCall, isCallActive, startCall, useVoice } from '../voice/call';
 import { useDictation } from '../voice/dictation';
+import { DictationPanel } from './DictationPanel';
 import { FileMark, ServiceMark, ToolMark } from './ServiceMark';
 import { Card } from './Cards';
 import { Markdown } from './Markdown';
@@ -787,8 +788,15 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
   // The centre composer takes focus when its chat opens. A chat in the workspace panel only does so when you have just opened it, not when the page loads with it already there.
   useEffect(() => { if (!coarse && (!compact || performance.now() > 4000)) input.current?.focus(); }, [chat.id, coarse, compact]);
 
+  const sendLatest = useRef<(body: string) => void>(() => {});
   const dictation = useDictation(
-    (t) => { if (t) setDraft(chat.id, `${useStore.getState().drafts[chat.id] ?? ''}${(useStore.getState().drafts[chat.id] ?? '').trim() ? ' ' : ''}${t}`); },
+    (words, sendNow) => {
+      const cur = useStore.getState().drafts[chat.id] ?? '';
+      const joined = `${cur}${cur && !/\s$/.test(cur) ? ' ' : ''}${words}`;
+      setDraft(chat.id, joined);
+      if (sendNow) sendLatest.current(joined);
+      else setTimeout(() => input.current?.focus(), 0);
+    },
     (msg) => setError(msg),
     agent.voiceLanguage && agent.voiceLanguage !== 'auto' ? agent.voiceLanguage.slice(0, 2) : undefined,
   );
@@ -833,10 +841,10 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
     setTimeout(() => input.current?.focus(), 0);
   };
 
-  const sendOverride = async (overrideText?: string) => {
+  const sendOverride = async (overrideText?: string, withFiles = !overrideText) => {
     const sentRaw = overrideText ?? text;
     const body = sentRaw.trim();
-    const sentFiles = overrideText ? [] : files;
+    const sentFiles = withFiles ? files : [];
     if ((!body && !sentFiles.length) || sending) return;
 
     // Intercept /btw directly into the temporary floating pop-out side chat (never pollutes main transcript!)
@@ -852,19 +860,20 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
 
     setSending(true); setError(null);
     setDraft(chat.id, '');
-    if (!overrideText) setFiles([]);
+    if (withFiles) setFiles([]);
     onSent?.();
     try {
       await useStore.getState().send(chat.id, body, sentFiles.map((f) => f.id));
     } catch (e) {
       setError(errorText(e));
       if (!useStore.getState().drafts[chat.id]) setDraft(chat.id, sentRaw);
-      if (!overrideText) setFiles((cur) => (cur.length ? cur : sentFiles));
+      if (withFiles) setFiles((cur) => (cur.length ? cur : sentFiles));
     } finally {
       setSending(false);
     }
   };
   const send = () => sendOverride();
+  sendLatest.current = (body) => void sendOverride(body, true);
 
   const queueCurrent = async () => {
     const sentRaw = text;
@@ -904,6 +913,7 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
 
   const stop = () => api.post(`/chats/${chat.id}/stop`).catch((e) => setError(errorText(e)));
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (dictation.state !== 'idle') { e.preventDefault(); return; }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
       e.preventDefault();
       if (slashVisible) setSlashDismissed(true);
@@ -1008,7 +1018,8 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
             })}
           </div>
         )}
-        <div className="composer__row">
+        <div className={`composer__row${dictation.state === 'idle' ? '' : ' is-dictating'}`}>
+          {dictation.state !== 'idle' && <DictationPanel state={dictation.state} hot={dictation.hot} sample={dictation.sample} onChoose={dictation.finish} />}
           <input ref={picker} type="file" multiple hidden onChange={(e) => void upload([...(e.target.files ?? [])])} />
           <button type="button" className="composer__btn composer__btn--add" onClick={() => picker.current?.click()} aria-label="Attach a file" title="Attach a file" disabled={uploading}>{uploading ? <Spinner size={14} /> : <Plus size={17} />}</button>
           <span className="composer__prompt" aria-hidden="true">&gt;</span>
@@ -1018,9 +1029,8 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
           />
           <div className="composer__actions">
             <button
-              type="button" className={`composer__btn${dictation.state === 'recording' ? ' is-recording' : dictation.state === 'transcribing' ? ' is-transcribing' : ''}`}
-              onPointerDown={dictation.onPointerDown} onPointerUp={dictation.onPointerUp} onKeyDown={dictation.onKeyDown}
-              aria-label={dictation.state === 'recording' ? 'Stop dictating' : 'Dictate'} title="Dictate (hold, or tap to start and stop)"
+              type="button" className="composer__btn composer__mic" {...dictation.mic}
+              aria-label="Dictate" title="Dictate (tap, or hold and slide to a choice)"
             ><Mic size={15} /></button>
             {canSend && (
               <button
@@ -1045,7 +1055,7 @@ function Composer({ agent, chat, members, compact, focusRef, dropUploadRef, onSe
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '4px 10px 6px', borderTop: '1px solid var(--border-subtle, rgba(128,128,128,0.14))', fontSize: 11.5 }}>
             <button
               type="button"
-              onClick={() => useStore.getState().openModal({ kind: 'agent-settings', agentId: agent.id })}
+              onClick={() => useStore.getState().openModal({ kind: 'agent-settings', agentId: agent.id, tab: 'model' })}
               title="Change model or reasoning effort"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px', border: '1px solid var(--border)', background: 'transparent', color: 'inherit', opacity: 0.85, cursor: 'pointer', fontSize: 11.5 }}
             >

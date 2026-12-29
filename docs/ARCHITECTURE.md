@@ -111,8 +111,8 @@ number of them; `agents.specialists` holds their ids, main one first:
 - An open chat would otherwise keep the instructions it started with, so Kanto asks
   Hermes to rebuild them once (`hermes sessions refresh-prompts`), on each chat's
   next message. The same goes for edits under Personality and for skills. An
-  Antigravity chat has no skills, so it gets the persona and handbooks as text when
-  it starts, and again when they change.
+  Antigravity or Claude Code chat (`cli-runtimes.ts`) has no skills, so it gets the
+  persona and handbooks as text when it starts, and again when they change.
 
 To add one, add the preset and its folder, then run `npm test`: it checks the skill's
 name, that its description fits the 60 characters Hermes shows, and that every file and

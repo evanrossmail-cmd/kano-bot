@@ -253,20 +253,31 @@ extension Model {
 }
 @MainActor final class Dictation: ObservableObject {
     @Published var recording = false
+    @Published var transcribing = false
+    /// The chat has left the screen, so its own draft state is no longer kept.
+    var left = false
     private var recorder: MicRecorder?
+    private var startedAt = Date()
+    func sample() -> (level: Float, seconds: Double) {
+        // Peaks run louder than the average the iPhone measures.
+        guard let recorder else { return (0, 0) }
+        return (DictationText.level(decibels: recorder.takeLevel() - 8), Date().timeIntervalSince(startedAt))
+    }
     func start() async throws {
         guard await AVCaptureDevice.requestAccess(for:.audio) else { throw NSError(domain:"Kanto",code:1,userInfo:[NSLocalizedDescriptionKey:"Allow Kanto Bot to use the microphone in System Settings."]) }
         // The built-in microphone when the Mac's input is Bluetooth headphones (see Microphone.swift).
         let r = MicRecorder()
         try r.start()
-        recorder = r; recording = true
+        guard !left else { r.cancel(); return }
+        recorder = r; startedAt = Date(); recording = true
     }
     func cancel() {
         recorder?.cancel(); recorder = nil; recording = false
     }
     func finish(_ model: Model) async throws -> String {
         guard let r = recorder else { return "" }
-        recording = false; recorder = nil
+        recording = false; recorder = nil; transcribing = true
+        defer { transcribing = false }
         let clip = try r.stop()
         defer { try? FileManager.default.removeItem(at:clip.url) }
         guard clip.peak >= MicRecorder.quiet else { throw NSError(domain:"Kanto",code:3,userInfo:[NSLocalizedDescriptionKey:"Kanto couldn't hear anything. Check the microphone in Settings → Your Mac."]) }

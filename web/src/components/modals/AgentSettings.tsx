@@ -176,7 +176,14 @@ function ProviderSetup({ agent, provider, onDone }: { agent: Agent; provider: Pr
         <div className="row"><input className="text-input" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={provider.keyEnv} autoComplete="off" spellCheck={false} />
           <Choices value={scope} onChange={(e) => setScope(e.target.value as 'shared' | 'agent')} aria-label="Who may use this key"><option value="shared">All agents</option><option value="agent">Only {agent.name}</option></Choices></div>
         {error && <Notice tone="error">{error}</Notice>}
-        <Button size="sm" variant="primary" busy={act.busy} disabled={key.trim().length < 8} onClick={save}>Store key</Button>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <Button size="sm" variant="primary" busy={act.busy} disabled={key.trim().length < 8} onClick={save}>Store key & load models</Button>
+          {provider.docsUrl && (
+            <a className="link-btn" href={provider.docsUrl} target="_blank" rel="noreferrer noopener">
+              <ExternalLink size={12} /> Get API key
+            </a>
+          )}
+        </div>
       </div>
     );
   }
@@ -260,7 +267,7 @@ function CustomEndpoint({ agent, current, hasKey, onDone }: { agent: Agent; curr
         <input className="text-input" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? 'A key is saved. Enter a new one to replace it.' : 'No key saved'} spellCheck={false} />
       </Field>
       <div className="form__row">
-        <Button size="sm" busy={act.busy} disabled={url.trim() === (current ?? '') && !key.trim()} onClick={() => send({ customBaseUrl: url.trim() || null, ...(key.trim() ? { customApiKey: key.trim() } : {}) })}>Save server</Button>
+        <Button size="sm" busy={act.busy} disabled={url.trim() === (current ?? '') && !key.trim()} onClick={() => send({ customBaseUrl: url.trim() || null, ...(key.trim() ? { customApiKey: key.trim() } : {}) })}>Save server & load models</Button>
         {hasKey && <ConfirmButton variant="ghost" confirm="Remove key" busy={act.busy} onConfirm={() => send({ customApiKey: null })}>Remove key</ConfirmButton>}
       </div>
     </>

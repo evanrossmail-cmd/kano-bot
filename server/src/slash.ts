@@ -1,5 +1,5 @@
 import { getAgent, listAgents } from './agents.js';
-import { forgetAntigravityConversations } from './antigravity.js';
+import { forgetCliConversations } from './cli-runtimes.js';
 import { appendRow, emitChat, listRows, sessionIdFor, updateChat } from './chats.js';
 import { db, deleteSettingsByPrefix, now } from './db.js';
 import { membersOf } from './groups.js';
@@ -806,7 +806,7 @@ export async function executeSlashCommand(chat: Chat, text: string, opts: { agen
       const newSession = `chat_${chat.id}_${token(6)}`;
       // In a group every agent has its own session, and all of them start afresh.
       for (const m of membersOf(chat)) { try { await hermesClient(m.profile).deleteSession(sessionIdFor(chat, m.id)); } catch { /* ignore */ } }
-      forgetAntigravityConversations(chat.id);
+      forgetCliConversations(chat.id);
       deleteSettingsByPrefix(`notes:${chat.id}:`);
       db.prepare('UPDATE chats SET hermes_session_id=?, updated_at=? WHERE id=?').run(newSession, now(), chat.id);
       emitChat(chat.id);

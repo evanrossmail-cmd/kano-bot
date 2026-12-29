@@ -6,7 +6,7 @@ import { setAgentAuto } from '../auto-model.js';
 import {
   agentSoul, applySpecialists, createAgent, defaultModel, deleteAgent, getAgent, listAgents, listAgentsAndChats, mainAgent, provisionAgent, setMainAgent, updateAgent, agentToolsets, BASE_TOOLSETS, LOCAL_TOOLSETS, OPTIONAL_TOOLSETS,
 } from '../agents.js';
-import { forgetAntigravityConversations } from '../antigravity.js';
+import { forgetCliConversations } from '../cli-runtimes.js';
 import { getAttachment, saveAttachment } from '../attachments.js';
 import { recoveryApi } from '../recovery.js';
 import { onPassphraseChange, onSessionEnd, changePassphrase, checkPassphrase, createOwner, createSession, currentSessionHash, destroySession, isLoopback, ownerExists, ownerFromCookieHeader, ownerName, requireOwner } from '../auth.js';
@@ -569,7 +569,7 @@ coreApi.delete('/chats/:id', async (c) => {
   })();
   for (const p of attachPaths) { try { fs.unlinkSync(p); } catch { /* already gone */ } }
   clearLiveForChat(chat.id);
-  forgetAntigravityConversations(chat.id);
+  forgetCliConversations(chat.id);
   for (const id of affectedAgents) await updateAgent(id, { activeChatId: ensureMainChat(id).id });
   for (const m of members) hub.emit({ type: 'chats', agentId: m.id });
   hub.emit({ type: 'changed', what: 'notifications' });

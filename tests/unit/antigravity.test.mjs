@@ -51,6 +51,22 @@ test('parseAgyModelsOutput parses agy models output with spinner lines', () => {
   assert.equal(models[0].label, 'Gemini 4 Neon (High)');
 });
 
+test('parseAgyModelsOutput parses non-TTY tab-separated agy models output and ignores prose', () => {
+  const raw = [
+    'gemini-4-neon-high\tGemini Neon (High)',
+    'gemini-4-carbon-medium\tGemini Carbon (Medium)',
+    'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
+    'Error fetching models from server',
+    'Not signed in.',
+  ].join('\n');
+  const models = parseAgyModelsOutput(raw);
+  assert.deepEqual(models, [
+    { id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' },
+    { id: 'gemini-4-carbon-medium', label: 'Gemini Carbon (Medium)' },
+    { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+  ]);
+});
+
 test('parseAgyLoginUrl extracts Google OAuth authorize URL', () => {
   const out = [
     'Open this URL in a browser to sign in with Google:',

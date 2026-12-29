@@ -846,6 +846,11 @@ struct ChatView: View {
                     .focused($composing).disabled(busy)
                     .accessibilityLabel(prompt)
                     .onKeyPress(keys:[.upArrow, .downArrow, .tab, .escape, .return],phases:.down) { key in
+                        if dictation.recording || dictation.transcribing {
+                            if key.key == .return { finishDictation(.send) }
+                            if key.key == .escape { finishDictation(.cancel) }
+                            return .handled
+                        }
                         if key.key == .return && key.modifiers.contains(.command) && !key.modifiers.contains(.shift) {
                             guard !dictation.recording, !recordingAction else { return .ignored }
                             if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.hasMarkedText() { return .ignored }
@@ -939,16 +944,7 @@ struct ChatView: View {
                 attachButton
                 Text(">").font(.system(size:14,weight:.bold,design:.monospaced)).foregroundStyle(agentAccent).frame(maxHeight:.infinity,alignment:.top).padding(.top,5).accessibilityHidden(true)
                 draftField.padding(.vertical,4)
-                Button {
-                    recordingAction = true
-                    Task {
-                        defer { recordingAction = false }
-                        do {
-                            if dictation.recording { let words = try await dictation.finish(model); draft += (draft.isEmpty ? "" : " ") + words }
-                            else { try await dictation.start() }
-                        } catch { model.report(error) }
-                    }
-                } label: { Image(systemName: dictation.recording ? "stop.circle.fill" : "mic").frame(width:32,height:32).contentShape(Rectangle()) }.help("Dictate a message").disabled(recordingAction || busy)
+                Button { startDictation() } label: { Image(systemName: "mic").frame(width:32,height:32).contentShape(Rectangle()) }.accessibilityLabel("Dictate a message").help("Dictate a message").disabled(recordingAction || busy)
                 if canSend {
                     Button { Task { await queuePrompt() } } label: {
                         Image(systemName: "text.badge.plus")
@@ -970,10 +966,46 @@ struct ChatView: View {
                     Button { calling = true } label: { Image(systemName:"waveform").frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.help("Call " + agent.name).disabled(dictation.recording || recordingAction)
                 } else { Button { Task { await send() } } label: { Image(systemName:"arrow.up").fontWeight(.bold).frame(width:32,height:32).foregroundStyle(.white).background(userBubble,in:RoundedRectangle(cornerRadius:0)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Send").help("Send (↩)").disabled(busy || dictation.recording || recordingAction || !canSend) }
             }
+            .dictationWave(active: dictation.recording || dictation.transcribing, transcribing: dictation.transcribing, sample: dictation.sample)
             if let agent, !compact, ["main", "chat"].contains(chat.kind) {
                 ComposerQuickPillsView(agent: agent, chat: chat)
             }
         }.kanoComposer(accent: agentAccent, composing: composing, droppingFiles: droppingFiles, maxWidth: Self.columnMaxWidth)
+            .dictationActions(recording: dictation.recording, maxWidth: Self.columnMaxWidth, choose: finishDictation)
+    }
+    private func startDictation() {
+        guard !dictation.recording, !recordingAction, !busy else { return }
+        recordingAction = true
+        composing = true // Return sends and Escape cancels, from the message box.
+        Task {
+            defer { recordingAction = false }
+            do { try await dictation.start() } catch { model.report(error) }
+        }
+    }
+    private func finishDictation(_ choice: DictationChoice) {
+        guard dictation.recording, !recordingAction else { return }
+        guard choice != .cancel else { dictation.cancel(); composing = true; return }
+        recordingAction = true
+        Task {
+            defer { recordingAction = false }
+            do {
+                let words = try await dictation.finish(model).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !words.isEmpty else { throw NSError(domain: "Kanto", code: 3, userInfo: [NSLocalizedDescriptionKey: DictationText.unheard]) }
+                guard !dictation.left else { try await deliverAway(words, send: choice == .send); return }
+                draft = DictationText.joined(draft, words)
+                composing = true
+                if choice == .send { await send() }
+            } catch { model.report(error) }
+        }
+    }
+    /// You left the chat while the words were being worked out: they still go where you chose.
+    private func deliverAway(_ words: String, send: Bool) async throws {
+        let text = DictationText.joined(model.drafts[chat.id] ?? "", words)
+        model.drafts[chat.id] = text
+        guard send else { return }
+        let files = model.draftFiles[chat.id] ?? []
+        let _: Receipt = try await model.request("chats/\(chat.id)/messages", ["text": text, "attachmentIds": files.map(\.id)])
+        if model.drafts[chat.id] == text { model.drafts[chat.id] = nil; model.draftFiles[chat.id] = nil }
     }
     var body:some View {
         VStack(spacing:0) {
@@ -1038,6 +1070,7 @@ struct ChatView: View {
             }
         }
         .onAppear {
+            dictation.left = false
             draft = model.drafts[chat.id] ?? ""
             attachments = model.draftFiles[chat.id] ?? []
             if !compact {
@@ -1087,7 +1120,7 @@ struct ChatView: View {
                     }
                 } catch { model.report(error) }
             }
-        }.onDisappear { dictation.cancel() }
+        }.onDisappear { dictation.left = true; dictation.cancel() }
         .task(id: "\(chat.id):\(chat.unread):\(model.workspace?.notifications.contains { $0.chatId == chat.id && !$0.read } == true):\(activeState == .key || activeState == .active):\(away)") {
             let hasUnreadNotice = model.workspace?.notifications.contains { $0.chatId == chat.id && !$0.read } == true
             guard activeState == .key || activeState == .active, !away, chat.unread > 0 || hasUnreadNotice else { return }

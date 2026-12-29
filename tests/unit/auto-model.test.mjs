@@ -195,10 +195,20 @@ test('Antigravity gets the variant for the effort, and nothing Hermes has to run
 
 // ---------- failures ----------
 test('failures are told apart, and the reset time is read when the provider gives one', () => {
-  const kinds = { 'HTTP 429': 'quota', 'Your credit balance is too low': 'credit', "Model 'x' isn't available on Gemini.": 'model', 'HTTP 401: invalid api key': 'auth', 'HTTP 503 Service Unavailable': 'outage', 'the disk is full': null };
+  const kinds = {
+    'HTTP 429': 'quota',
+    'Codex provider quota exhausted (429); retry after 3147s. Credentials are still valid.': 'quota',
+    'Codex provider quota exhausted; retry after the usage limit resets.': 'quota',
+    'Your credit balance is too low': 'credit',
+    "Model 'x' isn't available on Gemini.": 'model',
+    'HTTP 401: invalid api key': 'auth',
+    'HTTP 503 Service Unavailable': 'outage',
+    'the disk is full': null,
+  };
   for (const [msg, kind] of Object.entries(kinds)) assert.equal(auto.failureKind(msg), kind, msg);
   const at = 1_800_000_000_000;
   assert.equal(auto.resetTimeIn('Individual quota reached. Resets in 2h 30m.', at), at + 150 * 60_000);
+  assert.equal(auto.resetTimeIn('Codex provider quota exhausted (429); retry after 3147s. Credentials are still valid.', at), at + 3147_000);
   assert.equal(auto.resetTimeIn('Please try again in 20s', at), at + 20_000);
   assert.equal(auto.resetTimeIn('Resets in 2h30m', at), at + 150 * 60_000);
   assert.equal(auto.resetTimeIn('quota exceeded', at), null);
@@ -279,6 +289,45 @@ test('when a provider runs out mid-chat the next best finishes the message, howe
   assert.deepEqual(hermes.turns.map((t) => t.model), ['gpt-6-luna', 'claude-haiku-5-5', 'claude-sonnet-5-5']);
   assert.match(reply.model.why, /gpt-6-luna could not answer/);
   assert.equal(shown.filter((b) => /switched to/.test(b.text ?? '')).length, 2);
+});
+
+test('when Codex hits quota exhaustion, Auto switches to tab-listed Antigravity models', async () => {
+  fs.writeFileSync(agy, [
+    '#!/bin/sh',
+    'if [ "$1" = "login" ]; then echo "Signed in as test@example.com (Google OAuth)."; exit 0; fi',
+    'if [ "$1" = "models" ]; then printf "gemini-4-neon-high\\tGemini Neon (High)\\ngemini-4-carbon-medium\\tGemini Carbon (Medium)\\n"; exit 0; fi',
+    'echo \'{"event":"init","conversation_id":"conv-fb","init":{"model":"gemini-4-carbon-medium"}}\'',
+    'echo \'{"event":"result","result":{"status":"SUCCESS","conversation_id":"conv-fb","response":"Answered by Antigravity."}}\'',
+    'exit 0',
+  ].join('\n') + '\n', { mode: 0o755 });
+  models.forgetModelCache();
+  try {
+    hermes.reply = () => ({ event: 'run.failed', error: 'Codex provider quota exhausted (429); retry after 3147s. Credentials are still valid.', output: '' });
+    const { row, reply, shown } = await ask('hera', 'hello there');
+    assert.equal(row.status, 'completed');
+    assert.equal(row.provider, 'antigravity');
+    assert.equal(reply.text, 'Answered by Antigravity.');
+    assert.ok(shown.some((b) => /switched to .*antigravity/.test(b.text ?? '')));
+  } finally {
+    fs.writeFileSync(agy, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    models.forgetModelCache();
+  }
+});
+
+test('when no other provider can take over, the error notice explains why Auto did not switch', async () => {
+  hermes.providers.push({ slug: 'gemini', name: 'Gemini', authenticated: true, models: ['gemini-4-carbon'] });
+  hermes.reply = () => ({ event: 'run.failed', error: 'Codex provider quota exhausted (429); retry after 3147s. Credentials are still valid.', output: '' });
+  const { row, shown } = await ask('hera', 'hello there');
+  assert.equal(row.status, 'failed');
+  assert.match(row.error, /Pay per use when subscriptions run out/);
+  assert.ok(shown.some((b) => b.type === 'notice' && /Pay per use when subscriptions run out/.test(b.text ?? '')));
+
+  // With only Codex linked, the notice says no other provider is signed in.
+  hermes.providers.pop();
+  models.forgetModelCache();
+  const second = await ask('hera', 'hello again');
+  assert.equal(second.row.status, 'failed');
+  assert.match(second.row.error, /No other provider is signed in/);
 });
 
 test('a fixed model is used as it is, and only replaced when it cannot answer', async () => {

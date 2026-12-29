@@ -87,6 +87,7 @@ final class MicRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate 
     private var samples = [Int16]()
     private var rate: Double = 24000
     private var peak: Int16 = 0
+    private var recent: Int16 = 0
     private var started = false
     private let choice: MicChoice
     private(set) var usedBuiltIn = false
@@ -154,11 +155,20 @@ final class MicRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate 
         rate = asbd.mSampleRate > 0 ? asbd.mSampleRate : 24000
         samples.append(contentsOf: chunk)
         if loud > peak { peak = loud }
+        if loud > recent { recent = loud }
         // Bluetooth headsets send pure digital silence while they switch modes; that is not "live" yet.
         let first = !started && loud > 0
         if loud > 0 { started = true }
         lock.unlock()
         if first, let live = onLive { Task { @MainActor in live() } }
+    }
+
+    /// The loudest sample since the last call, in decibels below full scale, for the sound wave.
+    func takeLevel() -> Float {
+        lock.lock(); defer { lock.unlock() }
+        let loud = recent
+        recent = 0
+        return loud > 0 ? 20 * log10(Float(loud) / 32767) : -160
     }
 
     func cancel() {

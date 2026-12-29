@@ -620,11 +620,16 @@ try {
     await dlg.getByLabel('Personality and instructions').waitFor();
     assert((await dlg.getByLabel('Personality and instructions').inputValue()).length > 40, 'the SOUL file Hermes loads is shown');
     await dlg.getByRole('tab', { name: 'Model' }).click();
+    const providerTrigger = dlg.locator('.model-picker').getByRole('button', { name: /^Provider:/ });
+    await providerTrigger.waitFor({ timeout: 30_000 });
+    await providerTrigger.click();
     const providerSelect = dlg.locator('.model-picker').getByRole('radiogroup', { name: 'Provider', exact: true });
-    await providerSelect.waitFor({ timeout: 30_000 });
-    const provider = await providerSelect.locator('[aria-checked="true"]').getAttribute('data-value');
-    const ready = await providerSelect.locator('[role="radio"]:not([aria-disabled="true"])').evaluateAll((els) => els.filter((e) => !/needs sign-in/.test(e.textContent ?? '')).map((e) => e.textContent));
+    await providerSelect.waitFor({ timeout: 10_000 });
+    // In test mode the scripted model shares the slug "custom" with a local endpoint, so both are marked.
+    const provider = await providerSelect.locator('[aria-checked="true"]').first().getAttribute('data-value');
+    const ready = await providerSelect.locator('[role="radio"]:not([aria-disabled="true"])').evaluateAll((els) => els.filter((e) => !/needs sign-in/i.test(e.textContent ?? '')).map((e) => e.textContent));
     assert(ready.every((t) => /Scripted test model|Local or self-hosted/.test(t ?? '')), `no provider is offered as signed in unless you signed it in here (${ready.join(' | ')})`);
+    await providerTrigger.click();
     await shot(page, '28-agent-settings-model');
     await dlg.getByRole('tab', { name: 'Skills' }).click();
     await dlg.locator('.skill').first().waitFor({ timeout: 30_000 });

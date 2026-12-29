@@ -300,7 +300,7 @@ private struct ModelProviderRow: View {
         var parts: [String] = []
         if entry.modelsCount > 0 { parts.append("\(entry.modelsCount) model\(entry.modelsCount == 1 ? "" : "s")") }
         if let env = entry.keyEnv, !env.isEmpty { parts.append(env) }
-        if entry.slug == "antigravity", let hint = entry.setupHint, !hint.isEmpty { parts.append(hint) }
+        if ["antigravity", "claude-code"].contains(entry.slug), let hint = entry.setupHint, !hint.isEmpty { parts.append(hint) }
         if !entry.agentsUsing.isEmpty {
             parts.append("Used by " + entry.agentsUsing.map { "\($0.name) (\($0.model.isEmpty ? "unset" : $0.model))" }.joined(separator: ", "))
         }
@@ -348,8 +348,8 @@ private struct ModelProviderRow: View {
                     }
                     .buttonStyle(RoomControlStyle())
                 }
-                if entry.oauthSupported && !flowActive {
-                    Button(entry.authenticated ? "Re-link" : "Sign in") {
+                if entry.oauthSupported && !flowActive && !(entry.slug == "claude-code" && entry.authenticated) {
+                    Button(entry.authenticated ? "Re-link" : entry.slug == "claude-code" ? "Link" : "Sign in") {
                         startOAuth()
                     }
                     .buttonStyle(RoomControlStyle(primary: !entry.authenticated))
@@ -374,7 +374,7 @@ private struct ModelProviderRow: View {
                         .disabled(busy)
                 }
                 if let urlStr = entry.docsUrl, let url = URL(string: urlStr) {
-                    Button(entry.slug == "antigravity" ? "Set-up guide" : entry.oauthSupported ? "Account" : "Get key") {
+                    Button(["antigravity", "claude-code"].contains(entry.slug) ? "Set-up guide" : entry.oauthSupported ? "Account" : "Get key") {
                         openExternalURL(url)
                     }
                     .buttonStyle(RoomControlStyle())
@@ -400,6 +400,10 @@ private struct ModelProviderRow: View {
                         Button("Store key") { saveKey(env: env) }
                             .buttonStyle(RoomControlStyle(primary: true))
                             .disabled(busy || keyValue.trimmingCharacters(in: .whitespaces).count < 8)
+                        if let urlStr = entry.docsUrl, let url = URL(string: urlStr) {
+                            Button("Get API key") { openExternalURL(url) }
+                                .buttonStyle(RoomControlStyle())
+                        }
                         Button("Cancel") { editingKey = false; keyValue = ""; error = "" }
                             .buttonStyle(RoomControlStyle())
                     }
@@ -465,20 +469,20 @@ private struct ModelProviderRow: View {
             if assigning {
                 Divider()
                 VStack(alignment: .leading, spacing: 10) {
-                    SquareChoices(
+                    SquareDropdown(
                         label: "Agent",
                         selection: $assignAgentId,
-                        options: agents.map { ($0.id, $0.name) } + (agents.count > 1 ? [("all", "All agents (\(agents.count))")] : [])
+                        options: agents.map { ($0.id, $0.name) } + (agents.count > 1 ? [("all", "All agents (\(agents.count))")] : []),
+                        placeholder: "Choose an agent…"
                     )
-                    if !entry.models.isEmpty {
-                        SquareChoices(
-                            label: "Model",
-                            selection: $assignModel,
-                            options: entry.models.map { ($0, $0) }
-                        )
-                    } else {
-                        LabelledField(label: "Model ID", text: $assignModel).verbatimInput()
-                    }
+                    ModelDropdown(
+                        label: "Model",
+                        selection: $assignModel,
+                        models: entry.models,
+                        totalCount: entry.modelsCount,
+                        refreshing: busy,
+                        onRefresh: { onRefresh() }
+                    )
                     FlowLayout(spacing: 8) {
                         Button("Apply") { applyModel() }
                             .buttonStyle(RoomControlStyle(primary: true))
@@ -494,6 +498,9 @@ private struct ModelProviderRow: View {
             }
         }
         .padding(14).detailSurface()
+        .onChange(of: entry.models) { _, fresh in
+            if assignModel.isEmpty, let first = fresh.first { assignModel = first }
+        }
         .onAppear {
             if flow == nil, let initial = entry.oauthFlow { flow = initial }
         }

@@ -190,6 +190,7 @@ struct ChatDetails: View {
     @State private var isPrivate: Bool
     @State private var initialPrivate: Bool
     @State private var providers: [Value] = []
+    @State private var loadingModels = false
     @State private var busy = false
     @State private var trace: Value?
     @State private var showTrace: Bool
@@ -210,6 +211,61 @@ struct ChatDetails: View {
     private var agentAuto: Bool { model.workspace?.agents.first { $0.id == chat.agentId }?.autoModel == true }
     private var auto: Bool { chosenAuto ?? chatUsesAuto(agentAuto: agentAuto, override: chat.modelOverride) }
     private var single: Bool { ["main", "chat"].contains(chat.kind) }
+
+    private func loadModels(refresh: Bool) async {
+        loadingModels = true
+        defer { loadingModels = false }
+        do {
+            let p: Value = try await model.request("agents/" + chat.agentId + "/models" + (refresh ? "?refresh=1" : ""))
+            providers = p["providers"].elements
+        } catch {
+            if !Task.isCancelled { model.report(error) }
+        }
+    }
+
+    private var providerDropdownOptions: [DropdownOption<String>] {
+        var list = [DropdownOption(value: "", title: "Use agent’s provider")]
+        for item in providers {
+            let slug = item.string("slug")
+            guard !slug.isEmpty else { continue }
+            let authed = item["authenticated"].display == "true"
+            let access = item.string("access")
+            let count = item["models"].elements.count
+            let badge: String?
+            if access == "unsupported" { badge = "Unsupported" }
+            else if access == "local" { badge = count > 0 ? "\(count)" : "Local" }
+            else if authed { badge = count > 0 ? "Connected · \(count)" : "Connected" }
+            else { badge = "Needs sign-in" }
+            list.append(DropdownOption(
+                value: slug,
+                title: item.string("name").isEmpty ? slug : item.string("name"),
+                badge: badge,
+                badgeGreen: authed && access != "local" && access != "unsupported",
+                disabled: access == "unsupported"
+            ))
+        }
+        return list
+    }
+
+    private var providerSelectionBinding: Binding<String> {
+        Binding(
+            get: { provider },
+            set: { nextSlug in
+                let prev = provider
+                provider = nextSlug
+                if nextSlug != prev {
+                    if nextSlug.isEmpty {
+                        chosenModel = ""
+                    } else {
+                        let nextModels = providers.first(where: { $0.string("slug") == nextSlug })?["models"].elements.map(\.display).filter { !$0.isEmpty } ?? []
+                        if !nextModels.contains(chosenModel) {
+                            chosenModel = nextModels.first ?? ""
+                        }
+                    }
+                }
+            }
+        )
+    }
 
     private func save() async {
         busy = true
@@ -264,23 +320,30 @@ struct ChatDetails: View {
                     Toggle("Let Kanto choose the model for each message", isOn: Binding(get: { auto }, set: { chosenAuto = $0 }))
                         .toggleStyle(TerminalToggle())
                     if !auto {
-                        SquareChoices(
+                        SquareDropdown(
                             label: "Provider",
-                            selection: $provider,
-                            options: [(value: "", title: "Use agent’s provider")] + providers.map { (value: $0.string("slug"), title: $0.string("name")) },
-                            unavailable: Set(providers.filter { $0.string("access") == "unsupported" }.map { $0.string("slug") }),
-                            icon: ChoiceIcon.provider
+                            selection: providerSelectionBinding,
+                            options: providerDropdownOptions,
+                            placeholder: "Choose a provider…",
+                            icon: { $0.isEmpty ? ChoiceIcon.symbol("person") : ChoiceIcon.provider($0) },
+                            refreshing: loadingModels,
+                            onRefresh: { Task { await loadModels(refresh: true) } }
                         )
                         if !provider.isEmpty {
-                            LabelledField(label: "Model", text: $chosenModel)
-                            SquareChoices(
-                                label: "Available models",
+                            let selectedProvider = providers.first(where: { $0.string("slug") == provider })
+                            let available = (selectedProvider?["models"].elements ?? []).map(\.display).filter { !$0.isEmpty }
+                            let total = Int(selectedProvider?["totalModels"].display ?? "") ?? available.count
+                            ModelDropdown(
+                                label: "Model",
                                 selection: $chosenModel,
-                                options: (providers.first(where: { $0.string("slug") == provider })?["models"].elements ?? []).map { ($0.display, $0.display) }
+                                models: available,
+                                totalCount: total,
+                                refreshing: loadingModels,
+                                onRefresh: { Task { await loadModels(refresh: true) } }
                             )
                         }
                     }
-                    SquareChoices(
+                    SquareDropdown(
                         label: "Reasoning effort",
                         selection: $effort,
                         options: [
@@ -355,12 +418,7 @@ struct ChatDetails: View {
                 initialPrivate = meta.isPrivate
             }
             guard single else { return }
-            do {
-                let p: Value = try await model.request("agents/" + chat.agentId + "/models")
-                providers = p["providers"].elements
-            } catch {
-                if !Task.isCancelled { model.report(error) }
-            }
+            await loadModels(refresh: false)
         }
     }
 }

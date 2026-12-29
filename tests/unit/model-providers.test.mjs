@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -16,6 +17,7 @@ const {
   saveProviderKey,
   startProviderOAuth,
 } = await import('../../server/src/model-providers.ts');
+const { probeCustomModels } = await import('../../server/src/models.ts');
 
 test('parseOAuthOutput extracts Codex ANSI URL and indented device code', () => {
   const sample = [
@@ -70,4 +72,35 @@ test('startProviderOAuth rejects unsupported providers', async () => {
   assert.ok(OAUTH_DEVICE_PROVIDERS.has('nous'));
   await assert.rejects(() => startProviderOAuth('anthropic'), /not available/i);
   await assert.rejects(() => startProviderOAuth('; rm -rf /'), /not available/i);
+});
+
+test('probeCustomModels discovers models from OpenAI-compatible and Ollama endpoints', async () => {
+  let seenAuth = '';
+  let mode = 'openai';
+  const srv = http.createServer((req, res) => {
+    seenAuth = String(req.headers.authorization ?? '');
+    if (req.url !== '/v1/models') { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (mode === 'openai') {
+      res.end(JSON.stringify({ data: [{ id: 'llama-3.3-70b' }, { id: 'qwen-3-32b' }, { id: 'llama-3.3-70b' }] }));
+    } else {
+      res.end(JSON.stringify({ models: [{ name: 'deepseek-r1:14b' }, { id: 'gemma3:12b' }] }));
+    }
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}/v1`;
+  try {
+    const openaiList = await probeCustomModels(`${base}/`, 'secret-token');
+    assert.deepEqual(openaiList, ['llama-3.3-70b', 'qwen-3-32b']);
+    assert.equal(seenAuth, 'Bearer secret-token');
+
+    mode = 'ollama';
+    const ollamaList = await probeCustomModels(base);
+    assert.deepEqual(ollamaList, ['deepseek-r1:14b', 'gemma3:12b']);
+
+    assert.deepEqual(await probeCustomModels('not-a-url'), []);
+    assert.deepEqual(await probeCustomModels('file:///etc/passwd'), []);
+  } finally {
+    srv.close();
+  }
 });

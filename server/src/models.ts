@@ -1,6 +1,10 @@
 import { ANTIGRAVITY_NAME, ANTIGRAVITY_SLUG, antigravityModels, antigravityStatus, forgetAntigravityCache } from './antigravity.js';
+import { CLAUDE_CODE_NAME, CLAUDE_CODE_SLUG, claudeCodeModels, claudeCodeStatus, forgetClaudeCodeCache } from './claude-code.js';
 import { config } from './config.js';
+import { getSetting } from './db.js';
 import { hermesClient } from './hermes/client.js';
+import { profileSettled } from './hermes/gateway.js';
+import { LOCAL_MODEL_KEY } from './hermes/profiles.js';
 import { keychain } from './lib/keychain.js';
 import type { Agent, ProviderOption } from './types.js';
 
@@ -22,6 +26,59 @@ const cache = new Map<string, { at: number; options: ProviderOption[] }>();
 
 /** Providers used by signing in to a plan. Hermes names the kind of login only until it is connected, so a connected one is known by its slug. */
 export const SIGN_IN_PROVIDERS = new Set([ANTIGRAVITY_SLUG, 'openai-codex', 'nous', 'xai-oauth', 'minimax-oauth', 'qwen-oauth', 'solstice']);
+
+/** Direct sign-in / API key console pages for common providers. */
+export const PROVIDER_DOCS_URL: Record<string, string> = {
+  antigravity: 'https://antigravity.google',
+  'claude-code': 'https://code.claude.com/docs/en/authentication',
+  anthropic: 'https://console.anthropic.com/settings/keys',
+  openai: 'https://platform.openai.com/api-keys',
+  'openai-codex': 'https://chatgpt.com',
+  google: 'https://aistudio.google.com/apikey',
+  gemini: 'https://aistudio.google.com/apikey',
+  openrouter: 'https://openrouter.ai/keys',
+  xai: 'https://console.x.ai',
+  'xai-oauth': 'https://x.ai',
+  nous: 'https://portal.nousresearch.com',
+  deepseek: 'https://platform.deepseek.com/api_keys',
+  groq: 'https://console.groq.com/keys',
+  mistral: 'https://console.mistral.ai/api-keys',
+  together: 'https://api.together.xyz/settings/api-keys',
+  fireworks: 'https://fireworks.ai/account/api-keys',
+  perplexity: 'https://www.perplexity.ai/settings/api',
+};
+
+/** Probes an OpenAI-compatible model server's `/models` endpoint so local/custom endpoints populate dropdowns too. */
+export async function probeCustomModels(baseUrl: string | null | undefined, apiKey?: string | null): Promise<string[]> {
+  const trimmed = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!trimmed || !URL.canParse(trimmed)) return [];
+  const parsed = new URL(trimmed);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return [];
+  try {
+    const res = await fetch(`${trimmed}/models`, {
+      headers: {
+        Accept: 'application/json',
+        ...(apiKey?.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}),
+      },
+      signal: AbortSignal.timeout(4_000),
+    });
+    if (!res.ok) return [];
+    const json: any = await res.json();
+    const raw: any[] = Array.isArray(json?.data) ? json.data : Array.isArray(json?.models) ? json.models : Array.isArray(json) ? json : [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of raw) {
+      const id = typeof item === 'string' ? item.trim() : String(item?.id ?? item?.name ?? '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+      if (out.length >= 400) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
 
 export function access(slug: string, authType: string): Pick<ProviderOption, 'authType' | 'access'> {
   if (SIGN_IN_PROVIDERS.has(slug)) return { authType: 'oauth', access: 'subscription-login' };
@@ -83,19 +140,35 @@ export const knownOptions = (profile: string): { at: number; options: ProviderOp
 export async function providerOptions(agent: Agent, refresh = false): Promise<ProviderOption[]> {
   const hit = cache.get(agent.profile);
   if (!refresh && hit && Date.now() - hit.at < 5 * 60_000) return hit.options;
-  const [rawRes, agyStatus, agyModels] = await Promise.all([
+  // After saving a key or completing OAuth, let Hermes finish its fast rescan before asking for models.
+  if (refresh) {
+    let settleTimer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      profileSettled(agent.profile),
+      new Promise<void>((r) => { settleTimer = setTimeout(r, 3_000); settleTimer.unref?.(); }),
+    ]).finally(() => clearTimeout(settleTimer));
+  }
+  const customBaseUrl = getSetting<string | null>(`customBaseUrl:${agent.id}`, null);
+  const customModelsP = customBaseUrl
+    ? keychain.get(`env/${agent.profile}/${LOCAL_MODEL_KEY}`).catch(() => null).then((k) => probeCustomModels(customBaseUrl, k))
+    : Promise.resolve([] as string[]);
+  const [rawRes, agyStatus, agyModels, claudeStatus, claudeModels, customModels] = await Promise.all([
     hermesClient(agent.profile).modelOptions(refresh).catch((err) => ({ __err: err, providers: [] as any[] })),
     antigravityStatus(refresh),
     antigravityModels(refresh),
+    claudeCodeStatus(refresh),
+    claudeCodeModels(refresh),
+    customModelsP,
   ]);
   const options: ProviderOption[] = [];
-  if ('__err' in rawRes && !agyStatus.installed) throw rawRes.__err;
+  if ('__err' in rawRes && !agyStatus.installed && !claudeStatus.authenticated) throw rawRes.__err;
   for (const p of rawRes.providers ?? []) {
     if (p.slug === 'custom' || p.is_user_defined) continue;
     const a = access(String(p.slug), String(p.auth_type ?? ''));
     const stored = p.key_env ? (await keychain.has(`env/shared/${p.key_env}`)) || (await keychain.has(`env/${agent.profile}/${p.key_env}`)) : false;
     options.push({
       slug: p.slug, name: p.name ?? p.slug, authenticated: !!p.authenticated, ...a, keyEnv: p.key_env || null,
+      docsUrl: PROVIDER_DOCS_URL[p.slug] ?? null,
       setupHint: p.authenticated ? null
         : SIGN_IN_PROVIDERS.has(p.slug) && p.slug !== 'solstice' ? 'Sign in under Settings → Models & AI.'
         : a.access === 'subscription-login' ? `Sign in once in Terminal: scripts/kano-hermes -p ${agent.profile} auth add ${p.slug}`
@@ -113,6 +186,7 @@ export async function providerOptions(agent: Agent, refresh = false): Promise<Pr
     authType: 'oauth',
     access: 'subscription-login',
     keyEnv: null,
+    docsUrl: PROVIDER_DOCS_URL[ANTIGRAVITY_SLUG] ?? null,
     setupHint: agyStatus.authenticated
       ? (agyStatus.account ? `Signed in as ${agyStatus.account}` : null)
       : agyStatus.installed
@@ -122,15 +196,21 @@ export async function providerOptions(agent: Agent, refresh = false): Promise<Pr
     totalModels: agyModels.length,
     isCurrent: agent.provider === ANTIGRAVITY_SLUG,
   });
+  options.push({
+    slug: CLAUDE_CODE_SLUG, name: CLAUDE_CODE_NAME, authenticated: claudeStatus.authenticated, authType: 'oauth', access: 'subscription-login', keyEnv: null,
+    docsUrl: PROVIDER_DOCS_URL[CLAUDE_CODE_SLUG],
+    setupHint: claudeStatus.signedIn && !claudeStatus.authenticated ? `${claudeStatus.detail} Link it under Settings → Models & AI → Model Providers.` : claudeStatus.detail,
+    models: claudeModels.map((m) => m.id), totalModels: claudeModels.length, isCurrent: agent.provider === CLAUDE_CODE_SLUG,
+  });
   options.sort((x, y) => Number(y.authenticated) - Number(x.authenticated) || x.name.localeCompare(y.name));
-  options.push({ slug: 'custom', name: 'Local or self-hosted endpoint (OpenAI-compatible)', authenticated: true, authType: 'none', access: 'local', keyEnv: null, setupHint: 'Enter the base URL of an OpenAI-compatible server (LM Studio, Ollama, vLLM) and the model id it serves.', models: [], totalModels: 0, isCurrent: agent.provider === 'custom' && agent.model !== 'kano-scripted-test' });
-  if (config.testMode) options.push({ slug: 'custom', name: 'Scripted test model (TEST MODE, not an AI model)', authenticated: true, authType: 'none', access: 'test', keyEnv: null, setupHint: 'Deterministic script used by the automated tests. It runs real Hermes tools but does no reasoning.', models: ['kano-scripted-test'], totalModels: 1, isCurrent: agent.model === 'kano-scripted-test' });
+  options.push({ slug: 'custom', name: 'Local or self-hosted endpoint (OpenAI-compatible)', authenticated: true, authType: 'none', access: 'local', keyEnv: null, docsUrl: null, setupHint: 'Enter the base URL of an OpenAI-compatible server (LM Studio, Ollama, vLLM) and choose or enter a model id.', models: customModels, totalModels: customModels.length, isCurrent: agent.provider === 'custom' && agent.model !== 'kano-scripted-test' });
+  if (config.testMode) options.push({ slug: 'custom', name: 'Scripted test model (TEST MODE, not an AI model)', authenticated: true, authType: 'none', access: 'test', keyEnv: null, docsUrl: null, setupHint: 'Deterministic script used by the automated tests. It runs real Hermes tools but does no reasoning.', models: ['kano-scripted-test'], totalModels: 1, isCurrent: agent.model === 'kano-scripted-test' });
   cache.set(agent.profile, { at: Date.now(), options });
   return options;
 }
 /** Called when a provider was signed in or out, or a key changed. */
 export const onModelCacheForgotten: (() => void)[] = [];
-export const forgetModelCache = () => { cache.clear(); forgetAntigravityCache(); onModelCacheForgotten.forEach((fn) => fn()); };
+export const forgetModelCache = () => { cache.clear(); forgetAntigravityCache(); forgetClaudeCodeCache(); onModelCacheForgotten.forEach((fn) => fn()); };
 
 /** Check a provider/model choice against what Hermes or Antigravity can see right now. */
 export async function validateModel(agent: Agent, provider: string, model: string): Promise<{ ok: boolean; warning?: string; error?: string }> {
@@ -145,6 +225,12 @@ export async function validateModel(agent: Agent, provider: string, model: strin
       return { ok: true, warning: `"${model}" is not in the ${list.length} models Antigravity currently lists.` };
     }
     return { ok: true };
+  }
+  if (provider === CLAUDE_CODE_SLUG) {
+    const st = await claudeCodeStatus(true);
+    if (!st.authenticated) return { ok: true, warning: st.signedIn ? 'Claude Code is not linked to Kanto yet. Link it under Settings → Models & AI → Model Providers.' : st.detail };
+    const list = await claudeCodeModels();
+    return list.length && !list.some((m) => m.id === model) ? { ok: true, warning: `"${model}" is not in the ${list.length} models Claude Code currently lists.` } : { ok: true };
   }
   let options: ProviderOption[];
   try { options = await providerOptions(agent, true); } catch (e: any) { return { ok: true, warning: `Hermes could not be asked to verify this (${String(e?.message ?? e).slice(0, 120)}).` }; }

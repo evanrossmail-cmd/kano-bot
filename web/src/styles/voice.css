@@ -69,3 +69,26 @@
 .vcall.is-floating { position: absolute; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 20; margin: 0 auto; width: auto; }
 .vcall__link { font-size: 12.5px; color: #FFFFFF; text-decoration: underline; padding: 0 4px; }
 .agent .vcall { order: 0; }
+
+/* ---------- dictation: the message row turns into a timer and sound wave ---------- */
+/* The row stays underneath, so a finger still holding the mic keeps its touch. */
+.composer__row { position: relative; }
+.composer__row.is-dictating > :not(.dictation) { opacity: 0; }
+.composer__mic { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dictation { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: var(--surface-float); color: var(--color-ink); }
+.dictation__time { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--color-text-secondary); }
+.dictation__wave { flex: 1 1 0; min-width: 0; height: 26px; }
+.dictation.is-transcribing .dictation__wave { opacity: 0.45; }
+.composer__row.is-dictating > .dictation__choices {
+  position: absolute; left: 0; right: 0; bottom: 100%; z-index: 3; opacity: 1; display: flex; gap: 8px; padding: 24px 0 8px;
+  background: linear-gradient(transparent, var(--surface-base) 45%); animation: dictation-rise 0.2s var(--ease-out); transform-origin: bottom;
+}
+.dictation__choice { flex: 1 1 0; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--edge-strong); border-radius: 0; background: var(--surface-float); color: var(--color-ink); cursor: pointer; }
+.dictation__choice:disabled { cursor: default; }
+.dictation__choice:disabled svg { opacity: 0.4; }
+.dictation__choice:hover:not(:disabled), .dictation__choice.is-hot { background: var(--color-bg-secondary-hover); }
+.dictation__choice.is-send { background: var(--color-ink); color: var(--surface-base); }
+.dictation__choice.is-send:hover, .dictation__choice.is-send.is-hot { opacity: 0.75; }
+.dictation__choice.is-cancel:hover, .dictation__choice.is-cancel.is-hot { background: var(--color-danger); color: #FFFFFF; }
+@keyframes dictation-rise { from { opacity: 0; transform: scaleX(0.5) translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { .composer__row.is-dictating > .dictation__choices { animation: none; } }

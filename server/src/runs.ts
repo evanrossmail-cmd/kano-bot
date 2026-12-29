@@ -1,20 +1,10 @@
 import { deliverRoutine, routineOutcome } from './routine-output.js';
 import { clip, describeTool } from './activity.js';
 import { getAgent, listAgents } from './agents.js';
-import {
-  ANTIGRAVITY_SLUG,
-  finalAgyAnswer,
-  getAntigravityConversationId,
-  getAntigravityMcpNoted,
-  getAntigravityPersona,
-  normalizeAgyToolName,
-  runAntigravityTurn,
-  setAntigravityConversationId,
-  setAntigravityMcpNoted,
-  setAntigravityPersona,
-  syncAntigravityMcpConfig,
-} from './antigravity.js';
-import { agentUsesAuto, failureKind, isQuotaOrRateLimitError, noteFailure, noteSuccess, shouldTryFallbackModel } from './auto-model.js';
+import { finalAgyAnswer } from './antigravity.js';
+import { ClaudeConversationGone } from './claude-code.js';
+import { cliRuntime, type CliRuntime } from './cli-runtimes.js';
+import { agentUsesAuto, failureKind, getAutoConfig, isQuotaOrRateLimitError, noteFailure, noteSuccess, shouldTryFallbackModel, whyNoOtherProvider } from './auto-model.js';
 import { appendRow, emitChat, getChat, getLive, getRow, sessionIdFor, setLive, updateRow } from './chats.js';
 import { config } from './config.js';
 import { db, getSetting, now } from './db.js';
@@ -26,9 +16,10 @@ import { handbookText } from './specialists.js';
 import { hub } from './lib/hub.js';
 import { newId, sha256 } from './lib/ids.js';
 import { log } from './lib/log.js';
+import { knownOptions } from './models.js';
 import { mcpSkillsIndexFor } from './mcp-client.js';
 import { takeChatNotes } from './notes.js';
-import { rerouteRun, routeRun, runPlannerPass, runReviewerPass, type Route } from './orchestrator.js';
+import { hasPictures, rerouteRun, routeRun, runPlannerPass, runReviewerPass, type Route } from './orchestrator.js';
 import { autoDecisionForHermesApproval, expireApprovalsForRun, openApproval, pauseState, recordAutoApproval } from './policy.js';
 import { expireQuestionsForRun, openQuestion, settleQuestion } from './questions.js';
 import { bindRunAttributionsToRow, buildPreTurnMemoryContext, schedulePostTurnRetention } from './memory/orchestrator.js';
@@ -95,7 +86,7 @@ export const activeRuns = (): RunRecord[] => (db.prepare(`SELECT * FROM runs WHE
 export function activeRunForSession(sessionId: string): any | null {
   return (db.prepare(`SELECT r.* FROM runs r WHERE r.session_id=? AND r.status IN ('running','waiting') ORDER BY r.started_at DESC LIMIT 1`).get(sessionId) as any) ?? null;
 }
-/** The run currently executing for an agent, if any (used by Antigravity MCP tool calls). */
+/** The run currently executing for an agent, if any (used by tool calls from Antigravity and Claude Code). */
 export function activeRunForAgent(agentId: string): any | null {
   return (db.prepare(`SELECT r.* FROM runs r WHERE r.agent_id=? AND r.status IN ('running','waiting') ORDER BY r.started_at DESC LIMIT 1`).get(agentId) as any) ?? null;
 }
@@ -269,14 +260,14 @@ const worthAnotherModel = (msg: string, auto: boolean) => (auto ? failureKind(ms
 
 const HANDOFF = '[Earlier in this chat, ';
 /**
- * Hermes and Antigravity each keep their own record of a chat. When a message goes to the one that did not have the
+ * Hermes, Antigravity and Claude Code each keep their own record of a chat. When a message goes to the one that did not have the
  * last turns, those turns go with it. Empty when there is nothing it has missed.
  */
-function missedTurns(run: any, agent: Agent, chat: Chat, provider: string): string {
+function missedTurns(run: any, agent: Agent, chat: Chat, provider: string, startsAfresh = false): string {
   if (isRoutineRun(run.origin) || String(run.input).startsWith(HANDOFF)) return '';
-  const agy = provider === ANTIGRAVITY_SLUG;
+  const keeper = (p: string) => cliRuntime(p)?.slug ?? 'hermes';
   const done = db.prepare("SELECT provider, queued_at, ended_at FROM runs WHERE session_id=? AND id<>? AND status='completed' AND provider IS NOT NULL ORDER BY ended_at DESC LIMIT 200").all(run.session_id, run.id) as { provider: string; queued_at: number; ended_at: number }[];
-  const here = done.findIndex((r) => (r.provider === ANTIGRAVITY_SLUG) === agy);
+  const here = startsAfresh ? -1 : done.findIndex((r) => keeper(r.provider) === keeper(provider));
   if (!done.length || here === 0) return '';
   const missed = here < 0 ? done : done.slice(0, here);
   const rows = db.prepare("SELECT body FROM rows WHERE chat_id=? AND kind='message' AND created_at>=? AND created_at<=? ORDER BY seq DESC LIMIT 60").all(chat.id, missed[missed.length - 1].queued_at, run.queued_at) as { body: string }[];
@@ -347,12 +338,13 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
     db.prepare('UPDATE runs SET provider=?, model=?, route=? WHERE id=?').run(effectiveProvider || null, effectiveModel || null, JSON.stringify(route), runId);
     run = getRunRow(runId);
     if (!effectiveModel) throw new SetupNeeded('model', `${agent.name} has no model yet`, 'Sign in to a provider in Settings → Models & AI, or choose a model for this agent in its settings. Nothing was sent anywhere.');
-    if (agent.status === 'error' && effectiveProvider !== ANTIGRAVITY_SLUG) throw new Error(agent.statusDetail ?? 'This agent could not be set up in Hermes.');
+    if (agent.status === 'error' && !cliRuntime(effectiveProvider)) throw new Error(agent.statusDetail ?? 'This agent could not be set up in Hermes.');
     const stop = budgetStop(agent.id);
     if (stop) throw new Error(stop);
 
-    if (effectiveProvider === ANTIGRAVITY_SLUG) {
-      await executeAntigravity(run, agent, chat, ctrl.signal, { model: effectiveModel, effort: route.effort ?? agent.effort }, planPass, request);
+    const cli = cliRuntime(effectiveProvider);
+    if (cli) {
+      await executeCli(cli, run, agent, chat, ctrl.signal, { model: effectiveModel, effort: route.effort ?? agent.effort }, planPass, request);
       return;
     }
 
@@ -422,6 +414,7 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
     const errMsg = String(e?.message ?? e);
     const hermesDown = e instanceof HermesError && e.code === 'unreachable'; // another model can't help when Hermes itself is down
     const hermesBusy = e instanceof HermesError && e.status === 429; // Hermes's own limit, not a provider's: tried again below
+    let noFallbackNote: string | null = null;
     if (route?.model && !hermesDown && !hermesBusy && (e instanceof QuotaFallbackError || worthAnotherModel(errMsg, route.auto))) {
       noteFailure(agent, route.provider, route.model, errMsg);
       const failed = [...tried, `${route.provider}/${route.model}`];
@@ -440,6 +433,9 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
         if (t) { clearTimeout(t); timers.delete(runId); }
         await execute(runId, { route: next, tried: failed });
         return;
+      }
+      if (route.provider !== 'custom' && (route.auto || getAutoConfig().rescueFixed)) {
+        noFallbackNote = whyNoOtherProvider(knownOptions(agent.profile)?.options ?? [], failed.map((x) => x.split('/')[0]), hasPictures(run));
       }
     }
     if (e instanceof SetupNeeded) {
@@ -463,8 +459,9 @@ async function execute(runId: string, retry?: { route: Route; tried: string[] })
         finish(runId, 'failed', { error: msg });
       }
     } else {
-      const msg = hermesDown ? 'Hermes is not running, so this could not start. Send it again once Hermes is back.'
+      const baseMsg = hermesDown ? 'Hermes is not running, so this could not start. Send it again once Hermes is back.'
         : route && (e instanceof HermesError || e instanceof QuotaFallbackError) ? explainFailure(errMsg, agent, route) : errMsg;
+      const msg = noFallbackNote ? `${baseMsg}\n${noFallbackNote}` : baseMsg;
       appendRow(chat.id, 'notice', { type: 'notice', tone: 'error', text: msg }, { unread: true });
       finish(runId, 'failed', { error: msg });
     }
@@ -502,15 +499,17 @@ class SetupNeeded extends Error {
 }
 
 /**
- * Executes a Kanto run through the official Google Antigravity CLI (`agy --output-format stream-json`),
+ * Executes a Kanto run through a maker's own CLI (Google Antigravity's `agy`, or Claude Code),
  * preserving per-chat conversation continuity, streaming text/tools to the timeline, and recording usage.
  */
-async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: AbortSignal, use: { model: string; effort?: string }, planPass: () => Promise<string>, request: string) {
+async function executeCli(cli: CliRuntime, run: any, agent: Agent, chat: Chat, signal: AbortSignal, use: { model: string; effort?: string }, planPass: () => Promise<string>, request: string): Promise<void> {
   const routine = isRoutineRun(run.origin);
   const liveChatId = liveChatIdFor(run);
   const from: MessageBody['from'] | undefined = chat.kind === 'team' || chat.kind === 'group' ? { kind: 'agent', id: agent.id, name: agent.name } : undefined;
   const notes = routine ? [] : takeChatNotes(chat.id, agent.id);
-  const prefix = missedTurns(run, agent, chat, ANTIGRAVITY_SLUG) + (notes.length ? `[Since your last turn in this chat: ${notes.join(' ')}]\n\n` : '');
+  /** It answered here before, but its record of the chat is gone (Claude Code clears old ones). */
+  const lostConversation = cli.tag === 'claude' && !cli.conversation.get(chat.id, agent.id);
+  const prefix = missedTurns(run, agent, chat, cli.slug, lostConversation) + (notes.length ? `[Since your last turn in this chat: ${notes.join(' ')}]\n\n` : '');
   if (prefix) run = putBefore(run, prefix);
   const userText = String(run.input ?? '');
 
@@ -529,9 +528,9 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
     : '';
 
   const cwd = workspaceDir(agent.profile);
-  const mcpServerName = syncAntigravityMcpConfig(agent.profile, { cwd });
-  const existingConvId = routine ? null : getAntigravityConversationId(chat.id, agent.id);
-  const mcpAlreadyNoted = routine ? true : getAntigravityMcpNoted(chat.id, agent.id);
+  const mcpServerName = cli.connectTools(agent.profile, cwd);
+  const existingConvId = routine ? null : cli.conversation.get(chat.id, agent.id);
+  const mcpAlreadyNoted = routine ? true : cli.toolsNoted.get(chat.id, agent.id);
   const team = listAgents().filter((a) => a.id !== agent.id).map((a) => `${a.name}${a.role ? ` (${a.role})` : ''}`);
   const mcpGuidance = mcpServerName
     ? [
@@ -558,7 +557,7 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
   } else if (mcpServerName && !mcpAlreadyNoted) {
     promptParts.push(`<kano_tools_update>\n${mcpGuidance}\n</kano_tools_update>`);
   }
-  if (existingConvId && persona && getAntigravityPersona(chat.id, agent.id) !== personaHash) {
+  if (existingConvId && persona && cli.persona.get(chat.id, agent.id) !== personaHash) {
     promptParts.push(`<kano_persona_update>\nThis is your persona now, with your handbooks. It replaces what you were given earlier in this conversation.\n\n${persona}\n</kano_persona_update>`);
   }
   if (run.instructions) promptParts.push(`<kano_instructions>\n${run.instructions}\n</kano_instructions>`);
@@ -599,9 +598,11 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
 
   // From here on a restart must not send this turn a second time (see recoverRuns).
   db.prepare('UPDATE runs SET last_event_seq=0 WHERE id=?').run(run.id);
-  log.info('runs', `run ${run.id} -> antigravity model=${use.model} conv=${existingConvId ?? 'new'} mcp=${mcpServerName ?? 'none'} origin=${run.origin}`);
+  log.info('runs', `run ${run.id} -> ${cli.slug} model=${use.model} conv=${existingConvId ?? 'new'} mcp=${mcpServerName ?? 'none'} origin=${run.origin}`);
   try {
-    const res = await runAntigravityTurn({
+    const res = await cli.run({
+      profile: agent.profile,
+      images: picturesIn(run),
       model: use.model,
       effort: use.effort,
       prompt: fullPrompt,
@@ -613,7 +614,7 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
       onEvent: (ev) => {
         if (signal.aborted) return; // stopped: what the CLI still says while it shuts down must not show the agent as working again
         if (ev.type === 'init') {
-          if (!routine && ev.conversationId) setAntigravityConversationId(chat.id, agent.id, ev.conversationId);
+          if (!routine && ev.conversationId) cli.conversation.set(chat.id, agent.id, ev.conversationId);
         } else if (ev.type === 'thinking') {
           setActivity('thinking', 'Thinking');
         } else if (ev.type === 'text_delta') {
@@ -624,11 +625,11 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
             if (getLive(liveChatId, agent.id).activity?.kind !== 'writing') setActivity('writing', 'Writing a reply');
           }
         } else if (ev.type === 'tool_started') {
-          const callId = `agy-${ev.stepIndex}`;
+          const callId = `${cli.tag}-${ev.stepIndex}`;
           if (startedSteps.has(callId)) return; // the CLI reports a step as pending and then as active
           startedSteps.add(callId);
           sealInterim();
-          const toolName = normalizeAgyToolName(ev.name, mcpServerName);
+          const toolName = cli.toolName(ev.name, mcpServerName);
           const act = describeTool(toolName);
           if (!routine) {
             const body: ToolBody = { type: 'tool', callId, name: toolName, label: act.text, status: 'running', preview: ev.preview ? clip(ev.preview, 300) : undefined, runId: run.id };
@@ -638,7 +639,7 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
           db.prepare('UPDATE runs SET tool_calls = tool_calls + 1 WHERE id=?').run(run.id);
           setActivity(act.kind, act.text);
         } else if (ev.type === 'tool_completed') {
-          const callId = `agy-${ev.stepIndex}`;
+          const callId = `${cli.tag}-${ev.stepIndex}`;
           startedSteps.delete(callId);
           const seq = s.toolRows.get(callId);
           if (seq != null) {
@@ -659,9 +660,9 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
     });
 
     if (!routine && res.conversationId) {
-      setAntigravityConversationId(chat.id, agent.id, res.conversationId);
-      if (mcpServerName && !mcpAlreadyNoted) setAntigravityMcpNoted(chat.id, agent.id, true);
-      if (personaHash !== getAntigravityPersona(chat.id, agent.id)) setAntigravityPersona(chat.id, agent.id, personaHash);
+      cli.conversation.set(chat.id, agent.id, res.conversationId);
+      if (mcpServerName && !mcpAlreadyNoted) cli.toolsNoted.set(chat.id, agent.id, true);
+      if (personaHash !== cli.persona.get(chat.id, agent.id)) cli.persona.set(chat.id, agent.id, personaHash);
     }
     const usage: HermesUsage | undefined = res.usage ? {
       input_tokens: res.usage.input_tokens,
@@ -669,7 +670,7 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
       cache_read_tokens: res.usage.cache_read_tokens,
       total_tokens: res.usage.total_tokens,
     } : undefined;
-    const runtime: HermesRuntime = { provider: ANTIGRAVITY_SLUG, model: res.model };
+    const runtime: HermesRuntime = { provider: cli.slug, model: res.model };
 
     if (res.cancelled) {
       flush(true);
@@ -699,9 +700,20 @@ async function executeAntigravity(run: any, agent: Agent, chat: Chat, signal: Ab
       appendRow(chat.id, 'notice', { type: 'notice', text: 'Finished without a written reply.' });
     }
     await settle(run, agent, chat, undefined, 'completed', { output: s.text, usage, runtime });
+  } catch (e) {
+    // Nothing was asked yet, so it is safe to start over in a new conversation, with the chat so far.
+    if (!(e instanceof ClaudeConversationGone) || !existingConvId || signal.aborted) throw e;
+    cli.conversation.set(chat.id, agent.id, null);
+    return executeCli(cli, getRunRow(run.id), agent, chat, signal, use, async () => plan, request);
   } finally {
     if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
   }
+}
+
+/** Pictures sent with a message, as `data:` addresses. */
+function picturesIn(run: any): string[] {
+  const parts = run.input_parts ? (JSON.parse(run.input_parts) as any[]) : [];
+  return parts.flatMap((p) => (Array.isArray(p?.content) ? p.content : [])).filter((c: any) => c?.type === 'image_url').map((c: any) => String(c.image_url?.url ?? ''));
 }
 
 function rebuildStream(run: any): Stream {
@@ -1077,7 +1089,7 @@ export function recoverRuns() {
   const open = db.prepare("SELECT * FROM runs WHERE status IN ('running','waiting')").all() as any[];
   for (const r of open) {
     if (!r.hermes_run_id && r.last_event_seq >= 0) {
-      // An Antigravity turn lived inside the old process and cannot be picked up again. Sending it afresh could repeat what it already did.
+      // An Antigravity or Claude Code turn lived inside the old process and cannot be picked up again. Sending it afresh could repeat what it already did.
       const text = 'Kanto Bot restarted while this was running, so it did not finish. Check what was done before sending it again.';
       appendRow(r.chat_id, 'notice', { type: 'notice', tone: 'warn', text }, { unread: true });
       finish(r.id, 'interrupted', { error: text });

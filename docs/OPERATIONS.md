@@ -170,6 +170,15 @@ Bot is built on; they are not the same thing as the apps you connect.
 
 Per-agent profile names for `kano-hermes` are listed in Settings → Runtime.
 
+**Claude Code (your Claude plan).** Install Claude Code on the Mac that runs Kanto and
+run `claude auth login` in Terminal there. Then press **Link** on Claude Code under
+Settings → Models & AI → Model Providers, and choose it for an agent or chat. Kanto runs
+the installed `claude` program unmodified; it never handles the sign-in, because
+[Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) do not let
+other apps offer it. Its limits are shared with your own use of Claude, so Auto never
+picks it, and routines (which Hermes runs) do not use it. **Disconnect** only stops
+Kanto using it; `claude auth logout` signs the Mac out.
+
 **Logins from other tools are not borrowed.** Left to its defaults, Hermes uses
 sign-ins it finds from other tools on the same Mac (Claude Code, Codex, GitHub
 CLI, Qwen). Kanto Bot turns that off (`auth.adopt_external_logins: false` in the

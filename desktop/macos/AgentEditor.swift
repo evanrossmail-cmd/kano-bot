@@ -17,7 +17,8 @@ struct AgentEditor:View {
     @State private var voices:Value?
     @State private var sample:AVAudioPlayer?
     @State private var providerKey = ""
-    @State private var onlyAgent = true
+    @State private var onlyAgent = false
+    @State private var loadingModels = false
     @State private var oauthFlow: ModelProviderOAuthFlowDTO?
     @State private var oauthCode = ""
     @State private var copiedOAuthCode = false
@@ -92,31 +93,83 @@ struct AgentEditor:View {
     func operate(_ operation:@escaping () async throws -> Void) {
         busy = true; Task { defer { busy = false }; do { try await operation() } catch { model.report(error) } }
     }
-    func loadModels() async throws {
-        let data:Value = try await model.request(path + "/models?refresh=1")
+    func loadModels(refresh: Bool = true) async throws {
+        loadingModels = true
+        defer { loadingModels = false }
+        let data:Value = try await model.request(path + "/models" + (refresh ? "?refresh=1" : ""))
         providers = data["providers"].elements
         if customEndpoint == savedEndpoint { customEndpoint = data.string("customBaseUrl") }
         savedEndpoint = data.string("customBaseUrl")
         endpointTakesKey = ["true","false"].contains(data["hasCustomKey"].display)
         hasEndpointKey = data["hasCustomKey"].display == "true"
+        syncSelectedModelAfterLoad()
+    }
+    private func syncSelectedModelAfterLoad() {
+        let slug = fields["provider"] ?? ""
+        if slug.isEmpty, let first = providers.first(where: { $0["authenticated"].display == "true" && $0.string("access") != "unsupported" }) {
+            let nextSlug = first.string("slug")
+            fields["provider"] = nextSlug
+            if (fields["model"] ?? "").isEmpty, let m = first["models"].elements.first?.display, !m.isEmpty {
+                fields["model"] = m
+            }
+            return
+        }
+        if let p = providers.first(where: { $0.string("slug") == slug }) {
+            let models = p["models"].elements.map(\.display).filter { !$0.isEmpty }
+            if (fields["model"] ?? "").isEmpty, let first = models.first {
+                fields["model"] = first
+            }
+        }
     }
     var newEndpointKey:String { endpointKey.trimmingCharacters(in:.whitespacesAndNewlines) }
-    var providerOptions:[(value:String,title:String)] {
+    var providerDropdownOptions:[DropdownOption<String>] {
         var seen = Set<String>()
-        var list:[(value:String,title:String)] = []
+        var list:[DropdownOption<String>] = []
         for item in providers {
             let slug = item.string("slug")
             guard !slug.isEmpty, seen.insert(slug).inserted else { continue }
             let name = item.string("name")
-            list.append((value:slug,title:name.isEmpty ? slug : name))
+            let authed = item["authenticated"].display == "true"
+            let access = item.string("access")
+            let count = item["models"].elements.count
+            let badge: String?
+            if access == "unsupported" { badge = "Unsupported" }
+            else if access == "local" { badge = count > 0 ? "\(count) model\(count == 1 ? "" : "s")" : "Local" }
+            else if authed { badge = count > 0 ? "Connected · \(count)" : "Connected" }
+            else { badge = "Needs sign-in" }
+            list.append(DropdownOption(
+                value: slug,
+                title: name.isEmpty ? slug : name,
+                badge: badge,
+                badgeGreen: authed && access != "local" && access != "unsupported",
+                disabled: access == "unsupported"
+            ))
         }
         if !agent.provider.isEmpty, seen.insert(agent.provider).inserted {
-            list.append((value:agent.provider,title:agent.provider))
+            list.append(DropdownOption(value: agent.provider, title: agent.provider))
         }
         return list
     }
-    var unavailableProviders:Set<String> {
-        Set(providers.filter { $0.string("access") == "unsupported" }.map { $0.string("slug") })
+    private var providerSelectionBinding: Binding<String> {
+        Binding(
+            get: { fields["provider"] ?? "" },
+            set: { nextSlug in
+                let prev = fields["provider"] ?? ""
+                fields["provider"] = nextSlug
+                if nextSlug != prev {
+                    let nextModels = providers.first(where: { $0.string("slug") == nextSlug })?["models"].elements.map(\.display).filter { !$0.isEmpty } ?? []
+                    let cur = fields["model"] ?? ""
+                    if !nextModels.contains(cur) {
+                        fields["model"] = nextModels.first ?? ""
+                    }
+                    if let f = oauthFlow, f.slug != nextSlug { oauthFlow = nil; oauthCode = "" }
+                }
+            }
+        )
+    }
+    private var oauthPollingKey: String {
+        guard let f = oauthFlow, f.status == "starting" || f.status == "waiting" else { return "" }
+        return "\(f.slug):\(f.id)"
     }
     func voiceOptions(from data:Value) -> [(value:String,title:String)] {
         var seen = Set<String>()
@@ -228,81 +281,139 @@ struct AgentEditor:View {
     }
     /// Provider, model and effort for an agent whose model is fixed, with sign-in where the provider still needs it.
     @ViewBuilder private var modelFields: some View {
-        SquareChoices(label:"Provider",selection:binding("provider"),options:providerOptions,unavailable:unavailableProviders,icon:ChoiceIcon.provider)
-        if let provider = providers.first(where:{$0.string("slug") == fields["provider"]}) {
+        let selectedProvider = providers.first(where: { $0.string("slug") == fields["provider"] })
+        let selectedModels = (selectedProvider?["models"].elements ?? []).map(\.display).filter { !$0.isEmpty }
+        let selectedTotal = Int(selectedProvider?["totalModels"].display ?? "") ?? selectedModels.count
+
+        SquareDropdown(
+            label: "Provider",
+            selection: providerSelectionBinding,
+            options: providerDropdownOptions,
+            placeholder: "Choose a provider…",
+            icon: ChoiceIcon.provider,
+            refreshing: loadingModels,
+            onRefresh: { operate { try await loadModels(refresh: true) } }
+        )
+
+        if let provider = selectedProvider {
             let slug = provider.string("slug")
             let oauthSlugs: Set<String> = ["antigravity", "openai-codex", "nous", "xai-oauth", "minimax-oauth", "qwen-oauth"]
             if provider["authenticated"].display != "true" {
-                if !provider.string("keyEnv").isEmpty {
-                    Text(provider.string("setupHint")).font(.caption).textSelection(.enabled)
-                    SecureField(provider.string("keyEnv"),text:$providerKey)
-                    Toggle("Only " + agent.name + " may use this key",isOn:$onlyAgent)
-                    Button("Store key in Keychain") { operate {
-                        let _:Receipt = try await model.request("vault/env",["name":provider.string("keyEnv"),"scope":onlyAgent ? agent.profile : "shared","value":providerKey],method:"PUT"); providerKey = ""; try await loadModels()
-                    } }.disabled(providerKey.count < 8 || busy)
-                } else if oauthSlugs.contains(slug) {
-                    if let f = oauthFlow, f.slug == slug, f.status == "starting" || f.status == "waiting" {
-                        if let msg = f.message { Text(msg).font(.caption).foregroundStyle(.secondary) }
-                        if let code = f.userCode, !code.isEmpty {
-                            HStack(spacing: 8) {
-                                Text(code).font(.system(size: 15, weight: .bold, design: .monospaced)).textSelection(.enabled)
-                                Button(copiedOAuthCode ? "Copied" : "Copy code") {
-                                    copyChatText(code)
-                                    copiedOAuthCode = true
+                VStack(alignment: .leading, spacing: 8) {
+                    if !provider.string("keyEnv").isEmpty {
+                        Text(provider.string("setupHint").isEmpty ? "Paste your \(provider.string("name")) API key to unlock its models." : provider.string("setupHint"))
+                            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        SecureField(provider.string("keyEnv"), text: $providerKey)
+                        Toggle("Only " + agent.name + " may use this key", isOn: $onlyAgent).toggleStyle(TerminalToggle())
+                        FlowLayout(spacing: 8) {
+                            Button("Store key & load models") { operate {
+                                let _:Receipt = try await model.request("vault/env",["name":provider.string("keyEnv"),"scope":onlyAgent ? agent.profile : "shared","value":providerKey.trimmingCharacters(in: .whitespacesAndNewlines)],method:"PUT")
+                                providerKey = ""
+                                try await loadModels(refresh: true)
+                                let fresh = providers.first(where: { $0.string("slug") == slug })?["models"].elements.map(\.display).filter { !$0.isEmpty } ?? []
+                                if let first = fresh.first, !fresh.contains(fields["model"] ?? "") { fields["model"] = first }
+                            } }.buttonStyle(RoomControlStyle(primary: true)).disabled(providerKey.trimmingCharacters(in: .whitespaces).count < 8 || busy)
+                            if let u = URL(string: provider.string("docsUrl")), !provider.string("docsUrl").isEmpty {
+                                Button("Get API key") { openExternalURL(u) }.buttonStyle(RoomControlStyle())
+                            }
+                        }
+                    } else if oauthSlugs.contains(slug) {
+                        if let f = oauthFlow, f.slug == slug, f.status == "starting" || f.status == "waiting" {
+                            if let msg = f.message { Text(msg).font(.caption).foregroundStyle(.secondary) }
+                            if let code = f.userCode, !code.isEmpty {
+                                FlowLayout(spacing: 8) {
+                                    Text(code)
+                                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                                        .padding(.horizontal, 9).padding(.vertical, 5)
+                                        .background(Color.floating)
+                                        .border(Color.primary.opacity(0.28))
+                                        .textSelection(.enabled)
+                                    Button(copiedOAuthCode ? "Copied" : "Copy code") {
+                                        copyChatText(code)
+                                        copiedOAuthCode = true
+                                    }.buttonStyle(RoomControlStyle())
                                 }
                             }
-                        }
-                        HStack(spacing: 8) {
-                            if let u = f.verificationUrl, let url = URL(string: u) {
-                                Button("Open sign-in page") { openExternalURL(url) }.buttonStyle(RoomControlStyle(primary: true))
-                            }
-                            Button("Check sign-in") { operate {
-                                let st: ModelProviderOAuthStatusDTO = try await model.request("model-providers/\(slug)/oauth/status")
-                                oauthFlow = st.flow
-                                try await loadModels()
-                            } }.disabled(busy)
-                            Button("Cancel") { operate {
-                                let _: Receipt = try await model.request("model-providers/\(slug)/oauth/cancel", [:])
-                                oauthFlow = nil
-                                oauthCode = ""
-                            } }.disabled(busy)
-                        }
-                        if f.requiresCodeInput == true && f.status == "waiting" {
-                            HStack(spacing: 8) {
-                                TextField("Paste authorization code or callback URL…", text: $oauthCode)
-                                Button("Complete sign-in") { operate {
-                                    let next: ModelProviderOAuthFlowDTO = try await model.request("model-providers/\(slug)/oauth/code", ["code": oauthCode.trimmingCharacters(in: .whitespacesAndNewlines)])
-                                    oauthFlow = next
+                            FlowLayout(spacing: 8) {
+                                if let u = f.verificationUrl, let url = URL(string: u) {
+                                    Button("Open sign-in page") { openExternalURL(url) }.buttonStyle(RoomControlStyle(primary: true))
+                                }
+                                Button("Cancel") { operate {
+                                    let _: Receipt = try await model.request("model-providers/\(slug)/oauth/cancel", [:])
+                                    oauthFlow = nil
                                     oauthCode = ""
-                                    if next.status == "succeeded" { try await loadModels() }
-                                } }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || oauthCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                } }.buttonStyle(RoomControlStyle()).disabled(busy)
+                            }
+                            if f.requiresCodeInput == true && f.status == "waiting" {
+                                HStack(spacing: 8) {
+                                    TextField("Paste authorization code or callback URL…", text: $oauthCode).verbatimInput()
+                                    Button("Complete sign-in") { operate {
+                                        let next: ModelProviderOAuthFlowDTO = try await model.request("model-providers/\(slug)/oauth/code", ["code": oauthCode.trimmingCharacters(in: .whitespacesAndNewlines)])
+                                        oauthFlow = next
+                                        oauthCode = ""
+                                        if next.status == "succeeded" {
+                                            try await loadModels(refresh: true)
+                                            let fresh = providers.first(where: { $0.string("slug") == slug })?["models"].elements.map(\.display).filter { !$0.isEmpty } ?? []
+                                            if let first = fresh.first, !fresh.contains(fields["model"] ?? "") { fields["model"] = first }
+                                        }
+                                    } }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy || oauthCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                }
+                            }
+                        } else {
+                            Text("Sign in with \(provider.string("name")) to load its models into the dropdown below.").font(.caption).foregroundStyle(.secondary)
+                            FlowLayout(spacing: 8) {
+                                Button("Sign in to \(provider.string("name"))") { operate {
+                                    oauthCode = ""
+                                    let started: ModelProviderOAuthFlowDTO = try await model.request("model-providers/\(slug)/oauth/start", ["profile": agent.profile])
+                                    oauthFlow = started
+                                    if started.status == "succeeded" { try await loadModels(refresh: true) }
+                                } }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
+                                Button("Refresh") { operate { try await loadModels(refresh: true) } }.buttonStyle(RoomControlStyle()).disabled(busy)
                             }
                         }
                     } else {
-                        Text("Sign in directly with \(provider.string("name")), or link providers in Settings → Models & AI.").font(.caption).foregroundStyle(.secondary)
-                        HStack(spacing: 8) {
-                            Button("Sign in to \(provider.string("name"))") { operate {
-                                oauthCode = ""
-                                let started: ModelProviderOAuthFlowDTO = try await model.request("model-providers/\(slug)/oauth/start", ["profile": agent.profile])
-                                oauthFlow = started
-                                if started.status == "succeeded" { try await loadModels() }
-                            } }.buttonStyle(RoomControlStyle(primary: true)).disabled(busy)
-                            Button("Check sign-in again") { operate { try await loadModels() } }.disabled(busy)
-                        }
+                        Text(provider.string("setupHint")).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        Button("Check sign-in again") { operate { try await loadModels(refresh: true) } }.buttonStyle(RoomControlStyle()).disabled(busy)
                     }
-                } else {
-                    Text(provider.string("setupHint")).font(.caption).textSelection(.enabled)
-                    Button("Check sign-in again") { operate { try await loadModels() } }.disabled(busy)
                 }
+                .padding(12).detailSurface()
             }
         }
+
         if fields["provider"] == "custom", customEndpoint != nil {
-            LabelledField(label:"Model server URL",text:Binding(get:{customEndpoint ?? ""},set:{customEndpoint = $0}))
-            if endpointTakesKey { endpointKeyField }
+            VStack(alignment: .leading, spacing: 8) {
+                LabelledField(label:"Model server URL",text:Binding(get:{customEndpoint ?? ""},set:{customEndpoint = $0}), prompt: "http://127.0.0.1:11434/v1").verbatimInput()
+                if endpointTakesKey { endpointKeyField }
+                Button("Save server & load models") { operate {
+                    var body: [String: Any] = ["customBaseUrl": (customEndpoint ?? "").trimmingCharacters(in: .whitespacesAndNewlines)]
+                    if !newEndpointKey.isEmpty { body["customApiKey"] = newEndpointKey }
+                    let _: Receipt = try await model.request(path, body, method: "PATCH")
+                    endpointKey = ""
+                    try await loadModels(refresh: true)
+                    let fresh = providers.first(where: { $0.string("slug") == "custom" })?["models"].elements.map(\.display).filter { !$0.isEmpty } ?? []
+                    if let first = fresh.first, !fresh.contains(fields["model"] ?? "") { fields["model"] = first }
+                } }.buttonStyle(RoomControlStyle()).disabled(busy || (customEndpoint ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(12).detailSurface()
         }
-        LabelledField(label:"Model",text:binding("model"))
-        SquareChoices(label:"Available models",selection:binding("model"),options:(providers.first(where:{ $0.string("slug") == fields["provider"] })?["models"].elements ?? []).map { ($0.display,$0.display) })
-        SquareChoices(label:"Effort",selection:binding("effort"),options:[("none","None"),("minimal","Minimal"),("low","Low"),("medium","Medium"),("high","High"),("xhigh","Extra high")])
+
+        ModelDropdown(
+            label: "Model",
+            selection: binding("model"),
+            models: selectedModels,
+            totalCount: selectedTotal,
+            emptyHint: fields["provider"] == "custom"
+                ? "Enter your server URL above and press Save server & load models, or type a model ID."
+                : "Sign in or add a key above to load this provider's models.",
+            refreshing: loadingModels,
+            onRefresh: { operate { try await loadModels(refresh: true) } }
+        )
+
+        SquareDropdown(
+            label: "Effort",
+            selection: binding("effort"),
+            options: [("none","None"),("minimal","Minimal"),("low","Low"),("medium","Medium"),("high","High"),("xhigh","Extra high")]
+        )
     }
     private static let sections = ["Identity", "Personality", "Model", "Access", "Skills", "Voice"].map { ($0, $0) }
     private func sectionIcon(_ section: String) -> ChoiceIcon {
@@ -400,14 +511,35 @@ struct AgentEditor:View {
                 switch tab {
                 case "Identity" where presets.isEmpty: presets = (try? await model.request("agent-presets")) ?? []
                 case "Personality" where !loadedSoul: let data:Value = try await model.request(path + "/soul"); soul = data.string("text"); savedSoul = soul; loadedSoul = true
-                case "Model": try await loadModels()
+                case "Model": try await loadModels(refresh: true)
                 case "Voice": voices = try await model.request("voice/options")
                 case "Access": toolsets = try await model.request(path + "/toolsets")
                 case "Skills": skills = try await model.request(path + "/skills"); loadedSkills = true
                 default: break
                 }
             } catch { if !Task.isCancelled { model.report(error) } }
-        }.confirmationDialog("Allow this agent to use the selected Mac access? Host mode includes files, commands and desktop control on the Mac running Kanto.",isPresented:$pendingLocal) {
+        }
+        .task(id: oauthPollingKey) {
+            guard !oauthPollingKey.isEmpty, let slug = oauthFlow?.slug else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                do {
+                    let st: ModelProviderOAuthStatusDTO = try await model.request("model-providers/\(slug)/oauth/status")
+                    if let updated = st.flow {
+                        oauthFlow = updated
+                        if updated.status == "succeeded" {
+                            try? await loadModels(refresh: true)
+                            let fresh = providers.first(where: { $0.string("slug") == slug })?["models"].elements.map(\.display).filter { !$0.isEmpty } ?? []
+                            if let first = fresh.first, !fresh.contains(fields["model"] ?? "") { fields["model"] = first }
+                            return
+                        }
+                        if updated.status != "starting" && updated.status != "waiting" { return }
+                    }
+                } catch { /* retry */ }
+            }
+        }
+        .confirmationDialog("Allow this agent to use the selected Mac access? Host mode includes files, commands and desktop control on the Mac running Kanto.",isPresented:$pendingLocal) {
             Button("Allow local execution") { Task { await save(true) } }
         }
     }

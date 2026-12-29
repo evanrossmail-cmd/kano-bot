@@ -282,7 +282,7 @@ async function routineModelTarget(agentId: string, id: string, revision: string,
   if (routine.noAgent) throw new Error('This script-only routine does not use a model.');
   if (routine.execution || routine.manualRunPending) throw new Error('Wait for the active or pending run to finish first.');
   if (pauseState().paused) throw new Error('Kanto is paused by the owner.');
-  if (pin && (!agent.model.trim() || !agent.provider.trim() || ['auto', 'antigravity'].includes(agent.provider)
+  if (pin && (!agent.model.trim() || !agent.provider.trim() || ['auto', 'antigravity', 'claude-code'].includes(agent.provider)
     || diagnosticText(agent.model) !== agent.model || diagnosticText(agent.provider) !== agent.provider)) {
     throw new Error('Choose a model with a linked Hermes provider for this agent in Settings → Models & AI first.');
   }

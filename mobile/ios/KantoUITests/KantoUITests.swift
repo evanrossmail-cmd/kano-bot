@@ -148,6 +148,32 @@ final class KantoUITests: XCTestCase {
         if keyboard.exists { XCTAssertLessThanOrEqual(reply.frame.maxY, keyboard.frame.minY) }
         capture("Reply")
 
+        let mic = app.buttons["Dictate a message"], cancel = app.buttons["Cancel dictation"]
+        mic.tap()
+        let allowMicrophone = springboard.alerts.buttons["Allow"].firstMatch
+        if allowMicrophone.waitForExistence(timeout: 5) { allowMicrophone.tap() }
+        if !cancel.waitForExistence(timeout: 5) { mic.tap() }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "A tap should keep recording with the three choices showing.")
+        // The simulator may never be given a microphone; Send and Edit then stay dimmed, and cancelling must still work.
+        XCTAssertTrue(app.buttons["Send dictation"].exists)
+        XCTAssertTrue(app.buttons["Edit before sending"].exists)
+        Thread.sleep(forTimeInterval: 2)
+        capture("Dictation")
+        let target = cancel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let targetPoint = target.screenPoint
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let from = start.screenPoint
+        start.press(forDuration: 1.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 60)))
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "Letting go away from the choices should keep recording.")
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        start.press(forDuration: 1.5, thenDragTo: start.withOffset(CGVector(dx: targetPoint.x - from.x, dy: targetPoint.y - from.y)))
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "Holding and sliding onto cancel should stop recording.")
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+
         app.terminate()
         app.launch()
         XCTAssertTrue(reply.waitForExistence(timeout: 15), "The saved session and last conversation should reopen.")

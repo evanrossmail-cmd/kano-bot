@@ -466,6 +466,12 @@ struct Composer: View {
     @State private var photo: PhotosPickerItem?
     @State private var recorder: AVAudioRecorder?
     @State private var recordingTask: Task<Void, Never>?
+    @State private var transcribing = false
+    @State private var opening: MicrophoneOpening?
+    @State private var loudest: Float = -160
+    @State private var choiceFrames: [DictationChoice: CGRect] = [:]
+    @State private var hotChoice: DictationChoice?
+    @GestureState private var holdingMic = false
     @State private var slashCommands: [SlashCommandDTO] = SlashCatalog.fallback
     @State private var slashSelectedIndex = 0
     @State private var slashDismissed = false
@@ -621,17 +627,17 @@ struct Composer: View {
                             .focused(focus).lineLimit(1...6).accessibilityLabel("Message").accessibilityIdentifier("composer")
                     }.font(.system(size: 14, design: .monospaced))
                         .padding(.vertical, 4).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    Button { toggleDictation() } label: {
-                        Image(systemName: recorder == nil ? "mic" : "stop.circle.fill")
-                            .frame(width: 32, height: 32).contentShape(Rectangle().inset(by: -5))
-                    }.accessibilityLabel(recorder == nil ? "Dictate a message" : "Finish dictation")
-                        .disabled(busy || recordingTask != nil || (recorder == nil && store.offline))
-                    if busy || recordingTask != nil {
+                    Image(systemName: "mic")
+                        .frame(width: 32, height: 32)
+                        .background(Color.primary.opacity(holdingMic ? 0.15 : 0))
+                        .contentShape(Rectangle().inset(by: -5))
+                        .opacity(canDictate || dictating ? 1 : 0.4)
+                        .gesture(micGesture)
+                        .accessibilityElement().accessibilityAddTraits(.isButton)
+                        .accessibilityLabel("Dictate a message")
+                        .accessibilityAction { startDictation() }
+                    if busy || (recordingTask != nil && !dictating) {
                         ProgressView().controlSize(.small).frame(width: 32, height: 32)
-                    } else if recorder != nil {
-                        Button { cancelDictation() } label: {
-                            Image(systemName: "xmark").frame(width: 32, height: 32)
-                        }.accessibilityLabel("Cancel dictation")
                     } else if active && draft.isEmpty {
                         Button(action: stop) {
                             Image(systemName: "stop.fill").frame(width: 32, height: 32).contentShape(Rectangle())
@@ -655,12 +661,18 @@ struct Composer: View {
                         }.accessibilityLabel("Send message").disabled(draft.isEmpty || store.offline)
                     }
                 }
+                .dictationWave(active: dictating, transcribing: transcribing, sample: sampleRecording)
                 if !group {
                     IOSComposerQuickPills(agent: agent, chat: chat)
                 }
             }
             .kanoComposer(accent: agent.adaptiveAccent, composing: focus.wrappedValue, maxWidth: Self.columnMaxWidth)
+            .dictationActions(recording: opening != nil || recorder != nil, ready: recorder != nil, hot: hotChoice, maxWidth: Self.columnMaxWidth, choose: finishDictation)
         }
+        .onPreferenceChange(DictationFrames.self) { frames in Task { @MainActor in choiceFrames = frames } }
+        .onChange(of: holdingMic) { _, down in if down { startDictation() } else { hotChoice = nil } }
+        .sensoryFeedback(.impact, trigger: recorder != nil)
+        .sensoryFeedback(trigger: hotChoice) { _, now in now == nil ? nil : .selection }
         .onChange(of: draft.text) { _, text in
             if slashDismissed && !text.trimmingCharacters(in: .whitespaces).hasPrefix("/") { slashDismissed = false }
             slashSelectedIndex = 0
@@ -689,58 +701,133 @@ struct Composer: View {
         }
     }
 
-    private func cancelDictation() {
-        recordingTask?.cancel()
-        recordingTask = nil
-        guard recorder != nil else { return }
-        recorder?.stop()
-        recorder?.deleteRecording()
-        recorder = nil
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        #endif
+    private var dictating: Bool { opening != nil || recorder != nil || transcribing }
+    private var canDictate: Bool { !busy && recordingTask == nil && recorder == nil && !store.offline }
+
+    /// Tap the microphone to record hands-free, or hold it and slide onto a choice. Letting go anywhere
+    /// else keeps recording, so nothing is sent or lost by accident.
+    private var micGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($holdingMic) { _, down, _ in down = true }
+            .onChanged { hotChoice = choice(at: $0.location) }
+            .onEnded { if let picked = choice(at: $0.location) { finishDictation(picked) } }
     }
 
-    private func toggleDictation() {
-        guard let api = store.api else { return }
+    private func choice(at point: CGPoint) -> DictationChoice? {
+        guard opening != nil || recorder != nil else { return nil }
+        return choiceFrames.first { $0.value.insetBy(dx: -4, dy: -4).contains(point) }?.key
+    }
+
+    private func sampleRecording() -> (level: Float, seconds: Double) {
+        guard let recorder else { return (0, 0) }
+        recorder.updateMeters()
+        loudest = max(loudest, recorder.peakPower(forChannel: 0))
+        return (DictationText.level(decibels: recorder.averagePower(forChannel: 0)), recorder.currentTime)
+    }
+
+    /// Stops a recording. Words already being worked out still reach this chat, even if you leave it.
+    private func cancelDictation() {
+        hotChoice = nil
+        guard !transcribing else { return }
+        recordingTask?.cancel()
+        recordingTask = nil
+        opening?.cancel()
+        opening = nil
+        guard let current = recorder else { return }
+        recorder = nil
+        current.stop()
+        current.deleteRecording()
+        MicrophoneOpening.release()
+    }
+
+    private func startDictation() {
+        guard canDictate else { return }
         recordingTask = Task { @MainActor in
-            defer { recordingTask = nil }
+            defer { if !Task.isCancelled { recordingTask = nil } }
             do {
-                if let current = recorder {
-                    current.stop()
-                    recorder = nil
-                    #if os(iOS)
-                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-                    #endif
-                    defer { current.deleteRecording() }
-                    let words = try await api.transcribe(current.url)
-                    guard !Task.isCancelled, store.api === api, !words.isEmpty else { return }
-                    let suffix = (draft.text.isEmpty ? "" : " ") + words
-                    store.drafts[id, default: Draft()].text += suffix
-                    focus.wrappedValue = true
-                    return
-                }
                 guard await AVCaptureDevice.requestAccess(for: .audio) else {
                     throw ServerError(status: 0, message: "Allow microphone access for Kanto in Settings.")
                 }
                 try Task.checkCancellation()
-                #if os(iOS)
-                try AVAudioSession.sharedInstance().setCategory(.record, mode: .default)
-                try AVAudioSession.sharedInstance().setActive(true)
-                #endif
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
-                let recording = try AVAudioRecorder(url: file, settings: [
-                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 24000, AVNumberOfChannelsKey: 1
-                ])
-                guard recording.record() else { recording.deleteRecording(); throw CocoaError(.fileWriteUnknown) }
+                let mic = MicrophoneOpening()
+                opening = mic
+                let recording = try await mic.open()
+                guard !Task.isCancelled else { recording.stop(); recording.deleteRecording(); MicrophoneOpening.release(); return }
+                loudest = -160
                 recorder = recording
+                opening = nil
             } catch {
-                #if os(iOS)
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-                #endif
+                guard !Task.isCancelled else { return }
+                opening = nil
                 store.report(error)
             }
         }
+    }
+
+    private func finishDictation(_ choice: DictationChoice) {
+        guard choice != .cancel, let api = store.api else { cancelDictation(); return }
+        guard let current = recorder, !transcribing else { return }
+        let seconds = sampleRecording().seconds
+        transcribing = true
+        recorder = nil
+        current.stop()
+        MicrophoneOpening.release()
+        recordingTask = Task { @MainActor in
+            defer { transcribing = false; recordingTask = nil; current.deleteRecording() }
+            do {
+                // Speech models invent words for silence, and Send would post them, so quiet clips stop here.
+                let heard = seconds >= 0.3 && loudest > -45
+                let words = heard ? try await api.transcribe(current.url).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                guard store.api === api else { return }
+                guard !words.isEmpty else { store.message = DictationText.unheard; return }
+                store.drafts[id, default: Draft()].text = DictationText.joined(draft.text, words)
+                if choice == .send { Task { await sendDraft() } }
+                else if store.chatID == id, store.page == nil { focus.wrappedValue = true }
+            } catch { store.report(error) }
+        }
+    }
+}
+
+/// Opens the microphone away from the main thread: a Bluetooth headset can take a second or more to answer.
+/// Opening and releasing share one queue, so a cancelled recording cannot switch off the one after it.
+private final class MicrophoneOpening: @unchecked Sendable {
+    private static let queue = DispatchQueue(label: "kano.microphone", qos: .userInitiated)
+    private let lock = NSLock()
+    private var stopped = false
+    private var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
+    func cancel() { lock.lock(); stopped = true; lock.unlock() }
+
+    private static func deactivate() {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
+    }
+    static func release() { queue.async { deactivate() } }
+
+    func open() async throws -> AVAudioRecorder {
+        try await withCheckedThrowingContinuation { done in
+            Self.queue.async {
+                do { done.resume(returning: try self.record()) }
+                catch { Self.deactivate(); done.resume(throwing: error) }
+            }
+        }
+    }
+    private func record() throws -> AVAudioRecorder {
+        guard !cancelled else { throw CancellationError() }
+        #if os(iOS)
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.record, mode: .default)
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        try session.setActive(true)
+        #endif
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        let recorder = try AVAudioRecorder(url: file, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 24000, AVNumberOfChannelsKey: 1
+        ])
+        recorder.isMeteringEnabled = true
+        guard recorder.record() else { recorder.deleteRecording(); throw CocoaError(.fileWriteUnknown) }
+        guard !cancelled else { recorder.stop(); recorder.deleteRecording(); throw CancellationError() }
+        return recorder
     }
 }
 

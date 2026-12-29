@@ -118,7 +118,8 @@ export function parseAgyModelsOutput(raw: string): AntigravityModel[] {
   for (const rawLine of clean.split('\n')) {
     const line = rawLine.trim();
     if (!line || /fetching available models/i.test(line)) continue;
-    const m = line.match(/^([a-z0-9][a-z0-9._-]{2,80})\s{2,}(.+)$/i);
+    // Interactive TTY output aligns columns with 2+ spaces; piped output separates id and label with a single tab.
+    const m = line.match(/^([a-z0-9][a-z0-9._-]{2,80})(?:\s*\t\s*|\s{2,})(.+)$/i);
     if (!m) continue;
     const id = m[1].trim();
     const label = m[2].trim();
@@ -180,8 +181,11 @@ export async function antigravityModels(refresh = false): Promise<AntigravityMod
     return modelsCache?.value ?? [];
   }
   const parsed = parseAgyModelsOutput(res.stdout);
-  modelsCache = { at: Date.now(), value: parsed };
-  return parsed;
+  if (!parsed.length && res.stdout.trim()) {
+    log.warn('antigravity', `agy models returned output that could not be parsed: ${stripAnsi(res.stdout).slice(0, 200)}`);
+  }
+  if (parsed.length) modelsCache = { at: Date.now(), value: parsed };
+  return parsed.length ? parsed : (modelsCache?.value ?? []);
 }
 
 // ---------- In-app OAuth login (`agy login --no-browser`) ----------

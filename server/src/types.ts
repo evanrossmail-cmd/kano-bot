@@ -382,7 +382,7 @@ export interface ProviderOption {
   authType: 'api_key' | 'oauth' | 'subscription' | 'none' | 'other';
   /** How Hermes says this route is billed or accessed. */
   access: 'api-key-billing' | 'subscription-login' | 'local' | 'test' | 'unsupported';
-  keyEnv: string | null; setupHint: string | null; models: string[]; totalModels: number; isCurrent: boolean;
+  keyEnv: string | null; setupHint: string | null; docsUrl?: string | null; models: string[]; totalModels: number; isCurrent: boolean;
   /** What each model costs, US dollars per million tokens, where Hermes knows. */
   pricing?: Record<string, { input: number; output: number }>;
   /** Models the provider reports as unable to reason; an effort is not sent to them. */
