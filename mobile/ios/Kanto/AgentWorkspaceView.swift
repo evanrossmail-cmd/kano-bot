@@ -20,7 +20,7 @@ struct RightWorkspaceContainer<Content: View, Panel: View>: View {
             let panelVisible = isOpen && !covered
             ZStack(alignment: .leading) {
                 content
-                    .accessibilityRegion(hidden: contentHidden)
+                    .accessibilityRegion(hidden: contentHidden, insideSafeArea: true)
                     .offset(x: reducedMotion ? 0 : -width * 0.22 * progress)
                     .allowsHitTesting(!isOpen && progress == 0)
                 if mounted {

@@ -82,6 +82,17 @@ final class KantoUITests: XCTestCase {
         latest.tap()
         XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
 
+        // The composer rests just above the home indicator, before and after the drawer covers it.
+        let resting = composer.frame.maxY
+        for pass in 1...3 {
+            openSidebar()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.46)).tap()
+            XCTAssertTrue(sidebar.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            try await Task.sleep(for: .milliseconds(600))
+            if pass == 1 { capture("Drawer closed") }
+            XCTAssertEqual(composer.frame.maxY, resting, accuracy: 1, "Closing the drawer must not move the composer (pass \(pass)).")
+        }
+
         composer.tap()
         composer.typeText("Draft for Kanto")
         XCTAssertFalse(latest.exists, "Opening the keyboard must keep the latest reply in view.")

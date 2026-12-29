@@ -21,9 +21,10 @@ extension View {
             .disclosureGroupStyle(LeadingDisclosure())
     }
 
-    @ViewBuilder func accessibilityRegion(hidden: Bool, identifier: String? = nil, onEscape: (() -> Void)? = nil) -> some View {
+    /// `insideSafeArea`: the view already sits between the status bar and the home indicator, so its content must not add those insets again.
+    @ViewBuilder func accessibilityRegion(hidden: Bool, identifier: String? = nil, insideSafeArea: Bool = false, onEscape: (() -> Void)? = nil) -> some View {
         #if os(iOS)
-        AccessibilityRegion(hidden: hidden, identifier: identifier, onEscape: onEscape) { self }
+        AccessibilityRegion(hidden: hidden, identifier: identifier, insideSafeArea: insideSafeArea, onEscape: onEscape) { self }
         #else
         self
             .accessibilityElement(children: hidden ? .ignore : .contain)
@@ -117,6 +118,7 @@ private struct AccessibilityRegion<Content: View>: UIViewControllerRepresentable
     @Environment(\.colorScheme) private var scheme
     let hidden: Bool
     let identifier: String?
+    let insideSafeArea: Bool
     let onEscape: (() -> Void)?
     @ViewBuilder let content: () -> Content
 
@@ -167,6 +169,9 @@ private struct AccessibilityRegion<Content: View>: UIViewControllerRepresentable
 
     func makeUIViewController(context: Context) -> Controller {
         let controller = Controller(rootView: AccessibilityRegionContent(store: store, content: content()))
+        // UIKit can give the hosted view the home indicator's inset again after the drawer
+        // moves, which lifts the composer. Keep following the keyboard.
+        if insideSafeArea { controller.hosting.safeAreaRegions = .keyboard }
         controller.onEscape = onEscape
         controller.apply(hidden: hidden, identifier: identifier, scheme: scheme)
         return controller
