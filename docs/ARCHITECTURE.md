@@ -128,7 +128,7 @@ adapter uses only supported surfaces:
 | Gateway HTTP API (`/v1/runs`, run events, approval, stop, `/api/sessions`, `/api/jobs`, `/v1/capabilities`, `/v1/toolsets`, `/v1/skills`, `/api/model/options`, `/health/detailed`) | Runs, transcripts, routines, diagnostics, model lists |
 | Profiles and the `hermes` CLI | Creating and configuring an agent, skills, plugin install, sign-in |
 | Plugin API (tools + `pre_tool_call` + post-tool event) | `hermes-plugin/kano-bridge`, the only code that runs inside Hermes |
-| Command-helper secret source | Provider keys from the Keychain (`scripts/kano-secret-helper.sh`) |
+| Command-helper secret source | Provider keys from the Keychain (`scripts/kano-secret-helper.sh`), and the key of an agent's own model server. Hermes fetches these once per profile, so the bridge plugin fetches them again on each plugin reload |
 | Gateway control socket (`rescan-profiles`, `reload-plugins`) | Making a new or changed agent usable immediately |
 
 The control-socket verbs are the least documented of these; if a Hermes upgrade

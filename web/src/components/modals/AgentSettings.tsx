@@ -126,7 +126,7 @@ function ModelTab({ agent }: { agent: Agent }) {
         {({ provider, data, reload }) => (
           <>
             {provider && !provider.authenticated && <ProviderSetup key={provider.slug} agent={agent} provider={provider} onDone={reload} />}
-            {choice.provider === 'custom' && <CustomEndpoint agent={agent} current={data.customBaseUrl} onDone={reload} />}
+            {choice.provider === 'custom' && <CustomEndpoint agent={agent} current={data.customBaseUrl} hasKey={!!data.hasCustomKey} onDone={reload} />}
           </>
         )}
       </ModelPicker>
@@ -245,14 +245,25 @@ function ProviderSetup({ agent, provider, onDone }: { agent: Agent; provider: Pr
   );
 }
 
-function CustomEndpoint({ agent, current, onDone }: { agent: Agent; current: string | null; onDone: () => void }) {
+function CustomEndpoint({ agent, current, hasKey, onDone }: { agent: Agent; current: string | null; hasKey: boolean; onDone: () => void }) {
   const [url, setUrl] = useState(current ?? '');
+  const [key, setKey] = useState('');
   useEffect(() => { setUrl(current ?? ''); }, [current]);
   const act = useAction();
+  const send = (p: Record<string, unknown>) => act.run(async () => { await patchAgent(agent.id, p); setKey(''); onDone(); });
   return (
-    <Field label="Address of your own model server" hint="An OpenAI-compatible endpoint, for example a local server on this Mac. Requests go only to this address.">
-      <div className="row"><input className="text-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" spellCheck={false} /><Button size="sm" busy={act.busy} disabled={url === (current ?? '')} onClick={() => act.run(async () => { await patchAgent(agent.id, { customBaseUrl: url.trim() || null }); onDone(); })}>Save</Button></div>
-    </Field>
+    <>
+      <Field label="Address of your own model server" hint="An OpenAI-compatible endpoint, for example a local server on this Mac. Requests go only to this address.">
+        <input className="text-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" spellCheck={false} />
+      </Field>
+      <Field label="Key (optional)" hint={`Only if your server asks for one. It is stored securely, for ${agent.name} only, and removed if you change to a server on another computer.`}>
+        <input className="text-input" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? 'A key is saved. Enter a new one to replace it.' : 'No key saved'} spellCheck={false} />
+      </Field>
+      <div className="form__row">
+        <Button size="sm" busy={act.busy} disabled={url.trim() === (current ?? '') && !key.trim()} onClick={() => send({ customBaseUrl: url.trim() || null, ...(key.trim() ? { customApiKey: key.trim() } : {}) })}>Save server</Button>
+        {hasKey && <ConfirmButton variant="ghost" confirm="Remove key" busy={act.busy} onConfirm={() => send({ customApiKey: null })}>Remove key</ConfirmButton>}
+      </div>
+    </>
   );
 }
 

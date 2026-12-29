@@ -38,6 +38,7 @@ import { terminalTarget } from '../terminal.js';
 import type { MessageBody, ServerEvent } from '../types.js';
 import { agentOf, bad, body, chatOf, deviceName, fail, notFound, str, strList } from './util.js';
 import { AGENT_PRESETS, presetsByIds } from '../presets.js';
+import { forgetLocalModelKey, hasLocalModelKey, setLocalModelServer } from '../vault.js';
 
 const bootId = token(6);
 
@@ -396,6 +397,14 @@ coreApi.patch('/agents/:id', async (c) => {
   // Running local shell and file tools on this Mac is a broader permission, so it must be asked for explicitly.
   if (b.execTarget === 'local' && cur.execTarget !== 'local' && b.confirmLocal !== true) return bad(c, 'Local execution lets this agent run commands and edit files inside its workspace folder on this Mac. Confirm to allow it.', 409);
   if (b.execTarget === 'host' && cur.execTarget !== 'host' && b.confirmLocal !== true) return bad(c, 'Confirm access to files, commands and the desktop on the Kanto host Mac.', 409);
+  if (b.customBaseUrl !== undefined || b.customApiKey !== undefined) {
+    try {
+      await setLocalModelServer(cur, {
+        baseUrl: b.customBaseUrl === undefined ? undefined : str(b.customBaseUrl, 300).trim() || null,
+        key: b.customApiKey === null ? null : str(b.customApiKey, 4000) || undefined,
+      });
+    } catch (e) { return fail(c, e, 400); }
+  }
   const patch: Parameters<typeof updateAgent>[1] = {};
   for (const k of ['name', 'role', 'description', 'avatarShape', 'avatarColor', 'provider', 'model', 'effort', 'voice', 'voiceLanguage', 'activeChatId'] as const) if (typeof b[k] === 'string') (patch as any)[k] = b[k];
   if (typeof b.autoModel === 'boolean' || b.autoModel === null) setAgentAuto(cur.id, b.autoModel);
@@ -406,7 +415,6 @@ coreApi.patch('/agents/:id', async (c) => {
   if (typeof b.voiceSpeed === 'number') patch.voiceSpeed = b.voiceSpeed;
   if (['remote', 'local', 'host', 'none'].includes(b.execTarget)) patch.execTarget = b.execTarget;
   if (Array.isArray(b.toolsets)) patch.toolsets = strList(b.toolsets, 40);
-  if (b.customBaseUrl !== undefined) patch.customBaseUrl = b.customBaseUrl ? str(b.customBaseUrl, 300) : null;
   if (patch.activeChatId && !getChat(patch.activeChatId)) delete patch.activeChatId;
   const agent = await updateAgent(cur.id, patch);
   if (patch.provider !== undefined || patch.model !== undefined) forgetModelCache();
@@ -420,7 +428,7 @@ coreApi.delete('/agents/:id', async (c) => {
   if (a.isMain) return bad(c, 'The main agent cannot be deleted. Make another agent the main one first.', 409);
   for (const r of activeRuns().filter((r) => r.agentId === a.id)) await stopRun(r.id, 'agent deleted');
   const ok = await deleteAgent(a.id);
-  if (ok) await forgetAgentMemories(a.id);
+  if (ok) { await forgetAgentMemories(a.id); await forgetLocalModelKey(a.profile); } // a later agent may get the same profile name
   return c.json({ ok });
 });
 
@@ -440,7 +448,7 @@ coreApi.put('/agents/:id/soul', async (c) => {
 coreApi.get('/agents/:id/models', async (c) => {
   const a = agentOf(c);
   if (!a) return notFound(c);
-  try { return c.json({ providers: await providerOptions(a, c.req.query('refresh') === '1'), customBaseUrl: getSetting<string | null>(`customBaseUrl:${a.id}`, null) }); }
+  try { return c.json({ providers: await providerOptions(a, c.req.query('refresh') === '1'), customBaseUrl: getSetting<string | null>(`customBaseUrl:${a.id}`, null), hasCustomKey: hasLocalModelKey(a.profile) }); }
   catch (e) { return fail(c, e, 502); }
 });
 coreApi.post('/agents/:id/models/validate', async (c) => {

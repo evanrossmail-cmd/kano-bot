@@ -1,7 +1,7 @@
-import { getAgentRow, listAgents, provisionAgent } from './agents.js';
+import { getAgentRow, listAgents, provisionAgent, updateAgent } from './agents.js';
 import { db, getSetting, now, setSetting } from './db.js';
 import { profileChanged } from './hermes/gateway.js';
-import { touchProfileEnv } from './hermes/profiles.js';
+import { LOCAL_MODEL_KEY, touchProfileEnv } from './hermes/profiles.js';
 import { OWNER, recordChange } from './history.js';
 import { forgetIntegrationKeys } from './integrations.js';
 import { hub } from './lib/hub.js';
@@ -366,6 +366,29 @@ export async function deleteEnvKey(name: string, scope: string) {
   await reloadProfiles(scope);
   forgetModelCache();
   changed();
+}
+
+// ---------- an agent's own model server ----------
+export const hasLocalModelKey = (profile: string): boolean => envList().some((k) => k.name === LOCAL_MODEL_KEY && k.scope === profile);
+export const forgetLocalModelKey = async (profile: string) => { if (hasLocalModelKey(profile)) await deleteEnvKey(LOCAL_MODEL_KEY, profile); };
+const hostOf = (url: string | null) => { try { return new URL(url ?? '').hostname; } catch { return ''; } };
+
+/**
+ * Where an agent's own model server is, and its key. `key`: a new one, null to remove it, undefined to leave it.
+ * A key belongs to the computer it was entered for, so moving to another one forgets it; another port does not.
+ * The steps are in this order so that no key is ever paired with an address it was not meant for.
+ */
+export async function setLocalModelServer(agent: Agent, p: { baseUrl?: string | null; key?: string | null }) {
+  const old = getSetting<string | null>(`customBaseUrl:${agent.id}`, null);
+  const next = p.baseUrl === undefined ? old : p.baseUrl;
+  const key = p.key?.trim();
+  if (key) {
+    if (!/^https?:$/.test(URL.canParse(next ?? '') ? new URL(next!).protocol : '')) throw new Error("Enter your model server's address first, for example http://127.0.0.1:11434/v1.");
+    if (!/^[\x21-\x7e]+$/.test(key)) throw new Error('That key has a space or an unusual character in it. Paste only the key itself.');
+  }
+  if (p.key === null || hostOf(old) !== hostOf(next)) await forgetLocalModelKey(agent.profile);
+  if (next !== old) await updateAgent(agent.id, { customBaseUrl: next });
+  if (key) await setEnvKey(LOCAL_MODEL_KEY, agent.profile, key);
 }
 
 // ---------- owner contact profile (everyday form autofill) ----------

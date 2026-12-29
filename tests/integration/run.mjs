@@ -747,6 +747,43 @@ try {
     return `values exist only in the secret store (test file standing in for the Keychain); absent from kano.db, Hermes state, sessions, memory files and logs; revoke removed it`;
   });
 
+  await check('models: a local model server that needs a key gets it, and nothing else does', async () => {
+    const key = 'sk-flash-kanotest-91d7c3';
+    const YAML = (await import('yaml')).default;
+    const a = await k.post('/agents', { name: 'Homebody', role: 'Tester' });
+    const chat = (await k.get(`/agents/${a.id}/chats`))[0];
+    const url = `http://127.0.0.1:${k.modelPort}/keyed/v1`;
+    const modelCfg = () => YAML.parse(fs.readFileSync(path.join(k.home, 'hermes', 'profiles', a.profile, 'config.yaml'), 'utf8')).model;
+    const saved = async () => (await k.get(`/agents/${a.id}/models`)).hasCustomKey;
+    eq((await k.api('PATCH', `/agents/${a.id}`, { customBaseUrl: '', customApiKey: key })).status, 400, 'a key without an address');
+    eq((await k.api('PATCH', `/agents/${a.id}`, { customBaseUrl: url, customApiKey: 'Bearer x' })).status, 400, 'a key with a space');
+    await k.patch(`/agents/${a.id}`, { customBaseUrl: url });
+    const refused = await k.say(chat.id, '[[say:should not arrive]]');
+    eq(refused.runs[0].status, 'failed', 'without the key the server refuses');
+    const res = await k.patch(`/agents/${a.id}`, { customApiKey: key });
+    assert(!JSON.stringify(res).includes(key), 'the key is not sent back');
+    eq(await saved(), true, 'key reported as saved');
+    const { runs, rows } = await k.say(chat.id, '[[say:Hello from home.]]');
+    eq(runs[0].status, 'completed', `run with the key (${runs[0].error})`);
+    eq(lastText(rows), 'Hello from home.', 'answer');
+    const hits = filesContaining(k.home, key);
+    assert(hits.length === 1 && hits[0].endsWith('test-secrets.tsv'), `key found in: ${hits.join(', ')}`);
+    assert(modelCfg().key_env && !modelCfg().api_key, 'the profile names the variable only');
+    // A new port on the same computer keeps the key; another computer does not get it.
+    await k.patch(`/agents/${a.id}`, { customBaseUrl: 'http://127.0.0.1:9/v1' });
+    eq(await saved(), true, 'kept for another port');
+    await k.patch(`/agents/${a.id}`, { customBaseUrl: 'http://elsewhere.example/v1' });
+    eq(await saved(), false, 'forgotten for another computer');
+    eq(modelCfg().key_env, undefined, 'and no longer named in the profile');
+    await k.patch(`/agents/${a.id}`, { customBaseUrl: url, customApiKey: key });
+    await k.patch(`/agents/${a.id}`, { customApiKey: null });
+    eq(await saved(), false, 'removed on request');
+    await k.patch(`/agents/${a.id}`, { customApiKey: key });
+    await k.del(`/agents/${a.id}`);
+    eq(filesContaining(k.home, key).length, 0, 'deleting the agent deletes its key');
+    return 'refused without the key, answered with it; the key is only in the secret store';
+  });
+
   // ------------------------------------------------------------------ usage
   await check('usage: totals come from Hermes token counts and unknown costs are labelled, not invented', async () => {
     const { report, settings } = await k.get('/usage?days=7');

@@ -140,8 +140,11 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
+const LOCAL_KEY = 'sk-flash-kanotest-91d7c3';
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  // The same model behind a key, like a local server that asks for one.
+  if (url.pathname.startsWith('/keyed/') && req.headers.authorization !== `Bearer ${LOCAL_KEY}`) return sendJson(res, 401, { error: { message: 'invalid api key' } });
   if (req.method === 'GET' && (url.pathname === '/v1/models' || url.pathname === '/models')) {
     return sendJson(res, 200, { object: 'list', data: [{ id: MODEL, object: 'model', owned_by: 'kano-test', context_length: 128000 }] });
   }

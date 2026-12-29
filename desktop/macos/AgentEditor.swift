@@ -23,6 +23,10 @@ struct AgentEditor:View {
     @State private var copiedOAuthCode = false
     @State private var customEndpoint:String?
     @State private var savedEndpoint:String?
+    @State private var endpointKey = ""
+    @State private var hasEndpointKey = false
+    /// False with a server too old to keep a key for a model server.
+    @State private var endpointTakesKey = false
     @State private var speed:Double
     @State private var skillQuery = ""
     @State private var skillRef = ""
@@ -63,12 +67,15 @@ struct AgentEditor:View {
         do {
             var update:[String:Any] = fields.filter { edited.contains($0.key) }
             if edited.contains("name") { update["name"] = name }
-            let endpointEdited = fields["provider"] == "custom" && customEndpoint != nil && customEndpoint != savedEndpoint
+            let endpointEdited = fields["provider"] == "custom" && customEndpoint != nil && (customEndpoint != savedEndpoint || !newEndpointKey.isEmpty)
             if edited.contains("provider") || edited.contains("model") || endpointEdited {
                 let validation:Value = try await model.request(path + "/models/validate",["provider":fields["provider"] ?? "","model":fields["model"] ?? ""])
                 guard validation["ok"].display == "true" else { model.error = validation.string("error"); return }
                 update["provider"] = fields["provider"] ?? ""; update["model"] = fields["model"] ?? ""
-                if fields["provider"] == "custom", let customEndpoint { update["customBaseUrl"] = customEndpoint }
+                if fields["provider"] == "custom", let customEndpoint {
+                    update["customBaseUrl"] = customEndpoint
+                    if !newEndpointKey.isEmpty { update["customApiKey"] = newEndpointKey }
+                }
                 if !validation.string("warning").isEmpty { model.error = validation.string("warning") }
             }
             if speed != agent.voiceSpeed { update["voiceSpeed"] = speed }
@@ -90,7 +97,10 @@ struct AgentEditor:View {
         providers = data["providers"].elements
         if customEndpoint == savedEndpoint { customEndpoint = data.string("customBaseUrl") }
         savedEndpoint = data.string("customBaseUrl")
+        endpointTakesKey = ["true","false"].contains(data["hasCustomKey"].display)
+        hasEndpointKey = data["hasCustomKey"].display == "true"
     }
+    var newEndpointKey:String { endpointKey.trimmingCharacters(in:.whitespacesAndNewlines) }
     var providerOptions:[(value:String,title:String)] {
         var seen = Set<String>()
         var list:[(value:String,title:String)] = []
@@ -199,6 +209,23 @@ struct AgentEditor:View {
     func picker(_ title:String,_ key:String,_ choices:[String]) -> some View {
         SquareChoices(label:title,selection:binding(key),options:choices.map { ($0,$0) })
     }
+    /// The key of the owner's own model server. The saved one is never sent back here.
+    private var endpointKeyField: some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text("Model server key (optional)").font(.system(size:13,weight:.medium)).accessibilityHidden(true)
+            HStack(spacing:8) {
+                SecureField("",text:$endpointKey,prompt:Text(hasEndpointKey ? "A key is saved. Enter a new one to replace it." : "No key saved").foregroundStyle(Color.primary.opacity(0.45))).accessibilityLabel("Model server key")
+                if hasEndpointKey {
+                    Button("Remove key") { operate {
+                        let _:Receipt = try await model.request(path,["customApiKey":NSNull()],method:"PATCH")
+                        endpointKey = ""; try await loadModels()
+                    } }.disabled(busy)
+                }
+            }
+            Text("Only if your server asks for one. It is stored securely, for " + agent.name + " only, and removed if you change to a server on another computer.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
     /// Provider, model and effort for an agent whose model is fixed, with sign-in where the provider still needs it.
     @ViewBuilder private var modelFields: some View {
         SquareChoices(label:"Provider",selection:binding("provider"),options:providerOptions,unavailable:unavailableProviders,icon:ChoiceIcon.provider)
@@ -269,7 +296,10 @@ struct AgentEditor:View {
                 }
             }
         }
-        if fields["provider"] == "custom", customEndpoint != nil { LabelledField(label:"Model server URL",text:Binding(get:{customEndpoint ?? ""},set:{customEndpoint = $0})) }
+        if fields["provider"] == "custom", customEndpoint != nil {
+            LabelledField(label:"Model server URL",text:Binding(get:{customEndpoint ?? ""},set:{customEndpoint = $0}))
+            if endpointTakesKey { endpointKeyField }
+        }
         LabelledField(label:"Model",text:binding("model"))
         SquareChoices(label:"Available models",selection:binding("model"),options:(providers.first(where:{ $0.string("slug") == fields["provider"] })?["models"].elements ?? []).map { ($0.display,$0.display) })
         SquareChoices(label:"Effort",selection:binding("effort"),options:[("none","None"),("minimal","Minimal"),("low","Low"),("medium","Medium"),("high","High"),("xhigh","Extra high")])

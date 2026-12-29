@@ -234,7 +234,28 @@ def _load_tools() -> list[dict]:
     return [t for t in data.get("tools", []) if isinstance(t, dict) and t.get("name")]
 
 
+def _reread_keys() -> None:
+    """Pick up provider keys the owner added, replaced or removed.
+
+    Hermes fetches a profile's keys once and keeps them until the gateway restarts; a rescan does not refresh them.
+    Kanto asks for a plugin reload after every change to a profile, which ends up here with that profile in scope.
+    """
+    try:
+        from agent.secret_scope import is_multiplex_active
+        from hermes_cli.env_loader import hydrate_profile_secret_sources, reset_secret_source_cache
+        from hermes_constants import get_hermes_home
+
+        if not is_multiplex_active():
+            return
+        home = get_hermes_home()
+        reset_secret_source_cache(home)
+        hydrate_profile_secret_sources(home)
+    except Exception as exc:  # noqa: BLE001 - the tools must load whatever happens here
+        logger.warning("kano-bridge: could not re-read this profile's keys: %s", type(exc).__name__)
+
+
 def register(ctx) -> None:
+    _reread_keys()
     for tool in _load_tools():
         name = tool["name"]
         schema = {

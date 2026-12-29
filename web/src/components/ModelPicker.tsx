@@ -16,7 +16,7 @@ const ACCESS: Record<ProviderOption['access'], string> = {
 };
 export const accessLabel = (p: ProviderOption) => ACCESS[p.access];
 
-interface ModelsResponse { providers: ProviderOption[]; customBaseUrl: string | null }
+interface ModelsResponse { providers: ProviderOption[]; customBaseUrl: string | null; hasCustomKey?: boolean }
 
 /**
  * Provider, model and effort for one agent (or one chat). The lists come from

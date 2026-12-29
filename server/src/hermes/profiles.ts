@@ -27,6 +27,8 @@ export interface ProfileSpec {
   /** What Hermes tries when that model cannot answer. Absent: whatever is in the file stays. */
   fallbacks?: { provider: string; model: string }[];
   baseUrl?: string | null;
+  /** The variable holding the key of the owner's own model server; null when it needs none. */
+  keyEnv?: string | null;
   toolsets: string[];
   execTarget: 'remote' | 'local' | 'host' | 'none';
   honcho: boolean;
@@ -36,6 +38,11 @@ export interface ProfileSpec {
 }
 
 export const PROFILE_PREFIX = 'kano';
+/**
+ * The key of an agent's own model server. The odd name is deliberate: Hermes keeps every AUXILIARY_*_API_KEY out of the
+ * commands and scripts an agent runs, whatever it is for. It would pass on a name it does not know.
+ */
+export const LOCAL_MODEL_KEY = 'AUXILIARY_LOCAL_MODEL_API_KEY';
 export const MEMORY_CHAR_LIMIT = 6000;
 export const USER_CHAR_LIMIT = 4000;
 /**
@@ -191,10 +198,13 @@ export async function syncProfile(spec: ProfileSpec, tools: unknown[], bridgeTok
   setPath(doc, ['model', 'default'], isExternalRuntime ? undefined : (spec.model || undefined));
   if (spec.provider === 'custom') {
     setPath(doc, ['model', 'base_url'], spec.baseUrl ?? config.scriptedModelUrl);
-    setPath(doc, ['model', 'api_key'], 'not-a-secret-local-endpoint');
+    // Only the variable's name goes in the file. Hermes would use a written api_key first, so there is none beside it.
+    setPath(doc, ['model', 'api_key'], spec.keyEnv ? undefined : 'not-a-secret-local-endpoint');
+    setPath(doc, ['model', 'key_env'], spec.keyEnv || undefined);
   } else {
     setPath(doc, ['model', 'base_url'], spec.baseUrl || undefined);
     setPath(doc, ['model', 'api_key'], undefined);
+    setPath(doc, ['model', 'key_env'], undefined);
   }
   if (spec.fallbacks) setPath(doc, ['fallback_providers'], spec.fallbacks.length ? spec.fallbacks : undefined);
   setPath(doc, ['agent', 'reasoning_effort'], spec.effort);

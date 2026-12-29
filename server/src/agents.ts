@@ -7,7 +7,7 @@ import { newId, safeEqual, sha256 } from './lib/ids.js';
 import { log } from './lib/log.js';
 import { evictHermesClient } from './hermes/client.js';
 import { profileChanged } from './hermes/gateway.js';
-import { defaultSoul, deleteProfile, profileNameFor, refreshPrompts, soulIntro, syncProfile, touchProfileEnv, writeSoul, readSoul } from './hermes/profiles.js';
+import { defaultSoul, deleteProfile, LOCAL_MODEL_KEY, profileNameFor, refreshPrompts, soulIntro, syncProfile, touchProfileEnv, writeSoul, readSoul } from './hermes/profiles.js';
 import { agentUsesAuto, autoOptions, deleteAutoSettings, getAutoRoute, onAutoChanged, updateAutoRoute } from './auto-model.js';
 import { effectiveAutonomy } from './policy.js';
 import { AGENT_PRESETS, combinedDescription, combinedRole, combinedStarters, presetForRole, presetsByIds } from './presets.js';
@@ -151,14 +151,16 @@ export async function provisionAgent(id: string, opts: { restoreSpecialists?: bo
     const route = agentUsesAuto(r) ? getAutoRoute(id) : null;
     const wrote = getSetting(`auto.wrote:${id}`, false); // so that a chain written by hand is never removed
     if (route?.fallbacks.length && !wrote) setSetting(`auto.wrote:${id}`, true);
+    const secretEnv = secretEnvFor(r.profile);
     const res = await syncProfile(
       {
         profile: r.profile, name: r.name, role: r.role, provider: route?.primary.provider ?? r.provider, model: route?.primary.model ?? r.model, effort: r.effort,
         fallbacks: route?.fallbacks.length ? route.fallbacks : wrote ? [] : undefined,
         baseUrl: !route && r.provider === 'custom' ? getSetting<string | null>(`customBaseUrl:${r.id}`, null) : null,
+        keyEnv: !route && r.provider === 'custom' && secretEnv.includes(LOCAL_MODEL_KEY) ? LOCAL_MODEL_KEY : null,
         toolsets: effectiveToolsets(r), execTarget: r.exec_target,
         honcho: getSetting('honcho.enabled', false) && getSetting('honcho.pluginInstalled', false),
-        secretEnv: secretEnvFor(r.profile), maxTurns: getSetting('limits.maxTurns', 60),
+        secretEnv, maxTurns: getSetting('limits.maxTurns', 60),
       },
       toolSchemas(agent),
       r.bridge_token_hash,
