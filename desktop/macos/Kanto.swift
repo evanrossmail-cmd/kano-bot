@@ -781,7 +781,7 @@ struct ChatView: View {
                     }
                     ForEach(entries) { item in
                         TranscriptBlock(item: item, focus: focusedSequence) {
-                            TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat,sources:memory.sources[item.id] ?? [])
+                            TranscriptBubble(watchesStream:item.first.seq == watched,line:item.first,chat:chat,showModel:item.showModel,sources:memory.sources[item.id] ?? [])
                         }
                     }
                     Color.clear.frame(height:12)

@@ -220,7 +220,27 @@ struct TranscriptEntry:Identifiable {
     var first:Line
     var steps:[Line] = []
     let divider:Bool
+    /// True only on the first message with a model, or when the model changes from the previous reply by that sender.
+    var showModel:Bool = false
     var id:Int { first.seq }
+    private static func modelKey(_ line: Line) -> String? {
+        guard line.kind == "message", line.body.interim != true,
+              let used = line.body.model, !used.string("model").isEmpty else { return nil }
+        return used.string("provider") + "/" + used.string("model")
+    }
+    private static func senderKey(_ line: Line) -> String {
+        line.body.from?.string("kind") == "agent" ? line.body.from?.string("id") ?? "" : ""
+    }
+    private static func previousModelKey(before index: Int, sender: String, in entries: [Self]) -> String? {
+        guard index > 0 else { return nil }
+        for i in stride(from: index - 1, through: 0, by: -1) {
+            if !entries[i].steps.isEmpty { continue }
+            if senderKey(entries[i].first) == sender, let key = modelKey(entries[i].first) {
+                return key
+            }
+        }
+        return nil
+    }
     static func entries(_ rows:[Line]) -> [Self] {
         var entries:[Self] = [], previous:Double?
         entries.reserveCapacity(rows.count)
@@ -236,7 +256,8 @@ struct TranscriptEntry:Identifiable {
         if step, !divider, entries.last?.steps.isEmpty == false {
             entries[entries.count - 1].steps.append(row)
         } else {
-            entries.append(Self(first: row, steps: step ? [row] : [], divider: divider))
+            let show = !step && (modelKey(row).map { $0 != previousModelKey(before: entries.count, sender: senderKey(row), in: entries) } ?? false)
+            entries.append(Self(first: row, steps: step ? [row] : [], divider: divider, showModel: show))
         }
     }
     /// Returns true if updated in O(1), false if the row changed kind/step classification and needs a full rebuild.
@@ -247,6 +268,7 @@ struct TranscriptEntry:Identifiable {
         if entries[idx].steps.isEmpty {
             guard !isStep, entries[idx].first.seq == row.seq else { return false }
             entries[idx].first = row
+            entries[idx].showModel = modelKey(row).map { $0 != previousModelKey(before: idx, sender: senderKey(row), in: entries) } ?? false
             return true
         } else {
             guard isStep, let lastStepIdx = entries[idx].steps.indices.last, entries[idx].steps[lastStepIdx].seq == row.seq else {

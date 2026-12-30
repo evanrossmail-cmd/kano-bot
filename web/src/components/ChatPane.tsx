@@ -35,7 +35,7 @@ interface ChatMemoryAttribution {
 type Item =
   | { type: 'divider'; key: string; at: number }
   | { type: 'steps'; key: string; rows: Row[] }
-  | { type: 'row'; key: string; row: Row };
+  | { type: 'row'; key: string; row: Row; showModel?: boolean };
 
 const GAP_MS = 45 * 60_000;
 const isStep = (r: Row) => r.body.type === 'tool' || (r.body.type === 'message' && r.body.role === 'assistant' && !!r.body.interim);
@@ -44,6 +44,7 @@ function buildItems(rows: Row[]): Item[] {
   const out: Item[] = [];
   let prevAt = 0;
   let steps: Row[] | null = null;
+  const lastModel = new Map<string, string>();
   for (const row of rows) {
     if (!prevAt || row.createdAt - prevAt > GAP_MS) { steps = null; out.push({ type: 'divider', key: `d${row.seq}`, at: row.createdAt }); }
     prevAt = row.createdAt;
@@ -53,7 +54,14 @@ function buildItems(rows: Row[]): Item[] {
       continue;
     }
     steps = null;
-    out.push({ type: 'row', key: `r${row.seq}`, row });
+    let showModel = false;
+    if (row.body.type === 'message' && row.body.model?.model) {
+      const sender = row.body.from?.kind === 'agent' ? row.body.from.id : '';
+      const key = `${row.body.model.provider}/${row.body.model.model}`;
+      showModel = lastModel.get(sender) !== key;
+      lastModel.set(sender, key);
+    }
+    out.push({ type: 'row', key: `r${row.seq}`, row, showModel });
   }
   return out;
 }
@@ -356,7 +364,7 @@ export function ChatPane({ agent, chat, pill, compact }: { agent: Agent; chat: C
             {items.map((it) =>
               it.type === 'divider' ? <div key={it.key} className="divider">{dividerLabel(it.at)}</div>
                 : it.type === 'steps' ? <Steps key={it.key} rows={it.rows} />
-                : <RowView key={it.key} row={it.row} agent={agent} chatId={chat.id} chatAgentId={chat.agentId} members={members} shared={shared} tasks={taskMap} attributions={attrsByRow.get(it.row.seq)} onFlagAttr={chatMem.reload} />,
+                : <RowView key={it.key} row={it.row} showModel={it.showModel} agent={agent} chatId={chat.id} chatAgentId={chat.agentId} members={members} shared={shared} tasks={taskMap} attributions={attrsByRow.get(it.row.seq)} onFlagAttr={chatMem.reload} />,
             )}
           </div>
         </div>
@@ -432,6 +440,7 @@ const Steps = memo(function Steps({ rows }: { rows: Row[] }) {
 // ---------- one row ----------
 interface RowProps {
   row: Row;
+  showModel?: boolean;
   agent: Agent;
   chatId: string;
   chatAgentId: string;
@@ -442,9 +451,9 @@ interface RowProps {
   onFlagAttr?: () => void;
 }
 
-const RowView = memo(function RowView({ row, agent, chatId, chatAgentId, members, shared, tasks, attributions, onFlagAttr }: RowProps) {
+const RowView = memo(function RowView({ row, showModel, agent, chatId, chatAgentId, members, shared, tasks, attributions, onFlagAttr }: RowProps) {
   const b = row.body;
-  if (b.type === 'message') return <Bubble row={row} body={b} agent={agent} chatId={chatId} members={members} shared={shared} attributions={attributions} onFlagAttr={onFlagAttr} />;
+  if (b.type === 'message') return <Bubble row={row} body={b} showModel={showModel} agent={agent} chatId={chatId} members={members} shared={shared} attributions={attributions} onFlagAttr={onFlagAttr} />;
   if (b.type === 'card') return <div className="card-row" data-seq={row.seq}><Card row={row} body={b} agent={agent} chatId={chatId} chatAgentId={chatAgentId} task={b.card === 'task' ? tasks.get(b.taskId) : undefined} /></div>;
   if (b.type === 'notice') return <div className={`notice is-${b.tone ?? 'info'}`} data-seq={row.seq}>{b.text}</div>;
   if (b.type === 'event') {
@@ -523,7 +532,7 @@ const REACTIONS: { emoji: string; label: string }[] = [
   { emoji: '👀', label: 'Eyes' },
   { emoji: '✅', label: 'Check' },
 ];
-function Bubble({ row, body, agent, chatId, members, shared, attributions, onFlagAttr }: { row: Row; body: MessageBody; agent: Agent; chatId: string; members: Agent[]; shared: boolean; attributions?: ChatMemoryAttribution[]; onFlagAttr?: () => void }) {
+function Bubble({ row, body, showModel, agent, chatId, members, shared, attributions, onFlagAttr }: { row: Row; body: MessageBody; showModel?: boolean; agent: Agent; chatId: string; members: Agent[]; shared: boolean; attributions?: ChatMemoryAttribution[]; onFlagAttr?: () => void }) {
   const user = body.role === 'user' && body.from?.kind !== 'agent';
   const sections = user && (body.text?.length ?? 0) > 1200 ? body.text!.split(/\r?\n\r?\n/).filter(Boolean) : [];
   const [picking, setPicking] = useState(false);
@@ -578,8 +587,8 @@ function Bubble({ row, body, agent, chatId, members, shared, attributions, onFla
           </div>
         ) : (imageMedia ?? audioMedia)}
         <div className="msg__side">
-          <span className="msg__time">{clock(row.createdAt)}</span>
-          {body.model && <button type="button" className="msg__model" title={`${body.model.auto ? 'Chosen by Kanto' : 'Fixed model'}${body.model.why ? `: ${body.model.why}` : ''}. Click to choose another for this chat.`} onClick={() => useStore.getState().openModal({ kind: 'chat-options', chatId, agentId: agent.id })}>
+          <span className="msg__time" title={body.model ? `${body.model.model}${body.model.why ? ` · ${body.model.why}` : ''}` : undefined}>{clock(row.createdAt)}</span>
+          {showModel && body.model && <button type="button" className="msg__model" title={`${body.model.auto ? 'Chosen by Kanto' : 'Fixed model'}${body.model.why ? `: ${body.model.why}` : ''}. Click to choose another for this chat.`} onClick={() => useStore.getState().openModal({ kind: 'chat-options', chatId, agentId: agent.id })}>
             <ServiceMark id={body.model.provider} kind="provider" size={13} />{body.model.model.split('/').pop()}
           </button>}
           {!body.streaming ? (

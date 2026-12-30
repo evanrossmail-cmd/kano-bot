@@ -396,6 +396,7 @@ struct TranscriptView: View {
                                     watchesStream: item.first.seq == watched,
                                     line: item.first,
                                     chat: chat,
+                                    showModel: item.showModel,
                                     sources: memory.sources[item.id] ?? []
                                 )
                             }

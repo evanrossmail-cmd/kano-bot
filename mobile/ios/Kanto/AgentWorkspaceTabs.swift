@@ -1572,7 +1572,7 @@ struct WorkspaceChatTab: View {
                         ForEach(entries) { item in
                             TranscriptBlock(item: item, focus: nil) {
                                 if let chat = chat ?? store.workspace?.chat(chatID) {
-                                    TranscriptBubble(line: item.first, chat: chat, sources: memory.sources[item.id] ?? [])
+                                    TranscriptBubble(line: item.first, chat: chat, showModel: item.showModel, sources: memory.sources[item.id] ?? [])
                                 }
                             }
                         }

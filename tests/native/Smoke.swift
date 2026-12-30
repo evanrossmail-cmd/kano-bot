@@ -61,6 +61,18 @@ import WebKit
         precondition(ServiceMarks.fileSymbol(name: "main.swift") == "chevron.left.forwardslash.chevron.right")
         precondition(Bundle.main.url(forResource:"github", withExtension:"png", subdirectory:"Brands") != nil)
         print("PASS shared provider, connector and saved-site logos are bundled and matched locally")
+        // The model name shows on a sender's first reply and when it changes, not under every message.
+        func reply(_ seq:Int,_ used:String?,from:String? = nil,interim:Bool = false) throws -> Line {
+            var body:[String:Any] = ["text":"Hi","role":used == nil ? "user" : "assistant"]
+            if let used { body["model"] = ["provider":"p","model":used] }
+            if let from { body["from"] = ["kind":"agent","id":from] }
+            if interim { body["interim"] = true }
+            return try JSONDecoder().decode(Line.self,from:JSONSerialization.data(withJSONObject:["createdAt":seq,"updatedSeq":seq,"seq":seq,"kind":"message","body":body]))
+        }
+        var labelled = TranscriptEntry.entries([try reply(1,nil),try reply(2,"a"),try reply(3,nil),try reply(4,"a"),try reply(5,"b",interim:true),try reply(6,"b"),try reply(7,"a",from:"x"),try reply(8,"b"),try reply(9,"a")])
+        precondition(labelled.map(\.showModel) == [false,true,false,false,false,true,true,false,true])
+        let switched = try reply(9,"b")
+        precondition(TranscriptEntry.updateTail(switched,in:&labelled) && labelled.last?.showModel == false)
         let model = Model(base:URL(string:"http://127.0.0.1:18864/api/")!)
         let _: Receipt = try await model.request("auth/login",["passphrase":"correct horse battery staple"])
         let _:Receipt = try await model.request("ui",["theme":"light"],method:"PUT")

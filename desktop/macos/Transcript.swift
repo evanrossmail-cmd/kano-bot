@@ -18,6 +18,7 @@ struct TranscriptBubble: View {
     var watchesStream = false
     let line: Line
     let chat: Chat
+    var showModel = true
     var sources: [ChatMemory.Source] = []
     @State private var picking = false
     @State private var reacting = false
@@ -167,7 +168,7 @@ struct TranscriptBubble: View {
                 if ownerMessage { time }
                 Image(systemName: picking ? "xmark" : "face.smiling").font(.system(size: 12.5))
                 if !ownerMessage { time }
-                if let model = line.body.model, !model.string("model").isEmpty {
+                if showModel, let model = line.body.model, !model.string("model").isEmpty {
                     let used = model.string("model")
                     ServiceMark(id: model.string("provider"), kind: .provider, size: 12)
                     Text(used.split(separator: "/").last.map(String.init) ?? used).font(.system(size: 10, design: .monospaced)).lineLimit(1)
